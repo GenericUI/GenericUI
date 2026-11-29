@@ -1,21 +1,18 @@
 package com.nexustools.genericui.plugin
 
+import com.nexustools.knode.gradle.KNodeBuildNativeSharedLibsTask
+import com.nexustools.knode.gradle.KNodeKonanCompilerShim
+import com.nexustools.knode.gradle.KNodeNativeSharedLibraryCatalog
 import org.gradle.api.Action
-import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.Task
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
-import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.InputFiles
-import org.gradle.api.tasks.Optional
-import org.gradle.api.tasks.OutputDirectory
-import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
@@ -34,9 +31,10 @@ import java.util.Properties
 import java.util.zip.ZipFile
 
 /**
- * Compiles GenericUI core, backend (`macos`, `windows`, `gtk`, `kde`), `njs`, extension, DSL, and
- * test klibs into true dynamic shared libraries (`.dylib` / `.so` / `.dll`) plus Kotlin/Native
- * monolithic cache facades for a specific native desktop target and build mode.
+ * Compiles KNode core/backend/module/extension/jest and GenericUI core, backend (`macos`, `windows`,
+ * `gtk`, `kde`), `njs`, extension, DSL, and test klibs into true dynamic shared libraries
+ * (`.dylib` / `.so` / `.dll`) plus Kotlin/Native monolithic cache facades for a specific native desktop
+ * target and build mode, genuinely extending [KNodeBuildNativeSharedLibsTask].
  *
  * Outputs are cached across projects in `<gradleUserHome>/caches/genericui-native-shared/` keyed by
  * transitive klib content fingerprints, Konan compiler identity, and build flags.
@@ -44,46 +42,32 @@ import java.util.zip.ZipFile
 @DisableCachingByDefault(
     because = "Maintains a cross-project content-addressed shared library cache under Gradle user home"
 )
-abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
+abstract class GenericUiBuildNativeSharedLibsTask : KNodeBuildNativeSharedLibsTask() {
 
-    @get:InputFiles
-    @get:Classpath
-    abstract val libraries: ConfigurableFileCollection
+    @get:Internal
+    val libraries: ConfigurableFileCollection
+        get() = inputKlibs
 
-    @get:Input
-    abstract val konanTargetName: Property<String>
+    @get:Internal
+    val konanTargetName: Property<String>
+        get() = konanTarget
 
     @get:Input
     abstract val backendVariant: Property<String>
 
-    @get:Input
-    abstract val optimized: Property<Boolean>
+    @get:Internal
+    val sharedLibsOutputDir: DirectoryProperty
+        get() = outputSharedLibsDir
 
-    @get:Input
-    abstract val debuggable: Property<Boolean>
+    override fun createCatalog(): KNodeNativeSharedLibraryCatalog =
+        GenericUiNativeSharedLibraryCatalog(backendVariant.orNull?.ifBlank { "gtk" } ?: "gtk")
 
-    @get:Input
-    abstract val konanHomePath: Property<String>
-
-    @get:Optional
-    @get:Input
-    abstract val konanDataDirPath: Property<String>
-
-    @get:Input
-    abstract val gradleUserHomePath: Property<String>
-
-    @get:OutputDirectory
-    abstract val sharedLibsOutputDir: DirectoryProperty
-
-    @get:OutputDirectory
-    abstract val facadeCacheRootDir: DirectoryProperty
-
-    @get:OutputFile
-    abstract val cachedLibrariesManifestFile: RegularFileProperty
+    override fun createCompilerShim(): KNodeKonanCompilerShim =
+        GenericUiKonanCompilerShim()
 
     @TaskAction
-    fun buildSharedLibraries() {
-        val target = konanTargetName.get()
+    override fun buildSharedLibraries() {
+        val target = konanTarget.get()
         if (!GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget(target)) {
             throw GradleException(
                 "GenericUiBuildNativeSharedLibsTask invoked for non-desktop target '$target'"
@@ -92,7 +76,8 @@ abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
 
         val variant = backendVariant.get()
         val isOpt = optimized.get()
-        val isDbg = debuggable.get()
+        val isDbg = debuggable.getOrElse(!isOpt)
+        val lazy = lazyLoadModules.getOrElse(false)
         val konanHomeDir = File(konanHomePath.get())
         val konanDataDir = konanDataDirPath.orNull?.takeIf { it.isNotBlank() }?.let { File(it) }
             ?: System.getenv("KONAN_DATA_DIR")?.takeIf { it.isNotBlank() }?.let { File(it) }
@@ -106,7 +91,9 @@ abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
             }
         }
         val platformKlibsRoot = File(konanHomeDir, "klib/platform/$target").absoluteFile.normalize()
-        val plan = GenericUiNativeSharedLibraryCatalog.planSharedLibraries(
+        val catalog = (createCatalog() as? GenericUiNativeSharedLibraryCatalog)
+            ?: GenericUiNativeSharedLibraryCatalog(variant)
+        val plan = catalog.planSharedLibraries(
             libraryFiles = resolvedLibraryFiles,
             konanTargetName = target,
             backendVariant = variant,
@@ -117,16 +104,19 @@ abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
         val hostKonan = GenericUiKonanCompilerShim.hostKonanTargetName()
         val modeKey = "opt-$isOpt-dbg-$isDbg"
         val konanVersionKey = konanHomeDir.name
+        val gradleUserHome = gradleUserHomePath.orNull?.takeIf { it.isNotBlank() }
+            ?: project.gradle.gradleUserHomeDir.absolutePath
         val cacheRoot = File(
-            gradleUserHomePath.get(),
+            gradleUserHome,
             "caches/genericui-native-shared/$konanVersionKey/$target/$modeKey"
         )
         cacheRoot.mkdirs()
 
-        val shimDir = File(gradleUserHomePath.get(), "caches/genericui-native-shared/shims/$konanVersionKey")
-        val shimJar = GenericUiKonanCompilerShim.ensureShimJar(konanHomeDir, shimDir)
+        val shim = createCompilerShim()
+        val shimDir = File(gradleUserHome, "caches/genericui-native-shared/shims/$konanVersionKey")
+        val shimJar = shim.ensureShimJar(konanHomeDir, shimDir)
         val shimStampHash = sha256Hex(
-            (GenericUiKonanCompilerShim.buildStamp(
+            (shim.buildStamp(
                 File(konanHomeDir, "konan/lib/kotlin-native-compiler-embeddable.jar")
             ) + "|$CACHE_SCHEMA_VERSION|$target|$modeKey").toByteArray(Charsets.UTF_8)
         )
@@ -260,33 +250,36 @@ abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
 
                     // Populate task-local monolithic cache facades pointing at targetSharedLib
                     // (or static archive for Linux/Windows platform.* klibs).
-                    for (klib in group.klibs) {
-                        val cacheStem = GenericUiNativeSharedLibraryCatalog.cacheStem(klib.uniqueName)
-                        val facadeName = "$cacheStem-cache"
-                        val cachedFacade = File(persistentGroupDir, "facades/${sanitizeFacadeDirName(klib.uniqueName)}")
-                        val taskFacade = File(facadeOutDir, facadeName)
-                        val taskFacadeBin = File(taskFacade, "bin")
-                        taskFacadeBin.mkdirs()
-                        copyFacadeSupportToCacheDir(cachedFacade, taskFacade)
+                    // Skip facades when lazyLoadModules=true for dynamic knode-mod-* groups.
+                    if (!(lazy && group.groupId.startsWith("knode-mod-"))) {
+                        for (klib in group.klibs) {
+                            val cacheStem = GenericUiNativeSharedLibraryCatalog.cacheStem(klib.uniqueName)
+                            val facadeName = "$cacheStem-cache"
+                            val cachedFacade = File(persistentGroupDir, "facades/${sanitizeFacadeDirName(klib.uniqueName)}")
+                            val taskFacade = File(facadeOutDir, facadeName)
+                            val taskFacadeBin = File(taskFacade, "bin")
+                            taskFacadeBin.mkdirs()
+                            copyFacadeSupportToCacheDir(cachedFacade, taskFacade)
 
-                        if (isStaticPlatformCacheKlib(klib.uniqueName, target)) {
-                            val staticArtifactName = "lib$cacheStem-cache.a"
-                            val srcStatic = File(cachedFacade, staticArtifactName)
-                            if (!srcStatic.isFile) {
-                                throw GradleException(
-                                    "Expected cached static platform archive ${srcStatic.absolutePath} is missing"
+                            if (isStaticPlatformCacheKlib(klib.uniqueName, target)) {
+                                val staticArtifactName = "lib$cacheStem-cache.a"
+                                val srcStatic = File(cachedFacade, staticArtifactName)
+                                if (!srcStatic.isFile) {
+                                    throw GradleException(
+                                        "Expected cached static platform archive ${srcStatic.absolutePath} is missing"
+                                    )
+                                }
+                                linkOrCopyArtifact(srcStatic, File(taskFacadeBin, staticArtifactName))
+                            } else {
+                                val artifactName = GenericUiNativeSharedLibraryCatalog.cacheArtifactFileName(
+                                    klib.uniqueName,
+                                    target
                                 )
+                                val artifactFile = File(taskFacadeBin, artifactName)
+                                linkOrCopyArtifact(targetSharedLib, artifactFile)
                             }
-                            linkOrCopyArtifact(srcStatic, File(taskFacadeBin, staticArtifactName))
-                        } else {
-                            val artifactName = GenericUiNativeSharedLibraryCatalog.cacheArtifactFileName(
-                                klib.uniqueName,
-                                target
-                            )
-                            val artifactFile = File(taskFacadeBin, artifactName)
-                            linkOrCopyArtifact(targetSharedLib, artifactFile)
+                            facadeEntries.add(klib.file to taskFacade)
                         }
-                        facadeEntries.add(klib.file to taskFacade)
                     }
                 }
             }
@@ -300,6 +293,52 @@ abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
             } + if (facadeEntries.isEmpty()) "" else "\n",
             Charsets.UTF_8
         )
+
+        val extraDestDirs = stagingDirectories.getOrElse(emptyList())
+        if (extraDestDirs.isNotEmpty()) {
+            val isWin = GenericUiNativeSharedLibraryCatalog.isWindowsKonanTarget(target)
+            val isMac = GenericUiNativeSharedLibraryCatalog.isMacOsKonanTarget(target)
+            val activeNames = sharedOutDir.listFiles()
+                ?.filter {
+                    val p = it.toPath()
+                    (Files.isSymbolicLink(p) || Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) &&
+                        isManagedSharedLibraryFileName(it.name)
+                }
+                ?.map { it.name }
+                ?.toSet()
+                .orEmpty()
+            for (destPath in extraDestDirs) {
+                val destDir = File(destPath)
+                destDir.mkdirs()
+                destDir.listFiles()?.forEach { existing ->
+                    val ep = existing.toPath()
+                    if ((Files.isSymbolicLink(ep) || Files.isRegularFile(ep, LinkOption.NOFOLLOW_LINKS)) &&
+                        (existing.name.lowercase(Locale.ROOT).endsWith(".dll.a") ||
+                            (isManagedSharedLibraryFileName(existing.name) && existing.name !in activeNames))
+                    ) {
+                        GenericUiSymlinkPreservingCopy.deletePathNoFollow(ep)
+                    }
+                }
+                sharedOutDir.listFiles()
+                    ?.filter {
+                        val p = it.toPath()
+                        (Files.isSymbolicLink(p) || Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) &&
+                            isManagedSharedLibraryFileName(it.name)
+                    }
+                    ?.forEach { src ->
+                        val dst = File(destDir, src.name)
+                        GenericUiSymlinkPreservingCopy.copyEntryPreservingSymlinks(
+                            src = src,
+                            dst = dst,
+                            sourceRoot = sharedOutDir,
+                            setExecutableOnBinaries = !isWin
+                        )
+                        if (isMac && !Files.isSymbolicLink(dst.toPath())) {
+                            signMacBinary(dst)
+                        }
+                    }
+            }
+        }
     }
 
     private fun buildGroupIntoCache(
@@ -786,7 +825,11 @@ abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
             // Stage B: Embed group module resources (if any) and link the combined group shared library.
             if (embeddedPayloads.isNotEmpty()) {
                 val resEmbedDir = File(stagingDir, "embedded-resources").apply { mkdirs() }
-                val clangExe = runCatching { resolveLlvmTool(llvmHomeDir, "clang") }.getOrNull()
+                val clangExe = try {
+                    resolveLlvmTool(llvmHomeDir, "clang")
+                } catch (_: Throwable) {
+                    null
+                }
                 if (isWindows) {
                     val rcFile = File(resEmbedDir, "group_resources.rc")
                     rcFile.writeText(
@@ -1344,7 +1387,7 @@ abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
             add("-ldl")
             add("-lm")
             add("-lpthread")
-            if (groupId == GenericUiNativeSharedLibraryCatalog.CORE_GROUP_ID) {
+            if (groupId == KNodeNativeSharedLibraryCatalog.CORE_STEM) {
                 add("--defsym")
                 add("__cxa_demangle=Konan_cxa_demangle")
             }
@@ -1898,11 +1941,13 @@ abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
         if (linkFile.exists() || Files.isSymbolicLink(linkFile.toPath())) {
             linkFile.delete()
         }
-        val created = runCatching {
+        val created = try {
             val relTarget = linkFile.parentFile.toPath().relativize(targetFile.toPath())
             Files.createSymbolicLink(linkFile.toPath(), relTarget)
             true
-        }.getOrElse { false }
+        } catch (_: Throwable) {
+            false
+        }
         if (!created) {
             targetFile.copyTo(linkFile, overwrite = true)
             linkFile.setExecutable(targetFile.canExecute(), false)
@@ -1965,11 +2010,11 @@ abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
     }
 
     companion object {
-        private const val CACHE_SCHEMA_VERSION = "v6"
+        private const val CACHE_SCHEMA_VERSION = "v7"
         private const val EXTRA_LINKING_REGISTERED = "genericUiNativeSharedLinkingRegistered"
         private const val EXTRA_TASK_CONFIGURED = "genericUiNativeSharedTaskConfigured"
         private val MANAGED_SHARED_LIB_REGEX = Regex(
-            "^(lib)?(genericui|njs)(-[^.]+)?\\.(dylib|so|dll)$",
+            "^(lib)?(knode|genericui|njs)([.-][^.]*)?\\.(dylib|so|dll)$",
             RegexOption.IGNORE_CASE
         )
 
@@ -2161,23 +2206,15 @@ abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
             hostKonan: String,
             konanTarget: String,
             includeLinuxLinkerOverride: Boolean
-        ): String {
-            val base = buildString {
-                append("cacheableTargets.").append(hostKonan).append("=macos_arm64 macos_x64 linux_x64 linux_arm64 mingw_x64")
-                if (konanTarget == "linux_arm64") {
-                    append(";clangFlags.linux_arm64=-cc1 -emit-obj -disable-llvm-optzns -x ir -ffunction-sections -fdata-sections")
-                }
-            }
-            if (!includeLinuxLinkerOverride) return base
-            return when (konanTarget) {
-                "linux_arm64" -> "$base;linkerKonanFlags.linux_arm64=-Bstatic -lstdc++ -Bdynamic -ldl -lm -lpthread --gc-sections"
-                "linux_x64" -> "$base;linkerKonanFlags.linux_x64=-Bstatic -lstdc++ -Bdynamic -ldl -lm -lpthread --gc-sections"
-                else -> base
-            }
-        }
+        ): String = GenericUiKonanCompilerShim.buildKonanOverrideArg(
+            hostKonan = hostKonan,
+            targetKonan = konanTarget,
+            includeLinuxLinkerOverride = includeLinuxLinkerOverride
+        )
 
         internal fun isManagedSharedLibraryFileName(fileName: String): Boolean =
-            MANAGED_SHARED_LIB_REGEX.matches(fileName)
+            KNodeBuildNativeSharedLibsTask.isManagedSharedLibraryFileName(fileName) ||
+                MANAGED_SHARED_LIB_REGEX.matches(fileName)
 
         @OptIn(KotlinNativeCacheApi::class)
         internal fun configureProject(project: Project, extension: GenericUiExtension) {
@@ -2231,22 +2268,25 @@ abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
                     } else {
                         project.tasks.register(sharedTaskName, GenericUiBuildNativeSharedLibsTask::class.java) {
                             group = GenericUiGradlePlugin.TASK_GROUP
-                            description = "Builds dynamic shared libraries (libgenericui*, libgenericui-ext-*) for $linkTaskName."
-                            libraries.from(binary.compilation.compileDependencyFiles)
-                            konanTargetName.set(targetName)
+                            description = "Builds dynamic shared libraries (knode*, genericui*, genericui-ext-*) for $linkTaskName."
+                            inputKlibs.from(binary.compilation.compileDependencyFiles)
+                            konanTarget.set(targetName)
+                            lazyLoadModules.set(project.provider { extension.knode.modules.lazyLoadModules })
+                            includedModuleStems.set(emptySet())
+                            stagingDirectories.set(emptyList())
                             backendVariant.set(variantProvider)
                             optimized.set(project.provider { binary.optimized })
                             debuggable.set(project.provider { binary.debuggable })
                             konanHomePath.set(resolvedKonanHomeProvider)
                             konanDataDirPath.set(resolvedKonanDataDirProvider)
                             gradleUserHomePath.set(gradleUserHomePathValue)
-                            sharedLibsOutputDir.set(buildDirProp.dir("generated/genericui/nativeSharedLibs/$linkTaskName/libs"))
+                            outputSharedLibsDir.set(buildDirProp.dir("generated/genericui/nativeSharedLibs/$linkTaskName/libs"))
                             facadeCacheRootDir.set(buildDirProp.dir("generated/genericui/nativeSharedLibs/$linkTaskName/facades"))
                             cachedLibrariesManifestFile.set(buildDirProp.file("generated/genericui/nativeSharedLibs/$linkTaskName/cached-libraries.txt"))
                         }
                     }
 
-                    val sharedLibsDirProvider = sharedLibsTask.flatMap { it.sharedLibsOutputDir }
+                    val sharedLibsDirProvider = sharedLibsTask.flatMap { it.outputSharedLibsDir }
                     val manifestFileProvider = sharedLibsTask.flatMap { it.cachedLibrariesManifestFile }
 
                     linkTaskProvider.configure {
@@ -2476,10 +2516,18 @@ abstract class GenericUiBuildNativeSharedLibsTask : DefaultTask() {
             val getter = linkTask.javaClass.methods.firstOrNull {
                 it.name.startsWith("getExternalDependenciesBuildCompilerArgs") && it.parameterCount == 0
             } ?: return emptyList()
-            val prop = runCatching { getter.invoke(linkTask) }.getOrNull() ?: return emptyList()
+            val prop = try {
+                getter.invoke(linkTask)
+            } catch (_: Throwable) {
+                null
+            } ?: return emptyList()
             val orNullMethod = prop.javaClass.methods.firstOrNull { it.name == "getOrNull" && it.parameterCount == 0 }
                 ?: return emptyList()
-            val raw = runCatching { orNullMethod.invoke(prop) as? List<*> }.getOrNull() ?: return emptyList()
+            val raw = try {
+                orNullMethod.invoke(prop) as? List<*>
+            } catch (_: Throwable) {
+                null
+            } ?: return emptyList()
             return raw.mapNotNull { it?.toString() }
         }
 

@@ -118,7 +118,7 @@ object GenericUiAndroidManifestMergerRunner {
             }
 
             if (minSdk != null || targetSdk != null) {
-                runCatching {
+                try {
                     val sysPropClass = Class.forName("com.android.manifmerger.ManifestSystemProperty", true, cl)
                     @Suppress("UNCHECKED_CAST")
                     val sysPropEnumClass = sysPropClass as Class<out Enum<*>>
@@ -131,6 +131,8 @@ object GenericUiAndroidManifestMergerRunner {
                         val targetProp = enumValueOrNull(sysPropEnumClass, "TARGET_SDK_VERSION")
                         if (targetProp != null) setOverrideMethod.invoke(invoker, targetProp, it.toString())
                     }
+                } catch (_: Throwable) {
+                    // Ignore ManifestSystemProperty reflection mismatches on older merger versions.
                 }
             }
 
@@ -156,9 +158,11 @@ object GenericUiAndroidManifestMergerRunner {
             val result = report.javaClass.getMethod("getResult").invoke(report)
             val isError = result.javaClass.getMethod("isError").invoke(result) as? Boolean ?: false
             if (isError) {
-                val reportStr = runCatching {
+                val reportStr = try {
                     report.javaClass.getMethod("getReportString").invoke(report)?.toString()
-                }.getOrNull().orEmpty()
+                } catch (_: Throwable) {
+                    null
+                }.orEmpty()
                 val recordMsgs = extractErrorRecordMessages(report)
                 val details = buildList {
                     if (reportStr.isNotBlank()) add(reportStr)
@@ -173,9 +177,11 @@ object GenericUiAndroidManifestMergerRunner {
             val doc = report.javaClass.getMethod("getMergedDocument", mergedKindClass).invoke(report, mergedKind)
             val xml = extractXmlText(doc)
                 ?: run {
-                    val xmlDoc = runCatching {
+                    val xmlDoc = try {
                         report.javaClass.getMethod("getMergedXmlDocument", mergedKindClass).invoke(report, mergedKind)
-                    }.getOrNull()
+                    } catch (_: Throwable) {
+                        null
+                    }
                     extractXmlText(xmlDoc)
                 }
 
@@ -193,22 +199,34 @@ object GenericUiAndroidManifestMergerRunner {
     private fun extractXmlText(doc: Any?): String? {
         if (doc == null) return null
         if (doc is String) return doc
-        val pretty = runCatching {
+        val pretty = try {
             doc.javaClass.getMethod("prettyPrint").invoke(doc) as? String
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
         return pretty ?: doc.toString()
     }
 
     private fun extractErrorRecordMessages(report: Any): List<String> {
-        val records = runCatching {
+        val records = try {
             report.javaClass.getMethod("getLoggingRecords").invoke(report) as? Iterable<*>
-        }.getOrNull() ?: return emptyList()
+        } catch (_: Throwable) {
+            null
+        } ?: return emptyList()
         val msgs = mutableListOf<String>()
         for (rec in records) {
             if (rec == null) continue
-            val sev = runCatching { rec.javaClass.getMethod("getSeverity").invoke(rec)?.toString() }.getOrNull()
+            val sev = try {
+                rec.javaClass.getMethod("getSeverity").invoke(rec)?.toString()
+            } catch (_: Throwable) {
+                null
+            }
             if (sev == "ERROR") {
-                val msg = runCatching { rec.javaClass.getMethod("getMessage").invoke(rec)?.toString() }.getOrNull()
+                val msg = try {
+                    rec.javaClass.getMethod("getMessage").invoke(rec)?.toString()
+                } catch (_: Throwable) {
+                    null
+                }
                 if (!msg.isNullOrBlank()) {
                     msgs.add(rec.toString())
                 }
@@ -218,7 +236,11 @@ object GenericUiAndroidManifestMergerRunner {
     }
 
     private fun enumValueOrNull(enumClass: Class<out Enum<*>>, constantName: String): Any? =
-        runCatching { java.lang.Enum.valueOf(enumClass, constantName) }.getOrNull()
+        try {
+            java.lang.Enum.valueOf(enumClass, constantName)
+        } catch (_: Throwable) {
+            null
+        }
 
     private fun formatLoggerArgs(args: Array<out Any?>?, startIndex: Int): String {
         if (args == null || args.size <= startIndex) return ""
@@ -239,7 +261,7 @@ object GenericUiAndroidManifestMergerRunner {
      */
     internal fun resolveMergerJars(project: Project?, mergerVersion: String): List<File> {
         if (project != null && project.repositories.isNotEmpty()) {
-            val fromGradle = runCatching {
+            val fromGradle = try {
                 val dep = project.dependencies.create("com.android.tools.build:manifest-merger:$mergerVersion")
                 val cfg = project.configurations.detachedConfiguration(dep).apply {
                     isTransitive = true
@@ -247,7 +269,9 @@ object GenericUiAndroidManifestMergerRunner {
                     isCanBeResolved = true
                 }
                 cfg.resolve().filter { it.isFile && it.extension.equals("jar", ignoreCase = true) }
-            }.getOrNull().orEmpty()
+            } catch (_: Throwable) {
+                emptyList()
+            }
             if (fromGradle.any { it.name.startsWith("manifest-merger") }) {
                 return fromGradle
             }

@@ -1,10 +1,5 @@
 package com.nexustools.genericui.jvm
 
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.nativeimpl.io.DatabaseReadableNativeImpl
-import com.nexustools.genericui.nativeimpl.io.DatabaseWritableNativeImpl
-import com.nexustools.genericui.nativeimpl.io.DefaultDatabaseReadableNativeImpl
-import com.nexustools.genericui.nativeimpl.io.DefaultDatabaseWritableNativeImpl
 import com.nexustools.genericui.nativeimpl.system.DefaultDatabaseNativeImpl
 import com.nexustools.genericui.util.db.DatabaseColumnSpec
 import com.nexustools.genericui.util.db.DatabaseColumnType
@@ -14,13 +9,20 @@ import com.nexustools.genericui.util.db.DatabaseQuerySqlTranslator
 import com.nexustools.genericui.util.db.DatabaseRecord
 import com.nexustools.genericui.util.db.DatabaseTableSchema
 import com.nexustools.genericui.util.db.DatabaseValue
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.io.KNodeWritable
+import com.nexustools.knode.loop.KNodeEventLoop
+import com.nexustools.knode.modules.stream.KNodeStream
+import com.nexustools.knode.promise.KNodePromise
+import kotlinx.coroutines.CoroutineScope
 import java.io.File
 
 /**
  * Shared JVM and Android (`minSdk >= 24`) base implementation of
  * [com.nexustools.genericui.nativeimpl.system.DatabaseNativeImpl] providing common record enrichment,
- * schema/column inference, [DatabaseReadableNativeImpl]/[DatabaseWritableNativeImpl] blob stream
- * adapters, [DefaultDatabaseNativeImpl] query/count fallbacks, and [JvmIoExecutor] dispatch for
+ * schema/column inference, [KNodeReadable]/[KNodeWritable] blob stream adapters,
+ * [DefaultDatabaseNativeImpl] query/count fallbacks, and [JvmIoExecutor] dispatch for
  * Swing (`sqlite-jdbc`) and Android (`SQLiteDatabase`) subclasses.
  */
 abstract class JvmDatabaseBase(
@@ -48,24 +50,17 @@ abstract class JvmDatabaseBase(
         return query(selectByKeyQuery).firstOrNull()
     }
 
-    override suspend fun openReadable(table: String, key: String): DatabaseReadableNativeImpl? {
+    override suspend fun openReadable(table: String, key: String): KNodeReadable? {
         val buf = read(table, key) ?: return null
-        return DefaultDatabaseReadableNativeImpl(
-            table = normalizeTableName(table),
-            key = key,
-            initialBytes = buf.toByteArray()
-        )
+        return KNodeStream.readableFromBuffer(buf)
     }
 
-    override suspend fun openWritable(table: String, key: String, append: Boolean): DatabaseWritableNativeImpl {
-        val initial = if (append) read(table, key)?.toByteArray() ?: ByteArray(0) else ByteArray(0)
-        return DefaultDatabaseWritableNativeImpl(
-            table = normalizeTableName(table),
-            key = key,
-            appendMode = append,
-            initialBytes = initial
-        ) { committed ->
-            write(table, key, ByteBuffer.wrap(committed), append = false)
+    override suspend fun openWritable(table: String, key: String, append: Boolean): KNodeWritable {
+        val loop = KNodeEventLoop.current()
+        return KNodeStream.createMemoryWritable { committed ->
+            KNodePromise.async(CoroutineScope(loop.callbackDispatcher), loop) {
+                write(table, key, committed, append)
+            }
         }
     }
 
@@ -100,7 +95,7 @@ abstract class JvmDatabaseBase(
         val records = query(DatabaseQuery.from(table))
         var total = 0L
         for (rec in records) {
-            total += rec.getBuffer("value")?.size?.toLong() ?: 0L
+            total += rec.getBuffer("value")?.length?.toLong() ?: 0L
         }
         return total
     }
@@ -277,15 +272,20 @@ abstract class JvmDatabaseBase(
                 if (direct.isAbsolute) direct else File(tmpRoot, trimmed)
             }
 
-            val ensured = runCatching {
+            val ensured = try {
                 candidate.parentFile?.mkdirs()
                 candidate.absolutePath
-            }.getOrNull()
+            } catch (_: Throwable) {
+                null
+            }
             if (ensured != null) return ensured
 
             val fallbackName = databaseName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "GenericUI" }
             val tempFallback = File(tmpRoot, "$fallbackName.db")
-            runCatching { tempFallback.parentFile?.mkdirs() }
+            try {
+                tempFallback.parentFile?.mkdirs()
+            } catch (_: Throwable) {
+            }
             return tempFallback.absolutePath
         }
     }

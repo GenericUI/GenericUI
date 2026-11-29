@@ -1,15 +1,47 @@
 package com.nexustools.genericui.plugin
 
+import com.nexustools.knode.gradle.KNodeAppConfig
+
 /**
  * DSL configuration block (`genericui { app { ... } }`) for declaring core application identity
- * and metadata across all target platforms.
+ * and metadata across all target platforms, extending [KNodeAppConfig] to synchronize shared
+ * KNode identity metadata (`appId`, `appName`, `appVersion`, `generatedPackageName`, `description`, `vendor`).
  */
-open class GenericUiAppConfig {
+open class GenericUiAppConfig : KNodeAppConfig() {
+    init {
+        super.appId = ""
+        super.appName = ""
+        super.appVersion = "1.0.0"
+        super.generatedPackageName = ""
+    }
+
     /** Reverse-DNS application / bundle identifier (e.g. `"com.example.myapp"`). */
     var id: String = ""
+        set(value) {
+            field = value
+            super.appId = value
+        }
+
+    override var appId: String
+        get() = id.ifEmpty { super.appId }
+        set(value) {
+            id = value
+            super.appId = value
+        }
 
     /** Human-readable application display name (e.g. `"My App"`). */
     var name: String = ""
+        set(value) {
+            field = value
+            super.appName = value
+        }
+
+    override var appName: String
+        get() = name.ifEmpty { super.appName }
+        set(value) {
+            name = value
+            super.appName = value
+        }
 
     internal var versionExplicitlySet: Boolean = false
 
@@ -17,7 +49,15 @@ open class GenericUiAppConfig {
     var version: String = "1.0.0"
         set(value) {
             field = value
+            super.appVersion = value
             versionExplicitlySet = true
+        }
+
+    override var appVersion: String
+        get() = version.ifEmpty { super.appVersion }
+        set(value) {
+            version = value
+            super.appVersion = value
         }
 
     /** Optional build version string (overrides automatic git commit hash for `CFBundleVersion` / build metadata). */
@@ -31,12 +71,23 @@ open class GenericUiAppConfig {
 
     /** Root Kotlin package name for generated bootstrap, activity, and resource classes. */
     var packageName: String = ""
+        set(value) {
+            field = value
+            super.generatedPackageName = value
+        }
+
+    override var generatedPackageName: String
+        get() = packageName.ifEmpty { super.generatedPackageName }
+        set(value) {
+            packageName = value
+            super.generatedPackageName = value
+        }
 
     /** Summary description of the application. */
-    var description: String = ""
+    override var description: String = ""
 
     /** Organization / publisher / vendor name. */
-    var vendor: String = ""
+    override var vendor: String = ""
 
     /** Copyright notice string (e.g. `"Copyright © Katelyn Slater"`). */
     var copyright: String = ""

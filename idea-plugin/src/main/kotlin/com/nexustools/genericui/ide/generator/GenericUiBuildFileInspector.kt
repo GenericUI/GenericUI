@@ -3,15 +3,20 @@ package com.nexustools.genericui.ide.generator
 import com.nexustools.genericui.ide.model.GenericUiExtensionModule
 import com.nexustools.genericui.ide.model.GenericUiProjectConfig
 import com.nexustools.genericui.ide.model.GenericUiTargetBackend
+import com.nexustools.knode.idea.generator.KNodeBuildFileInspector
+import com.nexustools.knode.idea.generator.KNodeBuildInspectionResult
+import com.nexustools.knode.idea.model.KNodeExtensionModule
 
 /**
- * Parses an existing `build.gradle.kts` file to inspect which [GenericUiTargetBackend]s
- * and [GenericUiExtensionModule]s are currently enabled, and updates `build.gradle.kts`
- * in-place when the user changes target or extension checkboxes in IntelliJ IDEA.
+ * Parses an existing `build.gradle.kts` file to inspect which [GenericUiTargetBackend]s,
+ * [GenericUiExtensionModule]s, and embedded `knode` modules/extensions are currently enabled
+ * (extending [KNodeBuildFileInspector] so `knode { modules { ... }; extensions { ... } }` parsing
+ * delegates directly to KNode without duplicate parser logic), and updates `build.gradle.kts`
+ * in-place when the user changes selections in IntelliJ IDEA.
  */
-class GenericUiBuildFileInspector(
-    private val scriptGenerator: GenericUiGradleScriptGenerator = GenericUiGradleScriptGenerator()
-) {
+open class GenericUiBuildFileInspector(
+    private val genericUiScriptGenerator: GenericUiGradleScriptGenerator = GenericUiGradleScriptGenerator()
+) : KNodeBuildFileInspector(genericUiScriptGenerator) {
 
     /**
      * Parses the `backends { ... }` section inside `genericui { ... }` of [buildGradleKtsContent]
@@ -80,9 +85,9 @@ class GenericUiBuildFileInspector(
      * Parses the `extensions { ... }` section inside `genericui { ... }` of [buildGradleKtsContent]
      * and returns the transitively resolved set of enabled [GenericUiExtensionModule]s.
      *
-     * Accurately handles `ipc()`, `svg()`, `pip()`, `mediaControls()`, `gamepad()`, `serviceWorker { ... }`,
+     * Accurately handles `svg()`, `pip()`, `mediaControls()`, `gamepad()`, `serviceWorker { ... }`,
      * `webView { ... }` configuration blocks, boolean flags (`ext(true)` / `ext(false)` / `ext(enabled = false)`),
-     * comments, and backend constraints (e.g. [GenericUiExtensionModule.IPC] requires Desktop or Android when backends are declared).
+     * and comments.
      */
     fun parseSelectedExtensions(buildGradleKtsContent: String): Set<GenericUiExtensionModule> {
         val backends = parseSelectedBackends(buildGradleKtsContent)
@@ -338,12 +343,35 @@ class GenericUiBuildFileInspector(
             ?: findStringProperty(desktopBlock, "ipadIcon")
             ?: ""
 
+        val knodeBlockBody = extractDirectChildBlockContent(genericUiBody, "knode")
+            ?: extractDirectChildBlockContent(buildGradleKtsContent, "knode")
+        val knodeInspection: KNodeBuildInspectionResult? = knodeBlockBody?.let {
+            super.inspect("knode {\n$it\n}")
+        }
+        val autoRequiredKNode = GenericUiExtensionModule.resolveTransitive(extensions, backends)
+            .flatMapTo(linkedSetOf()) { it.autoRequiredKNodeExtensions() } +
+            KNodeExtensionModule.BINARY_CODECS
+        val extensionBlocksText = extractAllDirectChildBlockContents(genericUiBody, "extensions")
+            .joinToString("\n")
+        val legacyIpcRequested = Regex("""\bipc\s*\(\s*\)""").containsMatchIn(extensionBlocksText)
+        val extraKNodeExtensions = buildSet {
+            knodeInspection?.extensions?.filterTo(this) { it !in autoRequiredKNode }
+            if (legacyIpcRequested && KNodeExtensionModule.IPC !in autoRequiredKNode) {
+                add(KNodeExtensionModule.IPC)
+            }
+        }.toCollection(LinkedHashSet())
+        val extraKNodeModules = knodeInspection?.modules
+            ?.filterTo(LinkedHashSet()) { it !in GenericUiProjectConfig.CORE_KNODE_MODULES }
+            ?: linkedSetOf()
+
         return GenericUiProjectConfig(
             projectName = resolvedProjectName,
             packageName = packageName,
             projectRootPath = projectRootPath,
             selectedBackends = backends,
             selectedExtensions = extensions,
+            selectedExtraKNodeExtensions = extraKNodeExtensions,
+            selectedExtraKNodeModules = extraKNodeModules,
             compileSass = compileSass,
             swingUseLwjglGL = swingUseLwjglGL,
             swingUseVulkan = swingUseVulkan,
@@ -368,7 +396,7 @@ class GenericUiBuildFileInspector(
         existingBuildGradleKts: String,
         updatedConfig: GenericUiProjectConfig
     ): String {
-        val newGenericUiBlock = scriptGenerator.generateGenericUiDslBlock(updatedConfig)
+        val newGenericUiBlock = genericUiScriptGenerator.generateGenericUiDslBlock(updatedConfig)
         return replaceTopLevelBlock(existingBuildGradleKts, "genericui", newGenericUiBlock)
     }
 

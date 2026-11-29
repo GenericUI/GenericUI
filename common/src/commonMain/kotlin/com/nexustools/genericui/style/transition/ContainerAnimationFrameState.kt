@@ -1,6 +1,7 @@
 package com.nexustools.genericui.style.transition
 
 import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.genericui.style.css.CssTransform
 
 /**
  * Snapshot of the interpolated compositor state for an animated container at a specific frame.
@@ -10,7 +11,7 @@ import com.nexustools.genericui.style.color.RgbaColor
  */
 data class ContainerAnimationFrameState(
     val opacity: Float = 1.0f,
-    val transform: CssTransform2D = CssTransform2D.IDENTITY,
+    val transform: CssTransform = CssTransform.IDENTITY,
     val leftPx: Float? = null,
     val topPx: Float? = null,
     val widthPx: Float? = null,

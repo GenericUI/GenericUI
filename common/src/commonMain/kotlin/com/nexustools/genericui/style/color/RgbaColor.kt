@@ -303,7 +303,8 @@ data class RgbaColor(
                 val pct = s.removeSuffix("%").trim().toFloatOrNull() ?: return null
                 (pct / 100f).coerceIn(0f, 1f)
             } else {
-                s.toFloatOrNull()?.coerceIn(0f, 1f)
+                val v = s.toFloatOrNull() ?: return null
+                if (v > 1f) (v / 255f).coerceIn(0f, 1f) else v.coerceIn(0f, 1f)
             }
         }
 

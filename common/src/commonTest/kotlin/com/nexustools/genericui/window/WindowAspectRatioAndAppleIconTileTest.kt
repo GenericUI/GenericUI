@@ -11,87 +11,92 @@ import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.image.AppleIconTileComposer
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.PixelFormat
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class WindowAspectRatioAndAppleIconTileTest {
+@JestSuite
+val windowAspectRatioAndAppleIconTileSuite: JestSuiteNode = jestSuite("WindowAspectRatioAndAppleIconTileTest") {
+    var savedThemeMode = GenericUI.defaultThemeMode
 
-    private var savedThemeMode = GenericUI.defaultThemeMode
-    private var savedThemeConfig = GenericUI.defaultThemeConfig
-    private var savedAppName = GenericUI.applicationName
-    private var savedActiveFactory = GenericUI.activeFactory
-    private var savedAppleIconProvided = GenericUI.appleIconExplicitlyProvided
+    var savedThemeConfig = GenericUI.defaultThemeConfig
 
-    @BeforeTest
-    fun saveGlobals() {
+    var savedAppName = GenericUI.applicationName
+
+    var savedActiveFactory = GenericUI.activeFactory
+
+    var savedAppleIconProvided = GenericUI.appleIconExplicitlyProvided
+
+    beforeEach {
+
         savedThemeMode = GenericUI.defaultThemeMode
         savedThemeConfig = GenericUI.defaultThemeConfig
         savedAppName = GenericUI.applicationName
         savedActiveFactory = GenericUI.activeFactory
         savedAppleIconProvided = GenericUI.appleIconExplicitlyProvided
+
     }
 
-    @AfterTest
-    fun restoreGlobals() {
+    afterEach {
+
         GenericUI.defaultThemeMode = savedThemeMode
         GenericUI.defaultThemeConfig = savedThemeConfig
         GenericUI.applicationName = savedAppName
         GenericUI.activeFactory = savedActiveFactory
         GenericUI.appleIconExplicitlyProvided = savedAppleIconProvided
+
     }
 
-    @Test
-    fun alwaysOnTopAnd16By9AspectRatioLockBehaveCorrectlyAcrossWindowedMaximizeAndFullscreen() {
+
+    it("alwaysOnTopAnd16By9AspectRatioLockBehaveCorrectlyAcrossWindowedMaximizeAndFullscreen") {
+
         val window = Window(title = "Receiver", initialSize = Size(1280, 800))
-        assertFalse(window.isAlwaysOnTop)
+        expect(window.isAlwaysOnTop).toBe(false)
         window.setAlwaysOnTop(true)
-        assertTrue(window.isAlwaysOnTop)
+        expect(window.isAlwaysOnTop).toBe(true)
         window.setAlwaysOnTop(false)
-        assertFalse(window.isAlwaysOnTop)
+        expect(window.isAlwaysOnTop).toBe(false)
 
         val panel = PanelWindow(title = "Tool", ownerWindow = window)
-        assertTrue(panel.isAlwaysOnTop)
+        expect(panel.isAlwaysOnTop).toBe(true)
 
         // Setting 16:9 clamps 1280x800 to 1280x720 while NORMAL
         window.setAspectRatio(16, 9)
-        assertEquals(16.0 / 9.0, window.getAspectRatio() ?: 0.0, 1e-6)
-        assertEquals(Size(1280, 720), window.getWindowSize())
+        expect(kotlin.math.abs((window.getAspectRatio() ?: 0.0) - (16.0 / 9.0)) <= (1e-6)).toBe(true)
+        expect(window.getWindowSize()).toEqual(Size(1280, 720))
 
         // Programmatic resize while NORMAL is clamped to 16:9 and respects minWindowSize
         window.setMinWindowSize(Size(640, 360))
         window.setWindowSize(Size(960, 900))
-        assertEquals(Size(960, 540), window.getWindowSize())
+        expect(window.getWindowSize()).toEqual(Size(960, 540))
 
         // Maximize & Fullscreen are completely unconstrained (no 16:9 clamp!)
         window.setWindowState(WindowState.MAXIMIZED)
         window.setWindowSize(Size(1920, 1200))
-        assertEquals(Size(1920, 1200), window.getWindowSize())
+        expect(window.getWindowSize()).toEqual(Size(1920, 1200))
 
         window.restore()
-        assertEquals(WindowState.NORMAL, window.getWindowState())
-        assertEquals(Size(960, 540), window.getWindowSize())
+        expect(window.getWindowState()).toEqual(WindowState.NORMAL)
+        expect(window.getWindowSize()).toEqual(Size(960, 540))
 
         window.setFullscreen(true)
-        assertTrue(window.isFullscreen())
+        expect(window.isFullscreen()).toBe(true)
         window.setWindowSize(Size(2560, 1600))
-        assertEquals(Size(2560, 1600), window.getWindowSize())
+        expect(window.getWindowSize()).toEqual(Size(2560, 1600))
 
         window.setFullscreen(false)
-        assertFalse(window.isFullscreen())
-        assertEquals(WindowState.NORMAL, window.getWindowState())
-        assertEquals(Size(960, 540), window.getWindowSize())
+        expect(window.isFullscreen()).toBe(false)
+        expect(window.getWindowState()).toEqual(WindowState.NORMAL)
+        expect(window.getWindowSize()).toEqual(Size(960, 540))
 
         window.setAspectRatio(null)
-        assertNull(window.getAspectRatio())
+        expect(window.getAspectRatio()).toBeNull()
+
     }
 
-    @Test
-    fun launchSequenceAppliesWindowAlwaysOnTopAspectRatioAndAppleIconFlag() {
+
+    it("launchSequenceAppliesWindowAlwaysOnTopAspectRatioAndAppleIconFlag") {
+
         class DummyFragment : Fragment()
 
         val descriptor = GenericUiAppDescriptor(
@@ -113,14 +118,16 @@ class WindowAspectRatioAndAppleIconTileTest {
             isSystemTarget = true
         )
 
-        assertTrue(app.mainWindow.isAlwaysOnTop)
-        assertEquals(16.0 / 9.0, app.mainWindow.getAspectRatio() ?: 0.0, 1e-6)
-        assertEquals(Size(1280, 720), app.mainWindow.getWindowSize())
-        assertTrue(GenericUI.appleIconExplicitlyProvided)
+        expect(app.mainWindow.isAlwaysOnTop).toBe(true)
+        expect(kotlin.math.abs((app.mainWindow.getAspectRatio() ?: 0.0) - (16.0 / 9.0)) <= (1e-6)).toBe(true)
+        expect(app.mainWindow.getWindowSize()).toEqual(Size(1280, 720))
+        expect(GenericUI.appleIconExplicitlyProvided).toBe(true)
+
     }
 
-    @Test
-    fun appleIconTileComposerWrapsArtworkOnWhiteSquircleForMacAndFullBleedForIos() {
+
+    it("appleIconTileComposerWrapsArtworkOnWhiteSquircleForMacAndFullBleedForIos") {
+
         val srcW = 64
         val srcH = 64
         val srcRgba = ByteArray(srcW * srcH * 4)
@@ -136,35 +143,37 @@ class WindowAspectRatioAndAppleIconTileTest {
         val macIcon = AppleIconTileComposer.composeImageBuffer(sourceBuffer, targetSize = 128, fullBleedSquare = false)
         val macBytes = macIcon.bytes
         val cornerAlpha = macBytes[3].toInt() and 0xFF
-        assertEquals(0, cornerAlpha, "macOS icon canvas corners outside squircle must be transparent")
+        expect(cornerAlpha).toEqual(0)
 
         // White border ring just inside top-center of tile (~y=14, x=64 -> pure/near white)
         val borderIdx = (16 * 128 + 64) * 4
-        assertTrue((macBytes[borderIdx].toInt() and 0xFF) >= 245)
-        assertTrue((macBytes[borderIdx + 1].toInt() and 0xFF) >= 245)
-        assertTrue((macBytes[borderIdx + 2].toInt() and 0xFF) >= 245)
-        assertTrue((macBytes[borderIdx + 3].toInt() and 0xFF) >= 245)
+        expect((macBytes[borderIdx].toInt() and 0xFF) >= 245).toBe(true)
+        expect((macBytes[borderIdx + 1].toInt() and 0xFF) >= 245).toBe(true)
+        expect((macBytes[borderIdx + 2].toInt() and 0xFF) >= 245).toBe(true)
+        expect((macBytes[borderIdx + 3].toInt() and 0xFF) >= 245).toBe(true)
 
         // Center pixel is the source red artwork
         val centerIdx = (64 * 128 + 64) * 4
-        assertTrue((macBytes[centerIdx].toInt() and 0xFF) >= 220)
-        assertTrue((macBytes[centerIdx + 1].toInt() and 0xFF) <= 75)
+        expect((macBytes[centerIdx].toInt() and 0xFF) >= 220).toBe(true)
+        expect((macBytes[centerIdx + 1].toInt() and 0xFF) <= 75).toBe(true)
 
         // iOS/iPadOS AppIcon mode: full-bleed opaque white at corner, red artwork centered
         val iosIcon = AppleIconTileComposer.composeImageBuffer(sourceBuffer, targetSize = 128, fullBleedSquare = true)
         val iosBytes = iosIcon.bytes
-        assertEquals(255, iosBytes[0].toInt() and 0xFF)
-        assertEquals(255, iosBytes[1].toInt() and 0xFF)
-        assertEquals(255, iosBytes[2].toInt() and 0xFF)
-        assertEquals(255, iosBytes[3].toInt() and 0xFF)
+        expect(iosBytes[0].toInt() and 0xFF).toEqual(255)
+        expect(iosBytes[1].toInt() and 0xFF).toEqual(255)
+        expect(iosBytes[2].toInt() and 0xFF).toEqual(255)
+        expect(iosBytes[3].toInt() and 0xFF).toEqual(255)
 
         val iosCenterIdx = (64 * 128 + 64) * 4
-        assertTrue((iosBytes[iosCenterIdx].toInt() and 0xFF) >= 220)
-        assertTrue((iosBytes[iosCenterIdx + 1].toInt() and 0xFF) <= 75)
+        expect((iosBytes[iosCenterIdx].toInt() and 0xFF) >= 220).toBe(true)
+        expect((iosBytes[iosCenterIdx + 1].toInt() and 0xFF) <= 75).toBe(true)
+
     }
 
-    @Test
-    fun appleIconTileComposerMatchesCenteredMacos27SquircleSilhouette512() {
+
+    it("appleIconTileComposerMatchesCenteredMacos27SquircleSilhouette512") {
+
         val srcSize = 64
         val srcRgba = ByteArray(srcSize * srcSize * 4)
         for (i in 0 until srcSize * srcSize) {
@@ -189,20 +198,22 @@ class WindowAspectRatioAndAppleIconTileTest {
         }
 
         // Outside the [46..465] centered silhouette must have strictly zero alpha (no drop shadow or rim bleed)
-        assertEquals(0, alphaAt(2, 2))
-        assertEquals(0, alphaAt(44, 256))
-        assertEquals(0, alphaAt(467, 256))
-        assertEquals(0, alphaAt(56, 56))
-        assertEquals(0, alphaAt(455, 455))
+        expect(alphaAt(2, 2)).toEqual(0)
+        expect(alphaAt(44, 256)).toEqual(0)
+        expect(alphaAt(467, 256)).toEqual(0)
+        expect(alphaAt(56, 56)).toEqual(0)
+        expect(alphaAt(455, 455)).toEqual(0)
 
         // Inside diagonal (82, 82) and white midline border (60, 256) must be pure opaque white
         val diag = rgbaAt(82, 82)
-        assertTrue(diag[3] >= 200 && diag[0] == 255 && diag[1] == 255 && diag[2] == 255, "diagonal=$diag")
-        assertEquals(listOf(255, 255, 255, 255), rgbaAt(60, 256))
+        expect(diag[3] >= 200 && diag[0] == 255 && diag[1] == 255 && diag[2] == 255).toBe(true)
+        expect(rgbaAt(60, 256)).toEqual(listOf(255, 255, 255, 255))
+
     }
 
-    @Test
-    fun windowAspectRatioHelperEnforcesAxisDominantResize() {
+
+    it("windowAspectRatioHelperEnforcesAxisDominantResize") {
+
         val ratio = 16.0 / 9.0
         val widthDragged = WindowAspectRatioHelper.enforceResizeDelta(
             previousSize = Size(1280, 720),
@@ -210,7 +221,7 @@ class WindowAspectRatioAndAppleIconTileTest {
             aspectRatio = ratio,
             minSize = Size(320, 180)
         )
-        assertEquals(Size(1600, 900), widthDragged)
+        expect(widthDragged).toEqual(Size(1600, 900))
 
         val heightDragged = WindowAspectRatioHelper.enforceResizeDelta(
             previousSize = Size(1280, 720),
@@ -218,6 +229,7 @@ class WindowAspectRatioAndAppleIconTileTest {
             aspectRatio = ratio,
             minSize = Size(320, 180)
         )
-        assertEquals(Size(960, 540), heightDragged)
+        expect(heightDragged).toEqual(Size(960, 540))
+
     }
 }

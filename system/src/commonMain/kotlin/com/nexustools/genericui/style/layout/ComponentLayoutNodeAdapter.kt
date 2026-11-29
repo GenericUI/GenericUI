@@ -7,7 +7,10 @@ import com.nexustools.genericui.core.AbstractContainer
 /**
  * [LayoutNodeAdapter] implementation that operates directly on GenericUI [AbstractComponent] hierarchies.
  */
-class ComponentLayoutNodeAdapter : LayoutNodeAdapter<AbstractComponent> {
+class ComponentLayoutNodeAdapter(
+    private val densityScale: Float = 1f,
+    private val fontScale: Float = 1f
+) : LayoutNodeAdapter<AbstractComponent> {
 
     override fun childrenOf(node: AbstractComponent): List<AbstractComponent> = when (node) {
         is AbstractContainer -> node.children.filter { !it.mountedInTitleBar }
@@ -22,7 +25,9 @@ class ComponentLayoutNodeAdapter : LayoutNodeAdapter<AbstractComponent> {
     ): LayoutStyleSnapshot = LayoutStyleSnapshot.fromComponent(
         component = node,
         viewportWidthPx = viewportWidthPx,
-        viewportHeightPx = viewportHeightPx
+        viewportHeightPx = viewportHeightPx,
+        densityScale = densityScale,
+        fontScale = fontScale
     )
 
     override fun tagNameOf(node: AbstractComponent): String = node.htmlTag

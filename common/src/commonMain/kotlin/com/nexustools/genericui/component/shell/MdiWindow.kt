@@ -66,13 +66,13 @@ open class MdiWindow(
     )
 
     val leadingSlot: HStack = HStack(gap = SpacingScale.S1).apply {
-        alignItems = AlignItems.CENTER
+        bootstrap.alignItems = AlignItems.CENTER
     }
     val centerSlot: HStack = HStack(gap = SpacingScale.S1).apply {
-        alignItems = AlignItems.CENTER
+        bootstrap.alignItems = AlignItems.CENTER
     }
     val trailingSlot: HStack = HStack(gap = SpacingScale.S1).apply {
-        alignItems = AlignItems.CENTER
+        bootstrap.alignItems = AlignItems.CENTER
     }
 
     val titleLabel: Label = Label(title, tagName = "span", classPrefix = "mdi-window-title fw-bold")
@@ -97,9 +97,9 @@ open class MdiWindow(
 
     val headerBar: HStack = HStack(gap = SpacingScale.S2).apply {
         addClass("mdi-window-header")
-        alignItems = AlignItems.CENTER
-        justifyContent = JustifyContent.BETWEEN
-        minHeightPx = 36
+        bootstrap.alignItems = AlignItems.CENTER
+        bootstrap.justifyContent = JustifyContent.BETWEEN
+        style.minHeight = com.nexustools.genericui.style.css.CssLength.px(36)
     }
 
     val bodyContainer: Container = Container("div", "mdi-window-body")
@@ -183,8 +183,8 @@ open class MdiWindow(
             minimizeButton.isVisible = isMinimizable && tb.showMinimizeButton
             maximizeButton.isVisible = isMaximizable && tb.showMaximizeButton
             closeButton.isVisible = isClosable && tb.showCloseButton
-            if (tb.heightPx != null) {
-                headerBar.heightPx = tb.heightPx
+            tb.heightPx?.let { hPx ->
+                headerBar.style.height = com.nexustools.genericui.style.css.CssLength.px(hPx)
             }
         } else {
             titleLabel.isVisible = true
@@ -200,12 +200,12 @@ open class MdiWindow(
         set(value) {
             val prev = field
             field = value
-            leftOffset = "${value.x}px"
-            topOffset = "${value.y}px"
-            widthPx = value.width
-            heightPx = value.height
-            getStyle().setWidth(com.nexustools.genericui.style.css.CssLength.px(value.width))
-            getStyle().setHeight(com.nexustools.genericui.style.css.CssLength.px(value.height))
+            style.update {
+                left = com.nexustools.genericui.style.css.CssLength.px(value.x)
+                top = com.nexustools.genericui.style.css.CssLength.px(value.y)
+                width = com.nexustools.genericui.style.css.CssLength.px(value.width)
+                height = com.nexustools.genericui.style.css.CssLength.px(value.height)
+            }
             if (prev.width != value.width || prev.height != value.height) {
                 onResizeListener?.invoke(
                     WindowConfiguration(
@@ -284,10 +284,10 @@ open class MdiWindow(
             field = value
             if (value) {
                 addClass("active")
-                stateBadge.type = BootstrapType.PRIMARY
+                stateBadge.bootstrap.type = BootstrapType.PRIMARY
             } else {
                 removeClass("active")
-                stateBadge.type = BootstrapType.SECONDARY
+                stateBadge.bootstrap.type = BootstrapType.SECONDARY
             }
             if (changed) {
                 onFocusListener?.invoke(value)
@@ -347,19 +347,19 @@ open class MdiWindow(
     init {
         htmlTag = "genericui:mdiwindow"
         id = windowId
-        positionMode = PositionMode.ABSOLUTE
-        displayMode = DisplayMode.FLEX
-        flexDirection = FlexDirection.COLUMN
+        bootstrap.position = PositionMode.ABSOLUTE
+        bootstrap.display = DisplayMode.FLEX
+        bootstrap.flexDirection = FlexDirection.COLUMN
         windowBounds = initialBounds
 
         val titleGroup = HStack(gap = SpacingScale.S2).apply {
-            alignItems = AlignItems.CENTER
+            bootstrap.alignItems = AlignItems.CENTER
             addChild(leadingSlot)
             addChild(titleLabel)
             addChild(stateBadge)
         }
         val controlsGroup = HStack(gap = SpacingScale.S1).apply {
-            alignItems = AlignItems.CENTER
+            bootstrap.alignItems = AlignItems.CENTER
             addChild(trailingSlot)
             addChild(minimizeButton)
             addChild(maximizeButton)

@@ -93,27 +93,27 @@ data class CssMediaQuery(
         val v = feature.rawValue?.trim()?.lowercase()
         return when (feature.name) {
             "min-width" -> {
-                val px = v?.let { CssLength.parse(it)?.resolvePx(viewportWidthPx = viewportWidthPx.toFloat()) } ?: return false
+                val px = v?.let { CssLength.parse(it)?.resolvePx(CssResolveContext(viewportWidthPx = viewportWidthPx.toFloat())) } ?: return false
                 viewportWidthPx >= px
             }
             "max-width" -> {
-                val px = v?.let { CssLength.parse(it)?.resolvePx(viewportWidthPx = viewportWidthPx.toFloat()) } ?: return false
+                val px = v?.let { CssLength.parse(it)?.resolvePx(CssResolveContext(viewportWidthPx = viewportWidthPx.toFloat())) } ?: return false
                 viewportWidthPx <= px
             }
             "width" -> {
-                val px = v?.let { CssLength.parse(it)?.resolvePx(viewportWidthPx = viewportWidthPx.toFloat()) } ?: return false
+                val px = v?.let { CssLength.parse(it)?.resolvePx(CssResolveContext(viewportWidthPx = viewportWidthPx.toFloat())) } ?: return false
                 viewportWidthPx == px.toInt()
             }
             "min-height" -> {
-                val px = v?.let { CssLength.parse(it)?.resolvePx(viewportHeightPx = viewportHeightPx.toFloat()) } ?: return false
+                val px = v?.let { CssLength.parse(it)?.resolvePx(CssResolveContext(viewportHeightPx = viewportHeightPx.toFloat())) } ?: return false
                 viewportHeightPx >= px
             }
             "max-height" -> {
-                val px = v?.let { CssLength.parse(it)?.resolvePx(viewportHeightPx = viewportHeightPx.toFloat()) } ?: return false
+                val px = v?.let { CssLength.parse(it)?.resolvePx(CssResolveContext(viewportHeightPx = viewportHeightPx.toFloat())) } ?: return false
                 viewportHeightPx <= px
             }
             "height" -> {
-                val px = v?.let { CssLength.parse(it)?.resolvePx(viewportHeightPx = viewportHeightPx.toFloat()) } ?: return false
+                val px = v?.let { CssLength.parse(it)?.resolvePx(CssResolveContext(viewportHeightPx = viewportHeightPx.toFloat())) } ?: return false
                 viewportHeightPx == px.toInt()
             }
             "orientation" -> when (v) {

@@ -94,337 +94,437 @@ import com.nexustools.genericui.nativeimpl.tabs.TabContainerNativeImpl
 import com.nexustools.genericui.nativeimpl.tabs.TabNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.MarkdownViewNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.TextNativeImpl
-import com.nexustools.genericui.net.Network
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComputedStyle
 import com.nexustools.genericui.window.IWindow
 import com.nexustools.genericui.window.TitleBar
 import com.nexustools.genericui.window.WindowConfiguration
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class NativeUninitializedAndCapabilityExceptionsTest {
+private class SampleFragment : Fragment()
+private open class StubNativeImpl(val tag: String) : NativeImpl<Any> {
+    override val nativeWidget: Any = tag
+    override val componentClassPrefix: String = tag
+    override var isDisposed: Boolean = false
+    private var className: String = ""
+    private var visible: Boolean = true
+    private var enabled: Boolean = true
+    private var tooltip: String? = null
 
-    private class SampleFragment : Fragment()
-
-    private open class StubNativeImpl(val tag: String) : NativeImpl<Any> {
-        override val nativeWidget: Any = tag
-        override val componentClassPrefix: String = tag
-        override var isDisposed: Boolean = false
-        private var className: String = ""
-        private var type: BootstrapType? = null
-        private var outline: Boolean = false
-        private var size: BootstrapSize? = null
-        private var bgType: BootstrapType? = null
-        private var textColorType: BootstrapType? = null
-        private var borderType: BootstrapType? = null
-        private var textAlign: TextAlignment? = null
-        private var fontWeight: FontWeight? = null
-        private var textTransform: TextTransform? = null
-        private var textOverflow: TextOverflow? = null
-        private var borderRadius: BorderRadiusStyle? = null
-        private var shadow: ShadowElevation? = null
-        private var display: DisplayMode? = null
-        private var flexDir: FlexDirection? = null
-        private var flexWrap: FlexWrap? = null
-        private var justify: JustifyContent? = null
-        private var alignItems: AlignItems? = null
-        private var alignSelf: AlignSelf? = null
-        private var overflow: OverflowBehavior? = null
-        private var position: PositionMode? = null
-        private var marginAll: SpacingScale? = null
-        private var paddingAll: SpacingScale? = null
-        private var visible: Boolean = true
-        private var enabled: Boolean = true
-        private var opacity: Float = 1f
-        private var tooltip: String? = null
-
-        override fun dispose() { isDisposed = true }
-        override fun setClass(className: String) { this.className = className }
-        override fun getClass(): String = className
-        override fun addClass(className: String) {}
-        override fun removeClass(className: String) {}
-        override fun hasClass(className: String): Boolean = false
-        override fun setType(type: BootstrapType?) { this.type = type }
-        override fun getType(): BootstrapType? = type
-        override fun setOutline(outline: Boolean) { this.outline = outline }
-        override fun isOutline(): Boolean = outline
-        override fun setSize(size: BootstrapSize?) { this.size = size }
-        override fun getSize(): BootstrapSize? = size
-        override fun setBackgroundType(type: BootstrapType?) { bgType = type }
-        override fun getBackgroundType(): BootstrapType? = bgType
-        override fun setTextColorType(type: BootstrapType?) { textColorType = type }
-        override fun getTextColorType(): BootstrapType? = textColorType
-        override fun setBorderType(type: BootstrapType?) { borderType = type }
-        override fun getBorderType(): BootstrapType? = borderType
-        override fun setTextAlignment(alignment: TextAlignment?) { textAlign = alignment }
-        override fun getTextAlignment(): TextAlignment? = textAlign
-        override fun setFontWeight(weight: FontWeight?) { fontWeight = weight }
-        override fun getFontWeight(): FontWeight? = fontWeight
-        override fun setTextTransform(transform: TextTransform?) { textTransform = transform }
-        override fun getTextTransform(): TextTransform? = textTransform
-        override fun setTextOverflow(overflow: TextOverflow?) { textOverflow = overflow }
-        override fun getTextOverflow(): TextOverflow? = textOverflow
-        override fun setBorderRadius(radius: BorderRadiusStyle?) { borderRadius = radius }
-        override fun getBorderRadius(): BorderRadiusStyle? = borderRadius
-        override fun setShadow(shadow: ShadowElevation?) { this.shadow = shadow }
-        override fun getShadow(): ShadowElevation? = shadow
-        override fun setDisplay(display: DisplayMode?) { this.display = display }
-        override fun getDisplay(): DisplayMode? = display
-        override fun setFlexDirection(direction: FlexDirection?) { flexDir = direction }
-        override fun getFlexDirection(): FlexDirection? = flexDir
-        override fun setFlexWrap(wrap: FlexWrap?) { flexWrap = wrap }
-        override fun getFlexWrap(): FlexWrap? = flexWrap
-        override fun setJustifyContent(justify: JustifyContent?) { this.justify = justify }
-        override fun getJustifyContent(): JustifyContent? = justify
-        override fun setAlignItems(align: AlignItems?) { alignItems = align }
-        override fun getAlignItems(): AlignItems? = alignItems
-        override fun setAlignSelf(align: AlignSelf?) { alignSelf = align }
-        override fun getAlignSelf(): AlignSelf? = alignSelf
-        override fun setOverflow(overflow: OverflowBehavior?) { this.overflow = overflow }
-        override fun getOverflow(): OverflowBehavior? = overflow
-        override fun setPosition(position: PositionMode?) { this.position = position }
-        override fun getPosition(): PositionMode? = position
-        override fun setMarginAll(scale: SpacingScale?) { marginAll = scale }
-        override fun getMarginAll(): SpacingScale? = marginAll
-        override fun setPaddingAll(scale: SpacingScale?) { paddingAll = scale }
-        override fun getPaddingAll(): SpacingScale? = paddingAll
-        override fun setVisible(visible: Boolean) { this.visible = visible }
-        override fun isVisible(): Boolean = visible
-        override fun setEnabled(enabled: Boolean) { this.enabled = enabled }
-        override fun isEnabled(): Boolean = enabled
-        override fun setOpacity(opacity: Float) { this.opacity = opacity }
-        override fun getOpacity(): Float = opacity
-        override fun setTooltipText(tooltip: String?) { this.tooltip = tooltip }
-        override fun getTooltipText(): String? = tooltip
-        override fun setPreferredSize(size: Size?) {}
-        override fun getBounds(): Rect = Rect.ZERO
-        override fun setPadding(padding: EdgeInsets) {}
-        override fun setMargin(margin: EdgeInsets) {}
-        override fun applyComputedStyle(style: ComputedStyle) {}
-        override fun setOnClick(listener: (() -> Unit)?) {}
-        override fun setOnDoubleClick(listener: (() -> Unit)?) {}
-        override fun setOnContextMenu(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnPointerDown(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnPointerMove(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnPointerUp(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnWheel(listener: ((WheelEvent) -> Unit)?) {}
-        override fun setOnKeyDown(listener: ((KeyEvent) -> Unit)?) {}
-        override fun setOnKeyUp(listener: ((KeyEvent) -> Unit)?) {}
+    override fun dispose() { isDisposed = true }
+    override fun setClass(className: String) { this.className = className }
+    override fun getClass(): String = className
+    override fun addClass(className: String) {}
+    override fun removeClass(className: String) {}
+    override fun hasClass(className: String): Boolean = false
+    override fun setVisible(visible: Boolean) { this.visible = visible }
+    override fun isVisible(): Boolean = visible
+    override fun setEnabled(enabled: Boolean) { this.enabled = enabled }
+    override fun isEnabled(): Boolean = enabled
+    override fun setTooltipText(tooltip: String?) { this.tooltip = tooltip }
+    override fun getTooltipText(): String? = tooltip
+    override fun getBounds(): Rect = Rect.ZERO
+    override fun applyComputedStyle(style: ComputedStyle) {}
+    override fun setOnClick(listener: (() -> Unit)?) {}
+    override fun setOnDoubleClick(listener: (() -> Unit)?) {}
+    override fun setOnContextMenu(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerDown(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerMove(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerUp(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnWheel(listener: ((WheelEvent) -> Unit)?) {}
+    override fun setOnKeyDown(listener: ((KeyEvent) -> Unit)?) {}
+    override fun setOnKeyUp(listener: ((KeyEvent) -> Unit)?) {}
+}
+private class FakeContainerNativeImpl(prefix: String) : StubNativeImpl(prefix), ContainerNativeImpl<Any> {
+    override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
+    override fun removeChildNative(childImpl: NativeImpl<*>) {}
+    override fun clearChildrenNative() {}
+}
+private class FakeWindowNativeImpl : StubNativeImpl("window"), WindowNativeImpl<Any> {
+    override val supportsCustomTitleBar: Boolean = true
+    override val supportsEmbeddedMenuBarInTitleBar: Boolean = true
+    override val supportsMultiWindow: Boolean = true
+    private var title: String = "GenericUI"
+    private var size: Size = Size(800, 600)
+    private var state: WindowState = WindowState.NORMAL
+    private var fullscreen: Boolean = false
+    override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
+    override fun removeChildNative(childImpl: NativeImpl<*>) {}
+    override fun clearChildrenNative() {}
+    override fun setTitle(title: String) { this.title = title }
+    override fun getTitle(): String = title
+    override fun setWindowSize(size: Size) { this.size = size }
+    override fun getWindowSize(): Size = size
+    override fun setWindowState(state: WindowState) { this.state = state }
+    override fun getWindowState(): WindowState = state
+    override fun setFullscreen(fullscreen: Boolean, cutoutMode: DisplayCutoutMode) { this.fullscreen = fullscreen }
+    override fun isFullscreen(): Boolean = fullscreen
+    override fun applyTitleBarInstructions(titleBar: TitleBar?) {}
+    override fun setMenuBarNative(menuBarImpl: MenuBarNativeImpl<*>?) {}
+    override fun setNavBarNative(navBarImpl: NativeImpl<*>?) {}
+    override fun setBottomNavigationBarNative(bottomNavImpl: NativeImpl<*>?) {}
+    override fun showWindow() {}
+    override fun closeWindow() {}
+    override fun setOnWindowResize(listener: ((WindowConfiguration) -> Unit)?) {}
+    override fun setOnWindowFocusChanged(listener: ((Boolean) -> Unit)?) {}
+    override fun setOnWindowCloseRequested(listener: (() -> Boolean)?) {}
+}
+private class UnsupportedTrayImpl : SystemTrayNativeImpl {
+    override val isSupported: Boolean = false
+    override var isDisposed: Boolean = false
+    override fun dispose() { isDisposed = true }
+    override fun setIcon(iconPathOrUrl: String?) {}
+    override fun setTooltip(tooltip: String?) {}
+    override fun setBadgeText(badge: String?) {}
+    override fun setContextMenu(menuImpl: ContextMenuNativeImpl<*>?) {}
+    override fun setOnTrayIconClicked(listener: (() -> Unit)?) {}
+}
+private class ConstrainedBackendFactory(
+    override val backendTarget: BackendTarget = BackendTarget.Web,
+    override val supportsMultipleWindows: Boolean = false,
+    override val supportsToolModalWindows: Boolean = false,
+    override val supportsSystemTray: Boolean = false,
+    override val supportsDirectorySelection: Boolean = false,
+    private val trayImplSupported: Boolean = false
+) : NativeFactory {
+    private fun unsupported(): Nothing = throw UnsupportedOperationException("Unused in test")
+    override fun createApplication(): ApplicationNativeImpl<*> = unsupported()
+    override fun createWindow(): WindowNativeImpl<*> = FakeWindowNativeImpl()
+    override fun createMenuBar(): MenuBarNativeImpl<*> = unsupported()
+    override fun createMenu(): MenuNativeImpl<*> = unsupported()
+    override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unsupported()
+    override fun createContextMenu(): ContextMenuNativeImpl<*> = unsupported()
+    override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unsupported()
+    override fun createDockArea(): DockAreaNativeImpl<*> = unsupported()
+    override fun createDockGroup(): DockGroupNativeImpl<*> = unsupported()
+    override fun createDockPanel(): DockPanelNativeImpl<*> = unsupported()
+    override fun createDockWindow(): DockWindowNativeImpl<*> = unsupported()
+    override fun createToolPalette(): ToolPaletteNativeImpl<*> = unsupported()
+    override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = FakeContainerNativeImpl(classPrefix)
+    override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unsupported()
+    override fun createStyledComponent(
+        classPrefix: String,
+        tagName: String
+    ): com.nexustools.genericui.nativeimpl.surface.StyledComponentNativeImpl<*> = unsupported()
+    override fun createBookContainer(): BookContainerNativeImpl<*> = unsupported()
+    override fun createScrollView(): ScrollViewNativeImpl<*> = unsupported()
+    override fun createDivider(): DividerNativeImpl<*> = unsupported()
+    override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unsupported()
+    override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unsupported()
+    override fun createImage(): ImageNativeImpl<*> = unsupported()
+    override fun createTable(): TableNativeImpl<*> = unsupported()
+    override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unsupported()
+    override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unsupported()
+    override fun createDropdown(): DropdownNativeImpl<*> = unsupported()
+    override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unsupported()
+    override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported()
+    override fun createSelect(): SelectNativeImpl<*> = unsupported()
+    override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
+    override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
+    override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported()
+    override fun createTabContainer(): TabContainerNativeImpl<*> = unsupported()
+    override fun createNavbar(): NavbarNativeImpl<*> = unsupported()
+    override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unsupported()
+    override fun createProgressBar(): ProgressBarNativeImpl<*> = unsupported()
+    override fun createSpinner(): SpinnerNativeImpl<*> = unsupported()
+    override fun createPopover(): PopoverNativeImpl<*> = unsupported()
+    override fun createDialogWindow(): DialogWindowNativeImpl<*> = unsupported()
+    override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unsupported()
+    override fun createStandardDialogs(): StandardDialogsNativeImpl = unsupported()
+    override fun createLazyList(): LazyListNativeImpl<*> = unsupported()
+    override fun createLazyGrid(): LazyGridNativeImpl<*> = unsupported()
+    override fun createTreeView(): TreeViewNativeImpl<*> = unsupported()
+    override fun createPermissionManager(): PermissionManagerNativeImpl = unsupported()
+    override fun createSystemTray(): SystemTrayNativeImpl = if (trayImplSupported) {
+        throw IllegalStateException("Expected trayImplSupported = false")
+    } else {
+        UnsupportedTrayImpl()
     }
-
-    private class FakeContainerNativeImpl(prefix: String) : StubNativeImpl(prefix), ContainerNativeImpl<Any> {
-        override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
-        override fun removeChildNative(childImpl: NativeImpl<*>) {}
-        override fun clearChildrenNative() {}
-    }
-
-    private class FakeWindowNativeImpl : StubNativeImpl("window"), WindowNativeImpl<Any> {
-        override val supportsCustomTitleBar: Boolean = true
-        override val supportsEmbeddedMenuBarInTitleBar: Boolean = true
-        override val supportsMultiWindow: Boolean = true
-        private var title: String = "GenericUI"
-        private var size: Size = Size(800, 600)
-        private var state: WindowState = WindowState.NORMAL
-        private var fullscreen: Boolean = false
-        override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
-        override fun removeChildNative(childImpl: NativeImpl<*>) {}
-        override fun clearChildrenNative() {}
-        override fun setTitle(title: String) { this.title = title }
-        override fun getTitle(): String = title
-        override fun setWindowSize(size: Size) { this.size = size }
-        override fun getWindowSize(): Size = size
-        override fun setWindowState(state: WindowState) { this.state = state }
-        override fun getWindowState(): WindowState = state
-        override fun setFullscreen(fullscreen: Boolean, cutoutMode: DisplayCutoutMode) { this.fullscreen = fullscreen }
-        override fun isFullscreen(): Boolean = fullscreen
-        override fun applyTitleBarInstructions(titleBar: TitleBar?) {}
-        override fun setMenuBarNative(menuBarImpl: MenuBarNativeImpl<*>?) {}
-        override fun setNavBarNative(navBarImpl: NativeImpl<*>?) {}
-        override fun setBottomNavigationBarNative(bottomNavImpl: NativeImpl<*>?) {}
-        override fun showWindow() {}
-        override fun closeWindow() {}
-        override fun setOnWindowResize(listener: ((WindowConfiguration) -> Unit)?) {}
-        override fun setOnWindowFocusChanged(listener: ((Boolean) -> Unit)?) {}
-        override fun setOnWindowCloseRequested(listener: (() -> Boolean)?) {}
-    }
-
-    private class UnsupportedTrayImpl : SystemTrayNativeImpl {
-        override val isSupported: Boolean = false
+    override fun createNotificationManager(): NotificationManagerNativeImpl = unsupported()
+    override fun createNetworkMonitor(): NetworkMonitorNativeImpl = object : NetworkMonitorNativeImpl {
         override var isDisposed: Boolean = false
         override fun dispose() { isDisposed = true }
-        override fun setIcon(iconPathOrUrl: String?) {}
-        override fun setTooltip(tooltip: String?) {}
-        override fun setBadgeText(badge: String?) {}
-        override fun setContextMenu(menuImpl: ContextMenuNativeImpl<*>?) {}
-        override fun setOnTrayIconClicked(listener: (() -> Unit)?) {}
+        override fun isOnline(): Boolean = true
+        override fun setOnConnectivityChanged(listener: ((Boolean) -> Unit)?) {}
     }
+}
 
-    private class ConstrainedBackendFactory(
-        override val backendTarget: BackendTarget = BackendTarget.Web,
-        override val supportsMultipleWindows: Boolean = false,
-        override val supportsToolModalWindows: Boolean = false,
-        override val supportsSystemTray: Boolean = false,
-        override val supportsDirectorySelection: Boolean = false,
-        private val tcpSupported: Boolean = false,
-        private val udpSupported: Boolean = false,
-        private val trayImplSupported: Boolean = false
-    ) : NativeFactory {
-        private fun unsupported(): Nothing = throw UnsupportedOperationException("Unused in test")
-        override fun createApplication(): ApplicationNativeImpl<*> = unsupported()
-        override fun createWindow(): WindowNativeImpl<*> = FakeWindowNativeImpl()
-        override fun createMenuBar(): MenuBarNativeImpl<*> = unsupported()
-        override fun createMenu(): MenuNativeImpl<*> = unsupported()
-        override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unsupported()
-        override fun createContextMenu(): ContextMenuNativeImpl<*> = unsupported()
-        override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unsupported()
-        override fun createDockArea(): DockAreaNativeImpl<*> = unsupported()
-        override fun createDockGroup(): DockGroupNativeImpl<*> = unsupported()
-        override fun createDockPanel(): DockPanelNativeImpl<*> = unsupported()
-        override fun createDockWindow(): DockWindowNativeImpl<*> = unsupported()
-        override fun createToolPalette(): ToolPaletteNativeImpl<*> = unsupported()
-        override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = FakeContainerNativeImpl(classPrefix)
-        override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unsupported()
-        override fun createStyledComponent(
-            classPrefix: String,
-            tagName: String
-        ): com.nexustools.genericui.nativeimpl.surface.StyledComponentNativeImpl<*> = unsupported()
-        override fun createBookContainer(): BookContainerNativeImpl<*> = unsupported()
-        override fun createScrollView(): ScrollViewNativeImpl<*> = unsupported()
-        override fun createDivider(): DividerNativeImpl<*> = unsupported()
-        override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unsupported()
-        override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unsupported()
-        override fun createImage(): ImageNativeImpl<*> = unsupported()
-        override fun createTable(): TableNativeImpl<*> = unsupported()
-        override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unsupported()
-        override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unsupported()
-        override fun createDropdown(): DropdownNativeImpl<*> = unsupported()
-        override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unsupported()
-        override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported()
-        override fun createSelect(): SelectNativeImpl<*> = unsupported()
-        override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
-        override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
-        override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported()
-        override fun createTabContainer(): TabContainerNativeImpl<*> = unsupported()
-        override fun createNavbar(): NavbarNativeImpl<*> = unsupported()
-        override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unsupported()
-        override fun createProgressBar(): ProgressBarNativeImpl<*> = unsupported()
-        override fun createSpinner(): SpinnerNativeImpl<*> = unsupported()
-        override fun createPopover(): PopoverNativeImpl<*> = unsupported()
-        override fun createDialogWindow(): DialogWindowNativeImpl<*> = unsupported()
-        override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unsupported()
-        override fun createStandardDialogs(): StandardDialogsNativeImpl = unsupported()
-        override fun createLazyList(): LazyListNativeImpl<*> = unsupported()
-        override fun createLazyGrid(): LazyGridNativeImpl<*> = unsupported()
-        override fun createTreeView(): TreeViewNativeImpl<*> = unsupported()
-        override fun createPermissionManager(): PermissionManagerNativeImpl = unsupported()
-        override fun createSystemTray(): SystemTrayNativeImpl = if (trayImplSupported) {
-            throw IllegalStateException("Expected trayImplSupported = false")
-        } else {
-            UnsupportedTrayImpl()
-        }
-        override fun createNotificationManager(): NotificationManagerNativeImpl = unsupported()
-        override fun createNetworkMonitor(): NetworkMonitorNativeImpl = object : NetworkMonitorNativeImpl {
-            override var isDisposed: Boolean = false
-            override fun dispose() { isDisposed = true }
-            override fun isOnline(): Boolean = true
-            override fun setOnConnectivityChanged(listener: ((Boolean) -> Unit)?) {}
-        }
-        override fun supportsTcp(): Boolean = tcpSupported
-        override fun supportsUdp(): Boolean = udpSupported
-    }
+@JestSuite
+val nativeUninitializedAndCapabilityExceptionsSuite: JestSuiteNode = jestSuite("NativeUninitializedAndCapabilityExceptionsTest") {
+    var savedFactory: NativeFactory? = null
 
-    private var savedFactory: NativeFactory? = null
+    beforeEach {
 
-    @BeforeTest
-    fun setUp() {
         savedFactory = GenericUI.activeFactory
         GenericUI.resetForTests()
+
     }
 
-    @AfterTest
-    fun tearDown() {
+    afterEach {
+
         GenericUI.resetForTests()
         GenericUI.activeFactory = savedFactory
+
     }
 
-    @Test
-    fun nativeUninitializedExceptionsAreThrownAcrossAllImperativeApis() {
-        assertFalse(GenericUI.isInitialized)
-        assertFailsWith<NativeUninitializedException> { GenericUI.requireFactory() }
-        assertFailsWith<NativeUninitializedException> { GenericUI.supportsMultipleWindows }
-        assertFailsWith<NativeUninitializedException> { GenericUI.supportsDialogWindows }
-        assertFailsWith<NativeUninitializedException> { GenericUI.canOpenAdditionalWindow(SampleFragment::class) }
+
+    it("nativeUninitializedExceptionsAreThrownAcrossAllImperativeApis") {
+
+        expect(GenericUI.isInitialized).toBe(false)
+        var caughtFailure1: Throwable? = null
+        try {
+            GenericUI.requireFactory()
+        } catch (t: Throwable) {
+            caughtFailure1 = t
+        }
+        expect(caughtFailure1 is NativeUninitializedException).toBe(true)
+        var caughtFailure2: Throwable? = null
+        try {
+            GenericUI.supportsMultipleWindows
+        } catch (t: Throwable) {
+            caughtFailure2 = t
+        }
+        expect(caughtFailure2 is NativeUninitializedException).toBe(true)
+        var caughtFailure3: Throwable? = null
+        try {
+            GenericUI.supportsDialogWindows
+        } catch (t: Throwable) {
+            caughtFailure3 = t
+        }
+        expect(caughtFailure3 is NativeUninitializedException).toBe(true)
+        var caughtFailure4: Throwable? = null
+        try {
+            GenericUI.canOpenAdditionalWindow(SampleFragment::class)
+        } catch (t: Throwable) {
+            caughtFailure4 = t
+        }
+        expect(caughtFailure4 is NativeUninitializedException).toBe(true)
 
         val app = Application(title = "DetachedApp")
         val iApp: IApplication = app
-        assertFailsWith<NativeUninitializedException> { iApp.supportsMultipleWindows }
-        assertFailsWith<NativeUninitializedException> { iApp.supportsDialogWindows }
-        assertFailsWith<NativeUninitializedException> { iApp.canOpenAdditionalWindow(SampleFragment::class) }
+        var caughtFailure5: Throwable? = null
+        try {
+            iApp.supportsMultipleWindows
+        } catch (t: Throwable) {
+            caughtFailure5 = t
+        }
+        expect(caughtFailure5 is NativeUninitializedException).toBe(true)
+        var caughtFailure6: Throwable? = null
+        try {
+            iApp.supportsDialogWindows
+        } catch (t: Throwable) {
+            caughtFailure6 = t
+        }
+        expect(caughtFailure6 is NativeUninitializedException).toBe(true)
+        var caughtFailure7: Throwable? = null
+        try {
+            iApp.canOpenAdditionalWindow(SampleFragment::class)
+        } catch (t: Throwable) {
+            caughtFailure7 = t
+        }
+        expect(caughtFailure7 is NativeUninitializedException).toBe(true)
 
         val window = Window("DetachedWindow")
         val iWin: IWindow = window
-        assertFailsWith<NativeUninitializedException> { iWin.supportsMultipleWindows }
-        assertFailsWith<NativeUninitializedException> { iWin.supportsDialogWindows }
-        assertFailsWith<NativeUninitializedException> { iWin.canOpenAdditionalWindow(SampleFragment::class) }
-        assertFailsWith<NativeUninitializedException> { window.show() }
-        assertFailsWith<NativeUninitializedException> { window.startSystemMove() }
-        assertFailsWith<NativeUninitializedException> { window.bringToFront() }
-        assertFailsWith<NativeUninitializedException> { window.focus() }
+        var caughtFailure8: Throwable? = null
+        try {
+            iWin.supportsMultipleWindows
+        } catch (t: Throwable) {
+            caughtFailure8 = t
+        }
+        expect(caughtFailure8 is NativeUninitializedException).toBe(true)
+        var caughtFailure9: Throwable? = null
+        try {
+            iWin.supportsDialogWindows
+        } catch (t: Throwable) {
+            caughtFailure9 = t
+        }
+        expect(caughtFailure9 is NativeUninitializedException).toBe(true)
+        var caughtFailure10: Throwable? = null
+        try {
+            iWin.canOpenAdditionalWindow(SampleFragment::class)
+        } catch (t: Throwable) {
+            caughtFailure10 = t
+        }
+        expect(caughtFailure10 is NativeUninitializedException).toBe(true)
+        var caughtFailure11: Throwable? = null
+        try {
+            window.show()
+        } catch (t: Throwable) {
+            caughtFailure11 = t
+        }
+        expect(caughtFailure11 is NativeUninitializedException).toBe(true)
+        var caughtFailure12: Throwable? = null
+        try {
+            window.startSystemMove()
+        } catch (t: Throwable) {
+            caughtFailure12 = t
+        }
+        expect(caughtFailure12 is NativeUninitializedException).toBe(true)
+        var caughtFailure13: Throwable? = null
+        try {
+            window.bringToFront()
+        } catch (t: Throwable) {
+            caughtFailure13 = t
+        }
+        expect(caughtFailure13 is NativeUninitializedException).toBe(true)
+        var caughtFailure14: Throwable? = null
+        try {
+            window.focus()
+        } catch (t: Throwable) {
+            caughtFailure14 = t
+        }
+        expect(caughtFailure14 is NativeUninitializedException).toBe(true)
 
         val frag: IFragment = SampleFragment()
-        assertFailsWith<NativeUninitializedException> { frag.supportsMultipleWindows }
-        assertFailsWith<NativeUninitializedException> { frag.supportsDialogWindows }
-        assertFailsWith<NativeUninitializedException> { frag.canOpenAdditionalWindow(SampleFragment::class) }
+        var caughtFailure15: Throwable? = null
+        try {
+            frag.supportsMultipleWindows
+        } catch (t: Throwable) {
+            caughtFailure15 = t
+        }
+        expect(caughtFailure15 is NativeUninitializedException).toBe(true)
+        var caughtFailure16: Throwable? = null
+        try {
+            frag.supportsDialogWindows
+        } catch (t: Throwable) {
+            caughtFailure16 = t
+        }
+        expect(caughtFailure16 is NativeUninitializedException).toBe(true)
+        var caughtFailure17: Throwable? = null
+        try {
+            frag.canOpenAdditionalWindow(SampleFragment::class)
+        } catch (t: Throwable) {
+            caughtFailure17 = t
+        }
+        expect(caughtFailure17 is NativeUninitializedException).toBe(true)
         FragmentRegistry.registerNoArg(SampleFragment::class) { SampleFragment() }
-        assertFailsWith<NativeUninitializedException> { frag.startFragment(SampleFragment::class) }
+        var caughtFailure18: Throwable? = null
+        try {
+            frag.startFragment(SampleFragment::class)
+        } catch (t: Throwable) {
+            caughtFailure18 = t
+        }
+        expect(caughtFailure18 is NativeUninitializedException).toBe(true)
 
         val dialog = DialogWindow(title = "UninitDialog")
-        assertFailsWith<NativeUninitializedException> { dialog.open() }
-        assertFailsWith<NativeUninitializedException> { dialog.focus() }
-        assertFailsWith<NativeUninitializedException> { dialog.bringToFront() }
+        var caughtFailure19: Throwable? = null
+        try {
+            dialog.open()
+        } catch (t: Throwable) {
+            caughtFailure19 = t
+        }
+        expect(caughtFailure19 is NativeUninitializedException).toBe(true)
+        var caughtFailure20: Throwable? = null
+        try {
+            dialog.focus()
+        } catch (t: Throwable) {
+            caughtFailure20 = t
+        }
+        expect(caughtFailure20 is NativeUninitializedException).toBe(true)
+        var caughtFailure21: Throwable? = null
+        try {
+            dialog.bringToFront()
+        } catch (t: Throwable) {
+            caughtFailure21 = t
+        }
+        expect(caughtFailure21 is NativeUninitializedException).toBe(true)
 
         val modal = Modal(title = "UninitModal")
-        assertFailsWith<NativeUninitializedException> { modal.open() }
+        var caughtFailure22: Throwable? = null
+        try {
+            modal.open()
+        } catch (t: Throwable) {
+            caughtFailure22 = t
+        }
+        expect(caughtFailure22 is NativeUninitializedException).toBe(true)
 
-        assertFailsWith<NativeUninitializedException> { ContextMenu().showAt(null, 10, 20) }
-        assertFailsWith<NativeUninitializedException> { Popover(title = "Info").showAnchored(null, 0, 0) }
-        assertFailsWith<NativeUninitializedException> { SystemTrayIcon("tray.png", "App").show() }
+        var caughtFailure23: Throwable? = null
+        try {
+            ContextMenu().showAt(null, 10, 20)
+        } catch (t: Throwable) {
+            caughtFailure23 = t
+        }
+        expect(caughtFailure23 is NativeUninitializedException).toBe(true)
+        var caughtFailure24: Throwable? = null
+        try {
+            Popover(title = "Info").showAnchored(null, 0, 0)
+        } catch (t: Throwable) {
+            caughtFailure24 = t
+        }
+        expect(caughtFailure24 is NativeUninitializedException).toBe(true)
+        var caughtFailure25: Throwable? = null
+        try {
+            SystemTrayIcon("tray.png", "App").show()
+        } catch (t: Throwable) {
+            caughtFailure25 = t
+        }
+        expect(caughtFailure25 is NativeUninitializedException).toBe(true)
 
-        assertFailsWith<NativeUninitializedException> { Dialogs.alert("Title", "Message") }
-        assertFailsWith<NativeUninitializedException> { Dialogs.confirm("Title", "Confirm?") {} }
-        assertFailsWith<NativeUninitializedException> { Dialogs.prompt("Title", "Name?") {} }
-        assertFailsWith<NativeUninitializedException> { Dialogs.choice("Title", "Pick", listOf("A", "B")) {} }
-        assertFailsWith<NativeUninitializedException> { Dialogs.chooseColor("Color") {} }
+        var caughtFailure26: Throwable? = null
+        try {
+            Dialogs.alert("Title", "Message")
+        } catch (t: Throwable) {
+            caughtFailure26 = t
+        }
+        expect(caughtFailure26 is NativeUninitializedException).toBe(true)
+        var caughtFailure27: Throwable? = null
+        try {
+            Dialogs.confirm("Title", "Confirm?") {}
+        } catch (t: Throwable) {
+            caughtFailure27 = t
+        }
+        expect(caughtFailure27 is NativeUninitializedException).toBe(true)
+        var caughtFailure28: Throwable? = null
+        try {
+            Dialogs.prompt("Title", "Name?") {}
+        } catch (t: Throwable) {
+            caughtFailure28 = t
+        }
+        expect(caughtFailure28 is NativeUninitializedException).toBe(true)
+        var caughtFailure29: Throwable? = null
+        try {
+            Dialogs.choice("Title", "Pick", listOf("A", "B")) {}
+        } catch (t: Throwable) {
+            caughtFailure29 = t
+        }
+        expect(caughtFailure29 is NativeUninitializedException).toBe(true)
+        var caughtFailure30: Throwable? = null
+        try {
+            Dialogs.chooseColor("Color") {}
+        } catch (t: Throwable) {
+            caughtFailure30 = t
+        }
+        expect(caughtFailure30 is NativeUninitializedException).toBe(true)
 
-        assertFailsWith<NativeUninitializedException> {
+        var caughtFailure31: Throwable? = null
+        try {
             FileBrowserDialog(mode = FileBrowserMode.OPEN_SINGLE_FILE).show(
                 callback = object : FileBrowserCallback {
                     override fun onFilesSelected(files: List<SelectedFile>, selectedFilter: FileTypeFilter?) {}
                     override fun onCancelled() {}
                 }
             )
+        } catch (t: Throwable) {
+            caughtFailure31 = t
         }
-        assertFailsWith<NativeUninitializedException> { Network.openTcpSocket() }
-        assertFailsWith<NativeUninitializedException> { Network.openUdpSocket() }
+        expect(caughtFailure31 is NativeUninitializedException).toBe(true)
 
         app.dispose()
+
     }
 
-    @Test
-    fun unsupportedBackendCapabilityExceptionsThrowTypedSubclasses() {
+
+    it("unsupportedBackendCapabilityExceptionsThrowTypedSubclasses") {
+
         val constrainedFactory = ConstrainedBackendFactory(
             backendTarget = BackendTarget.Web,
             supportsMultipleWindows = false,
             supportsToolModalWindows = false,
             supportsSystemTray = false,
-            supportsDirectorySelection = false,
-            tcpSupported = false,
-            udpSupported = false
+            supportsDirectorySelection = false
         )
         GenericUI.initialize(constrainedFactory)
 
@@ -433,27 +533,21 @@ class NativeUninitializedAndCapabilityExceptionsTest {
         val secondWindow = Window("Second").apply { setContent(Container()) }
         try {
             firstWindow.show(constrainedFactory)
-            val mwEx = assertFailsWith<MultipleWindowsUnsupportedException> {
-                secondWindow.show(constrainedFactory)
-            }
-            assertEquals("multipleWindows", mwEx.capability)
-            assertEquals(BackendTarget.Web.displayName, mwEx.backendName)
+            val mwEx = (run { var caughtFailure34: MultipleWindowsUnsupportedException? = null; try { secondWindow.show(constrainedFactory) } catch (t: MultipleWindowsUnsupportedException) { caughtFailure34 = t }; expect(caughtFailure34).toBeNotNull(); caughtFailure34!! })
+            expect(mwEx.capability).toEqual("multipleWindows")
+            expect(mwEx.backendName).toEqual(BackendTarget.Web.displayName)
         } finally {
             firstWindow.close()
         }
 
         // ToolModalWindowsUnsupportedException
         val panelWindow = PanelWindow("Inspector")
-        val toolEx = assertFailsWith<ToolModalWindowsUnsupportedException> {
-            panelWindow.show(constrainedFactory)
-        }
-        assertEquals("toolModalWindows", toolEx.capability)
+        val toolEx = (run { var caughtFailure35: ToolModalWindowsUnsupportedException? = null; try { panelWindow.show(constrainedFactory) } catch (t: ToolModalWindowsUnsupportedException) { caughtFailure35 = t }; expect(caughtFailure35).toBeNotNull(); caughtFailure35!! })
+        expect(toolEx.capability).toEqual("toolModalWindows")
 
         // SystemTrayUnsupportedException (factory capability disabled)
-        val trayEx = assertFailsWith<SystemTrayUnsupportedException> {
-            SystemTrayIcon("icon.png", "Tray").show()
-        }
-        assertEquals("systemTray", trayEx.capability)
+        val trayEx = (run { var caughtFailure36: SystemTrayUnsupportedException? = null; try { SystemTrayIcon("icon.png", "Tray").show() } catch (t: SystemTrayUnsupportedException) { caughtFailure36 = t }; expect(caughtFailure36).toBeNotNull(); caughtFailure36!! })
+        expect(trayEx.capability).toEqual("systemTray")
 
         // SystemTrayUnsupportedException (trayImpl.isSupported == false even when factory reports true)
         val implDisabledFactory = ConstrainedBackendFactory(
@@ -462,30 +556,25 @@ class NativeUninitializedAndCapabilityExceptionsTest {
             trayImplSupported = false
         )
         GenericUI.initialize(implDisabledFactory)
-        assertFailsWith<SystemTrayUnsupportedException> {
+        var caughtFailure37: Throwable? = null
+        try {
             SystemTrayIcon("icon.png", "Tray").show()
+        } catch (t: Throwable) {
+            caughtFailure37 = t
         }
+        expect(caughtFailure37 is SystemTrayUnsupportedException).toBe(true)
         GenericUI.initialize(constrainedFactory)
 
         // DirectorySelectionUnsupportedException
-        val dirEx = assertFailsWith<DirectorySelectionUnsupportedException> {
-            FileBrowserDialog(mode = FileBrowserMode.SELECT_FOLDER).show(onSelected = {})
-        }
-        assertEquals("directorySelection", dirEx.capability)
-        assertFailsWith<DirectorySelectionUnsupportedException> {
+        val dirEx = (run { var caughtFailure38: DirectorySelectionUnsupportedException? = null; try { FileBrowserDialog(mode = FileBrowserMode.SELECT_FOLDER).show(onSelected = {}) } catch (t: DirectorySelectionUnsupportedException) { caughtFailure38 = t }; expect(caughtFailure38).toBeNotNull(); caughtFailure38!! })
+        expect(dirEx.capability).toEqual("directorySelection")
+        var caughtFailure39: Throwable? = null
+        try {
             Dialogs.selectFolder(onSelected = {})
+        } catch (t: Throwable) {
+            caughtFailure39 = t
         }
+        expect(caughtFailure39 is DirectorySelectionUnsupportedException).toBe(true)
 
-        // RawSocketUnsupportedException
-        val tcpEx = assertFailsWith<RawSocketUnsupportedException> {
-            constrainedFactory.createTcpSocket()
-        }
-        assertEquals("tcp", tcpEx.protocol)
-        val udpEx = assertFailsWith<RawSocketUnsupportedException> {
-            constrainedFactory.createUdpSocket()
-        }
-        assertEquals("udp", udpEx.protocol)
-        assertFailsWith<RawSocketUnsupportedException> { Network.openTcpSocket() }
-        assertFailsWith<RawSocketUnsupportedException> { Network.openUdpSocket() }
     }
 }

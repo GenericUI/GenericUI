@@ -1,6 +1,13 @@
 package com.nexustools.genericui.component.fragment.helper
 
 import com.nexustools.genericui.component.fragment.Fragment
+import com.nexustools.genericui.enums.css.CssPointerEvents
+import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssProperty
+import com.nexustools.genericui.style.css.CssTransform
+import com.nexustools.genericui.style.css.CssTransitionProperty
+import com.nexustools.genericui.style.transition.CssTimingFunction
+import com.nexustools.genericui.style.transition.CssTransitionSpec
 
 /**
  * Configures enter and exit transitions between outgoing and incoming [Fragment]s
@@ -37,27 +44,33 @@ data class FragmentTransitionSpec(
             onEnterBegin = { fragment, dur ->
                 fragment.removeClass("destroyed")
                 fragment.addClass("created")
-                fragment.pointerEventsEnabled = false
-                fragment.zIndex = 0
-                fragment.transition = "opacity ${dur}ms ease"
-                fragment.opacity = 0f
+                fragment.style.update {
+                    pointerEvents = CssPointerEvents.NONE
+                    zIndex = 0
+                    transitions = opacityEaseTransition(dur)
+                    opacity = 0f
+                }
                 fragment.onBeginEnterTransition(dur)
             },
             onEnterActivate = { fragment, dur ->
                 fragment.removeClass("created")
-                fragment.pointerEventsEnabled = true
-                fragment.zIndex = 5
-                fragment.transition = "opacity ${dur}ms ease"
-                fragment.opacity = 1f
+                fragment.style.update {
+                    pointerEvents = CssPointerEvents.AUTO
+                    zIndex = 5
+                    transitions = opacityEaseTransition(dur)
+                    opacity = 1f
+                }
                 fragment.onActivateEnterTransition(dur)
             },
             onExitBegin = { fragment, dur ->
                 fragment.removeClass("created")
                 fragment.addClass("destroyed")
-                fragment.pointerEventsEnabled = false
-                fragment.zIndex = 0
-                fragment.transition = "opacity ${dur}ms ease"
-                fragment.opacity = 0f
+                fragment.style.update {
+                    pointerEvents = CssPointerEvents.NONE
+                    zIndex = 0
+                    transitions = opacityEaseTransition(dur)
+                    opacity = 0f
+                }
                 fragment.onBeginExitTransition(dur)
             },
             onExitComplete = { fragment ->
@@ -70,7 +83,7 @@ data class FragmentTransitionSpec(
          * - Incoming fragment starts with `.created`, `opacity = 0f`, `zIndex = 0`, and invokes
          *   [Fragment.onBeginEnterTransition] (shrinking `.menu` to `scale(0, 0)` on [CenteredMenuPageFragment]).
          * - After [activationDelayMs], removes `.created`, sets `zIndex = 5`, `opacity = 1f` with
-         *   `transition = "opacity ${durationMs}ms ease"`, and invokes [Fragment.onActivateEnterTransition]
+         *   `opacity ${durationMs}ms ease` transition, and invokes [Fragment.onActivateEnterTransition]
          *   (expanding `.menu` to `scale(s, s)`).
          * - Outgoing fragment receives `.destroyed`, `zIndex = 0`, `opacity = 0f`, invokes
          *   [Fragment.onBeginExitTransition] (shrinking `.menu` to `scale(0, 0)`), and remains mounted
@@ -87,27 +100,33 @@ data class FragmentTransitionSpec(
             onEnterBegin = { fragment, dur ->
                 fragment.removeClass("destroyed")
                 fragment.addClass("created")
-                fragment.pointerEventsEnabled = false
-                fragment.zIndex = 0
-                fragment.transition = "opacity ${dur}ms ease"
-                fragment.opacity = 0f
+                fragment.style.update {
+                    pointerEvents = CssPointerEvents.NONE
+                    zIndex = 0
+                    transitions = opacityEaseTransition(dur)
+                    opacity = 0f
+                }
                 fragment.onBeginEnterTransition(dur)
             },
             onEnterActivate = { fragment, dur ->
                 fragment.removeClass("created")
-                fragment.pointerEventsEnabled = true
-                fragment.zIndex = 5
-                fragment.transition = "opacity ${dur}ms ease"
-                fragment.opacity = 1f
+                fragment.style.update {
+                    pointerEvents = CssPointerEvents.AUTO
+                    zIndex = 5
+                    transitions = opacityEaseTransition(dur)
+                    opacity = 1f
+                }
                 fragment.onActivateEnterTransition(dur)
             },
             onExitBegin = { fragment, dur ->
                 fragment.removeClass("created")
                 fragment.addClass("destroyed")
-                fragment.pointerEventsEnabled = false
-                fragment.zIndex = 0
-                fragment.transition = "opacity ${dur}ms ease"
-                fragment.opacity = 0f
+                fragment.style.update {
+                    pointerEvents = CssPointerEvents.NONE
+                    zIndex = 0
+                    transitions = opacityEaseTransition(dur)
+                    opacity = 0f
+                }
                 fragment.onBeginExitTransition(dur)
             },
             onExitComplete = { fragment ->
@@ -127,35 +146,62 @@ data class FragmentTransitionSpec(
             onEnterBegin = { fragment, dur ->
                 fragment.removeClass("destroyed")
                 fragment.addClass("created")
-                fragment.pointerEventsEnabled = false
-                fragment.zIndex = 0
-                fragment.transition = "opacity ${dur}ms ease, transform ${dur}ms ease"
-                fragment.opacity = 0f
-                fragment.transform = "translateX(24px)"
+                fragment.style.update {
+                    pointerEvents = CssPointerEvents.NONE
+                    zIndex = 0
+                    transitions = slideTransitions(dur)
+                    opacity = 0f
+                    transform = CssTransform.translate(CssLength.px(24f))
+                }
                 fragment.onBeginEnterTransition(dur)
             },
             onEnterActivate = { fragment, dur ->
                 fragment.removeClass("created")
-                fragment.pointerEventsEnabled = true
-                fragment.zIndex = 5
-                fragment.transition = "opacity ${dur}ms ease, transform ${dur}ms ease"
-                fragment.opacity = 1f
-                fragment.transform = "translateX(0px)"
+                fragment.style.update {
+                    pointerEvents = CssPointerEvents.AUTO
+                    zIndex = 5
+                    transitions = slideTransitions(dur)
+                    opacity = 1f
+                    transform = CssTransform.translate(CssLength.ZERO)
+                }
                 fragment.onActivateEnterTransition(dur)
             },
             onExitBegin = { fragment, dur ->
                 fragment.removeClass("created")
                 fragment.addClass("destroyed")
-                fragment.pointerEventsEnabled = false
-                fragment.zIndex = 0
-                fragment.transition = "opacity ${dur}ms ease, transform ${dur}ms ease"
-                fragment.opacity = 0f
-                fragment.transform = "translateX(-24px)"
+                fragment.style.update {
+                    pointerEvents = CssPointerEvents.NONE
+                    zIndex = 0
+                    transitions = slideTransitions(dur)
+                    opacity = 0f
+                    transform = CssTransform.translate(CssLength.px(-24f))
+                }
                 fragment.onBeginExitTransition(dur)
             },
             onExitComplete = { fragment ->
                 fragment.onFinishExitTransition()
             }
+        )
+
+        private fun opacityEaseTransition(dur: Int): List<CssTransitionSpec> = listOf(
+            CssTransitionSpec(
+                property = CssTransitionProperty.Property(CssProperty.OPACITY),
+                duration = CssLength.ms(dur.toFloat()),
+                timingFunction = CssTimingFunction.EASE
+            )
+        )
+
+        private fun slideTransitions(dur: Int): List<CssTransitionSpec> = listOf(
+            CssTransitionSpec(
+                property = CssTransitionProperty.Property(CssProperty.OPACITY),
+                duration = CssLength.ms(dur.toFloat()),
+                timingFunction = CssTimingFunction.EASE
+            ),
+            CssTransitionSpec(
+                property = CssTransitionProperty.Property(CssProperty.TRANSFORM),
+                duration = CssLength.ms(dur.toFloat()),
+                timingFunction = CssTimingFunction.EASE
+            )
         )
     }
 }

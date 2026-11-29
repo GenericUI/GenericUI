@@ -58,78 +58,73 @@ import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.sass.LiveScssStyleEngine
 import com.nexustools.genericui.style.sass.SassCompiler
 import com.nexustools.genericui.style.sass.SassKotlinPrecompiler
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class SassCompilerBackendTagsTest {
+private class FakeBackendFactory(
+    override val backendTarget: BackendTarget
+) : NativeFactory {
+    private fun unused(): Nothing = throw UnsupportedOperationException("Unused in test")
+    override fun createApplication(): ApplicationNativeImpl<*> = unused()
+    override fun createWindow(): WindowNativeImpl<*> = unused()
+    override fun createMenuBar(): MenuBarNativeImpl<*> = unused()
+    override fun createMenu(): MenuNativeImpl<*> = unused()
+    override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unused()
+    override fun createContextMenu(): ContextMenuNativeImpl<*> = unused()
+    override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unused()
+    override fun createDockArea(): DockAreaNativeImpl<*> = unused()
+    override fun createDockGroup(): DockGroupNativeImpl<*> = unused()
+    override fun createDockPanel(): DockPanelNativeImpl<*> = unused()
+    override fun createDockWindow(): DockWindowNativeImpl<*> = unused()
+    override fun createToolPalette(): ToolPaletteNativeImpl<*> = unused()
+    override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = unused()
+    override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unused()
+    override fun createBookContainer(): BookContainerNativeImpl<*> = unused()
+    override fun createScrollView(): ScrollViewNativeImpl<*> = unused()
+    override fun createDivider(): DividerNativeImpl<*> = unused()
+    override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unused()
+    override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unused()
+    override fun createImage(): ImageNativeImpl<*> = unused()
+    override fun createTable(): TableNativeImpl<*> = unused()
+    override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unused()
+    override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unused()
+    override fun createDropdown(): DropdownNativeImpl<*> = unused()
+    override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unused()
+    override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unused()
+    override fun createSelect(): SelectNativeImpl<*> = unused()
+    override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unused()
+    override fun createRangeSlider(): RangeSliderNativeImpl<*> = unused()
+    override fun createTab(closable: Boolean): TabNativeImpl<*> = unused()
+    override fun createTabContainer(): TabContainerNativeImpl<*> = unused()
+    override fun createNavbar(): NavbarNativeImpl<*> = unused()
+    override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unused()
+    override fun createProgressBar(): ProgressBarNativeImpl<*> = unused()
+    override fun createSpinner(): SpinnerNativeImpl<*> = unused()
+    override fun createPopover(): PopoverNativeImpl<*> = unused()
+    override fun createDialogWindow(): DialogWindowNativeImpl<*> = unused()
+    override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unused()
+    override fun createStandardDialogs(): StandardDialogsNativeImpl = unused()
+    override fun createLazyList(): LazyListNativeImpl<*> = unused()
+    override fun createLazyGrid(): LazyGridNativeImpl<*> = unused()
+    override fun createTreeView(): TreeViewNativeImpl<*> = unused()
+    override fun createPermissionManager(): PermissionManagerNativeImpl = unused()
+    override fun createSystemTray(): SystemTrayNativeImpl = unused()
+    override fun createNotificationManager(): NotificationManagerNativeImpl = unused()
+    override fun createNetworkMonitor(): NetworkMonitorNativeImpl = unused()
+}
 
-    private class FakeBackendFactory(
-        override val backendTarget: BackendTarget
-    ) : NativeFactory {
-        private fun unused(): Nothing = throw UnsupportedOperationException("Unused in test")
-        override fun createApplication(): ApplicationNativeImpl<*> = unused()
-        override fun createWindow(): WindowNativeImpl<*> = unused()
-        override fun createMenuBar(): MenuBarNativeImpl<*> = unused()
-        override fun createMenu(): MenuNativeImpl<*> = unused()
-        override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unused()
-        override fun createContextMenu(): ContextMenuNativeImpl<*> = unused()
-        override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unused()
-        override fun createDockArea(): DockAreaNativeImpl<*> = unused()
-        override fun createDockGroup(): DockGroupNativeImpl<*> = unused()
-        override fun createDockPanel(): DockPanelNativeImpl<*> = unused()
-        override fun createDockWindow(): DockWindowNativeImpl<*> = unused()
-        override fun createToolPalette(): ToolPaletteNativeImpl<*> = unused()
-        override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = unused()
-        override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unused()
-        override fun createBookContainer(): BookContainerNativeImpl<*> = unused()
-        override fun createScrollView(): ScrollViewNativeImpl<*> = unused()
-        override fun createDivider(): DividerNativeImpl<*> = unused()
-        override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unused()
-        override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unused()
-        override fun createImage(): ImageNativeImpl<*> = unused()
-        override fun createTable(): TableNativeImpl<*> = unused()
-        override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unused()
-        override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unused()
-        override fun createDropdown(): DropdownNativeImpl<*> = unused()
-        override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unused()
-        override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unused()
-        override fun createSelect(): SelectNativeImpl<*> = unused()
-        override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unused()
-        override fun createRangeSlider(): RangeSliderNativeImpl<*> = unused()
-        override fun createTab(closable: Boolean): TabNativeImpl<*> = unused()
-        override fun createTabContainer(): TabContainerNativeImpl<*> = unused()
-        override fun createNavbar(): NavbarNativeImpl<*> = unused()
-        override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unused()
-        override fun createProgressBar(): ProgressBarNativeImpl<*> = unused()
-        override fun createSpinner(): SpinnerNativeImpl<*> = unused()
-        override fun createPopover(): PopoverNativeImpl<*> = unused()
-        override fun createDialogWindow(): DialogWindowNativeImpl<*> = unused()
-        override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unused()
-        override fun createStandardDialogs(): StandardDialogsNativeImpl = unused()
-        override fun createLazyList(): LazyListNativeImpl<*> = unused()
-        override fun createLazyGrid(): LazyGridNativeImpl<*> = unused()
-        override fun createTreeView(): TreeViewNativeImpl<*> = unused()
-        override fun createPermissionManager(): PermissionManagerNativeImpl = unused()
-        override fun createSystemTray(): SystemTrayNativeImpl = unused()
-        override fun createNotificationManager(): NotificationManagerNativeImpl = unused()
-        override fun createNetworkMonitor(): NetworkMonitorNativeImpl = unused()
-        override fun supportsTcp(): Boolean = false
-        override fun supportsUdp(): Boolean = false
-    }
+@JestSuite
+val sassCompilerBackendTagsSuite: JestSuiteNode = jestSuite("SassCompilerBackendTagsTest") {
+    afterEach {
 
-    @AfterTest
-    fun tearDown() {
         GenericUI.resetForTests()
+
     }
 
-    @Test
-    fun testTopLevelNestedSelectorAndIntersectionCompilation() {
+
+    it("testTopLevelNestedSelectorAndIntersectionCompilation") {
+
         val scss = """
             ${'$'}base-pad: 6px;
             .card {
@@ -157,37 +152,39 @@ class SassCompilerBackendTagsTest {
 
         // Unfiltered output keeps canonical directives, intersects desktop & apple -> @macos, and prunes desktop & mobile
         val genericCss = SassCompiler.compileToCss(scss)
-        assertTrue(genericCss.contains("@macos"))
-        assertTrue(genericCss.contains("@backend(windows, gtk, kde, swing)"))
-        assertTrue(genericCss.contains("@web"))
-        assertFalse(genericCss.contains("999"), "Disjoint @desktop > @mobile rule must be pruned")
+        expect(genericCss.contains("@macos")).toBe(true)
+        expect(genericCss.contains("@backend(windows, gtk, kde, swing)")).toBe(true)
+        expect(genericCss.contains("@web")).toBe(true)
+        expect(genericCss.contains("999")).toBe(false)
 
         // Target-specific output unwraps matching rules and strips directives
         val macCss = SassCompiler.compileToCss(scss, BackendTarget.MacOS)
-        assertFalse(macCss.contains("@macos"))
-        assertFalse(macCss.contains("@backend"))
-        assertFalse(macCss.contains("@web"))
-        assertTrue(macCss.contains("border-radius: 12px"))
-        assertTrue(macCss.contains(".card:hover"))
-        assertTrue(macCss.contains("z-index: 5"))
-        assertFalse(macCss.contains("border-radius: 4px"))
+        expect(macCss.contains("@macos")).toBe(false)
+        expect(macCss.contains("@backend")).toBe(false)
+        expect(macCss.contains("@web")).toBe(false)
+        expect(macCss.contains("border-radius: 12px")).toBe(true)
+        expect(macCss.contains(".card:hover")).toBe(true)
+        expect(macCss.contains("z-index: 5")).toBe(true)
+        expect(macCss.contains("border-radius: 4px")).toBe(false)
 
         val winCss = SassCompiler.compileToCss(scss, BackendTarget.Windows)
-        assertFalse(winCss.contains("@macos"))
-        assertFalse(winCss.contains("@backend"))
-        assertTrue(winCss.contains("border-radius: 4px"))
-        assertFalse(winCss.contains("border-radius: 12px"))
-        assertFalse(winCss.contains("z-index: 5"))
+        expect(winCss.contains("@macos")).toBe(false)
+        expect(winCss.contains("@backend")).toBe(false)
+        expect(winCss.contains("border-radius: 4px")).toBe(true)
+        expect(winCss.contains("border-radius: 12px")).toBe(false)
+        expect(winCss.contains("z-index: 5")).toBe(false)
 
         val webCss = SassCompiler.compileToWebCss(scss)
-        assertFalse(BackendStyleMask.containsGenericUiBackendDirective(webCss))
-        assertTrue(webCss.contains(".web-only"))
-        assertTrue(webCss.contains("padding: 6px"))
-        assertFalse(webCss.contains("border-radius: 12px"))
+        expect(BackendStyleMask.containsGenericUiBackendDirective(webCss)).toBe(false)
+        expect(webCss.contains(".web-only")).toBe(true)
+        expect(webCss.contains("padding: 6px")).toBe(true)
+        expect(webCss.contains("border-radius: 12px")).toBe(false)
+
     }
 
-    @Test
-    fun testMediaCompositionInBothOrdersAndMixinsAndKeyframes() {
+
+    it("testMediaCompositionInBothOrdersAndMixinsAndKeyframes") {
+
         val scss = """
             @mixin mac-glass(${'$'}radius: 10px) {
               @macos {
@@ -226,40 +223,42 @@ class SassCompilerBackendTagsTest {
         val sheet = CssStyleSheet.parse(compiled)
 
         val macRule = sheet.rules.single { it.declarations["border-radius"] == "14px" }
-        assertEquals(BackendStyleMask.MACOS, macRule.backendMask)
+        expect(macRule.backendMask).toEqual(BackendStyleMask.MACOS)
 
         val linuxMediaRule = sheet.rules.single { it.declarations["width"] == "300px" }
-        assertEquals(BackendStyleMask.LINUX, linuxMediaRule.backendMask)
-        assertEquals(768, linuxMediaRule.mediaMinWidthPx)
+        expect(linuxMediaRule.backendMask).toEqual(BackendStyleMask.LINUX)
+        expect(linuxMediaRule.mediaMinWidthPx).toEqual(768)
 
         val winMediaRule = sheet.rules.single { it.declarations["width"] == "240px" }
-        assertEquals(BackendStyleMask.WINDOWS, winMediaRule.backendMask)
-        assertEquals(1024, winMediaRule.mediaMaxWidthPx)
+        expect(winMediaRule.backendMask).toEqual(BackendStyleMask.WINDOWS)
+        expect(winMediaRule.mediaMaxWidthPx).toEqual(1024)
 
-        assertTrue("winPulse" in sheet.keyframes)
-        assertTrue("webSpin" in sheet.keyframes)
+        expect("winPulse" in sheet.keyframes).toBe(true)
+        expect("webSpin" in sheet.keyframes).toBe(true)
 
         val winSheet = sheet.filterForBackend(BackendTarget.Windows)
-        assertTrue("winPulse" in winSheet.keyframes)
-        assertFalse("webSpin" in winSheet.keyframes)
-        assertEquals(1, winSheet.rules.size)
-        assertSame(winSheet, sheet.filterForBackend(BackendTarget.Windows))
+        expect("winPulse" in winSheet.keyframes).toBe(true)
+        expect("webSpin" in winSheet.keyframes).toBe(false)
+        expect(winSheet.rules.size).toEqual(1)
+        expect(sheet.filterForBackend(BackendTarget.Windows) === winSheet).toBe(true)
 
         val webCss = sheet.toWebCss()
-        assertFalse(BackendStyleMask.containsGenericUiBackendDirective(webCss))
-        assertTrue(webCss.contains("webSpin"))
-        assertFalse(webCss.contains("winPulse"))
-        assertFalse(webCss.contains("300px"))
-        assertFalse(webCss.contains("240px"))
+        expect(BackendStyleMask.containsGenericUiBackendDirective(webCss)).toBe(false)
+        expect(webCss.contains("webSpin")).toBe(true)
+        expect(webCss.contains("winPulse")).toBe(false)
+        expect(webCss.contains("300px")).toBe(false)
+        expect(webCss.contains("240px")).toBe(false)
 
         val compiledWeb = SassCompiler.compileToWebCss(scss)
-        assertTrue(compiledWeb.contains("webSpin"))
-        assertFalse(compiledWeb.contains("winPulse"))
-        assertFalse(compiledWeb.contains("@media"))
+        expect(compiledWeb.contains("webSpin")).toBe(true)
+        expect(compiledWeb.contains("winPulse")).toBe(false)
+        expect(compiledWeb.contains("@media")).toBe(false)
+
     }
 
-    @Test
-    fun testValidateScssReportsLineAndColumnOnInvalidBackendDirective() {
+
+    it("testValidateScssReportsLineAndColumnOnInvalidBackendDirective") {
+
         val badScss = """
             .valid { color: #111111; }
             @backend(macos and ) {
@@ -271,19 +270,21 @@ class SassCompilerBackendTagsTest {
         """.trimIndent()
 
         val errors = SassCompiler.validateScss(badScss)
-        assertEquals(2, errors.size)
-        assertEquals(2, errors[0].line)
-        assertEquals(1, errors[0].column)
-        assertEquals(5, errors[1].line)
-        assertEquals(1, errors[1].column)
+        expect(errors.size).toEqual(2)
+        expect(errors[0].line).toEqual(2)
+        expect(errors[0].column).toEqual(1)
+        expect(errors[1].line).toEqual(5)
+        expect(errors[1].column).toEqual(1)
 
         val detailed = SassCompiler.compileDetailed(badScss)
-        assertFalse(detailed.isSuccess)
-        assertEquals(2, detailed.errors.size)
+        expect(detailed.isSuccess).toBe(false)
+        expect(detailed.errors.size).toEqual(2)
+
     }
 
-    @Test
-    fun testPrecompilerAndLiveEnginePropagateBackendMasksAndWebCss() {
+
+    it("testPrecompilerAndLiveEnginePropagateBackendMasksAndWebCss") {
+
         val scss = """
             .chip {
               padding: 4px;
@@ -294,37 +295,39 @@ class SassCompilerBackendTagsTest {
         """.trimIndent()
 
         val precompiled = SassKotlinPrecompiler.precompile(scss, name = "chips", resourcePath = "styles/chips.css")
-        assertFalse(BackendStyleMask.containsGenericUiBackendDirective(precompiled.rawCss))
-        assertTrue(precompiled.rawCss.contains("#00ff00"))
-        assertFalse(precompiled.rawCss.contains("#ff0000"))
+        expect(BackendStyleMask.containsGenericUiBackendDirective(precompiled.rawCss)).toBe(false)
+        expect(precompiled.rawCss.contains("#00ff00")).toBe(true)
+        expect(precompiled.rawCss.contains("#ff0000")).toBe(false)
 
         val macRules = precompiled.rulesForBackend(BackendTarget.MacOS)
-        assertEquals(2, macRules.size)
-        assertEquals(2, precompiled.styleSheetForBackend(BackendTarget.MacOS).rules.size)
+        expect(macRules.size).toEqual(2)
+        expect(precompiled.styleSheetForBackend(BackendTarget.MacOS).rules.size).toEqual(2)
         val macRaw = precompiled.rawCssForBackend(BackendTarget.MacOS)
-        assertTrue(macRaw.contains("rgb(255, 0, 0)"))
-        assertFalse(macRaw.contains("#00ff00") || macRaw.contains("0, 255, 0"))
+        expect(macRaw.contains("rgb(255, 0, 0)") || macRaw.contains("#ff0000")).toBe(true)
+        expect(macRaw.contains("#00ff00") || macRaw.contains("0, 255, 0")).toBe(false)
 
         val generatedKt = SassKotlinPrecompiler.generateKotlinSource(
             scssSource = scss,
             packageName = "com.example.styles",
             objectName = "ChipsStyle"
         )
-        assertTrue(generatedKt.contains("import com.nexustools.genericui.style.css.BackendStyleMask"))
-        assertTrue(generatedKt.contains("backendMask = BackendStyleMask.MACOS"))
-        assertTrue(generatedKt.contains("backendMask = BackendStyleMask.WEB"))
-        assertTrue(generatedKt.contains("backendMask = BackendStyleMask.IOS_FAMILY"))
+        expect(generatedKt.contains("import com.nexustools.genericui.style.css.BackendStyleMask")).toBe(true)
+        expect(generatedKt.contains("backendMask = BackendStyleMask.MACOS")).toBe(true)
+        expect(generatedKt.contains("backendMask = BackendStyleMask.WEB")).toBe(true)
+        expect(generatedKt.contains("backendMask = BackendStyleMask.IOS_FAMILY")).toBe(true)
 
         val engine = LiveScssStyleEngine(scss, targetBackend = BackendTarget.Gtk)
-        assertTrue(engine.lastCompileResult.isSuccess)
-        assertFalse(engine.compiledCss.contains("#ff0000"))
-        assertFalse(engine.compiledCss.contains("@"))
-        assertTrue(engine.compiledWebCss.contains("#00ff00"))
-        assertFalse(engine.compiledWebCss.contains("@"))
+        expect(engine.lastCompileResult.isSuccess).toBe(true)
+        expect(engine.compiledCss.contains("#ff0000")).toBe(false)
+        expect(engine.compiledCss.contains("@")).toBe(false)
+        expect(engine.compiledWebCss.contains("#00ff00")).toBe(true)
+        expect(engine.compiledWebCss.contains("@")).toBe(false)
+
     }
 
-    @Test
-    fun testRuntimeStyleResolutionAndMediaInvalidationAcrossSimulatedBackends() {
+
+    it("testRuntimeStyleResolutionAndMediaInvalidationAcrossSimulatedBackends") {
+
         val sheet = SassCompiler.compileToStyleSheet(
             """
             .badge {
@@ -350,57 +353,58 @@ class SassCompilerBackendTagsTest {
         GenericUI.resetForTests()
         val hostDefault = BackendStyleMask.resolveRuntimeBackendTarget()
         val uninitialized = sheet.resolveStyleForClasses(setOf("badge"), viewportWidthPx = 800)
-        assertEquals("4px", uninitialized.padding?.top?.toCssString())
+        expect(uninitialized.padding?.top?.resolvePx()).toEqual(4f)
         when (hostDefault) {
-            BackendTarget.MacOS -> assertEquals(RgbaColor.fromHex("#112233"), uninitialized.backgroundColor)
-            BackendTarget.Windows -> assertEquals(RgbaColor.fromHex("#445566"), uninitialized.backgroundColor)
-            BackendTarget.Web -> assertEquals(RgbaColor.fromHex("#778899"), uninitialized.backgroundColor)
-            else -> assertNull(uninitialized.backgroundColor)
+            BackendTarget.MacOS -> expect(uninitialized.backgroundColor).toEqual(RgbaColor.fromHex("#112233"))
+            BackendTarget.Windows -> expect(uninitialized.backgroundColor).toEqual(RgbaColor.fromHex("#445566"))
+            BackendTarget.Web -> expect(uninitialized.backgroundColor).toEqual(RgbaColor.fromHex("#778899"))
+            else -> expect(uninitialized.backgroundColor).toBeNull()
         }
 
         try {
             GenericUI.initialize(FakeBackendFactory(BackendTarget.MacOS))
             val macStyle = sheet.resolveStyleForClasses(setOf("badge"), viewportWidthPx = 800)
-            assertEquals(RgbaColor.fromHex("#112233"), macStyle.backgroundColor)
-            assertNull(macStyle.width)
+            expect(macStyle.backgroundColor).toEqual(RgbaColor.fromHex("#112233"))
+            expect(macStyle.width).toBeNull()
             val macWide = sheet.resolveStyleForClasses(setOf("badge"), viewportWidthPx = 950)
-            assertEquals("200px", macWide.width)
+            expect(macWide.width?.resolvePx()).toEqual(200f)
 
             val macBucketBefore = sheet.resolveMediaQueryBucket(650)
             val macBucketAfter = sheet.resolveMediaQueryBucket(750)
-            assertEquals(macBucketBefore, macBucketAfter, "Windows-only 700px breakpoint must not change macOS bucket")
+            expect(macBucketAfter).toEqual(macBucketBefore)
 
             // Switching to Windows must NOT reuse macOS cached styleLookupCache entry
             GenericUI.initialize(FakeBackendFactory(BackendTarget.Windows))
             val winStyle = sheet.resolveStyleForClasses(setOf("badge"), viewportWidthPx = 800)
-            assertEquals(RgbaColor.fromHex("#445566"), winStyle.backgroundColor)
-            assertEquals("150px", winStyle.width)
+            expect(winStyle.backgroundColor).toEqual(RgbaColor.fromHex("#445566"))
+            expect(winStyle.width?.resolvePx()).toEqual(150f)
 
             val mediaClasses = linkedSetOf<String>()
             val mediaIds = linkedSetOf<String>()
             val mediaTags = linkedSetOf<String>()
             val invMode = sheet.collectMediaInvalidation(850, 950, mediaClasses, mediaIds, mediaTags)
-            assertEquals(CssStyleSheet.DESCENDANT_INVALIDATION_NONE, invMode, "macOS-only 900px breakpoint must not invalidate on Windows")
+            expect(invMode).toEqual(CssStyleSheet.DESCENDANT_INVALIDATION_NONE)
 
             // Descendant invalidation respects activeTarget
             val rootBox = Container().apply { addClass("root-box") }
             val item = StyledComponent("item").apply { addClass("item") }
             rootBox.addChild(item)
             val app = Application(initialContent = rootBox)
-            assertNotNull(app)
+            expect(app).toBeNotNull(); if (app == null) throw AssertionError("Expected app to be non-null")
             val resolvedWinItem = sheet.resolveStyleForComponent(item)
-            assertEquals(0.8f, resolvedWinItem.opacity)
+            expect(resolvedWinItem.opacity).toEqual(0.8f)
 
             GenericUI.initialize(FakeBackendFactory(BackendTarget.MacOS))
             val resolvedMacItem = sheet.resolveStyleForComponent(item)
-            assertEquals(0.5f, resolvedMacItem.opacity)
+            expect(resolvedMacItem.opacity).toEqual(0.5f)
 
             GenericUI.initialize(FakeBackendFactory(BackendTarget.Web))
             val webStyle = sheet.resolveStyleForClasses(setOf("badge"), viewportWidthPx = 1000)
-            assertEquals(RgbaColor.fromHex("#778899"), webStyle.backgroundColor)
-            assertNull(webStyle.width)
+            expect(webStyle.backgroundColor).toEqual(RgbaColor.fromHex("#778899"))
+            expect(webStyle.width).toBeNull()
         } finally {
             GenericUI.resetForTests()
         }
+
     }
 }

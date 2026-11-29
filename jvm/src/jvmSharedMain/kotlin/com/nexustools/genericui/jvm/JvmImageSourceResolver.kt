@@ -86,7 +86,11 @@ object JvmImageSourceResolver {
         if (trimmed.startsWith("http://", ignoreCase = true) ||
             trimmed.startsWith("https://", ignoreCase = true)
         ) {
-            return runCatching { URI.create(trimmed).toURL().readBytes() }.getOrNull()
+            return try {
+                URI.create(trimmed).toURL().readBytes()
+            } catch (_: Throwable) {
+                null
+            }
         }
         return readLocalOrResourceBytes(trimmed, classLoader, extraReader)
     }
@@ -103,7 +107,10 @@ object JvmImageSourceResolver {
         } else {
             "file:" + trimmed.substring(5)
         }
-        runCatching { File(URI.create(normalizedForUri)) }.getOrNull()?.let { return it }
+        try {
+            return File(URI.create(normalizedForUri))
+        } catch (_: Throwable) {
+        }
         val afterScheme = trimmed.substring(5)
         val pathPart = when {
             afterScheme.startsWith("///") -> afterScheme.substring(2)
@@ -147,7 +154,10 @@ object JvmImageSourceResolver {
         if (isFileScheme) {
             val uriFile = resolveFileUri(clean)
             if (uriFile != null && uriFile.isFile && uriFile.exists()) {
-                runCatching { return uriFile.readBytes() }
+                try {
+                    return uriFile.readBytes()
+                } catch (_: Throwable) {
+                }
             }
         }
 
@@ -161,7 +171,10 @@ object JvmImageSourceResolver {
             )
             for (f in candidates) {
                 if (f.isFile && f.exists()) {
-                    runCatching { return f.readBytes() }
+                    try {
+                        return f.readBytes()
+                    } catch (_: Throwable) {
+                    }
                 }
             }
         }
@@ -176,7 +189,11 @@ object JvmImageSourceResolver {
             for (resPath in resourcePaths) {
                 val stream = loader.getResourceAsStream(resPath)
                 if (stream != null) {
-                    val bytes = runCatching { stream.use { it.readBytes() } }.getOrNull()
+                    val bytes = try {
+                        stream.use { it.readBytes() }
+                    } catch (_: Throwable) {
+                        null
+                    }
                     if (bytes != null && bytes.isNotEmpty()) return bytes
                 }
             }

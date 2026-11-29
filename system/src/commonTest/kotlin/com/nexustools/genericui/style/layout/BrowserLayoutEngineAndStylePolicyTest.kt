@@ -50,18 +50,29 @@ import com.nexustools.genericui.component.tabs.Tab
 import com.nexustools.genericui.component.tabs.TabContainer
 import com.nexustools.genericui.component.typography.Badge
 import com.nexustools.genericui.core.AbstractComponent
+import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.enums.bootstrap.BootstrapAspectRatio
+import com.nexustools.genericui.enums.bootstrap.OverflowBehavior
+import com.nexustools.genericui.enums.css.CalcOperator
+import com.nexustools.genericui.enums.css.CssUnit
 import com.nexustools.genericui.event.InputFocusManager
 import com.nexustools.genericui.event.KeyEvent
+import com.nexustools.genericui.event.PointerEvent
 import com.nexustools.genericui.event.PopupMouseCaptureManager
+import com.nexustools.genericui.event.WheelEvent
 import com.nexustools.genericui.geometry.Rect
+import com.nexustools.genericui.nativeimpl.layout.StyledContainerNativeImpl
 import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.genericui.style.css.CalcExpression
 import com.nexustools.genericui.style.css.CompiledSelectorSegment
 import com.nexustools.genericui.style.css.CompiledStyleRule
 import com.nexustools.genericui.style.css.ComponentStyle
+import com.nexustools.genericui.style.css.ComputedStyle
 import com.nexustools.genericui.style.css.CssCombinator
+import com.nexustools.genericui.style.css.CssFilter
 import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.CssProperty
+import com.nexustools.genericui.style.css.CssResolveContext
 import com.nexustools.genericui.style.css.CssRule
 import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.css.PrecompiledStyleSheet
@@ -71,36 +82,76 @@ import com.nexustools.genericui.system.style.BlinkStyleEngine
 import com.nexustools.genericui.system.style.BlinkStyleSheet
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class BrowserLayoutEngineAndStylePolicyTest {
-
-    private fun findBoxForComponent(
-        rootComponent: AbstractComponent,
-        rootBox: ComputedLayoutBox,
-        target: AbstractComponent,
-        adapter: ComponentLayoutNodeAdapter
-    ): ComputedLayoutBox? {
-        if (rootComponent === target) return rootBox
-        val children = adapter.childrenOf(rootComponent)
-        for (i in children.indices) {
-            val childBox = rootBox.children.getOrNull(i) ?: continue
-            val found = findBoxForComponent(children[i], childBox, target, adapter)
-            if (found != null) return found
-        }
-        return null
+private fun findBoxForComponent(
+    rootComponent: AbstractComponent,
+    rootBox: ComputedLayoutBox,
+    target: AbstractComponent,
+    adapter: ComponentLayoutNodeAdapter
+): ComputedLayoutBox? {
+    if (rootComponent === target) return rootBox
+    val children = adapter.childrenOf(rootComponent)
+    for (i in children.indices) {
+        val childBox = rootBox.children.getOrNull(i) ?: continue
+        val found = findBoxForComponent(children[i], childBox, target, adapter)
+        if (found != null) return found
     }
+    return null
+}
 
-    @Test
-    fun episodeCaster1440x900LayoutMatchesBrowserGeometryWithoutAspectRatioClamping() {
+private class FixedBoundsStyledContainerNativeImpl(
+    private val fixedBounds: Rect
+) : StyledContainerNativeImpl<Unit> {
+    override val nativeWidget: Unit = Unit
+    override val componentClassPrefix: String = "styled-container"
+    private var disposed = false
+    private var classes = ""
+    private var visible = true
+    private var enabled = true
+    private var tooltip: String? = null
+    private var visuals = StyledVisualSpec()
+    override val isDisposed: Boolean get() = disposed
+    override fun dispose() { disposed = true }
+    override fun setClass(className: String) { classes = className }
+    override fun getClass(): String = classes
+    override fun addClass(className: String) {}
+    override fun removeClass(className: String) {}
+    override fun hasClass(className: String): Boolean = false
+    override fun setVisible(visible: Boolean) { this.visible = visible }
+    override fun isVisible(): Boolean = visible
+    override fun setEnabled(enabled: Boolean) { this.enabled = enabled }
+    override fun isEnabled(): Boolean = enabled
+    override fun setTooltipText(tooltip: String?) { this.tooltip = tooltip }
+    override fun getTooltipText(): String? = tooltip
+    override fun getBounds(): Rect = fixedBounds
+    override fun applyComputedStyle(style: ComputedStyle) {}
+    override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
+    override fun removeChildNative(childImpl: NativeImpl<*>) {}
+    override fun clearChildrenNative() {}
+    override fun setStyledVisuals(visuals: StyledVisualSpec) { this.visuals = visuals }
+    override fun getStyledVisuals(): StyledVisualSpec = visuals
+    override fun setOnClick(listener: (() -> Unit)?) {}
+    override fun setOnDoubleClick(listener: (() -> Unit)?) {}
+    override fun setOnContextMenu(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerDown(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerMove(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerUp(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnWheel(listener: ((WheelEvent) -> Unit)?) {}
+    override fun setOnKeyDown(listener: ((KeyEvent) -> Unit)?) {}
+    override fun setOnKeyUp(listener: ((KeyEvent) -> Unit)?) {}
+}
+
+@JestSuite
+val browserLayoutEngineAndStylePolicySuite: JestSuiteNode = jestSuite("BrowserLayoutEngineAndStylePolicyTest") {
+
+    it("episodeCaster1440x900LayoutMatchesBrowserGeometryWithoutAspectRatioClamping") {
+
         val root = VStack(gapPx = 0).apply {
-            getStyle().setWidth(CssLength.PERCENT_100)
-            getStyle().setHeight(CssLength.PERCENT_100)
+            style.width = CssLength.PERCENT_100
+            style.height = CssLength.PERCENT_100
         }
 
         val navbar = Navbar(brandTitle = "Episode Caster")
@@ -111,16 +162,16 @@ class BrowserLayoutEngineAndStylePolicyTest {
 
         // Left Column (8/12): 16:9 Video AspectRatioContainer + MediaControlBar
         val leftCol = VStack(gapPx = 0).apply {
-            getStyle().setHeight(CssLength.PERCENT_100)
+            style.height = CssLength.PERCENT_100
         }
         val videoAspectContainer = AspectRatioContainer(BootstrapAspectRatio.RATIO_16X9)
         val videoSurface = Container("div", "video-surface")
         val overlayLayer = LayeredContainer()
         val hudSurface = StyledContainer()
         val subtitleOverlay = StyledContainer().apply {
-            setBackdropBlur(8f)
-            widthPx = 220
-            heightPx = 36
+            style.backdropFilter = CssFilter.blur(CssLength.px(8f))
+            style.width = CssLength.px(220)
+            style.height = CssLength.px(36)
         }
         overlayLayer.addFillLayer(hudSurface)
         overlayLayer.addFloatingLayer(
@@ -132,8 +183,8 @@ class BrowserLayoutEngineAndStylePolicyTest {
         videoAspectContainer.addChild(overlayLayer)
 
         val mediaControlBar = StyledContainer().apply {
-            getStyle().setWidth(CssLength.PERCENT_100)
-            heightPx = 84
+            style.width = CssLength.PERCENT_100
+            style.height = CssLength.px(84)
         }
         leftCol.addChild(videoAspectContainer, StackConstraint.FIXED)
         leftCol.addChild(mediaControlBar, StackConstraint.FIXED)
@@ -145,8 +196,8 @@ class BrowserLayoutEngineAndStylePolicyTest {
             setItems(40, onLoadItem = { Container() })
         }
         val bingingFloatingButton = StyledButton("Binging").apply {
-            widthPx = 108
-            heightPx = 40
+            style.width = CssLength.px(108)
+            style.height = CssLength.px(40)
         }
         libraryLayered.addFillLayer(episodeLazyList)
         libraryLayered.addFloatingLayer(
@@ -181,60 +232,62 @@ class BrowserLayoutEngineAndStylePolicyTest {
 
         // 1. Navbar is 1440x56 at top
         val navBox = findBoxForComponent(root, layoutTree, navbar, adapter)
-        assertNotNull(navBox)
-        assertEquals(Rect(0, 0, 1440, 56), navBox.borderBox)
+        expect(navBox).toBeNotNull(); if (navBox == null) throw AssertionError("Expected navBox to be non-null")
+        expect(navBox.borderBox).toEqual(Rect(0, 0, 1440, 56))
 
         // 2. Left column and right column have 8:4 (2:1) width ratio
         val leftColBox = findBoxForComponent(root, layoutTree, leftCol, adapter)
         val rightColBox = findBoxForComponent(root, layoutTree, splitNav.host, adapter)
-        assertNotNull(leftColBox)
-        assertNotNull(rightColBox)
-        assertEquals(960, leftColBox.borderBox.width)
-        assertEquals(480, rightColBox.borderBox.width)
-        assertEquals(1440, leftColBox.borderBox.width + rightColBox.borderBox.width)
+        expect(leftColBox).toBeNotNull(); if (leftColBox == null) throw AssertionError("Expected leftColBox to be non-null")
+        expect(rightColBox).toBeNotNull(); if (rightColBox == null) throw AssertionError("Expected rightColBox to be non-null")
+        expect(leftColBox.borderBox.width).toEqual(960)
+        expect(rightColBox.borderBox.width).toEqual(480)
+        expect(leftColBox.borderBox.width + rightColBox.borderBox.width).toEqual(1440)
 
         // 3. 16:9 AspectRatioContainer height is derived from width * 9 / 16 (~537px), NEVER clamped to 430px
         val aspectBox = findBoxForComponent(root, layoutTree, videoAspectContainer, adapter)
-        assertNotNull(aspectBox)
+        expect(aspectBox).toBeNotNull(); if (aspectBox == null) throw AssertionError("Expected aspectBox to be non-null")
         val expectedAspectHeight = (leftColBox.borderBox.width / (16f / 9f)).roundToInt()
-        assertEquals(leftColBox.borderBox.width, aspectBox.borderBox.width)
-        assertEquals(expectedAspectHeight, aspectBox.borderBox.height)
-        assertTrue(aspectBox.borderBox.height > 520, "16:9 container height must not be clamped to 430px")
+        expect(aspectBox.borderBox.width).toEqual(leftColBox.borderBox.width)
+        expect(aspectBox.borderBox.height).toEqual(expectedAspectHeight)
+        expect(aspectBox.borderBox.height > 520).toBe(true)
 
         // 4. Subtitle overlay is horizontally centered and 14px above bottom of video overlay
         val overlayBox = findBoxForComponent(root, layoutTree, overlayLayer, adapter)
         val subtitleBox = findBoxForComponent(root, layoutTree, subtitleOverlay, adapter)
-        assertNotNull(overlayBox)
-        assertNotNull(subtitleBox)
-        assertEquals(aspectBox.borderBox, overlayBox.borderBox)
+        expect(overlayBox).toBeNotNull(); if (overlayBox == null) throw AssertionError("Expected overlayBox to be non-null")
+        expect(subtitleBox).toBeNotNull(); if (subtitleBox == null) throw AssertionError("Expected subtitleBox to be non-null")
+        expect(overlayBox.borderBox).toEqual(aspectBox.borderBox)
         val expectedSubtitleX = overlayBox.paddingBox.x + ((overlayBox.paddingBox.width - 220) / 2f).roundToInt()
         val expectedSubtitleY = overlayBox.paddingBox.bottom - 14 - 36
-        assertTrue(abs(subtitleBox.borderBox.x - expectedSubtitleX) <= 1)
-        assertEquals(expectedSubtitleY, subtitleBox.borderBox.y)
+        expect(abs(subtitleBox.borderBox.x - expectedSubtitleX) <= 1).toBe(true)
+        expect(subtitleBox.borderBox.y).toEqual(expectedSubtitleY)
 
         // 5. LazyList fills 100% of the library LayeredContainer height below the 44px tab strip
         val libraryLayeredBox = findBoxForComponent(root, layoutTree, libraryLayered, adapter)
         val lazyListBox = findBoxForComponent(root, layoutTree, episodeLazyList, adapter)
         val bingingBox = findBoxForComponent(root, layoutTree, bingingFloatingButton, adapter)
-        assertNotNull(libraryLayeredBox)
-        assertNotNull(lazyListBox)
-        assertNotNull(bingingBox)
-        assertEquals(844 - 44, libraryLayeredBox.borderBox.height)
-        assertEquals(libraryLayeredBox.paddingBox, lazyListBox.borderBox)
+        expect(libraryLayeredBox).toBeNotNull(); if (libraryLayeredBox == null) throw AssertionError("Expected libraryLayeredBox to be non-null")
+        expect(lazyListBox).toBeNotNull(); if (lazyListBox == null) throw AssertionError("Expected lazyListBox to be non-null")
+        expect(bingingBox).toBeNotNull(); if (bingingBox == null) throw AssertionError("Expected bingingBox to be non-null")
+        expect(libraryLayeredBox.borderBox.height).toEqual(844 - 44)
+        expect(lazyListBox.borderBox).toEqual(libraryLayeredBox.paddingBox)
 
         // 6. Binging floating button is anchored at bottom: 20px, right: 20px
-        assertEquals(libraryLayeredBox.paddingBox.right - 20 - 108, bingingBox.borderBox.x)
-        assertEquals(libraryLayeredBox.paddingBox.bottom - 20 - 40, bingingBox.borderBox.y)
+        expect(bingingBox.borderBox.x).toEqual(libraryLayeredBox.paddingBox.right - 20 - 108)
+        expect(bingingBox.borderBox.y).toEqual(libraryLayeredBox.paddingBox.bottom - 20 - 40)
 
         // 7. Hidden bottomNavigationBar in column mode has zero box and isVisibleInLayout == false
         val bottomNavBox = findBoxForComponent(root, layoutTree, splitNav.bottomNavigationBar, adapter)
-        assertNotNull(bottomNavBox)
-        assertFalse(bottomNavBox.isVisibleInLayout)
-        assertEquals(Rect.ZERO, bottomNavBox.borderBox)
+        expect(bottomNavBox).toBeNotNull(); if (bottomNavBox == null) throw AssertionError("Expected bottomNavBox to be non-null")
+        expect(bottomNavBox.isVisibleInLayout).toBe(false)
+        expect(bottomNavBox.borderBox).toEqual(Rect.ZERO)
+
     }
 
-    @Test
-    fun aestheticStylePolicyAndBackdropBlurBackendFiltering() {
+
+    it("aestheticStylePolicyAndBackdropBlurBackendFiltering") {
+
         val styledContainer = StyledContainer()
         val styledButton = StyledButton("Play")
         val styledComponent = StyledComponent()
@@ -281,38 +334,38 @@ class BrowserLayoutEngineAndStylePolicyTest {
             jumbotron,
             well
         )) {
-            assertTrue(AestheticStylePolicy.isExplicitlyStyledComponent(comp))
-            assertTrue(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.WINDOWS))
-            assertTrue(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.ANDROID))
-            assertTrue(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.IPADOS))
+            expect(AestheticStylePolicy.isExplicitlyStyledComponent(comp)).toBe(true)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.WINDOWS)).toBe(true)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.ANDROID)).toBe(true)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.IPADOS)).toBe(true)
             val supportsBackdrop = comp in backdropSurfaces
             for (target in LayoutBackendTarget.entries) {
                 if (supportsBackdrop) {
-                    assertTrue(AestheticStylePolicy.supportsBackdropFilterBlur(comp, target))
+                    expect(AestheticStylePolicy.supportsBackdropFilterBlur(comp, target)).toBe(true)
                 } else {
-                    assertFalse(AestheticStylePolicy.supportsBackdropFilterBlur(comp, target))
+                    expect(AestheticStylePolicy.supportsBackdropFilterBlur(comp, target)).toBe(false)
                 }
             }
-            assertFalse(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.WINDOWS))
-            assertFalse(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.ANDROID))
-            assertFalse(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.IPADOS))
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.WINDOWS)).toBe(false)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.ANDROID)).toBe(false)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.IPADOS)).toBe(false)
         }
 
         // Standard system-themed controls
         for (comp in listOf(plainButton, plainContainer)) {
-            assertFalse(AestheticStylePolicy.isExplicitlyStyledComponent(comp))
-            assertFalse(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.WINDOWS))
-            assertFalse(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.ANDROID))
-            assertFalse(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.IPADOS))
-            assertTrue(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.WEB))
+            expect(AestheticStylePolicy.isExplicitlyStyledComponent(comp)).toBe(false)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.WINDOWS)).toBe(false)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.ANDROID)).toBe(false)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.IPADOS)).toBe(false)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.WEB)).toBe(true)
             for (target in LayoutBackendTarget.entries) {
-                assertFalse(AestheticStylePolicy.supportsBackdropFilterBlur(comp, target))
+                expect(AestheticStylePolicy.supportsBackdropFilterBlur(comp, target)).toBe(false)
             }
-            assertTrue(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.WINDOWS))
-            assertTrue(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.ANDROID))
-            assertTrue(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.IOS))
-            assertTrue(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.IPADOS))
-            assertFalse(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.WEB))
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.WINDOWS)).toBe(true)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.ANDROID)).toBe(true)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.IOS)).toBe(true)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.IPADOS)).toBe(true)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.WEB)).toBe(false)
         }
 
         // BootstrapType policy: Button hierarchy & Bootstrap non-control components -> true
@@ -333,10 +386,7 @@ class BrowserLayoutEngineAndStylePolicyTest {
             well
         )
         for (comp in bootstrapEnabled) {
-            assertTrue(
-                AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(comp),
-                "Expected supportsBootstrapColorOnSystemBackend == true for ${comp::class.simpleName}"
-            )
+            expect(AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(comp)).toBe(true)
         }
 
         // Non-Button controls & generic styled containers/composites -> false on system backends
@@ -367,14 +417,8 @@ class BrowserLayoutEngineAndStylePolicyTest {
             plainContainer
         )
         for (comp in bootstrapDisabledOnSystem) {
-            assertFalse(
-                AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(comp),
-                "Expected supportsBootstrapColorOnSystemBackend == false for ${comp::class.simpleName}"
-            )
-            assertTrue(
-                AestheticStylePolicy.supportsBootstrapColor(comp, LayoutBackendTarget.WEB),
-                "Expected WEB to support BootstrapType for ${comp::class.simpleName}"
-            )
+            expect(AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(comp)).toBe(false)
+            expect(AestheticStylePolicy.supportsBootstrapColor(comp, LayoutBackendTarget.WEB)).toBe(true)
         }
 
         // StyledVisualSpec backdrop-filter parsing & StyledContainer / StyledButton retention
@@ -396,39 +440,41 @@ class BrowserLayoutEngineAndStylePolicyTest {
         glassOverlay.applyStyleSheet(sheet)
 
         val containerSpec = styledContainer.resolveVisualSpec()
-        assertEquals(14f, containerSpec.backdropBlurPx)
-        assertTrue(containerSpec.hasBackdropBlur)
-        assertTrue(containerSpec.hasBackdropFilter)
-        assertEquals(16f, containerSpec.boxShadowBlurPx)
-        assertEquals(RgbaColor(15, 23, 42, 0.72f), containerSpec.backgroundColor)
+        expect(containerSpec.backdropBlurPx).toEqual(14f)
+        expect(containerSpec.hasBackdropBlur).toBe(true)
+        expect(containerSpec.hasBackdropFilter).toBe(true)
+        expect(containerSpec.boxShadowBlurPx).toEqual(16f)
+        expect(containerSpec.backgroundColor).toEqual(RgbaColor(15, 23, 42, 0.72f))
 
         val buttonSpec = styledButton.resolveBaseVisualSpec()
-        assertEquals(14f, buttonSpec.backdropBlurPx)
-        assertTrue(buttonSpec.hasBackdropBlur)
-        assertTrue(buttonSpec.hasBackdropFilter)
+        expect(buttonSpec.backdropBlurPx).toEqual(14f)
+        expect(buttonSpec.hasBackdropBlur).toBe(true)
+        expect(buttonSpec.hasBackdropFilter).toBe(true)
 
         // All StyledContainer instances (even with custom classPrefix) retain backdrop-filter across all 9 backends
         val overlaySpec = glassOverlay.resolveVisualSpec()
-        assertEquals(14f, overlaySpec.backdropBlurPx)
-        assertTrue(overlaySpec.hasBackdropBlur)
-        assertTrue(overlaySpec.hasBackdropFilter)
-        assertNotNull(overlaySpec.backgroundColor)
+        expect(overlaySpec.backdropBlurPx).toEqual(14f)
+        expect(overlaySpec.hasBackdropBlur).toBe(true)
+        expect(overlaySpec.hasBackdropFilter).toBe(true)
+        expect(overlaySpec.backgroundColor).toBeNotNull()
 
         for (target in LayoutBackendTarget.entries) {
             val targetSpec = containerSpec.forBackend(target)
-            assertEquals(14f, targetSpec.backdropBlurPx)
-            assertNotNull(targetSpec.backdropFilter)
+            expect(targetSpec.backdropBlurPx).toEqual(14f)
+            expect(targetSpec.backdropFilter).toBeNotNull()
         }
 
         val strippedSpec = containerSpec.withoutBackdropFilter()
-        assertNull(strippedSpec.backdropBlurPx)
-        assertNull(strippedSpec.backdropFilter)
-        assertEquals(RgbaColor(15, 23, 42, 0.72f), strippedSpec.backgroundColor)
-        assertEquals(999f, strippedSpec.borderRadiusPx)
+        expect(strippedSpec.backdropBlurPx).toBeNull()
+        expect(strippedSpec.backdropFilter).toBeNull()
+        expect(strippedSpec.backgroundColor).toEqual(RgbaColor(15, 23, 42, 0.72f))
+        expect(strippedSpec.borderRadiusPx).toEqual(999f)
+
     }
 
-    @Test
-    fun blinkStyleEngineResolvesPrecompiledRulesWithBucketedMatchingAndCache() {
+
+    it("blinkStyleEngineResolvesPrecompiledRulesWithBucketedMatchingAndCache") {
+
         BlinkStyleEngine.clear()
         BlinkStyleEngine.ensureInstalled()
 
@@ -441,8 +487,8 @@ class BrowserLayoutEngineAndStylePolicyTest {
                     selector = ".theme-dark",
                     specificity = CssRule.computeSpecificity(".theme-dark"),
                     style = ComponentStyle().apply {
-                        setTextColor(RgbaColor(240, 244, 248, 255), false)
-                        setFontSize(CssLength.px(18f), false)
+                        color = RgbaColor(240, 244, 248, 255)
+                        fontSize = CssLength.px(18f)
                     },
                     segments = listOf(
                         CompiledSelectorSegment(classes = setOf("theme-dark"))
@@ -452,9 +498,9 @@ class BrowserLayoutEngineAndStylePolicyTest {
                     selector = ".theme-dark .card-item",
                     specificity = CssRule.computeSpecificity(".theme-dark .card-item"),
                     style = ComponentStyle().apply {
-                        setBackgroundColor(RgbaColor(30, 41, 59, 255), false)
-                        setPaddingTop(CssLength.px(12f), false)
-                        setPaddingBottom(CssLength.px(12f), false)
+                        backgroundColor = RgbaColor(30, 41, 59, 255)
+                        paddingTop = CssLength.px(12f)
+                        paddingBottom = CssLength.px(12f)
                     },
                     segments = listOf(
                         CompiledSelectorSegment(classes = setOf("theme-dark"), combinatorToNext = CssCombinator.DESCENDANT),
@@ -465,7 +511,7 @@ class BrowserLayoutEngineAndStylePolicyTest {
                     selector = "#featured-card",
                     specificity = CssRule.computeSpecificity("#featured-card"),
                     style = ComponentStyle().apply {
-                        setBackgroundColor(RgbaColor(59, 130, 246, 255), false)
+                        backgroundColor = RgbaColor(59, 130, 246, 255)
                     },
                     segments = listOf(
                         CompiledSelectorSegment(id = "featured-card")
@@ -493,26 +539,29 @@ class BrowserLayoutEngineAndStylePolicyTest {
         BlinkStyleEngine.resolveTree(root)
 
         // Inherited color & font-size from .theme-dark to children
-        assertEquals(RgbaColor(240, 244, 248, 255), card1.computedStyle?.textColor)
-        assertEquals(18f, card1.computedStyle?.fontSizePx)
+        expect(card1.computedStyle?.textColor).toEqual(RgbaColor(240, 244, 248, 255))
+        expect(card1.computedStyle?.fontSize?.resolvePx()).toEqual(18f)
         // Matched .theme-dark .card-item on card1 and card2 (card2 should hit MatchedPropertiesCache)
-        assertEquals(RgbaColor(30, 41, 59, 255), card1.computedStyle?.backgroundColor)
-        assertEquals(RgbaColor(30, 41, 59, 255), card2.computedStyle?.backgroundColor)
-        assertEquals("12px", card1.computedStyle?.paddingTop?.toCssString())
-        assertTrue(BlinkStyleEngine.matchedPropertiesCache.hitCount >= 1L, "Identical sibling should hit BlinkMatchedPropertiesCache")
+        expect(card1.computedStyle?.backgroundColor).toEqual(RgbaColor(30, 41, 59, 255))
+        expect(card2.computedStyle?.backgroundColor).toEqual(RgbaColor(30, 41, 59, 255))
+        expect(card1.computedStyle?.paddingTop).toEqual(CssLength.px(12))
+        expect(BlinkStyleEngine.matchedPropertiesCache.hitCount >= 1L).toBe(true)
 
         // #featured-card overrides .theme-dark .card-item background-color due to higher ID specificity (1,0,0 > 0,2,0)
-        assertEquals(RgbaColor(59, 130, 246, 255), featured.computedStyle?.backgroundColor)
+        expect(featured.computedStyle?.backgroundColor).toEqual(RgbaColor(59, 130, 246, 255))
+
     }
 
-    @Test
-    fun popupMouseHookingDismissesPopupsOnOutsideClickAndTextInputFocusFiltersKeyEvents() {
+
+    it("popupMouseHookingDismissesPopupsOnOutsideClickAndTextInputFocusFiltersKeyEvents") {
+
         PopupMouseCaptureManager.clear()
         InputFocusManager.reset()
 
         var popupDismissedCount = 0
         val popup = StyledContainer().apply {
-            bounds = Rect(100, 100, 200, 150)
+            nativeImpl = FixedBoundsStyledContainerNativeImpl(Rect(100, 100, 200, 150))
+            nativeImplInitialized = true
             hookMouseWhenPopupVisible = true
             isVisible = false
             onPopupOutsideClickDismiss = {
@@ -523,36 +572,36 @@ class BrowserLayoutEngineAndStylePolicyTest {
 
         // Becoming visible auto-registers with PopupMouseCaptureManager
         popup.isVisible = true
-        assertTrue(PopupMouseCaptureManager.hasActivePopup)
+        expect(PopupMouseCaptureManager.hasActivePopup).toBe(true)
 
         // Clicking inside the popup bounds (150, 150) does NOT dismiss it
         val insideIntercepted = PopupMouseCaptureManager.interceptPointerDown(150f, 150f)
-        assertFalse(insideIntercepted)
-        assertEquals(0, popupDismissedCount)
-        assertTrue(popup.isVisible)
+        expect(insideIntercepted).toBe(false)
+        expect(popupDismissedCount).toEqual(0)
+        expect(popup.isVisible).toBe(true)
 
         // Clicking outside the popup bounds (20, 20) dismisses it and intercepts the event
         val outsideIntercepted = PopupMouseCaptureManager.interceptPointerDown(20f, 20f)
-        assertTrue(outsideIntercepted)
-        assertEquals(1, popupDismissedCount)
-        assertFalse(popup.isVisible)
-        assertFalse(PopupMouseCaptureManager.hasActivePopup)
+        expect(outsideIntercepted).toBe(true)
+        expect(popupDismissedCount).toEqual(1)
+        expect(popup.isVisible).toBe(false)
+        expect(PopupMouseCaptureManager.hasActivePopup).toBe(false)
 
         // DialogWindow defaults to dismissOnBackdropClick = true
         val dialog = DialogWindow(title = "Settings")
-        assertTrue(dialog.dismissOnBackdropClick)
+        expect(dialog.dismissOnBackdropClick).toBe(true)
 
         // Text-input focus filtering: non-text components ignore key events while typing in TextField/TextArea
         val textField = TextField()
         val textArea = TextArea()
-        assertTrue(textField.isTextInputComponent)
-        assertTrue(textArea.isTextInputComponent)
-        assertFalse(textField.ignoreKeyEventsWhenTypingInTextInput)
-        assertFalse(textArea.ignoreKeyEventsWhenTypingInTextInput)
+        expect(textField.isTextInputComponent).toBe(true)
+        expect(textArea.isTextInputComponent).toBe(true)
+        expect(textField.ignoreKeyEventsWhenTypingInTextInput).toBe(false)
+        expect(textArea.ignoreKeyEventsWhenTypingInTextInput).toBe(false)
 
         var shortcutTriggered = 0
         val shortcutListenerHost = Container().apply {
-            assertTrue(ignoreKeyEventsWhenTypingInTextInput)
+            expect(ignoreKeyEventsWhenTypingInTextInput).toBe(true)
             onKeyDown = {
                 shortcutTriggered++
             }
@@ -560,35 +609,36 @@ class BrowserLayoutEngineAndStylePolicyTest {
 
         // When no text input is focused, shortcut fires
         shortcutListenerHost.triggerKeyDown(KeyEvent(key = "Space", code = "Space", keyCode = 32))
-        assertEquals(1, shortcutTriggered)
+        expect(shortcutTriggered).toEqual(1)
 
         // When TextField is focused, global/non-text component key listener is suppressed
         textField.isFocused = true
-        assertTrue(InputFocusManager.isTypingInTextInput)
+        expect(InputFocusManager.isTypingInTextInput).toBe(true)
         shortcutListenerHost.triggerKeyDown(KeyEvent(key = "Space", code = "Space", keyCode = 32))
-        assertEquals(1, shortcutTriggered, "Non-text shortcut listener must not fire while typing in a focused TextField")
+        expect(shortcutTriggered).toEqual(1)
 
         // TextField's own key listener still fires while focused
         var textFieldKeyCount = 0
         textField.onKeyDown = { textFieldKeyCount++ }
         textField.triggerKeyDown(KeyEvent(key = "a", code = "KeyA", keyCode = 65))
-        assertEquals(1, textFieldKeyCount)
+        expect(textFieldKeyCount).toEqual(1)
 
         // Blurring TextField restores non-text component key events
         textField.isFocused = false
-        assertFalse(InputFocusManager.isTypingInTextInput)
+        expect(InputFocusManager.isTypingInTextInput).toBe(false)
         shortcutListenerHost.triggerKeyDown(KeyEvent(key = "Space", code = "Space", keyCode = 32))
-        assertEquals(2, shortcutTriggered)
+        expect(shortcutTriggered).toEqual(2)
+
     }
 
-    @Test
-    fun singlePropertyStyleUpdatesAndCalcPercentPxWorkInO1WithoutFullStyleReserialization() {
+
+    it("singlePropertyStyleUpdatesAndCalcPercentPxWorkInO1WithoutFullStyleReserialization") {
+
         val calcLen = CssLength.parse("calc(50% - 12px)")
-        assertNotNull(calcLen)
-        assertEquals(50f, calcLen.value)
-        assertEquals(-12f, calcLen.secondaryPxOffset)
-        assertEquals(188f, calcLen.resolvePx(referencePx = 400f))
-        assertEquals("calc(50% - 12px)", calcLen.toCssString())
+        expect(calcLen).toBeNotNull(); if (calcLen == null) throw AssertionError("Expected calcLen to be non-null")
+        expect(calcLen.calc).toBeNotNull()
+        expect(calcLen.resolvePx(referencePx = 400f)).toEqual(188f)
+        expect(calcLen.resolvePx(referencePx = 100f)).toEqual(38f)
 
         val mutatedProperties = mutableListOf<CssProperty>()
         val box = object : Container() {
@@ -598,14 +648,58 @@ class BrowserLayoutEngineAndStylePolicyTest {
             }
         }
 
-        box.getStyle().setWidth(CssLength.PERCENT_100)
-        assertEquals(listOf(CssProperty.WIDTH), mutatedProperties)
-        assertEquals("100%", box.getStyle().getSinglePropertyCssString(CssProperty.WIDTH))
+        box.style.width = CssLength.PERCENT_100
+        expect(mutatedProperties).toEqual(listOf(CssProperty.WIDTH))
+        expect(box.style.width).toEqual(CssLength.PERCENT_100)
 
-        box.minWidthPx = 240
-        assertEquals(240, box.minWidthPx)
-        assertEquals(CssProperty.MIN_WIDTH, mutatedProperties.last())
-        assertEquals("240px", box.computedStyle?.minWidth)
-        assertEquals(240f, box.getStyle().getMinWidth()?.resolvePx())
+        box.style.minWidth = CssLength.px(240)
+        expect(mutatedProperties.last()).toEqual(CssProperty.MIN_WIDTH)
+        expect(box.computedStyle?.minWidth).toEqual(CssLength.px(240))
+        expect(box.style.minWidth?.resolvePx()).toEqual(240f)
+
+    }
+
+
+    it("browserLayoutEngineResolvesDpSpCalcOverflowClipAndContainerScrollExtent") {
+
+        val root = Container().apply {
+            style.width = CssLength.px(400)
+            style.height = CssLength.px(200)
+            style.overflowX = OverflowBehavior.CLIP
+            style.paddingLeft = CssLength(10f, CssUnit.DP)
+        }
+        val dpSpCalcChild = StyledComponent().apply {
+            style.width = CssLength.calc(
+                CalcExpression.BinaryOp(
+                    CalcOperator.SUBTRACT,
+                    CalcExpression.Literal(CssLength.percent(100f)),
+                    CalcExpression.Literal(CssLength(20f, CssUnit.DP))
+                )
+            )
+            style.height = CssLength(20f, CssUnit.SP)
+        }
+        val overflowChild = StyledComponent().apply {
+            style.width = CssLength.px(520)
+            style.height = CssLength.px(240)
+        }
+        root.addChild(dpSpCalcChild)
+        root.addChild(overflowChild)
+
+        val engine = BrowserLayoutEngine.forComponents(densityScale = 2f, fontScale = 1.5f)
+        val layout = engine.computeLayout(root, Rect(0, 0, 800, 600))
+
+        // paddingLeft = 10dp * 2.0 = 20px => contentBox.width = 400 - 20 = 380px
+        expect(layout.padding.left).toEqual(20)
+        expect(layout.contentBox.width).toEqual(380)
+        // child width = 100% of 380 - 20dp*2 (40px) = 340px; height = 20sp * (2.0 * 1.5) = 60px
+        expect(layout.children[0].borderBox.width).toEqual(340)
+        expect(layout.children[0].borderBox.height).toEqual(60)
+        // Default container overflowY (HIDDEN) + overflowX = CLIP + clipRect
+        expect(layout.clipRect).toEqual(layout.paddingBox)
+        expect(root.resolveEffectiveOverflowAxes()).toEqual(OverflowBehavior.CLIP to OverflowBehavior.HIDDEN)
+        // Container scrollExtent covers overflowing child relative to paddingBox
+        expect(layout.scrollWidth >= 540).toBe(true)
+        expect(layout.scrollHeight >= 300).toBe(true)
+
     }
 }

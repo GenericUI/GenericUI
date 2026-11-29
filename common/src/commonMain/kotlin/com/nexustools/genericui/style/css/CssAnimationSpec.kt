@@ -1,71 +1,39 @@
 package com.nexustools.genericui.style.css
 
+import com.nexustools.genericui.enums.css.CssAnimationDirection
+import com.nexustools.genericui.enums.css.CssAnimationFillMode
+import com.nexustools.genericui.enums.css.CssAnimationPlayState
 import com.nexustools.genericui.style.transition.CssTimingFunction
 import com.nexustools.genericui.style.transition.CssTransitionSpec
 
 /**
- * Parsed CSS `@keyframes` animation specification resolved from `animation` shorthand and/or
- * longhand `animation-*` properties.
+ * Strongly-typed CSS `@keyframes` animation specification resolved from `animation` shorthand
+ * and/or longhand `animation-*` properties.
  */
 data class CssAnimationSpec(
     val name: String,
-    val durationMs: Float = 0f,
+    val duration: CssLength = CssLength.ms(0f),
     val timingFunction: CssTimingFunction = CssTimingFunction.EASE,
-    val delayMs: Float = 0f,
-    val iterationCount: Float = 1f,
-    val direction: String = DIRECTION_NORMAL,
-    val fillMode: String = FILL_NONE,
-    val playState: String = PLAY_RUNNING
-) {
+    val delay: CssLength = CssLength.ms(0f),
+    val iterationCount: CssIterationCount = CssIterationCount.ONCE,
+    val direction: CssAnimationDirection = CssAnimationDirection.NORMAL,
+    val fillMode: CssAnimationFillMode = CssAnimationFillMode.NONE,
+    val playState: CssAnimationPlayState = CssAnimationPlayState.RUNNING
+) : CssValue {
+
+    val durationMs: Float
+        get() = (duration.resolveMillis() ?: 0f).coerceAtLeast(0f)
+
+    val delayMs: Float
+        get() = delay.resolveMillis() ?: 0f
+
     val isInfinite: Boolean
-        get() = iterationCount.isInfinite() || iterationCount < 0f
+        get() = iterationCount is CssIterationCount.Infinite
 
     val isPaused: Boolean
-        get() = playState.equals(PLAY_PAUSED, ignoreCase = true)
-
-    fun toCssString(): String {
-        val iterStr = if (isInfinite) "infinite" else formatNumber(iterationCount)
-        return "$name ${formatNumber(durationMs)}ms ${timingFunction.toCssString()} ${formatNumber(delayMs)}ms $iterStr $direction $fillMode $playState"
-    }
-
-    private fun formatNumber(v: Float): String {
-        val asInt = v.toInt()
-        return if (v == asInt.toFloat()) asInt.toString() else v.toString()
-    }
+        get() = playState == CssAnimationPlayState.PAUSED
 
     companion object {
-        const val DIRECTION_NORMAL = "normal"
-        const val DIRECTION_REVERSE = "reverse"
-        const val DIRECTION_ALTERNATE = "alternate"
-        const val DIRECTION_ALTERNATE_REVERSE = "alternate-reverse"
-
-        const val FILL_NONE = "none"
-        const val FILL_FORWARDS = "forwards"
-        const val FILL_BACKWARDS = "backwards"
-        const val FILL_BOTH = "both"
-
-        const val PLAY_RUNNING = "running"
-        const val PLAY_PAUSED = "paused"
-
-        private val DIRECTION_KEYWORDS = setOf(
-            DIRECTION_NORMAL,
-            DIRECTION_REVERSE,
-            DIRECTION_ALTERNATE,
-            DIRECTION_ALTERNATE_REVERSE
-        )
-
-        private val FILL_MODE_KEYWORDS = setOf(
-            FILL_NONE,
-            FILL_FORWARDS,
-            FILL_BACKWARDS,
-            FILL_BOTH
-        )
-
-        private val PLAY_STATE_KEYWORDS = setOf(
-            PLAY_RUNNING,
-            PLAY_PAUSED
-        )
-
         fun parseList(animationCss: String?): List<CssAnimationSpec> {
             if (animationCss.isNullOrBlank()) return emptyList()
             val cleaned = stripImportant(animationCss)
@@ -80,50 +48,43 @@ data class CssAnimationSpec(
         }
 
         fun resolveEffectiveSpecs(
-            animationShorthand: String? = null,
-            animationName: String? = null,
-            animationDuration: String? = null,
-            animationTimingFunction: String? = null,
-            animationDelay: String? = null,
-            animationIterationCount: String? = null,
-            animationDirection: String? = null,
-            animationFillMode: String? = null,
-            animationPlayState: String? = null
+            animations: List<CssAnimationSpec>? = null,
+            animationNames: List<String>? = null,
+            animationDurations: List<CssLength>? = null,
+            animationTimingFunctions: List<CssTimingFunction>? = null,
+            animationDelays: List<CssLength>? = null,
+            animationIterationCounts: List<CssIterationCount>? = null,
+            animationDirections: List<CssAnimationDirection>? = null,
+            animationFillModes: List<CssAnimationFillMode>? = null,
+            animationPlayStates: List<CssAnimationPlayState>? = null
         ): List<CssAnimationSpec> {
-            val baseList = if (animationName != null) {
-                val names = splitCommaTokens(animationName)
+            val baseList = if (!animationNames.isNullOrEmpty()) {
+                animationNames
                     .filter { it.isNotEmpty() && !it.equals("none", ignoreCase = true) }
-                names.map { CssAnimationSpec(name = it) }
+                    .map { CssAnimationSpec(name = it) }
             } else {
-                parseList(animationShorthand)
+                animations.orEmpty()
             }
             if (baseList.isEmpty()) return emptyList()
 
-            val durations = splitCommaTokens(animationDuration)
-            val timings = splitCommaTokens(animationTimingFunction)
-            val delays = splitCommaTokens(animationDelay)
-            val counts = splitCommaTokens(animationIterationCount)
-            val directions = splitCommaTokens(animationDirection)
-            val fills = splitCommaTokens(animationFillMode)
-            val playStates = splitCommaTokens(animationPlayState)
+            val durations = animationDurations.orEmpty()
+            val timings = animationTimingFunctions.orEmpty()
+            val delays = animationDelays.orEmpty()
+            val counts = animationIterationCounts.orEmpty()
+            val directions = animationDirections.orEmpty()
+            val fills = animationFillModes.orEmpty()
+            val playStates = animationPlayStates.orEmpty()
 
             return baseList.mapIndexed { idx, base ->
-                val dur = durations.atCycled(idx)?.let { CssTransitionSpec.parseTimeMs(it) } ?: base.durationMs
-                val timing = timings.atCycled(idx)?.let { CssTimingFunction.parse(it) } ?: base.timingFunction
-                val delay = delays.atCycled(idx)?.let { CssTransitionSpec.parseTimeMs(it) } ?: base.delayMs
-                val count = counts.atCycled(idx)?.let(::parseIterationCount) ?: base.iterationCount
-                val dir = directions.atCycled(idx)?.lowercase()?.takeIf { it in DIRECTION_KEYWORDS } ?: base.direction
-                val fill = fills.atCycled(idx)?.lowercase()?.takeIf { it in FILL_MODE_KEYWORDS } ?: base.fillMode
-                val state = playStates.atCycled(idx)?.lowercase()?.takeIf { it in PLAY_STATE_KEYWORDS } ?: base.playState
                 CssAnimationSpec(
                     name = base.name,
-                    durationMs = dur.coerceAtLeast(0f),
-                    timingFunction = timing,
-                    delayMs = delay,
-                    iterationCount = count,
-                    direction = dir,
-                    fillMode = fill,
-                    playState = state
+                    duration = durations.atCycled(idx) ?: base.duration,
+                    timingFunction = timings.atCycled(idx) ?: base.timingFunction,
+                    delay = delays.atCycled(idx) ?: base.delay,
+                    iterationCount = counts.atCycled(idx) ?: base.iterationCount,
+                    direction = directions.atCycled(idx) ?: base.direction,
+                    fillMode = fills.atCycled(idx) ?: base.fillMode,
+                    playState = playStates.atCycled(idx) ?: base.playState
                 )
             }
         }
@@ -156,39 +117,33 @@ data class CssAnimationSpec(
             return digits
         }
 
-        internal fun parseIterationCount(raw: String): Float? {
-            val lower = stripImportant(raw).lowercase()
-            if (lower == "infinite") return Float.POSITIVE_INFINITY
-            return if (isAsciiFloatToken(lower)) lower.toFloatOrNull()?.coerceAtLeast(0f) else null
-        }
-
         private fun parseSingle(segment: String): CssAnimationSpec? {
             val tokens = CssTransitionSpec.tokenizeTransitionSegment(segment.trim())
             if (tokens.isEmpty()) return null
 
             var name: String? = null
-            var durationMs: Float? = null
-            var delayMs = 0f
+            var duration: CssLength? = null
+            var delay: CssLength = CssLength.ms(0f)
             var timing = CssTimingFunction.EASE
             var timingMatched = false
-            var count = 1f
+            var count: CssIterationCount = CssIterationCount.ONCE
             var countMatched = false
-            var direction = DIRECTION_NORMAL
+            var direction = CssAnimationDirection.NORMAL
             var directionMatched = false
-            var fillMode = FILL_NONE
+            var fillMode = CssAnimationFillMode.NONE
             var fillMatched = false
-            var playState = PLAY_RUNNING
+            var playState = CssAnimationPlayState.RUNNING
             var playStateMatched = false
 
             for (tok in tokens) {
                 val lower = tok.lowercase()
-                val timeVal = CssTransitionSpec.parseTimeMs(lower)
+                val timeVal = CssLength.parseTime(lower)
                 when {
-                    timeVal != null -> {
-                        if (durationMs == null) {
-                            durationMs = timeVal
+                    timeVal != null && (lower.endsWith("ms") || lower.endsWith("s")) -> {
+                        if (duration == null) {
+                            duration = timeVal
                         } else {
-                            delayMs = timeVal
+                            delay = timeVal
                         }
                     }
                     !timingMatched && isTimingFunctionToken(lower) -> {
@@ -196,24 +151,28 @@ data class CssAnimationSpec(
                         timingMatched = true
                     }
                     !countMatched && (lower == "infinite" || isAsciiFloatToken(lower)) -> {
-                        count = if (lower == "infinite") Float.POSITIVE_INFINITY else lower.toFloat().coerceAtLeast(0f)
+                        count = if (lower == "infinite") {
+                            CssIterationCount.Infinite
+                        } else {
+                            CssIterationCount.Finite(lower.toFloat().coerceAtLeast(0f))
+                        }
                         countMatched = true
                     }
-                    !directionMatched && lower in DIRECTION_KEYWORDS -> {
-                        direction = lower
+                    !directionMatched && CssAnimationDirection.fromCss(lower) != null -> {
+                        direction = CssAnimationDirection.fromCss(lower)!!
                         directionMatched = true
                     }
-                    !fillMatched && lower in FILL_MODE_KEYWORDS -> {
-                        fillMode = lower
+                    !fillMatched && CssAnimationFillMode.fromCss(lower) != null -> {
+                        fillMode = CssAnimationFillMode.fromCss(lower)!!
                         fillMatched = true
                     }
-                    !playStateMatched && lower in PLAY_STATE_KEYWORDS -> {
-                        playState = lower
+                    !playStateMatched && CssAnimationPlayState.fromCss(lower) != null -> {
+                        playState = CssAnimationPlayState.fromCss(lower)!!
                         playStateMatched = true
                     }
                     lower == "none" -> {
                         if (!fillMatched) {
-                            fillMode = FILL_NONE
+                            fillMode = CssAnimationFillMode.NONE
                             fillMatched = true
                         } else if (name == null) {
                             return null
@@ -226,9 +185,9 @@ data class CssAnimationSpec(
             val resolvedName = name?.takeIf { it.isNotEmpty() && !it.equals("none", ignoreCase = true) } ?: return null
             return CssAnimationSpec(
                 name = resolvedName,
-                durationMs = (durationMs ?: 0f).coerceAtLeast(0f),
+                duration = duration ?: CssLength.ms(0f),
                 timingFunction = timing,
-                delayMs = delayMs,
+                delay = delay,
                 iterationCount = count,
                 direction = direction,
                 fillMode = fillMode,
@@ -244,7 +203,7 @@ data class CssAnimationSpec(
                 lower == "ease-in-out" ||
                 lower.startsWith("cubic-bezier(")
 
-        private fun splitCommaTokens(raw: String?): List<String> {
+        internal fun splitCommaTokens(raw: String?): List<String> {
             if (raw.isNullOrBlank()) return emptyList()
             val cleaned = stripImportant(raw)
             if (cleaned.isEmpty()) return emptyList()

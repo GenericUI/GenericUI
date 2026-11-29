@@ -24,13 +24,6 @@ data class CssEdgeLengths(
         left = (left.resolvePx(referenceWidthPx, rootFontSizePx) ?: 0f).roundToInt()
     )
 
-    override fun toCssString(): String = when {
-        top == right && top == bottom && top == left -> top.toCssString()
-        top == bottom && left == right -> "${top.toCssString()} ${right.toCssString()}"
-        left == right -> "${top.toCssString()} ${right.toCssString()} ${bottom.toCssString()}"
-        else -> "${top.toCssString()} ${right.toCssString()} ${bottom.toCssString()} ${left.toCssString()}"
-    }
-
     companion object {
         private val IMPORTANT_REGEX = Regex("!\\s*important", RegexOption.IGNORE_CASE)
         private val WHITESPACE_REGEX = Regex("\\s+")

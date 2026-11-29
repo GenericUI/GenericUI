@@ -18,6 +18,7 @@ import com.nexustools.genericui.style.color.ImageTintMode
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComputedStyle
 import com.nexustools.genericui.style.css.CssFilter
+import com.nexustools.genericui.style.css.CssLength
 
 /**
  * Cross-platform image display component integrated with the base GenericUI [ImageLoader] API.
@@ -171,9 +172,9 @@ open class ImageView(
     }
 
     var cssFilter: CssFilter?
-        get() = getStyle().getFilter() ?: computedStyle?.filter
+        get() = style.filter ?: computedStyle?.filter
         set(value) {
-            getStyle().setFilter(value)
+            style.filter = value
             typedNative<ImageNativeImpl<*>>()?.setCssFilter(value)
             refreshProcessedImageBuffer()
         }
@@ -203,8 +204,8 @@ open class ImageView(
     fun setImageBuffer(buffer: ImageBuffer) {
         this.rawImageBuffer = buffer
         this.animatedImage = null
-        this.widthPx = widthPx ?: buffer.width
-        this.heightPx = heightPx ?: buffer.height
+        if (style.width == null) style.width = CssLength.px(buffer.width)
+        if (style.height == null) style.height = CssLength.px(buffer.height)
         refreshProcessedImageBuffer()
     }
 
@@ -238,7 +239,7 @@ open class ImageView(
     }
 
     internal override fun onComputedStyleChanged(previous: ComputedStyle?, current: ComputedStyle) {
-        val effectiveFilter = getStyle().getFilter() ?: current.filter
+        val effectiveFilter = style.filter ?: current.filter
         if (effectiveFilter != lastAppliedFilter) {
             lastAppliedFilter = effectiveFilter
             typedNative<ImageNativeImpl<*>>()?.setCssFilter(effectiveFilter)

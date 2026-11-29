@@ -48,6 +48,24 @@ genericui\:fragment-container {
     box-sizing: border-box;
 }
 
+/* Universal Container Default Clipping (Cross-Target Uniformity) */
+genericui\:container,
+genericui\:box,
+genericui\:hstack,
+genericui\:vstack,
+genericui\:flexbox,
+genericui\:layered-container,
+genericui\:grid,
+genericui\:splitpane,
+genericui\:dockarea,
+genericui\:dockworkspace,
+genericui\:card,
+genericui\:dialogwindow > .modal-dialog > .modal-content,
+genericui\:modal > .modal-dialog > .modal-content {
+    overflow: hidden;
+    box-sizing: border-box;
+}
+
 /* Scrolling in a GenericUI web app requires an explicit ScrollView for cross-target uniformity */
 genericui\:scrollview,
 genericui\:stepscrollview,
@@ -56,6 +74,17 @@ genericui\:app.scroll-fragment {
     display: block;
     overflow: auto;
     box-sizing: border-box;
+}
+
+/* Popup & Menu Chrome must remain overflow: visible so submenus & arrows are not clipped */
+genericui\:popover,
+.popover,
+genericui\:contextmenu,
+genericui\:contextmenu.dropdown-menu,
+genericui\:menu,
+genericui\:dropdown,
+.dropdown-menu {
+    overflow: visible;
 }
 
 /* Top-level MenuBar & Bootstrap Dropdown Menus inside genericui:app */
@@ -195,6 +224,7 @@ genericui\:contextmenu.dropdown-menu {
 genericui\:component,
 genericui\:container,
 genericui\:box,
+genericui\:grid,
 genericui\:col,
 genericui\:aspectratiocontainer,
 genericui\:collapsiblepanel,
@@ -441,6 +471,16 @@ genericui\:dialogwindow > .modal-dialog > .modal-content {
     max-width: calc(100vw - 2rem);
     height: auto;
     max-height: calc(100dvh - 2rem);
+    overflow: hidden;
+}
+
+.d-flex {
+    min-width: 0;
+    min-height: 0;
+}
+
+.w-100 {
+    width: 100%;
 }
 
 /* Disabled component interaction lock */

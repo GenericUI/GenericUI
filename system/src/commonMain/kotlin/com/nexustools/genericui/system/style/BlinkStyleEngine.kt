@@ -16,7 +16,6 @@ import com.nexustools.genericui.style.css.CssRule
 import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.css.PrecompiledStyleSheet
 import com.nexustools.genericui.style.css.StyleSheetRegistry
-import com.nexustools.genericui.style.sass.CssDeclarationApplyUtil
 
 /**
  * System-only Chromium Blink-modeled CSS selector matching and style resolution engine.
@@ -192,10 +191,7 @@ object BlinkStyleEngine {
         sourceOrder: Int,
         isDarkTheme: Boolean
     ): BlinkCompiledRule {
-        val style = CssDeclarationApplyUtil.fromDeclarations(rule.cleanedDeclarations, isDarkTheme)
-        for (impName in rule.importantProps) {
-            CssProperty.fromCssName(impName)?.let { style.markImportant(it, true) }
-        }
+        val style = rule.compiledStyle ?: BlinkStyleBuilder.componentStyleFromRule(rule, isDarkTheme)
         val compiled = CompiledStyleRule(
             selector = rule.selector,
             style = style,
@@ -258,7 +254,7 @@ object BlinkStyleEngine {
         component.cachedSelectorClasses?.let { return it }
         val classes = LinkedHashSet<String>()
         classes.addAll(component.getClasses())
-        classes.addAll(component.getBootstrap().toEnumClassSet(component.componentClassPrefix))
+        classes.addAll(component.bootstrap.toEnumClassSet(component.componentClassPrefix))
         if (component.componentClassPrefix.isNotBlank()) {
             for (prefixCls in component.componentClassPrefix.split(WHITESPACE_REGEX)) {
                 if (prefixCls.isNotEmpty()) classes.add(prefixCls)
@@ -652,14 +648,23 @@ object BlinkStyleEngine {
         if (parentStyle != null) {
             resolved = resolved.copy(
                 textColor = resolved.textColor ?: parentStyle.textColor,
-                fontSizePx = resolved.fontSizePx ?: parentStyle.fontSizePx,
+                fontSize = resolved.fontSize ?: parentStyle.fontSize,
                 fontFamily = resolved.fontFamily ?: parentStyle.fontFamily,
+                fontWeight = resolved.fontWeight ?: parentStyle.fontWeight,
                 fontWeightNumeric = resolved.fontWeightNumeric ?: parentStyle.fontWeightNumeric,
-                textAlign = resolved.textAlign ?: parentStyle.textAlign
+                fontStyle = resolved.fontStyle ?: parentStyle.fontStyle,
+                lineHeight = resolved.lineHeight ?: parentStyle.lineHeight,
+                letterSpacing = resolved.letterSpacing ?: parentStyle.letterSpacing,
+                textAlign = resolved.textAlign ?: parentStyle.textAlign,
+                textTransform = resolved.textTransform ?: parentStyle.textTransform,
+                whiteSpace = resolved.whiteSpace ?: parentStyle.whiteSpace,
+                visibility = resolved.visibility ?: parentStyle.visibility,
+                cursor = resolved.cursor ?: parentStyle.cursor,
+                pointerEvents = resolved.pointerEvents ?: parentStyle.pointerEvents
             )
         }
-        if (!root.getStyle().isEmpty()) {
-            resolved = root.getStyle().toComputedStyle(resolved)
+        if (!root.style.isEmpty()) {
+            resolved = root.style.toComputedStyle(resolved)
         }
         root.applyComputedStyle(resolved)
         if (root is com.nexustools.genericui.core.AbstractContainer) {

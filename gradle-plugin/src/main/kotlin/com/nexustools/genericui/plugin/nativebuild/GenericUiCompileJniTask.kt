@@ -476,10 +476,15 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
         val hashFile = File(objDir, "${tuKey}_${sourceFile.name}.hash")
 
         val preHash = computeCompileFingerprint(compiler, compileArgs, sourceFile, depFile)
+        val cachedPreHash = try {
+            hashFile.readText(StandardCharsets.UTF_8)
+        } catch (_: Throwable) {
+            null
+        }
         if (objFile.isFile &&
             objFile.length() > 0L &&
             hashFile.isFile &&
-            runCatching { hashFile.readText(StandardCharsets.UTF_8) }.getOrNull() == preHash
+            cachedPreHash == preHash
         ) {
             return objFile
         }
@@ -511,10 +516,15 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
     ) {
         val hashFile = File(objDir, "${outputSharedLib.name}.linkhash")
         val currentHash = computeLinkFingerprint(linkCommand, objectFiles)
+        val cachedLinkHash = try {
+            hashFile.readText(StandardCharsets.UTF_8)
+        } catch (_: Throwable) {
+            null
+        }
         if (outputSharedLib.isFile &&
             outputSharedLib.length() > 0L &&
             hashFile.isFile &&
-            runCatching { hashFile.readText(StandardCharsets.UTF_8) }.getOrNull() == currentHash
+            cachedLinkHash == currentHash
         ) {
             return
         }
@@ -574,7 +584,11 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
     }
 
     private fun parseDepfileHeaders(depFile: File): List<File> {
-        val raw = runCatching { depFile.readText(StandardCharsets.UTF_8) }.getOrNull().orEmpty()
+        val raw = try {
+            depFile.readText(StandardCharsets.UTF_8)
+        } catch (_: Throwable) {
+            ""
+        }
         val unfolded = raw.replace("\\\r\n", " ").replace("\\\n", " ")
         val colonIdx = unfolded.indexOf(':')
         if (colonIdx < 0) return emptyList()
@@ -651,12 +665,14 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
             add(classOutDir.absolutePath)
             javaFiles.forEach { add(it.absolutePath) }
         }
-        val proc = runCatching {
+        val proc = try {
             ProcessBuilder(cmd).redirectErrorStream(true).start().also { p ->
                 p.inputStream.bufferedReader(StandardCharsets.UTF_8).readText()
                 p.waitFor()
             }
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
         val hasHeaders = headerOutDir.listFiles()?.any { it.isFile && it.extension.equals("h", ignoreCase = true) } == true
         return if (proc != null && hasHeaders) headerOutDir else null
     }
@@ -799,7 +815,11 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
         for (matcher in matchers) {
             if (matcher.matches(namePath)) return true
             for (base in baseDirs) {
-                val rel = runCatching { file.relativeTo(base).invariantSeparatorsPath }.getOrNull() ?: continue
+                val rel = try {
+                    file.relativeTo(base).invariantSeparatorsPath
+                } catch (_: Throwable) {
+                    null
+                } ?: continue
                 if (!rel.startsWith("..") && matcher.matches(Path.of(rel))) {
                     return true
                 }

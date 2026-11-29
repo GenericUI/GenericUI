@@ -12,20 +12,14 @@ import com.nexustools.genericui.event.PointerDragSession
 import com.nexustools.genericui.event.PointerEvent
 import com.nexustools.genericui.event.PopupMouseCaptureManager
 import com.nexustools.genericui.event.WheelEvent
-import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.geometry.Rect
-import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.style.bootstrap.ComponentBootstrap
-import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComponentStyle
 import com.nexustools.genericui.style.css.ComputedStyle
-import com.nexustools.genericui.style.css.CssCursorValue
-import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.CssProperty
 import com.nexustools.genericui.style.css.CssRule
 import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.css.PrecompiledStyleSheet
-import com.nexustools.genericui.style.gradient.Gradient.Gradient
 import com.nexustools.genericui.style.mapper.BootstrapClassMapper
 import com.nexustools.genericui.style.mapper.BootstrapStyleSnapshot
 import com.nexustools.genericui.style.transition.CssTransitionController
@@ -79,7 +73,7 @@ abstract class AbstractComponent(
         cachedSelectorClasses?.let { return it }
         val classes = LinkedHashSet<String>()
         classes.addAll(styleSnapshot.customClasses)
-        classes.addAll(getBootstrap().toEnumClassSet(componentClassPrefix))
+        classes.addAll(bootstrap.toEnumClassSet(componentClassPrefix))
         if (componentClassPrefix.isNotBlank()) {
             for (prefixTok in splitClassTokens(componentClassPrefix)) {
                 classes.add(prefixTok)
@@ -304,52 +298,6 @@ abstract class AbstractComponent(
     private var opacityState: Float = 1.0f
     private var tooltipTextState: String? = null
     private val customAttributesState: MutableMap<String, String> = linkedMapOf()
-    private var preferredSizeState: Size? = null
-    var widthPx: Int? = null
-        set(value) {
-            field = value
-            val h = heightPx
-            when {
-                value != null -> setPreferredSize(Size(value, h ?: preferredSizeState?.height ?: 0))
-                h != null -> setPreferredSize(Size(0, h))
-                else -> setPreferredSize(null)
-            }
-        }
-    var heightPx: Int? = null
-        set(value) {
-            field = value
-            val w = widthPx
-            when {
-                value != null -> setPreferredSize(Size(w ?: preferredSizeState?.width ?: 0, value))
-                w != null -> setPreferredSize(Size(w, 0))
-                else -> setPreferredSize(null)
-            }
-        }
-    var minWidthPx: Int? = null
-        set(value) {
-            field = value
-            componentStyleInstance.setMinWidth(value?.let { CssLength.px(it) })
-        }
-    var minHeightPx: Int? = null
-        set(value) {
-            field = value
-            componentStyleInstance.setMinHeight(value?.let { CssLength.px(it) })
-        }
-    var maxWidthPx: Int? = null
-        set(value) {
-            field = value
-            componentStyleInstance.setMaxWidth(value?.let { CssLength.px(it) })
-        }
-    var maxHeightPx: Int? = null
-        set(value) {
-            field = value
-            componentStyleInstance.setMaxHeight(value?.let { CssLength.px(it) })
-        }
-
-    var padding: EdgeInsets = EdgeInsets.ZERO
-        private set
-    var margin: EdgeInsets = EdgeInsets.ZERO
-        private set
     private var computedStyleState: ComputedStyle? = null
     val transitionController: CssTransitionController = CssTransitionController(this)
     private val activeAnimationsLock = PlatformReentrantLock()
@@ -457,11 +405,6 @@ abstract class AbstractComponent(
         }
         runOnNativeUi {
             it.applyComponentStyle(effectiveStyle)
-            if (property == CssProperty.BACKGROUND_IMAGE) {
-                it.setBackgroundGradient(updated.backgroundGradient)
-            } else if (property == CssProperty.CURSOR) {
-                it.setCustomCursor(updated.customCursor)
-            }
         }
     }
 
@@ -496,8 +439,6 @@ abstract class AbstractComponent(
         applyComputedStyle(updated)
         runOnNativeUi {
             it.applyComponentStyle(effectiveStyle)
-            it.setBackgroundGradient(updated.backgroundGradient)
-            it.setCustomCursor(updated.customCursor)
         }
     }
 
@@ -529,7 +470,6 @@ abstract class AbstractComponent(
         }
         notifyParentCacheDirty()
         runOnNativeUi { impl ->
-            syncBootstrapEnumsToNative(impl)
             impl.applyComponentBootstrap(bootstrap)
         }
         onAfterBootstrapChanged()
@@ -997,7 +937,10 @@ abstract class AbstractComponent(
                     nativeImpl = null
                     nativeImplInitialized = false
                 }
-                runCatching { created.dispose() }
+                try {
+                    created.dispose()
+                } catch (_: Throwable) {
+                }
                 throw t
             } finally {
                 inInitialEnsureAttach = false
@@ -1022,7 +965,9 @@ abstract class AbstractComponent(
     }
 
     protected fun syncBaseStateToNative(impl: NativeImpl<*>) {
-        syncStyleSnapshotToNative(impl)
+        if (styleSnapshot.customClasses.isNotEmpty()) {
+            impl.setClass(styleSnapshot.customClasses.joinToString(" "))
+        }
         impl.setVisible(resolveInitialNativeVisibility())
         impl.setEnabled(enabledState)
         val effectiveFocusable = isFocusable
@@ -1032,7 +977,6 @@ abstract class AbstractComponent(
         impl.setHoveredState(hoveredState)
         impl.setFocusedState(if (supportsFocus && effectiveFocusable) focusedState else false)
         impl.setActivePressedState(activePressedState)
-        impl.setOpacity(opacityState)
         impl.setTooltipText(tooltipTextState)
         impl.setAttribute("data-genericui-tag", htmlTag)
         id?.let { impl.setAttribute("id", it) }
@@ -1042,26 +986,6 @@ abstract class AbstractComponent(
         for ((attrKey, attrVal) in attrSnapshot) {
             impl.setAttribute(attrKey, attrVal)
         }
-        impl.setPreferredSize(preferredSizeState)
-        suppressComponentStyleCallback = true
-        try {
-            minWidthPx?.let {
-                componentStyleInstance.setMinWidth(CssLength.px(it))
-            }
-            minHeightPx?.let {
-                componentStyleInstance.setMinHeight(CssLength.px(it))
-            }
-            maxWidthPx?.let {
-                componentStyleInstance.setMaxWidth(CssLength.px(it))
-            }
-            maxHeightPx?.let {
-                componentStyleInstance.setMaxHeight(CssLength.px(it))
-            }
-        } finally {
-            suppressComponentStyleCallback = false
-        }
-        impl.setPadding(padding)
-        impl.setMargin(margin)
         val filterSystem = shouldFilterAestheticStylesForSystemBackend()
         computedStyleState?.let {
             val effectiveComputed = if (filterSystem) {
@@ -1074,8 +998,6 @@ abstract class AbstractComponent(
                 it
             }
             impl.applyComputedStyle(effectiveComputed)
-            impl.setBackgroundGradient(effectiveComputed.backgroundGradient)
-            impl.setCustomCursor(effectiveComputed.customCursor)
         }
         if (!componentStyleInstance.isEmpty()) {
             impl.applyComponentStyle(effectiveComponentStyle())
@@ -1094,43 +1016,7 @@ abstract class AbstractComponent(
         impl.setOnKeyUp(onKeyUp)
     }
 
-    private fun syncBootstrapEnumsToNative(impl: NativeImpl<*>) {
-        impl.setType(styleSnapshot.type)
-        impl.setOutline(styleSnapshot.outline)
-        impl.setSize(styleSnapshot.size)
-        impl.setBackgroundType(styleSnapshot.backgroundType)
-        impl.setTextColorType(styleSnapshot.textColorType)
-        impl.setBorderType(styleSnapshot.borderType)
-        impl.setTextAlignment(styleSnapshot.textAlignment)
-        impl.setFontWeight(styleSnapshot.fontWeight)
-        impl.setTextTransform(styleSnapshot.textTransform)
-        impl.setTextOverflow(styleSnapshot.textOverflow)
-        impl.setBorderRadius(styleSnapshot.borderRadius)
-        impl.setShadow(styleSnapshot.shadow)
-        impl.setDisplay(styleSnapshot.display)
-        impl.setFlexDirection(styleSnapshot.flexDirection)
-        impl.setFlexWrap(styleSnapshot.flexWrap)
-        impl.setJustifyContent(styleSnapshot.justifyContent)
-        impl.setAlignItems(styleSnapshot.alignItems)
-        impl.setAlignSelf(styleSnapshot.alignSelf)
-        impl.setOverflow(styleSnapshot.overflow)
-        impl.setPosition(styleSnapshot.position)
-        impl.setMarginAll(styleSnapshot.marginAll)
-        impl.setPaddingAll(styleSnapshot.paddingAll)
-    }
-
-    private fun syncStyleSnapshotToNative(impl: NativeImpl<*>) {
-        syncBootstrapEnumsToNative(impl)
-        if (styleSnapshot.customClasses.isNotEmpty()) {
-            impl.setClass(styleSnapshot.customClasses.joinToString(" "))
-        }
-    }
-
     // String-based CSS Class API (strictly isolated to user-added custom classes)
-    var cssClass: String
-        get() = getClass()
-        set(value) = setClass(value)
-
     @get:kotlin.jvm.JvmName("obtainCustomClasses")
     val classes: Set<String>
         get() = getClasses()
@@ -1304,266 +1190,10 @@ abstract class AbstractComponent(
         return styleSnapshot.customClasses.containsAll(tokens)
     }
 
-    // ComponentBootstrap API & Convenience Delegation
-    fun getBootstrap(): ComponentBootstrap = componentBootstrapInstance
-
+    // ComponentBootstrap API
     @get:kotlin.jvm.JvmName("obtainComponentBootstrap")
     val bootstrap: ComponentBootstrap
         get() = componentBootstrapInstance
-
-    // Bootstrap Enum Helper Properties & Methods
-    open var type: BootstrapType?
-        get() = getType()
-        set(value) = setType(value)
-
-    @kotlin.jvm.JvmName("assignType")
-    fun setType(type: BootstrapType?) {
-        componentBootstrapInstance.setType(type)
-    }
-
-    @kotlin.jvm.JvmName("obtainType")
-    fun getType(): BootstrapType? = componentBootstrapInstance.getType()
-
-    open var outline: Boolean
-        get() = isOutline()
-        set(value) = setOutline(value)
-
-    @kotlin.jvm.JvmName("assignOutline")
-    fun setOutline(outline: Boolean) {
-        componentBootstrapInstance.setOutline(outline)
-    }
-
-    fun isOutline(): Boolean = componentBootstrapInstance.isOutline()
-
-    open var size: BootstrapSize?
-        get() = getSize()
-        set(value) = setSize(value)
-
-    @kotlin.jvm.JvmName("assignSize")
-    fun setSize(size: BootstrapSize?) {
-        componentBootstrapInstance.setSize(size)
-    }
-
-    @kotlin.jvm.JvmName("obtainSize")
-    fun getSize(): BootstrapSize? = componentBootstrapInstance.getSize()
-
-    var backgroundType: BootstrapType?
-        get() = getBackgroundType()
-        set(value) = setBackgroundType(value)
-
-    @kotlin.jvm.JvmName("assignBackgroundType")
-    fun setBackgroundType(type: BootstrapType?) {
-        componentBootstrapInstance.setBackgroundType(type)
-    }
-
-    @kotlin.jvm.JvmName("obtainBackgroundType")
-    fun getBackgroundType(): BootstrapType? = componentBootstrapInstance.getBackgroundType()
-
-    var textColorType: BootstrapType?
-        get() = getTextColorType()
-        set(value) = setTextColorType(value)
-
-    @kotlin.jvm.JvmName("assignTextColorType")
-    fun setTextColorType(type: BootstrapType?) {
-        componentBootstrapInstance.setTextColorType(type)
-    }
-
-    @kotlin.jvm.JvmName("obtainTextColorType")
-    fun getTextColorType(): BootstrapType? = componentBootstrapInstance.getTextColorType()
-
-    var borderType: BootstrapType?
-        get() = getBorderType()
-        set(value) = setBorderType(value)
-
-    @kotlin.jvm.JvmName("assignBorderType")
-    fun setBorderType(type: BootstrapType?) {
-        componentBootstrapInstance.setBorderType(type)
-    }
-
-    @kotlin.jvm.JvmName("obtainBorderType")
-    fun getBorderType(): BootstrapType? = componentBootstrapInstance.getBorderType()
-
-    var textAlignment: TextAlignment?
-        get() = getTextAlignment()
-        set(value) = setTextAlignment(value)
-
-    @kotlin.jvm.JvmName("assignTextAlignment")
-    fun setTextAlignment(alignment: TextAlignment?) {
-        componentBootstrapInstance.setTextAlignment(alignment)
-    }
-
-    @kotlin.jvm.JvmName("obtainTextAlignment")
-    fun getTextAlignment(): TextAlignment? = componentBootstrapInstance.getTextAlignment()
-
-    var fontWeight: FontWeight?
-        get() = getFontWeight()
-        set(value) = setFontWeight(value)
-
-    @kotlin.jvm.JvmName("assignFontWeight")
-    fun setFontWeight(weight: FontWeight?) {
-        componentBootstrapInstance.setFontWeight(weight)
-    }
-
-    @kotlin.jvm.JvmName("obtainFontWeight")
-    fun getFontWeight(): FontWeight? = componentBootstrapInstance.getFontWeight()
-
-    var textTransform: TextTransform?
-        get() = getTextTransform()
-        set(value) = setTextTransform(value)
-
-    @kotlin.jvm.JvmName("assignTextTransform")
-    fun setTextTransform(transform: TextTransform?) {
-        componentBootstrapInstance.setTextTransform(transform)
-    }
-
-    @kotlin.jvm.JvmName("obtainTextTransform")
-    fun getTextTransform(): TextTransform? = componentBootstrapInstance.getTextTransform()
-
-    var textOverflow: TextOverflow?
-        get() = getTextOverflow()
-        set(value) = setTextOverflow(value)
-
-    @kotlin.jvm.JvmName("assignTextOverflow")
-    fun setTextOverflow(overflow: TextOverflow?) {
-        componentBootstrapInstance.setTextOverflow(overflow)
-    }
-
-    @kotlin.jvm.JvmName("obtainTextOverflow")
-    fun getTextOverflow(): TextOverflow? = componentBootstrapInstance.getTextOverflow()
-
-    var borderRadiusStyle: BorderRadiusStyle?
-        get() = getBorderRadius()
-        set(value) = setBorderRadius(value)
-
-    fun setBorderRadius(radius: BorderRadiusStyle?) {
-        componentBootstrapInstance.setBorderRadius(radius)
-    }
-
-    fun getBorderRadius(): BorderRadiusStyle? = componentBootstrapInstance.getBorderRadius()
-
-    var shadowElevation: ShadowElevation?
-        get() = getShadow()
-        set(value) = setShadow(value)
-
-    fun setShadow(shadow: ShadowElevation?) {
-        componentBootstrapInstance.setShadow(shadow)
-    }
-
-    fun getShadow(): ShadowElevation? = componentBootstrapInstance.getShadow()
-
-    var displayMode: DisplayMode?
-        get() = getDisplay()
-        set(value) = setDisplay(value)
-
-    fun setDisplay(display: DisplayMode?) {
-        componentBootstrapInstance.setDisplay(display)
-    }
-
-    fun getDisplay(): DisplayMode? = componentBootstrapInstance.getDisplay()
-
-    var flexDirection: FlexDirection?
-        get() = getFlexDirection()
-        set(value) = setFlexDirection(value)
-
-    @kotlin.jvm.JvmName("assignFlexDirection")
-    fun setFlexDirection(direction: FlexDirection?) {
-        componentBootstrapInstance.setFlexDirection(direction)
-    }
-
-    @kotlin.jvm.JvmName("obtainFlexDirection")
-    fun getFlexDirection(): FlexDirection? = componentBootstrapInstance.getFlexDirection()
-
-    @get:kotlin.jvm.JvmName("getFlexWrapProp")
-    @set:kotlin.jvm.JvmName("setFlexWrapProp")
-    var flexWrap: FlexWrap?
-        get() = getFlexWrap()
-        set(value) = setFlexWrap(value)
-
-    open fun setFlexWrap(wrap: FlexWrap?) {
-        componentBootstrapInstance.setFlexWrap(wrap)
-    }
-
-    open fun getFlexWrap(): FlexWrap? = componentBootstrapInstance.getFlexWrap()
-
-    var justifyContent: JustifyContent?
-        get() = getJustifyContent()
-        set(value) = setJustifyContent(value)
-
-    @kotlin.jvm.JvmName("assignJustifyContent")
-    fun setJustifyContent(justify: JustifyContent?) {
-        componentBootstrapInstance.setJustifyContent(justify)
-    }
-
-    @kotlin.jvm.JvmName("obtainJustifyContent")
-    fun getJustifyContent(): JustifyContent? = componentBootstrapInstance.getJustifyContent()
-
-    var alignItems: AlignItems?
-        get() = getAlignItems()
-        set(value) = setAlignItems(value)
-
-    @kotlin.jvm.JvmName("assignAlignItems")
-    fun setAlignItems(align: AlignItems?) {
-        componentBootstrapInstance.setAlignItems(align)
-    }
-
-    @kotlin.jvm.JvmName("obtainAlignItems")
-    fun getAlignItems(): AlignItems? = componentBootstrapInstance.getAlignItems()
-
-    var alignSelf: AlignSelf?
-        get() = getAlignSelf()
-        set(value) = setAlignSelf(value)
-
-    @kotlin.jvm.JvmName("assignAlignSelf")
-    fun setAlignSelf(align: AlignSelf?) {
-        componentBootstrapInstance.setAlignSelf(align)
-    }
-
-    @kotlin.jvm.JvmName("obtainAlignSelf")
-    fun getAlignSelf(): AlignSelf? = componentBootstrapInstance.getAlignSelf()
-
-    var overflowBehavior: OverflowBehavior?
-        get() = getOverflow()
-        set(value) = setOverflow(value)
-
-    fun setOverflow(overflow: OverflowBehavior?) {
-        componentBootstrapInstance.setOverflow(overflow)
-    }
-
-    fun getOverflow(): OverflowBehavior? = componentBootstrapInstance.getOverflow()
-
-    var positionMode: PositionMode?
-        get() = getPosition()
-        set(value) = setPosition(value)
-
-    fun setPosition(position: PositionMode?) {
-        componentBootstrapInstance.setPosition(position)
-    }
-
-    fun getPosition(): PositionMode? = componentBootstrapInstance.getPosition()
-
-    var marginAll: SpacingScale?
-        get() = getMarginAll()
-        set(value) = setMarginAll(value)
-
-    @kotlin.jvm.JvmName("assignMarginAll")
-    fun setMarginAll(scale: SpacingScale?) {
-        componentBootstrapInstance.setMargin(scale)
-    }
-
-    @kotlin.jvm.JvmName("obtainMarginAll")
-    fun getMarginAll(): SpacingScale? = componentBootstrapInstance.getMargin()
-
-    var paddingAll: SpacingScale?
-        get() = getPaddingAll()
-        set(value) = setPaddingAll(value)
-
-    @kotlin.jvm.JvmName("assignPaddingAll")
-    fun setPaddingAll(scale: SpacingScale?) {
-        componentBootstrapInstance.setPadding(scale)
-    }
-
-    @kotlin.jvm.JvmName("obtainPaddingAll")
-    fun getPaddingAll(): SpacingScale? = componentBootstrapInstance.getPadding()
 
     // Visibility, State & Geometry
     open var isVisible: Boolean
@@ -1765,39 +1395,7 @@ abstract class AbstractComponent(
             notifyParentCacheDirty()
         }
 
-    var opacity: Float
-        get() = opacityState
-        set(value) {
-            val clamped = value.coerceIn(0f, 1f)
-            if (kotlin.math.abs(opacityState - clamped) < 1e-4f && computedStyleState != null && componentStyleInstance.opacity == clamped) return
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setOpacity(clamped)
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val prevStyle = computedStyleState ?: ComputedStyle(opacity = opacityState)
-            opacityState = clamped
-            val nextStyle = prevStyle.copy(
-                opacity = clamped
-            )
-            computedStyleState = nextStyle
-            transitionController.onStyleChanged(prevStyle, nextStyle)
-            runOnNativeUi {
-                if (!transitionController.hasActiveSoftwareTransition("opacity")) {
-                    it.applyComponentStyle(effectiveComponentStyle())
-                    it.setOpacity(opacityState)
-                    it.applyComputedStyle(nextStyle)
-                } else {
-                    val frameAlpha = transitionController.currentFrameState.opacity
-                    it.setOpacity(frameAlpha)
-                    it.applyComputedStyle(nextStyle.copy(opacity = frameAlpha))
-                }
-            }
-            if (!transitionController.hasActiveSoftwareTransition("opacity")) {
-                onComponentOpacityChanged()
-            }
-        }
+    internal fun currentOpacityInternal(): Float = opacityState
 
     val animatedOpacity: Float
         get() = if (transitionController.hasActiveSoftwareTransition("opacity")) {
@@ -1808,9 +1406,11 @@ abstract class AbstractComponent(
 
     internal fun applyAnimatedOpacityForTransition(value: Float) {
         val clamped = value.coerceIn(0f, 1f)
+        val base = computedStyleState ?: ComputedStyle.EMPTY
         runOnNativeUi {
-            it.setOpacity(clamped)
+            it.applyComputedStyle(base.copy(opacity = clamped))
         }
+        onComponentOpacityChanged()
     }
 
     open var tooltipText: String?
@@ -1844,40 +1444,11 @@ abstract class AbstractComponent(
         runOnNativeUi { it.setAttribute(name, null) }
     }
 
-    open fun setPreferredSize(size: Size?) {
-        preferredSizeState = size
-        runOnNativeUi { it.setPreferredSize(size) }
-    }
-
-    fun getPreferredSize(): Size? = preferredSizeState
-
-    private var boundsState: Rect? = null
-
-    fun getBounds(): Rect = nativeImpl?.getBounds() ?: boundsState ?: Rect(0, 0, preferredSizeState?.width ?: 0, preferredSizeState?.height ?: 0)
-
-    fun setBounds(rect: Rect) {
-        boundsState = rect
-        setPreferredSize(Size(rect.width, rect.height))
-    }
+    fun getBounds(): Rect = nativeImpl?.getBounds() ?: Rect.ZERO
 
     @get:kotlin.jvm.JvmName("obtainBoundsRect")
-    @set:kotlin.jvm.JvmName("assignBoundsRect")
-    var bounds: Rect
+    val bounds: Rect
         get() = getBounds()
-        set(value) = setBounds(value)
-
-    @kotlin.jvm.JvmName("assignPadding")
-    fun setPadding(padding: EdgeInsets) {
-        this.padding = padding
-        runOnNativeUi { it.setPadding(padding) }
-        onComponentPaddingChanged()
-    }
-
-    @kotlin.jvm.JvmName("assignMargin")
-    fun setMargin(margin: EdgeInsets) {
-        this.margin = margin
-        runOnNativeUi { it.setMargin(margin) }
-    }
 
     open fun applyComputedStyle(style: ComputedStyle) {
         val previous = computedStyleState
@@ -1886,10 +1457,9 @@ abstract class AbstractComponent(
             return
         }
         lastAppliedEnabledForComputedStyle = enabledState
-        when {
-            style.transitions != null -> transitionController.updateTransitionSpecs(style.transitions)
-            style.transition != null -> transitionController.updateTransitionCss(style.transition)
-            previous?.transitions != null || previous?.transition != null -> transitionController.updateTransitionSpecs(emptyList())
+        val effectiveTransitions = style.resolveEffectiveTransitions()
+        if (effectiveTransitions.isNotEmpty() || previous?.resolveEffectiveTransitions()?.isNotEmpty() == true) {
+            transitionController.updateTransitionSpecs(effectiveTransitions)
         }
         transitionController.onStyleChanged(previous, style)
         val animatedStyle = systemCssAnimationHook?.invoke(this, previous, style, lastAppliedStyleSheet)
@@ -1902,12 +1472,13 @@ abstract class AbstractComponent(
         }
         opacityState = effectiveForState.opacity.coerceIn(0f, 1f)
         val softwareOpacityAnimating = transitionController.hasActiveSoftwareTransition("opacity")
-        val nativeOpacity = if (softwareOpacityAnimating) transitionController.currentFrameState.opacity else opacityState
+        val nativeComputed = if (softwareOpacityAnimating) {
+            resolvedStyle.copy(opacity = transitionController.currentFrameState.opacity)
+        } else {
+            resolvedStyle
+        }
         runOnNativeUi {
-            it.applyComputedStyle(resolvedStyle)
-            it.setOpacity(nativeOpacity)
-            it.setBackgroundGradient(effectiveForState.backgroundGradient)
-            it.setCustomCursor(effectiveForState.customCursor)
+            it.applyComputedStyle(nativeComputed)
         }
         if (!suppressVisualResyncOnComputedStyleChange) {
             onComputedStyleChanged(previous, resolvedStyle)
@@ -1922,9 +1493,6 @@ abstract class AbstractComponent(
         opacityState = effectiveAlpha
         runOnNativeUi {
             it.applyComputedStyle(animatedStyle)
-            it.setOpacity(effectiveAlpha)
-            it.setBackgroundGradient(animatedStyle.backgroundGradient)
-            it.setCustomCursor(animatedStyle.customCursor)
         }
         onComponentOpacityChanged()
         notifyParentCacheDirty()
@@ -1932,53 +1500,6 @@ abstract class AbstractComponent(
 
     val computedStyle: ComputedStyle?
         get() = computedStyleState
-
-    var customBackgroundColor: RgbaColor?
-        get() = computedStyleState?.backgroundColor
-        set(value) {
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setBackgroundColor(value)
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    backgroundColor = value
-                )
-            )
-            runOnNativeUi { it.applyComponentStyle(effectiveComponentStyle()) }
-        }
-
-    /**
-     * Component background gradient ([com.nexustools.genericui.style.gradient.Gradient.LinearGradient] or
-     * [com.nexustools.genericui.style.gradient.Gradient.RadialGradient]) configured via `style { ... }` or CSS.
-     */
-    var backgroundGradient: Gradient?
-        get() = nativeImpl?.getBackgroundGradient() ?: computedStyleState?.backgroundGradient
-        set(value) {
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    backgroundGradient = value
-                )
-            )
-            nativeImpl?.setBackgroundGradient(value)
-        }
-
-    @kotlin.jvm.JvmName("assignBackgroundGradient")
-    fun setBackgroundGradient(gradient: Gradient?) {
-        this.backgroundGradient = gradient
-    }
-
-    @kotlin.jvm.JvmName("obtainBackgroundGradient")
-    fun getBackgroundGradient(): Gradient? = this.backgroundGradient
-
-    /**
-     * Returns this component's inline [ComponentStyle] (`style="..."`), modeled after Web `HTMLElement.style`.
-     */
-    fun getStyle(): ComponentStyle = componentStyleInstance
 
     @get:kotlin.jvm.JvmName("obtainComponentStyle")
     val style: ComponentStyle
@@ -1996,249 +1517,6 @@ abstract class AbstractComponent(
             enabled = isEnabled,
             checked = checked
         )
-
-    var textColor: RgbaColor?
-        get() = computedStyleState?.textColor
-        set(value) {
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setColor(value)
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    textColor = value
-                )
-            )
-            runOnNativeUi { it.applyComponentStyle(effectiveComponentStyle()) }
-        }
-
-    var borderColor: RgbaColor?
-        get() = computedStyleState?.borderColor
-        set(value) {
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setBorderColor(value)
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    borderColor = value
-                )
-            )
-            runOnNativeUi { it.applyComponentStyle(effectiveComponentStyle()) }
-        }
-
-    var borderRadiusPx: Float?
-        get() = computedStyleState?.borderRadiusPx
-        set(value) {
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setBorderRadius(value?.let { com.nexustools.genericui.style.css.CssCornerRadii.px(it) })
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    borderRadiusPx = value,
-                    borderRadius = value?.let { com.nexustools.genericui.style.css.CssCornerRadii.px(it) }
-                )
-            )
-            runOnNativeUi { it.applyComponentStyle(effectiveComponentStyle()) }
-        }
-
-    open var backgroundImageUrl: String?
-        get() = computedStyleState?.backgroundImageUrl
-        set(value) {
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    backgroundImageUrl = value
-                )
-            )
-        }
-
-    var textShadow: String?
-        get() = computedStyleState?.textShadow
-        set(value) {
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    textShadow = value
-                )
-            )
-        }
-
-    var boxShadow: String?
-        get() = computedStyleState?.boxShadow
-        set(value) {
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    boxShadow = value
-                )
-            )
-        }
-
-    var transform: String?
-        get() = computedStyleState?.transform
-        set(value) {
-            val parsed = com.nexustools.genericui.style.transition.CssTransform2D.parse(value)
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setTransform(parsed)
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    transform = value,
-                    transform2D = parsed
-                )
-            )
-            runOnNativeUi { it.applyComponentStyle(effectiveComponentStyle()) }
-        }
-
-    var transition: String?
-        get() = computedStyleState?.transition
-        set(value) {
-            val parsed = value?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
-                ?.let { com.nexustools.genericui.style.transition.CssTransitionSpec.parseList(it) }
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setTransitions(parsed)
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    transition = value,
-                    transitions = parsed
-                )
-            )
-            runOnNativeUi { it.applyComponentStyle(effectiveComponentStyle()) }
-        }
-
-    var zIndex: Int?
-        get() = computedStyleState?.zIndex
-        set(value) {
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setZIndex(value)
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    zIndex = value
-                )
-            )
-            runOnNativeUi { it.applyComponentStyle(effectiveComponentStyle()) }
-        }
-
-    var aspectRatio: Float?
-        get() = computedStyleState?.aspectRatio
-        set(value) {
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setAspectRatio(value?.let { com.nexustools.genericui.style.css.CssAspectRatio(it, 1f) })
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    aspectRatio = value
-                )
-            )
-            runOnNativeUi { it.applyComponentStyle(effectiveComponentStyle()) }
-        }
-
-    var pointerEventsEnabled: Boolean
-        get() = if (computedStyleState != null) resolveEffectiveStyle().pointerEventsEnabled else true
-        set(value) {
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setPointerEvents(
-                    if (value) com.nexustools.genericui.enums.css.CssPointerEvents.AUTO
-                    else com.nexustools.genericui.enums.css.CssPointerEvents.NONE
-                )
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    pointerEventsEnabled = value
-                )
-            )
-            runOnNativeUi { it.applyComponentStyle(effectiveComponentStyle()) }
-        }
-
-    var cursor: String?
-        get() = computedStyleState?.cursor ?: componentStyleInstance.cursor?.toCssString()
-        set(value) {
-            val mappedCursor = com.nexustools.genericui.enums.css.CssCursor.fromCss(value)
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setCursor(mappedCursor)
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    cursor = value,
-                    customCursor = mappedCursor
-                )
-            )
-            nativeImpl?.applyComponentStyle(effectiveComponentStyle())
-            nativeImpl?.setCustomCursor(mappedCursor)
-        }
-
-    var leftOffset: String?
-        get() = computedStyleState?.left
-        set(value) {
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setLeft(CssLength.parse(value))
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    left = value
-                )
-            )
-            runOnNativeUi { it.applyComponentStyle(effectiveComponentStyle()) }
-        }
-
-    var topOffset: String?
-        get() = computedStyleState?.top
-        set(value) {
-            suppressComponentStyleCallback = true
-            try {
-                componentStyleInstance.setTop(CssLength.parse(value))
-            } finally {
-                suppressComponentStyleCallback = false
-            }
-            val base = computedStyleState ?: ComputedStyle()
-            applyComputedStyle(
-                base.copy(
-                    top = value
-                )
-            )
-            runOnNativeUi { it.applyComponentStyle(effectiveComponentStyle()) }
-        }
 
     private fun resolveEffectiveStyleSheetForSelf(styleSheet: CssStyleSheet): CssStyleSheet {
         val localScoped = scopedStyleSheet

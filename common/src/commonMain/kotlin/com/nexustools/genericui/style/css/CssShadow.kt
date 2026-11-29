@@ -15,19 +15,6 @@ data class CssShadow(
     val inset: Boolean = false
 ) : CssValue {
 
-    override fun toCssString(): String {
-        val parts = mutableListOf<String>()
-        if (inset) parts.add("inset")
-        parts.add(offsetX.toCssString())
-        parts.add(offsetY.toCssString())
-        parts.add(blurRadius.toCssString())
-        if (spreadRadius != CssLength.ZERO) {
-            parts.add(spreadRadius.toCssString())
-        }
-        parts.add(color.toCssRgbaString())
-        return parts.joinToString(" ")
-    }
-
     companion object {
         fun px(
             offsetX: Float,

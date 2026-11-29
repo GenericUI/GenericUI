@@ -112,16 +112,16 @@ open class FragmentTabContainer(
             val nativeSupportsFade = typedNative<TabContainerNativeImpl<*>>()?.supportsNativeFadeTransition == true
             val incomingHost = selectedEntry?.hostContainer
             if (fadeTransition && !nativeSupportsFade && previousIndex != clamped && incomingHost != null) {
-                incomingHost.opacity = 0f
+                incomingHost.style.opacity = 0f
                 var handle: AnimationHandle? = null
                 handle = incomingHost.animate(
                     durationMs = 180,
                     timingFunction = CssTimingFunction.EASE_OUT,
                     onUpdate = { progress ->
-                        incomingHost.opacity = progress
+                        incomingHost.style.opacity = progress
                     },
                     onComplete = {
-                        incomingHost.opacity = 1f
+                        incomingHost.style.opacity = 1f
                         if (activeTabFadeHandle === handle) {
                             activeTabFadeHandle = null
                         }
@@ -129,7 +129,7 @@ open class FragmentTabContainer(
                 )
                 activeTabFadeHandle = handle
             } else if (incomingHost != null && !nativeSupportsFade) {
-                incomingHost.opacity = 1f
+                incomingHost.style.opacity = 1f
             }
             selectedEntry?.tab?.onSelected?.invoke()
             onTabSelected?.invoke(clamped)
@@ -226,7 +226,7 @@ open class FragmentTabContainer(
         iconRes: ResourceID? = null,
         image: Image? = null,
         tintImageToTheme: Boolean? = null,
-        iconSizePx: Int = image?.widthPx ?: image?.heightPx ?: 20,
+        iconSizePx: Int = image?.style?.width?.resolvePx()?.toInt() ?: image?.style?.height?.resolvePx()?.toInt() ?: 20,
         iconPlacement: TabIconPlacement = TabIconPlacement.START
     ): FragmentTabContainer = apply {
         val tab: Tab = if (closable) {
@@ -270,7 +270,7 @@ open class FragmentTabContainer(
         iconRes: ResourceID? = null,
         image: Image? = null,
         tintImageToTheme: Boolean? = null,
-        iconSizePx: Int = image?.widthPx ?: image?.heightPx ?: 20,
+        iconSizePx: Int = image?.style?.width?.resolvePx()?.toInt() ?: image?.style?.height?.resolvePx()?.toInt() ?: 20,
         iconPlacement: TabIconPlacement = TabIconPlacement.START,
         onCloseRequested: (() -> Boolean)? = null
     ): CloseableTab {

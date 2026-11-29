@@ -16,7 +16,7 @@ class Toast(
 ) : AbstractContainer() {
     init {
         htmlTag = "genericui:toast"
-        this.type = type
+        bootstrap.type = type
     }
 
     protected override fun createNativeImpl(factory: NativeFactory): ContainerNativeImpl<*> =

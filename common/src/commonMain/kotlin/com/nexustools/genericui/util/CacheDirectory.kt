@@ -3,10 +3,10 @@ package com.nexustools.genericui.util
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.image.ImageFormat
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.io.Readable
-import com.nexustools.genericui.io.Writable
 import com.nexustools.genericui.nativeimpl.system.UserDirectoryNativeImpl
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.io.KNodeWritable
 
 /**
  * Cross-platform user cache directory (`<userCacheDir>/<appName>[/<subdirectory>]`) extending [ConfigDirectory]
@@ -65,9 +65,9 @@ class CacheDirectory internal constructor(
     }
 
     /**
-     * Asynchronously reads cached [ByteBuffer] for [urlOrKey], checking both [defaultExtension] and common image extensions.
+     * Asynchronously reads cached [KNodeBuffer] for [urlOrKey], checking both [defaultExtension] and common image extensions.
      */
-    suspend fun getCached(urlOrKey: String, defaultExtension: String = ".bin"): ByteBuffer? {
+    suspend fun getCached(urlOrKey: String, defaultExtension: String = ".bin"): KNodeBuffer? {
         for (candidate in candidateFileNames(urlOrKey, defaultExtension)) {
             if (exists(candidate)) {
                 val buf = read(candidate)
@@ -82,7 +82,7 @@ class CacheDirectory internal constructor(
      */
     suspend fun putCached(
         urlOrKey: String,
-        buffer: ByteBuffer,
+        buffer: KNodeBuffer,
         defaultExtension: String = ".bin"
     ): String {
         val bytes = buffer.toByteArray()
@@ -93,9 +93,9 @@ class CacheDirectory internal constructor(
     }
 
     /**
-     * Asynchronously opens a [Readable] stream for the cached entry matching [urlOrKey], or returns `null` if not cached.
+     * Asynchronously opens a [KNodeReadable] stream for the cached entry matching [urlOrKey], or returns `null` if not cached.
      */
-    suspend fun openCachedReadable(urlOrKey: String, defaultExtension: String = ".bin"): Readable? {
+    suspend fun openCachedReadable(urlOrKey: String, defaultExtension: String = ".bin"): KNodeReadable? {
         for (candidate in candidateFileNames(urlOrKey, defaultExtension)) {
             if (exists(candidate)) {
                 val stream = openReadable(candidate)
@@ -106,13 +106,13 @@ class CacheDirectory internal constructor(
     }
 
     /**
-     * Asynchronously opens a [Writable] stream for caching [urlOrKey].
+     * Asynchronously opens a [KNodeWritable] stream for caching [urlOrKey].
      */
     suspend fun openCachedWritable(
         urlOrKey: String,
         defaultExtension: String = ".bin",
         append: Boolean = false
-    ): Writable {
+    ): KNodeWritable {
         val fileName = cacheFileNameForKey(urlOrKey, defaultExtension)
         return openWritable(fileName, append)
     }

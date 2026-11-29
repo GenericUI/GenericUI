@@ -27,11 +27,12 @@ class GenericUiNewProjectWizardDialog(
     val packageNameField: JTextField = JTextField(initialConfig?.packageName ?: "com.example.mygenericuiapp", 28)
     val projectRootPathField: JTextField = JTextField(initialConfig?.projectRootPath ?: "", 36)
     val genericUiLibPathField: JTextField = JTextField(initialConfig?.genericUiLibPath ?: "D:/IdeaProjects/GenericUI", 36)
+    val knodeLibPathField: JTextField = JTextField(initialConfig?.knodeLibPath ?: "D:/IdeaProjects/knode", 36)
 
     val checkboxPanel: GenericUiTargetCheckboxPanel = GenericUiTargetCheckboxPanel()
 
     init {
-        val metadataPanel = JPanel(GridLayout(4, 2, 8, 6)).apply {
+        val metadataPanel = JPanel(GridLayout(5, 2, 8, 6)).apply {
             border = BorderFactory.createTitledBorder("GenericUI Project Metadata")
             add(JLabel("Project Name:"))
             add(projectNameField)
@@ -41,6 +42,8 @@ class GenericUiNewProjectWizardDialog(
             add(projectRootPathField)
             add(JLabel("GenericUI Framework Path:"))
             add(genericUiLibPathField)
+            add(JLabel("KNode Runtime Path:"))
+            add(knodeLibPathField)
         }
 
         add(metadataPanel, BorderLayout.NORTH)
@@ -79,7 +82,8 @@ class GenericUiNewProjectWizardDialog(
             projectName = projectNameField.text.trim(),
             packageName = packageNameField.text.trim(),
             projectRootPath = projectRootPathField.text.trim(),
-            genericUiLibPath = genericUiLibPathField.text.trim()
+            genericUiLibPath = genericUiLibPathField.text.trim(),
+            knodeLibPath = knodeLibPathField.text.trim()
         )
 
     /**

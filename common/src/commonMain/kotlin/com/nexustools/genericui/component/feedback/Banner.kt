@@ -14,7 +14,7 @@ class Banner(
 ) : AbstractContainer() {
     init {
         htmlTag = "genericui:banner"
-        this.type = type
+        bootstrap.type = type
     }
 
     protected override fun createNativeImpl(factory: NativeFactory): ContainerNativeImpl<*> =

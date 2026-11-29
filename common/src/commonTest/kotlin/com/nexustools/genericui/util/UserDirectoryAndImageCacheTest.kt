@@ -10,57 +10,57 @@ import com.nexustools.genericui.image.cache.ImageCacheManager
 import com.nexustools.genericui.image.codec.LibJpegCodec
 import com.nexustools.genericui.image.codec.LibPngCodec
 import com.nexustools.genericui.style.color.RgbaColor
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class UserDirectoryAndImageCacheTest {
+@JestSuite
+val userDirectoryAndImageCacheSuite: JestSuiteNode = jestSuite("UserDirectoryAndImageCacheTest") {
 
-    @Test
-    fun `ConfigDirectory and CacheDirectory hierarchy manages per-key and cached files`() {
+    it("ConfigDirectory and CacheDirectory hierarchy manages per-key and cached files") {
+
         GenericUI.applicationName = "DirectoryTestApp"
         val configDir = ConfigDirectory(appName = "DirectoryTestApp", subdirectory = "settings")
         val cacheDir = CacheDirectory(appName = "DirectoryTestApp", subdirectory = "images")
 
-        assertTrue(cacheDir is ConfigDirectory)
-        assertTrue(configDir is UserDirectory)
-        assertTrue(configDir.ensureExists())
-        assertTrue(cacheDir.ensureExists())
+        expect(cacheDir is ConfigDirectory).toBe(true)
+        expect(configDir is UserDirectory).toBe(true)
+        expect(configDir.ensureExists()).toBe(true)
+        expect(cacheDir.ensureExists()).toBe(true)
 
-        assertTrue(configDir.writeKeyBytes("window_state", ".bson", byteArrayOf(1, 2, 3, 4)))
-        assertTrue(configDir.containsKey("window_state", ".bson"))
-        assertEquals(setOf("window_state"), configDir.keysForExtension(".bson"))
+        expect(configDir.writeKeyBytes("window_state", ".bson", byteArrayOf(1, 2, 3, 4))).toBe(true)
+        expect(configDir.containsKey("window_state", ".bson")).toBe(true)
+        expect(configDir.keysForExtension(".bson")).toEqual(setOf("window_state"))
         val readKey = configDir.readKeyBytes("window_state", ".bson")
-        assertNotNull(readKey)
-        assertEquals(4, readKey.size)
+        expect(readKey).toBeNotNull(); if (readKey == null) throw AssertionError("Expected readKey to be non-null")
+        expect(readKey.size).toEqual(4)
 
         val url = "https://cdn.example.com/sprites/hero.png?v=2"
         val savedPath = cacheDir.putCachedBytes(url, byteArrayOf(10, 20, 30))
-        assertTrue(savedPath.isNotEmpty())
-        assertTrue(cacheDir.hasCachedEntry(url))
+        expect(savedPath.isNotEmpty()).toBe(true)
+        expect(cacheDir.hasCachedEntry(url)).toBe(true)
         val cachedBytes = cacheDir.getCachedBytes(url)
-        assertNotNull(cachedBytes)
-        assertEquals(3, cachedBytes.size)
-        assertTrue(cacheDir.totalByteSize() >= 3L)
+        expect(cachedBytes).toBeNotNull(); if (cachedBytes == null) throw AssertionError("Expected cachedBytes to be non-null")
+        expect(cachedBytes.size).toEqual(3)
+        expect(cacheDir.totalByteSize() >= 3L).toBe(true)
 
-        assertTrue(cacheDir.evictCachedEntry(url))
-        assertFalse(cacheDir.hasCachedEntry(url))
+        expect(cacheDir.evictCachedEntry(url)).toBe(true)
+        expect(cacheDir.hasCachedEntry(url)).toBe(false)
 
         val store = PreferenceStore.open("DirectoryTestApp")
-        assertEquals("DirectoryTestApp", store.configDirectory.appName)
+        expect(store.configDirectory.appName).toEqual("DirectoryTestApp")
 
         configDir.clear()
         cacheDir.clear()
         configDir.dispose()
         cacheDir.dispose()
         store.dispose()
+
     }
 
-    @Test
-    fun `LibPngCodec and LibJpegCodec encode and decode RGBA pixels losslessly`() {
+
+    it("LibPngCodec and LibJpegCodec encode and decode RGBA pixels losslessly") {
+
         val src = ImageBuffer(4, 3, PixelFormat.RGBA_8888)
         for (y in 0 until 3) {
             for (x in 0 until 4) {
@@ -70,38 +70,40 @@ class UserDirectoryAndImageCacheTest {
         src.setPixel(2, 1, RgbaColor(240, 128, 32, 0.5f))
 
         val pngBytes = LibPngCodec.encode(src)
-        assertEquals(ImageFormat.PNG, ImageFormat.detectFromHeader(pngBytes))
+        expect(ImageFormat.detectFromHeader(pngBytes)).toEqual(ImageFormat.PNG)
         val pngMeta = LibPngCodec.probePngMetadata(pngBytes)
-        assertEquals(4, pngMeta.width)
-        assertEquals(3, pngMeta.height)
-        assertTrue(pngMeta.hasAlpha)
+        expect(pngMeta.width).toEqual(4)
+        expect(pngMeta.height).toEqual(3)
+        expect(pngMeta.hasAlpha).toBe(true)
 
         val decodedPng = LibPngCodec.decode(pngBytes)
-        assertEquals(4, decodedPng.width)
-        assertEquals(3, decodedPng.height)
+        expect(decodedPng.width).toEqual(4)
+        expect(decodedPng.height).toEqual(3)
         for (y in 0 until 3) {
             for (x in 0 until 4) {
                 val expected = src.getPixel(x, y)
                 val actual = decodedPng.getPixel(x, y)
-                assertEquals(expected.r, actual.r)
-                assertEquals(expected.g, actual.g)
-                assertEquals(expected.b, actual.b)
-                assertEquals(expected.a, actual.a)
+                expect(actual.r).toEqual(expected.r)
+                expect(actual.g).toEqual(expected.g)
+                expect(actual.b).toEqual(expected.b)
+                expect(actual.a).toEqual(expected.a)
             }
         }
 
         val jpegBytes = LibJpegCodec.encode(src, quality = 95)
-        assertEquals(ImageFormat.JPEG, ImageFormat.detectFromHeader(jpegBytes))
+        expect(ImageFormat.detectFromHeader(jpegBytes)).toEqual(ImageFormat.JPEG)
         val decodedJpeg = LibJpegCodec.decode(jpegBytes)
-        assertEquals(4, decodedJpeg.width)
-        assertEquals(3, decodedJpeg.height)
-        assertEquals(src.getPixel(2, 1).r, decodedJpeg.getPixel(2, 1).r)
-        assertEquals(src.getPixel(2, 1).g, decodedJpeg.getPixel(2, 1).g)
-        assertEquals(src.getPixel(2, 1).b, decodedJpeg.getPixel(2, 1).b)
+        expect(decodedJpeg.width).toEqual(4)
+        expect(decodedJpeg.height).toEqual(3)
+        expect(decodedJpeg.getPixel(2, 1).r).toEqual(src.getPixel(2, 1).r)
+        expect(decodedJpeg.getPixel(2, 1).g).toEqual(src.getPixel(2, 1).g)
+        expect(decodedJpeg.getPixel(2, 1).b).toEqual(src.getPixel(2, 1).b)
+
     }
 
-    @Test
-    fun `ImageLoader and ImageCacheManager cache remote URLs in OS CacheDirectory and clearCache removes all entries`() {
+
+    it("ImageLoader and ImageCacheManager cache remote URLs in OS CacheDirectory and clearCache removes all entries") {
+
         GenericUI.applicationName = "ImageCacheTestApp"
         ImageLoader.clearCache()
 
@@ -121,41 +123,43 @@ class UserDirectoryAndImageCacheTest {
             }
 
             val remoteUrl = "https://assets.example.org/banner.png?rev=4"
-            assertFalse(ImageLoader.isCached(remoteUrl))
+            expect(ImageLoader.isCached(remoteUrl)).toBe(false)
 
             // First load triggers urlFetcherHook and stores encoded bytes in CacheDirectory
             val loadedFirst = ImageLoader.loadFromUrl(remoteUrl)
-            assertEquals(8, loadedFirst.width)
-            assertEquals(6, loadedFirst.height)
-            assertEquals(42, loadedFirst.getPixel(3, 2).r)
-            assertEquals(160, loadedFirst.getPixel(3, 2).g)
-            assertEquals(220, loadedFirst.getPixel(3, 2).b)
-            assertEquals(1, networkFetchCount)
-            assertTrue(ImageLoader.isCached(remoteUrl))
-            assertTrue(ImageLoader.cachedDiskByteSize > 0L)
+            expect(loadedFirst.width).toEqual(8)
+            expect(loadedFirst.height).toEqual(6)
+            expect(loadedFirst.getPixel(3, 2).r).toEqual(42)
+            expect(loadedFirst.getPixel(3, 2).g).toEqual(160)
+            expect(loadedFirst.getPixel(3, 2).b).toEqual(220)
+            expect(networkFetchCount).toEqual(1)
+            expect(ImageLoader.isCached(remoteUrl)).toBe(true)
+            expect(ImageLoader.cachedDiskByteSize > 0L).toBe(true)
 
             // Clear memory cache only: second load reads from OS CacheDirectory without calling urlFetcherHook!
             ImageCacheManager.clearMemoryCache()
             val loadedFromDiskCache = ImageLoader.loadFromUrl(remoteUrl)
-            assertEquals(8, loadedFromDiskCache.width)
-            assertEquals(6, loadedFromDiskCache.height)
-            assertEquals(42, loadedFromDiskCache.getPixel(0, 0).r)
-            assertEquals(1, networkFetchCount)
+            expect(loadedFromDiskCache.width).toEqual(8)
+            expect(loadedFromDiskCache.height).toEqual(6)
+            expect(loadedFromDiskCache.getPixel(0, 0).r).toEqual(42)
+            expect(networkFetchCount).toEqual(1)
 
             // Clear entire cache ("Clear Cache" user action)
             val deletedCount = ImageLoader.clearCache()
-            assertTrue(deletedCount >= 1)
-            assertFalse(ImageLoader.isCached(remoteUrl))
-            assertEquals(0L, ImageLoader.cachedDiskByteSize)
-            assertNull(ImageCacheManager.getCacheEntry(remoteUrl))
+            expect(deletedCount >= 1).toBe(true)
+            expect(ImageLoader.isCached(remoteUrl)).toBe(false)
+            expect(ImageLoader.cachedDiskByteSize).toEqual(0L)
+            expect(ImageCacheManager.getCacheEntry(remoteUrl)).toBeNull()
         } finally {
             ImageCacheManager.urlFetcherHook = prevHook
             ImageLoader.clearCache()
         }
+
     }
 
-    @Test
-    fun `preference key filename codec round-trips losslessly and avoids collisions dotfiles and DOS names`() {
+
+    it("preference key filename codec round-trips losslessly and avoids collisions dotfiles and DOS names") {
+
         val sampleKeys = listOf(
             "episodecaster.station.progress",
             "audio_routing",
@@ -184,20 +188,17 @@ class UserDirectoryAndImageCacheTest {
         val encodedSet = LinkedHashSet<String>()
         for (key in sampleKeys) {
             val encoded = UserDirectory.encodePreferenceKeyToFileName(key)
-            assertTrue(encoded.isNotEmpty(), "Encoded filename must be non-empty for '$key'")
-            assertFalse(encoded.startsWith("."), "Encoded filename must not start with '.' for '$key' -> '$encoded'")
-            assertFalse(encoded.endsWith("."), "Encoded filename must not end with '.' for '$key' -> '$encoded'")
-            assertFalse(
-                encoded.any { it in "\\/:*?\"<>|" },
-                "Encoded filename contains forbidden filesystem char for '$key' -> '$encoded'"
-            )
-            assertTrue(encodedSet.add(encoded), "Collision detected for '$key' -> '$encoded'")
-            assertEquals(key, UserDirectory.decodePreferenceKeyFromFileName(encoded))
+            expect(encoded.isNotEmpty()).toBe(true)
+            expect(encoded.startsWith(".")).toBe(false)
+            expect(encoded.endsWith(".")).toBe(false)
+            expect(encoded.any { it in "\\/:*?\"<>|" }).toBe(false)
+            expect(encodedSet.add(encoded)).toBe(true)
+            expect(UserDirectory.decodePreferenceKeyFromFileName(encoded)).toEqual(key)
         }
 
         // Standard keys stay unencoded & human-readable on disk
-        assertEquals("episodecaster.station.progress", UserDirectory.encodePreferenceKeyToFileName("episodecaster.station.progress"))
-        assertEquals("audio_routing", UserDirectory.encodePreferenceKeyToFileName("audio_routing"))
+        expect(UserDirectory.encodePreferenceKeyToFileName("episodecaster.station.progress")).toEqual("episodecaster.station.progress")
+        expect(UserDirectory.encodePreferenceKeyToFileName("audio_routing")).toEqual("audio_routing")
 
         // ConfigDirectory stores and decodes special keys losslessly without an index file
         val configDir = ConfigDirectory(appName = "KeyCodecDirTest", subdirectory = "prefs")
@@ -208,16 +209,14 @@ class UserDirectoryAndImageCacheTest {
             configDir.writeKeyBytes("window_pos", ".bson", byteArrayOf(3))
             configDir.writeKeyBytes(".leadingDot", ".bson", byteArrayOf(4))
             configDir.writeKeyBytes("", ".bson", byteArrayOf(5))
-            assertEquals(
-                setOf("window:pos", "window/pos", "window_pos", ".leadingDot", ""),
-                configDir.keysForExtension(".bson")
-            )
-            assertEquals(1, configDir.readKeyBytes("window:pos", ".bson")?.firstOrNull()?.toInt())
-            assertEquals(2, configDir.readKeyBytes("window/pos", ".bson")?.firstOrNull()?.toInt())
-            assertEquals(3, configDir.readKeyBytes("window_pos", ".bson")?.firstOrNull()?.toInt())
+            expect(configDir.keysForExtension(".bson")).toEqual(setOf("window:pos", "window/pos", "window_pos", ".leadingDot", ""))
+            expect(configDir.readKeyBytes("window:pos", ".bson")?.firstOrNull()?.toInt()).toEqual(1)
+            expect(configDir.readKeyBytes("window/pos", ".bson")?.firstOrNull()?.toInt()).toEqual(2)
+            expect(configDir.readKeyBytes("window_pos", ".bson")?.firstOrNull()?.toInt()).toEqual(3)
         } finally {
             configDir.clear()
             configDir.dispose()
         }
+
     }
 }

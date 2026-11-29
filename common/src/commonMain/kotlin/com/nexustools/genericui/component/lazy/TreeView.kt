@@ -23,11 +23,14 @@ class TreeView<T>(
     private val flattenedVisibleNodes = mutableListOf<Pair<Int, TreeNode<T>>>()
     private val activeRowNodes = linkedMapOf<Int, TreeNode<T>>()
     private var isRefreshingViewport: Boolean = false
+    private var syncingSelectionFromNative: Boolean = false
 
     var selectedNodeId: String? = null
         set(value) {
             field = value
-            typedNative<TreeViewNativeImpl<*>>()?.setSelectedNodeId(value)
+            if (!syncingSelectionFromNative) {
+                typedNative<TreeViewNativeImpl<*>>()?.setSelectedNodeId(value)
+            }
         }
 
     var scrollOffsetPx: Float = 0f
@@ -136,7 +139,12 @@ class TreeView<T>(
         impl.setSelectedNodeId(selectedNodeId)
         impl.setOnNodeSelected { raw ->
             (raw as? TreeNode<T>)?.let {
-                selectedNodeId = it.id
+                syncingSelectionFromNative = true
+                try {
+                    selectedNodeId = it.id
+                } finally {
+                    syncingSelectionFromNative = false
+                }
                 onNodeSelected?.invoke(it)
             }
         }

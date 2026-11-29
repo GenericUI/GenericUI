@@ -11,8 +11,6 @@ enum class CssWordBreak(val cssValue: String) : CssValue {
     KEEP_ALL("keep-all"),
     BREAK_WORD("break-word");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssWordBreak? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

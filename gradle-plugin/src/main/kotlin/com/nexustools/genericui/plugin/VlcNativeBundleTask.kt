@@ -629,7 +629,7 @@ abstract class VlcNativeBundleTask : DefaultTask() {
             if (gcc != null) {
                 val srcFile = File(workDir, "vlc_stub.c")
                 srcFile.writeText(LIBVLC_C_STUB_SOURCE)
-                runCatching {
+                try {
                     val envPath = "${gcc.parentFile.absolutePath}${File.pathSeparator}${System.getenv("PATH").orEmpty()}"
                     for (target in listOf(dstCore, dstVlc)) {
                         val pb = ProcessBuilder(
@@ -648,6 +648,8 @@ abstract class VlcNativeBundleTask : DefaultTask() {
                         proc.inputStream.readBytes()
                         proc.waitFor()
                     }
+                } catch (_: Throwable) {
+                    // Fallback to PE64 stub below.
                 }
                 srcFile.delete()
             }
@@ -667,7 +669,7 @@ abstract class VlcNativeBundleTask : DefaultTask() {
             if (gcc != null) {
                 val srcFile = File(workDir, "vlc_stub.c")
                 srcFile.writeText(LIBVLC_C_STUB_SOURCE)
-                runCatching {
+                try {
                     val envPath = "${gcc.parentFile.absolutePath}${File.pathSeparator}${System.getenv("PATH").orEmpty()}"
                     for (target in listOf(dstCore, dstVlc)) {
                         val pb = ProcessBuilder(
@@ -687,6 +689,8 @@ abstract class VlcNativeBundleTask : DefaultTask() {
                         proc.inputStream.readBytes()
                         proc.waitFor()
                     }
+                } catch (_: Throwable) {
+                    // Fallback to ELF64 stub below.
                 }
                 srcFile.delete()
             }
@@ -761,7 +765,7 @@ abstract class VlcNativeBundleTask : DefaultTask() {
                 if (target.exists()) {
                     target.delete()
                 }
-                val compiled = runCatching {
+                val compiled = try {
                     val proc = ProcessBuilder(
                         "xcrun",
                         "clang",
@@ -778,7 +782,9 @@ abstract class VlcNativeBundleTask : DefaultTask() {
                     ).redirectErrorStream(true).start()
                     proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
                     proc.waitFor() == 0 && target.isFile && target.length() > 0L
-                }.getOrDefault(false)
+                } catch (_: Throwable) {
+                    false
+                }
                 if (compiled) {
                     return
                 }
@@ -947,7 +953,7 @@ abstract class VlcNativeBundleTask : DefaultTask() {
         ): Boolean {
             targetFile.parentFile?.mkdirs()
             GenericUiSymlinkPreservingCopy.deletePathNoFollow(targetFile.toPath())
-            val ok = runCatching {
+            val ok = try {
                 val pb = ProcessBuilder(command).redirectErrorStream(true)
                 if (extraPathDir != null) {
                     pb.environment()["PATH"] = "${extraPathDir.absolutePath}${File.pathSeparator}${System.getenv("PATH").orEmpty()}"
@@ -955,9 +961,15 @@ abstract class VlcNativeBundleTask : DefaultTask() {
                 val proc = pb.start()
                 proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
                 proc.waitFor() == 0 && targetFile.isFile && targetFile.length() > 0L
-            }.getOrDefault(false)
+            } catch (_: Throwable) {
+                false
+            }
             if (!ok) {
-                runCatching { targetFile.delete() }
+                try {
+                    targetFile.delete()
+                } catch (_: Throwable) {
+                    // Ignore temp file cleanup error.
+                }
             }
             return ok
         }
@@ -1091,19 +1103,29 @@ abstract class VlcNativeBundleTask : DefaultTask() {
                     if (konanClang != null && toolchainDir != null) {
                         val targetTriple = "$archPrefix-unknown-linux-gnu"
                         val sysrootDir = File(toolchainDir, "$targetTriple/sysroot")
+                        val basePrefix = listOf(
+                            konanClang.absolutePath,
+                            "--target=$targetTriple",
+                            "--sysroot=${sysrootDir.absolutePath}",
+                            "--gcc-toolchain=${toolchainDir.absolutePath}",
+                            "-fuse-ld=lld"
+                        )
+                        val baseSuffix = listOf(
+                            "-Wl,-S",
+                            "-shared", "-fPIC", "-O2", "-std=c11",
+                            srcFile.absolutePath, "-o", tmpOut.absolutePath,
+                            "-ldl", "-lpthread"
+                        )
                         compiled = compileCWithProcess(
-                            command = listOf(
-                                konanClang.absolutePath,
-                                "--target=$targetTriple",
-                                "--sysroot=${sysrootDir.absolutePath}",
-                                "--gcc-toolchain=${toolchainDir.absolutePath}",
-                                "-fuse-ld=lld",
-                                "-shared", "-fPIC", "-O2", "-std=c11",
-                                srcFile.absolutePath, "-o", tmpOut.absolutePath,
-                                "-ldl", "-lpthread"
-                            ),
+                            command = basePrefix + baseSuffix,
                             targetFile = tmpOut
                         )
+                        if (!compiled) {
+                            compiled = compileCWithProcess(
+                                command = basePrefix + "-nostartfiles" + baseSuffix,
+                                targetFile = tmpOut
+                            )
+                        }
                     }
                     if (!compiled && allowNativeHostCompiler && hostLinuxCompiler != null) {
                         compiled = compileCWithProcess(

@@ -20,10 +20,6 @@ import kotlin.math.roundToInt
  * [com.nexustools.genericui.component.surface.styled.StyledComponent],
  * [com.nexustools.genericui.component.form.styled.StyledTextField], and
  * [com.nexustools.genericui.component.form.styled.StyledTextArea].
- *
- * Covers solid & alpha-transparent backgrounds, linear/radial gradients, borders (width, style, color,
- * corner radius), foreground text/icon/placeholder color, typography, opacity, padding, explicit box
- * dimensions, gap, box shadow, focus ring styling, and CSS filter / backdrop-filter blur.
  */
 data class StyledVisualSpec(
     val backgroundColor: RgbaColor? = null,
@@ -71,9 +67,6 @@ data class StyledVisualSpec(
         if (backdropBlurPx == null && backdropFilter == null) this
         else copy(backdropBlurPx = null, backdropFilter = null)
 
-    /**
-     * Merges [overrideSpec] on top of this [StyledVisualSpec], preferring non-null properties from [overrideSpec].
-     */
     fun mergeWith(overrideSpec: StyledVisualSpec?): StyledVisualSpec {
         if (overrideSpec == null) return this
         val resolvedBackdropBlurPx = when {
@@ -110,14 +103,6 @@ data class StyledVisualSpec(
         )
     }
 
-    /**
-     * Resolves this visual spec for the target backend.
-     *
-     * All 9 backends (`WEB`, `ANDROID`, `IOS`, `IPADOS`, `WINDOWS`, `MACOS`, `GTK`, `KDE`, `SWING`) retain
-     * all styling properties including [backdropBlurPx] and [backdropFilter]; component-level gating to
-     * [com.nexustools.genericui.component.layout.styled.StyledContainer] is enforced by component policy and
-     * native implementations.
-     */
     fun forBackend(backendTarget: LayoutBackendTarget): StyledVisualSpec = when (backendTarget) {
         LayoutBackendTarget.WEB,
         LayoutBackendTarget.ANDROID,
@@ -127,23 +112,12 @@ data class StyledVisualSpec(
         LayoutBackendTarget.MACOS,
         LayoutBackendTarget.GTK,
         LayoutBackendTarget.KDE,
-        LayoutBackendTarget.SWING -> this
+        LayoutBackendTarget.SWING,
+        LayoutBackendTarget.CURSES -> this
     }
 
     companion object {
         val EMPTY = StyledVisualSpec()
-
-        private val BLUR_FN_REGEX = Regex("""blur\(\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*\)""", RegexOption.IGNORE_CASE)
-
-        private fun parseBackdropBlurPx(filter: CssFilter?, rawBackdropCss: String?): Float? {
-            filter?.blur?.resolvePx()?.takeIf { it > 0f }?.let { return it }
-            if (!rawBackdropCss.isNullOrBlank()) {
-                val match = BLUR_FN_REGEX.find(rawBackdropCss)
-                val parsed = match?.groupValues?.getOrNull(1)?.toFloatOrNull()
-                if (parsed != null && parsed > 0f) return parsed
-            }
-            return null
-        }
 
         private fun resolveAbsolutePxInt(length: CssLength?): Int? {
             if (length == null || length.isAuto || length.isNone || length.unit == CssUnit.PERCENT) {
@@ -152,42 +126,33 @@ data class StyledVisualSpec(
             return length.resolvePx()?.roundToInt()
         }
 
-        private fun parseCssPxInt(raw: String?): Int? =
-            resolveAbsolutePxInt(CssLength.parse(raw))
-
-        private fun resolveComponentStylePadding(componentStyle: ComponentStyle?): EdgeInsets? {
-            if (componentStyle == null) return null
-            val base = componentStyle.getPadding()?.toEdgeInsets()
-            val top = resolveAbsolutePxInt(componentStyle.paddingTop)
-            val right = resolveAbsolutePxInt(componentStyle.paddingRight)
-            val bottom = resolveAbsolutePxInt(componentStyle.paddingBottom)
-            val left = resolveAbsolutePxInt(componentStyle.paddingLeft)
-            if (base == null && top == null && right == null && bottom == null && left == null) {
+        private fun resolveAbsolutePxFloat(length: CssLength?): Float? {
+            if (length == null || length.isAuto || length.isNone || length.unit == CssUnit.PERCENT) {
                 return null
             }
-            return EdgeInsets(
-                top = top ?: base?.top ?: 0,
-                right = right ?: base?.right ?: 0,
-                bottom = bottom ?: base?.bottom ?: 0,
-                left = left ?: base?.left ?: 0
-            )
+            return length.resolvePx()
         }
 
-        private fun resolveComputedStylePadding(computed: ComputedStyle?): EdgeInsets? {
-            if (computed == null) return null
-            val base = computed.padding?.toEdgeInsets()
-            val top = resolveAbsolutePxInt(computed.paddingTop)
-            val right = resolveAbsolutePxInt(computed.paddingRight)
-            val bottom = resolveAbsolutePxInt(computed.paddingBottom)
-            val left = resolveAbsolutePxInt(computed.paddingLeft)
-            if (base == null && top == null && right == null && bottom == null && left == null) {
+        private fun resolvePadding(
+            base: CssEdgeLengths?,
+            topLen: CssLength?,
+            rightLen: CssLength?,
+            bottomLen: CssLength?,
+            leftLen: CssLength?
+        ): EdgeInsets? {
+            val baseInsets = base?.toEdgeInsets()
+            val top = resolveAbsolutePxInt(topLen)
+            val right = resolveAbsolutePxInt(rightLen)
+            val bottom = resolveAbsolutePxInt(bottomLen)
+            val left = resolveAbsolutePxInt(leftLen)
+            if (baseInsets == null && top == null && right == null && bottom == null && left == null) {
                 return null
             }
             return EdgeInsets(
-                top = top ?: base?.top ?: 0,
-                right = right ?: base?.right ?: 0,
-                bottom = bottom ?: base?.bottom ?: 0,
-                left = left ?: base?.left ?: 0
+                top = top ?: baseInsets?.top ?: 0,
+                right = right ?: baseInsets?.right ?: 0,
+                bottom = bottom ?: baseInsets?.bottom ?: 0,
+                left = left ?: baseInsets?.left ?: 0
             )
         }
 
@@ -208,44 +173,54 @@ data class StyledVisualSpec(
             return EdgeInsets(top = top, right = right, bottom = bottom, left = left)
         }
 
+        private fun resolveCustomColor(
+            customProperties: Map<String, CssCustomPropertyValue>?,
+            key: String
+        ): RgbaColor? = (customProperties?.get(key) as? CssCustomPropertyValue.Color)?.color
+
         fun fromComputedStyle(computed: ComputedStyle?): StyledVisualSpec? {
             if (computed == null) return null
-            val borderStyleEnum = CssBorderStyle.fromCss(computed.borderStyle)
+            val borderStyleEnum = computed.borderStyle ?: computed.borderTopStyle
+            val borderWidthPx = resolveAbsolutePxFloat(computed.borderWidth?.top ?: computed.borderTopWidth)
+            val borderRadiusPx = resolveAbsolutePxFloat(computed.borderRadius?.topLeft)
             val parsedFocusRingColor = computed.focusRingColor
                 ?: computed.outlineColor
-                ?: computed.boxShadow?.let { raw ->
-                    Regex("(rgba?\\([^)]+\\)|#[0-9a-fA-F]{3,8})").find(raw)?.value?.let { RgbaColor.fromCss(it) }
-                }
-            val parsedFocusRingWidth = computed.focusRingWidthPx
-                ?: computed.outlineWidthPx
-                ?: computed.boxShadow?.let { raw ->
-                    Regex("(\\d+(?:\\.\\d+)?)px").find(raw)?.groupValues?.getOrNull(1)?.toFloatOrNull()
-                }
-            val parsedPadding = resolveComputedStylePadding(computed)
-            val parsedWidthPx = parseCssPxInt(computed.width)
-            val parsedHeightPx = parseCssPxInt(computed.height)
-            val parsedMinWidthPx = parseCssPxInt(computed.minWidth)
-            val parsedMinHeightPx = parseCssPxInt(computed.minHeight)
+                ?: computed.boxShadow?.shadows?.firstOrNull()?.color
+            val parsedFocusRingWidth = resolveAbsolutePxFloat(computed.focusRingWidth ?: computed.outlineWidth)
+            val parsedPadding = resolvePadding(
+                base = computed.padding,
+                topLen = computed.paddingTop,
+                rightLen = computed.paddingRight,
+                bottomLen = computed.paddingBottom,
+                leftLen = computed.paddingLeft
+            )
+            val parsedWidthPx = resolveAbsolutePxInt(computed.width)
+            val parsedHeightPx = resolveAbsolutePxInt(computed.height)
+            val parsedMinWidthPx = resolveAbsolutePxInt(computed.minWidth)
+            val parsedMinHeightPx = resolveAbsolutePxInt(computed.minHeight)
             val parsedGapPx = resolveAbsolutePxInt(computed.gap ?: computed.columnGap)
 
             val parsedBackdropFilter = computed.backdropFilter
-            val parsedBackdropBlurPx = parseBackdropBlurPx(parsedBackdropFilter, null)
+            val parsedBackdropBlurPx = parsedBackdropFilter?.blur?.resolvePx()?.takeIf { it > 0f }
             val parsedFilter = computed.filter
 
-            val rawBoxShadow = computed.boxShadow
-            val parsedShadow = (computed.boxShadowList ?: CssShadowList.parse(rawBoxShadow))?.shadows?.firstOrNull()
+            val parsedShadow = computed.boxShadow?.shadows?.firstOrNull()
             val parsedShadowColor = parsedShadow?.color
             val parsedShadowBlurPx = parsedShadow?.blurRadius?.resolvePx()
 
-            val parsedPlaceholderColor = computed.customProperties["--placeholder-color"]?.let { RgbaColor.fromCss(it) }
+            val parsedPlaceholderColor = resolveCustomColor(computed.customProperties, "--placeholder-color")
+            val parsedFontSizePx = resolveAbsolutePxFloat(computed.fontSize)
+            val parsedFontFamily = computed.fontFamily?.resolvedPrimaryName()
+            val parsedFontWeight = computed.fontWeightNumeric ?: computed.fontWeight?.numericWeight
+            val bgGradient = computed.backgroundImage?.gradient
 
             val hasAny = computed.backgroundColor != null ||
-                computed.backgroundGradient != null ||
+                bgGradient != null ||
                 computed.textColor != null ||
                 computed.borderColor != null ||
-                computed.borderWidthPx != null ||
+                borderWidthPx != null ||
                 borderStyleEnum != null ||
-                computed.borderRadiusPx != null ||
+                borderRadiusPx != null ||
                 computed.hasProperty(CssProperty.OPACITY) ||
                 computed.opacity != 1.0f ||
                 parsedPadding != null ||
@@ -255,24 +230,25 @@ data class StyledVisualSpec(
                 parsedMinHeightPx != null ||
                 parsedGapPx != null ||
                 parsedFocusRingColor != null ||
+                parsedFocusRingWidth != null ||
                 parsedShadowColor != null ||
                 parsedShadowBlurPx != null ||
                 parsedBackdropBlurPx != null ||
                 parsedBackdropFilter != null ||
                 parsedFilter != null ||
                 parsedPlaceholderColor != null ||
-                computed.fontSizePx != null ||
-                computed.fontFamily != null ||
-                computed.fontWeightNumeric != null
+                parsedFontSizePx != null ||
+                parsedFontFamily != null ||
+                parsedFontWeight != null
             if (!hasAny) return null
             return StyledVisualSpec(
                 backgroundColor = computed.backgroundColor,
-                backgroundGradient = computed.backgroundGradient,
+                backgroundGradient = bgGradient,
                 textColor = computed.textColor,
                 borderColor = computed.borderColor,
-                borderWidthPx = computed.borderWidthPx,
+                borderWidthPx = borderWidthPx,
                 borderStyle = borderStyleEnum,
-                borderRadiusPx = computed.borderRadiusPx,
+                borderRadiusPx = borderRadiusPx,
                 opacity = if (computed.hasProperty(CssProperty.OPACITY) || computed.opacity != 1.0f) computed.opacity else null,
                 padding = parsedPadding,
                 widthPx = parsedWidthPx,
@@ -288,9 +264,9 @@ data class StyledVisualSpec(
                 backdropFilter = parsedBackdropFilter,
                 filter = parsedFilter,
                 placeholderColor = parsedPlaceholderColor,
-                fontSizePx = computed.fontSizePx,
-                fontFamily = computed.fontFamily,
-                fontWeightNumeric = computed.fontWeightNumeric
+                fontSizePx = parsedFontSizePx,
+                fontFamily = parsedFontFamily,
+                fontWeightNumeric = parsedFontWeight
             )
         }
 
@@ -309,7 +285,7 @@ data class StyledVisualSpec(
                 ?: if (semanticType != null && !outline) BootstrapColorPalette.resolveColor(semanticType, darkTheme) else null
 
             val resolvedGrad = componentStyle?.backgroundImage?.gradient
-                ?: computedStyle?.backgroundGradient
+                ?: computedStyle?.backgroundImage?.gradient
 
             val resolvedText = componentStyle?.color
                 ?: computedStyle?.textColor
@@ -324,13 +300,18 @@ data class StyledVisualSpec(
                 ?: snapshot?.borderType?.takeIf { it.isSemantic }?.let { BootstrapColorPalette.resolveColor(it, darkTheme) }
                 ?: if (semanticType != null && outline) BootstrapColorPalette.resolveColor(semanticType, darkTheme) else null
 
-            val resolvedBorderWidth = componentStyle?.borderWidthPx
-                ?: computedStyle?.borderWidthPx
-                ?: snapshot?.borderWidth?.widthPx?.toFloat()
+            val resolvedBorderWidth = resolveAbsolutePxFloat(
+                componentStyle?.borderWidth?.top
+                    ?: componentStyle?.borderTopWidth
+                    ?: computedStyle?.borderWidth?.top
+                    ?: computedStyle?.borderTopWidth
+            ) ?: snapshot?.borderWidth?.widthPx?.toFloat()
                 ?: if (resolvedBorderColor != null) 1f else null
 
             val resolvedBorderStyle = componentStyle?.borderStyle
-                ?: CssBorderStyle.fromCss(computedStyle?.borderStyle)
+                ?: componentStyle?.borderTopStyle
+                ?: computedStyle?.borderStyle
+                ?: computedStyle?.borderTopStyle
                 ?: if ((resolvedBorderWidth ?: 0f) > 0f) CssBorderStyle.SOLID else null
 
             val snapshotRadiusPx = when (snapshot?.borderRadius) {
@@ -343,9 +324,9 @@ data class StyledVisualSpec(
                 BorderRadiusStyle.PILL, BorderRadiusStyle.CIRCLE -> 999f
                 null -> null
             }
-            val resolvedRadiusPx = componentStyle?.borderRadius?.topLeft?.resolvePx()
-                ?: computedStyle?.borderRadiusPx
-                ?: snapshotRadiusPx
+            val resolvedRadiusPx = resolveAbsolutePxFloat(
+                componentStyle?.borderRadius?.topLeft ?: computedStyle?.borderRadius?.topLeft
+            ) ?: snapshotRadiusPx
 
             val resolvedOpacity = componentStyle?.opacity
                 ?: if (computedStyle != null && (computedStyle.hasProperty(CssProperty.OPACITY) || computedStyle.opacity != 1.0f)) {
@@ -354,30 +335,25 @@ data class StyledVisualSpec(
                     snapshot?.opacity?.alpha
                 }
 
-            val resolvedPadding = resolveComponentStylePadding(componentStyle)
-                ?: resolveComputedStylePadding(computedStyle)
-                ?: resolveSnapshotPadding(snapshot)
+            val resolvedPadding = componentStyle?.let {
+                resolvePadding(it.padding, it.paddingTop, it.paddingRight, it.paddingBottom, it.paddingLeft)
+            } ?: computedStyle?.let {
+                resolvePadding(it.padding, it.paddingTop, it.paddingRight, it.paddingBottom, it.paddingLeft)
+            } ?: resolveSnapshotPadding(snapshot)
 
-            val resolvedWidthPx = resolveAbsolutePxInt(componentStyle?.width)
-                ?: parseCssPxInt(computedStyle?.width)
+            val resolvedWidthPx = resolveAbsolutePxInt(componentStyle?.width ?: computedStyle?.width)
+            val resolvedHeightPx = resolveAbsolutePxInt(componentStyle?.height ?: computedStyle?.height)
+            val resolvedMinWidthPx = resolveAbsolutePxInt(componentStyle?.minWidth ?: computedStyle?.minWidth)
+            val resolvedMinHeightPx = resolveAbsolutePxInt(componentStyle?.minHeight ?: computedStyle?.minHeight)
+            val resolvedGapPx = resolveAbsolutePxInt(
+                componentStyle?.gap
+                    ?: componentStyle?.columnGap
+                    ?: computedStyle?.gap
+                    ?: computedStyle?.columnGap
+            ) ?: (snapshot?.gap ?: snapshot?.columnGap)?.toPixels()
 
-            val resolvedHeightPx = resolveAbsolutePxInt(componentStyle?.height)
-                ?: parseCssPxInt(computedStyle?.height)
-
-            val resolvedMinWidthPx = resolveAbsolutePxInt(componentStyle?.minWidth)
-                ?: parseCssPxInt(computedStyle?.minWidth)
-
-            val resolvedMinHeightPx = resolveAbsolutePxInt(componentStyle?.minHeight)
-                ?: parseCssPxInt(computedStyle?.minHeight)
-
-            val resolvedGapPx = resolveAbsolutePxInt(componentStyle?.gap ?: componentStyle?.columnGap)
-                ?: resolveAbsolutePxInt(computedStyle?.gap ?: computedStyle?.columnGap)
-                ?: (snapshot?.gap ?: snapshot?.columnGap)?.toPixels()
-
-            val rawBoxShadow = computedStyle?.boxShadow
             val firstShadow = componentStyle?.boxShadow?.shadows?.firstOrNull()
-                ?: computedStyle?.boxShadowList?.shadows?.firstOrNull()
-                ?: CssShadowList.parse(rawBoxShadow)?.shadows?.firstOrNull()
+                ?: computedStyle?.boxShadow?.shadows?.firstOrNull()
             val snapshotShadowBlur = when (snapshot?.shadow) {
                 ShadowElevation.NONE -> 0f
                 ShadowElevation.SMALL -> 4f
@@ -389,17 +365,29 @@ data class StyledVisualSpec(
                 ?: if ((snapshotShadowBlur ?: 0f) > 0f) RgbaColor(0, 0, 0, 0.35f) else null
             val resolvedShadowBlur = firstShadow?.blurRadius?.resolvePx() ?: snapshotShadowBlur
 
-            val resolvedBackdropFilter = componentStyle?.backdropFilter
-                ?: computedStyle?.backdropFilter
-            val resolvedBackdropBlurPx = parseBackdropBlurPx(resolvedBackdropFilter, null)
-            val resolvedFilter = componentStyle?.filter
-                ?: computedStyle?.filter
-            val resolvedPlaceholderColor = componentStyle?.getCustomProperties()?.get("--placeholder-color")
-                ?.let { RgbaColor.fromCss(it) }
-                ?: computedStyle?.customProperties?.get("--placeholder-color")?.let { RgbaColor.fromCss(it) }
-            val resolvedFontSizePx = componentStyle?.fontSizePx ?: computedStyle?.fontSizePx
-            val resolvedFontFamily = componentStyle?.fontFamily?.toCssString() ?: computedStyle?.fontFamily
-            val resolvedFontWeight = componentStyle?.fontWeightNumeric ?: computedStyle?.fontWeightNumeric
+            val resolvedFocusRingColor = componentStyle?.focusRingColor
+                ?: componentStyle?.outlineColor
+                ?: computedStyle?.focusRingColor
+                ?: computedStyle?.outlineColor
+            val resolvedFocusRingWidth = resolveAbsolutePxFloat(
+                componentStyle?.focusRingWidth
+                    ?: componentStyle?.outlineWidth
+                    ?: computedStyle?.focusRingWidth
+                    ?: computedStyle?.outlineWidth
+            )
+
+            val resolvedBackdropFilter = componentStyle?.backdropFilter ?: computedStyle?.backdropFilter
+            val resolvedBackdropBlurPx = resolvedBackdropFilter?.blur?.resolvePx()?.takeIf { it > 0f }
+            val resolvedFilter = componentStyle?.filter ?: computedStyle?.filter
+            val resolvedPlaceholderColor = resolveCustomColor(componentStyle?.customProperties, "--placeholder-color")
+                ?: resolveCustomColor(computedStyle?.customProperties, "--placeholder-color")
+            val resolvedFontSizePx = resolveAbsolutePxFloat(componentStyle?.fontSize ?: computedStyle?.fontSize)
+            val resolvedFontFamily = componentStyle?.fontFamily?.resolvedPrimaryName()
+                ?: computedStyle?.fontFamily?.resolvedPrimaryName()
+            val resolvedFontWeight = componentStyle?.fontWeightNumeric
+                ?: componentStyle?.fontWeight?.numericWeight
+                ?: computedStyle?.fontWeightNumeric
+                ?: computedStyle?.fontWeight?.numericWeight
 
             return StyledVisualSpec(
                 backgroundColor = resolvedBg,
@@ -418,6 +406,8 @@ data class StyledVisualSpec(
                 gapPx = resolvedGapPx,
                 boxShadowColor = resolvedShadowColor,
                 boxShadowBlurPx = resolvedShadowBlur,
+                focusRingColor = resolvedFocusRingColor,
+                focusRingWidthPx = resolvedFocusRingWidth,
                 backdropBlurPx = resolvedBackdropBlurPx,
                 backdropFilter = resolvedBackdropFilter,
                 filter = resolvedFilter,

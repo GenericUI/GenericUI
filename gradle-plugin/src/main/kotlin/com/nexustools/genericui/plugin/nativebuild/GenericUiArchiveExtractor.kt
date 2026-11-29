@@ -266,13 +266,15 @@ object GenericUiArchiveExtractor {
                     skipExactly(input, size)
                     skipTarPadding(input, size)
                     targetFile.parentFile?.mkdirs()
-                    val created = runCatching {
+                    val created = try {
                         if (Files.exists(targetFile.toPath()) || Files.isSymbolicLink(targetFile.toPath())) {
                             Files.deleteIfExists(targetFile.toPath())
                         }
                         Files.createSymbolicLink(targetFile.toPath(), Path.of(linkTarget))
                         true
-                    }.getOrDefault(false)
+                    } catch (_: Throwable) {
+                        false
+                    }
                     if (!created) {
                         deferredLinks.add(DeferredLink(targetFile, linkTarget, isHardLink = false))
                     }

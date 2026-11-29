@@ -25,8 +25,8 @@ open class OverlayDockWorkspaceFragment(
     ): OverlayDockWorkspaceFragment = apply {
         val isFreePositioned = position == DockPosition.FLOATING || position == DockPosition.CENTER
         if (!isFreePositioned) {
-            panel.leftOffset = null
-            panel.topOffset = null
+            panel.style.left = null
+            panel.style.top = null
         }
         addOverlayPanel(
             panel = panel,

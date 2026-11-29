@@ -3,16 +3,15 @@ package com.nexustools.genericui.plugin
 import org.gradle.api.GradleException
 import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class Phase2ModelAndResolutionTest {
+@JestSuite
+val phase2ModelAndResolutionSuite: JestSuiteNode = jestSuite("Phase2ModelAndResolutionTest") {
 
-    @Test
-    fun `scanner parses MainAppFragment and AppFragment from Kotlin sources and files`() {
+    it("scanner parses MainAppFragment and AppFragment from Kotlin sources and files") {
+
         val project = ProjectBuilder.builder().build()
         val commonDir = File(project.projectDir, "src/commonMain/kotlin/com/example/studio").apply { mkdirs() }
         File(commonDir, "Fragments.kt").writeText(
@@ -44,35 +43,34 @@ class Phase2ModelAndResolutionTest {
         )
 
         val discovered = GenericUiFragmentScanner.scanProject(project.projectDir)
-        assertEquals(2, discovered.size)
+        expect(discovered.size).toEqual(2)
 
         val home = discovered.first { it.simpleName == "HomeFragment" }
-        assertTrue(home.isMainFragment)
-        assertEquals("com.example.studio.HomeFragment", home.qualifiedName)
-        assertEquals(listOf(GenericUiVariantScope.COMMON), home.targets)
-        assertEquals("Studio Home", home.label)
-        assertEquals("home", home.route)
-        assertTrue(home.exported)
-        assertEquals("landscape", home.screenOrientation)
-        assertTrue(home.hasNoArgConstructor)
-        assertEquals("HomeFragmentActivity", home.generatedActivitySimpleName)
-        assertEquals("com.example.studio.HomeFragmentActivity", home.generatedActivityQualifiedName)
+        expect(home.isMainFragment).toBe(true)
+        expect(home.qualifiedName).toEqual("com.example.studio.HomeFragment")
+        expect(home.targets).toEqual(listOf(GenericUiVariantScope.COMMON))
+        expect(home.label).toEqual("Studio Home")
+        expect(home.route).toEqual("home")
+        expect(home.exported).toBe(true)
+        expect(home.screenOrientation).toEqual("landscape")
+        expect(home.hasNoArgConstructor).toBe(true)
+        expect(home.generatedActivitySimpleName).toEqual("HomeFragmentActivity")
+        expect(home.generatedActivityQualifiedName).toEqual("com.example.studio.HomeFragmentActivity")
 
         val settings = discovered.first { it.simpleName == "SettingsActivity" }
-        assertFalse(settings.isMainFragment)
-        assertEquals(
-            listOf(GenericUiVariantScope.ANDROID, GenericUiVariantScope.DESKTOP_COMMON),
-            settings.targets
-        )
-        assertEquals("Settings", settings.label)
-        assertEquals("settings", settings.route)
-        assertTrue(settings.exported)
-        assertTrue(settings.hasNoArgConstructor)
-        assertEquals("SettingsActivityHostActivity", settings.generatedActivitySimpleName)
+        expect(settings.isMainFragment).toBe(false)
+        expect(settings.targets).toEqual(listOf(GenericUiVariantScope.ANDROID, GenericUiVariantScope.DESKTOP_COMMON))
+        expect(settings.label).toEqual("Settings")
+        expect(settings.route).toEqual("settings")
+        expect(settings.exported).toBe(true)
+        expect(settings.hasNoArgConstructor).toBe(true)
+        expect(settings.generatedActivitySimpleName).toEqual("SettingsActivityHostActivity")
+
     }
 
-    @Test
-    fun `resolver resolves single COMMON MainAppFragment across all 9 backends`() {
+
+    it("resolver resolves single COMMON MainAppFragment across all 9 backends") {
+
         val discovered = GenericUiFragmentScanner.parseKotlinSource(
             """
             package com.example.app
@@ -84,18 +82,16 @@ class Phase2ModelAndResolutionTest {
         )
 
         val resolvedByBackend = GenericUiMainFragmentResolver.resolveAllBackends(discovered)
-        assertEquals(9, resolvedByBackend.size)
+        expect(resolvedByBackend.size).toEqual(10)
         for (backend in GenericUiVariantScope.ALL_BACKENDS) {
-            assertEquals(
-                "com.example.app.UniversalMainFragment",
-                resolvedByBackend[backend]?.qualifiedName,
-                "Expected UniversalMainFragment for backend ${backend.id}"
-            )
+            expect(resolvedByBackend[backend]?.qualifiedName).toEqual("com.example.app.UniversalMainFragment")
         }
+
     }
 
-    @Test
-    fun `resolver picks most specific MainAppFragment per backend across COMMON MOBILE_COMMON and WINDOWS`() {
+
+    it("resolver picks most specific MainAppFragment per backend across COMMON MOBILE_COMMON and WINDOWS") {
+
         val discovered = GenericUiFragmentScanner.parseKotlinSource(
             """
             package com.example.app
@@ -111,22 +107,10 @@ class Phase2ModelAndResolutionTest {
             """.trimIndent()
         )
 
-        assertEquals(
-            "com.example.app.WindowsMainFragment",
-            GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.WINDOWS).qualifiedName
-        )
-        assertEquals(
-            "com.example.app.MobileMainFragment",
-            GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.ANDROID).qualifiedName
-        )
-        assertEquals(
-            "com.example.app.MobileMainFragment",
-            GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.IOS).qualifiedName
-        )
-        assertEquals(
-            "com.example.app.MobileMainFragment",
-            GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.IPADOS).qualifiedName
-        )
+        expect(GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.WINDOWS).qualifiedName).toEqual("com.example.app.WindowsMainFragment")
+        expect(GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.ANDROID).qualifiedName).toEqual("com.example.app.MobileMainFragment")
+        expect(GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.IOS).qualifiedName).toEqual("com.example.app.MobileMainFragment")
+        expect(GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.IPADOS).qualifiedName).toEqual("com.example.app.MobileMainFragment")
         for (backend in listOf(
             GenericUiVariantScope.WEB,
             GenericUiVariantScope.MACOS,
@@ -134,16 +118,14 @@ class Phase2ModelAndResolutionTest {
             GenericUiVariantScope.KDE,
             GenericUiVariantScope.SWING
         )) {
-            assertEquals(
-                "com.example.app.CommonMainFragment",
-                GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, backend).qualifiedName,
-                "Expected CommonMainFragment for backend ${backend.id}"
-            )
+            expect(GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, backend).qualifiedName).toEqual("com.example.app.CommonMainFragment")
         }
+
     }
 
-    @Test
-    fun `resolver fails with descriptive error when two MainAppFragment classes tie at highest specificity rank`() {
+
+    it("resolver fails with descriptive error when two MainAppFragment classes tie at highest specificity rank") {
+
         val discovered = GenericUiFragmentScanner.parseKotlinSource(
             """
             package com.example.conflict
@@ -156,17 +138,17 @@ class Phase2ModelAndResolutionTest {
             """.trimIndent()
         )
 
-        val ex = assertFailsWith<IllegalStateException> {
-            GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.WINDOWS)
-        }
+        val ex = (run { var caughtFailure1: IllegalStateException? = null; try { GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.WINDOWS) } catch (t: IllegalStateException) { caughtFailure1 = t }; expect(caughtFailure1).toBeNotNull(); caughtFailure1!! })
         val msg = ex.message.orEmpty()
-        assertTrue(msg.contains("com.example.conflict.FirstDesktopFragment"), "Error should name FirstDesktopFragment: $msg")
-        assertTrue(msg.contains("com.example.conflict.SecondDesktopFragment"), "Error should name SecondDesktopFragment: $msg")
-        assertTrue(msg.contains("windows"), "Error should name target backend 'windows': $msg")
+        expect(msg.contains("com.example.conflict.FirstDesktopFragment")).toBe(true)
+        expect(msg.contains("com.example.conflict.SecondDesktopFragment")).toBe(true)
+        expect(msg.contains("windows")).toBe(true)
+
     }
 
-    @Test
-    fun `resolver fails when MainAppFragment or AppFragment lacks no-arg constructor`() {
+
+    it("resolver fails when MainAppFragment or AppFragment lacks no-arg constructor") {
+
         val discovered = GenericUiFragmentScanner.parseKotlinSource(
             """
             package com.example.invalid
@@ -176,16 +158,16 @@ class Phase2ModelAndResolutionTest {
             """.trimIndent()
         )
 
-        assertFalse(discovered.single().hasNoArgConstructor)
-        val ex = assertFailsWith<IllegalStateException> {
-            GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.WEB)
-        }
-        assertTrue(ex.message.orEmpty().contains("com.example.invalid.ParameterizedMainFragment"))
-        assertTrue(ex.message.orEmpty().contains("no-arg constructor"))
+        expect(discovered.single().hasNoArgConstructor).toBe(false)
+        val ex = (run { var caughtFailure2: IllegalStateException? = null; try { GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.WEB) } catch (t: IllegalStateException) { caughtFailure2 = t }; expect(caughtFailure2).toBeNotNull(); caughtFailure2!! })
+        expect(ex.message.orEmpty().contains("com.example.invalid.ParameterizedMainFragment")).toBe(true)
+        expect(ex.message.orEmpty().contains("no-arg constructor")).toBe(true)
+
     }
 
-    @Test
-    fun `variant resolver cascades overrides along specificity chain and enforces android-only services and manifest`() {
+
+    it("variant resolver cascades overrides along specificity chain and enforces android-only services and manifest") {
+
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("com.nexustools.genericui")
         val ext = project.extensions.getByType(GenericUiExtension::class.java)
@@ -245,73 +227,69 @@ class Phase2ModelAndResolutionTest {
         }
 
         val webResolved = GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WEB)
-        assertEquals("com.example.cascade", webResolved.appId)
-        assertEquals("Cascade App", webResolved.appName)
-        assertEquals("2.4.0", webResolved.appVersion)
-        assertEquals("Cascade Common", webResolved.windowTitle)
-        assertEquals(1024, webResolved.windowWidth)
-        assertEquals(600, webResolved.windowHeight)
-        assertEquals("dark", webResolved.themeMode)
-        assertEquals("#112233", webResolved.themeColor)
-        assertEquals("common-icon.png", webResolved.iconPath)
+        expect(webResolved.appId).toEqual("com.example.cascade")
+        expect(webResolved.appName).toEqual("Cascade App")
+        expect(webResolved.appVersion).toEqual("2.4.0")
+        expect(webResolved.windowTitle).toEqual("Cascade Common")
+        expect(webResolved.windowWidth).toEqual(1024)
+        expect(webResolved.windowHeight).toEqual(600)
+        expect(webResolved.themeMode).toEqual("dark")
+        expect(webResolved.themeColor).toEqual("#112233")
+        expect(webResolved.iconPath).toEqual("common-icon.png")
 
         val macResolved = GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.MACOS)
-        assertEquals("Cascade Desktop", macResolved.windowTitle)
-        assertEquals(1440, macResolved.windowWidth)
-        assertEquals(900, macResolved.windowHeight)
-        assertEquals(400, macResolved.minWindowWidth)
-        assertEquals(300, macResolved.minWindowHeight)
-        assertEquals("dark", macResolved.themeMode)
-        assertEquals("#445566", macResolved.themeColor)
-        assertEquals("desktop-icon.png", macResolved.iconPath)
+        expect(macResolved.windowTitle).toEqual("Cascade Desktop")
+        expect(macResolved.windowWidth).toEqual(1440)
+        expect(macResolved.windowHeight).toEqual(900)
+        expect(macResolved.minWindowWidth).toEqual(400)
+        expect(macResolved.minWindowHeight).toEqual(300)
+        expect(macResolved.themeMode).toEqual("dark")
+        expect(macResolved.themeColor).toEqual("#445566")
+        expect(macResolved.iconPath).toEqual("desktop-icon.png")
 
         val winResolved = GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WINDOWS)
-        assertEquals("Cascade Windows Pro", winResolved.windowTitle)
-        assertEquals(1920, winResolved.windowWidth)
-        assertEquals(1080, winResolved.windowHeight)
-        assertTrue(winResolved.fullscreen)
-        assertEquals("light", winResolved.themeMode)
-        assertEquals("#778899", winResolved.themeColor)
-        assertEquals("win-icon.ico", winResolved.iconPath)
+        expect(winResolved.windowTitle).toEqual("Cascade Windows Pro")
+        expect(winResolved.windowWidth).toEqual(1920)
+        expect(winResolved.windowHeight).toEqual(1080)
+        expect(winResolved.fullscreen).toBe(true)
+        expect(winResolved.themeMode).toEqual("light")
+        expect(winResolved.themeColor).toEqual("#778899")
+        expect(winResolved.iconPath).toEqual("win-icon.ico")
 
-        assertEquals(2, ext.android.manifestConfig.permissions.size)
-        assertTrue(ext.android.manifestConfig.supportsPictureInPicture)
-        assertEquals(1, ext.android.servicesConfig.services.size)
-        assertEquals("com.example.cascade.PlaybackService", ext.android.servicesConfig.services.single().className)
-        assertEquals("mediaPlayback", ext.android.servicesConfig.services.single().foregroundServiceType)
+        expect(ext.android.manifestConfig.permissions.size).toEqual(2)
+        expect(ext.android.manifestConfig.supportsPictureInPicture).toBe(true)
+        expect(ext.android.servicesConfig.services.size).toEqual(1)
+        expect(ext.android.servicesConfig.services.single().className).toEqual("com.example.cascade.PlaybackService")
+        expect(ext.android.servicesConfig.services.single().foregroundServiceType).toEqual("mediaPlayback")
 
-        val winServicesEx = assertFailsWith<GradleException> {
-            ext.windows {
+        val winServicesEx = (run { var caughtFailure3: GradleException? = null; try { ext.windows {
                 services {
                     service("com.example.InvalidWinService")
                 }
-            }
-        }
-        assertTrue(winServicesEx.message.orEmpty().contains("Android-only"))
-        assertTrue(winServicesEx.message.orEmpty().contains("windows"))
+            } } catch (t: GradleException) { caughtFailure3 = t }; expect(caughtFailure3).toBeNotNull(); caughtFailure3!! })
+        expect(winServicesEx.message.orEmpty().contains("Android-only")).toBe(true)
+        expect(winServicesEx.message.orEmpty().contains("windows")).toBe(true)
 
-        val commonServicesEx = assertFailsWith<GradleException> {
-            ext.common {
+        val commonServicesEx = (run { var caughtFailure4: GradleException? = null; try { ext.common {
                 services {
                     service("com.example.InvalidCommonService")
                 }
-            }
-        }
-        assertTrue(commonServicesEx.message.orEmpty().contains("Android-only"))
-        assertTrue(commonServicesEx.message.orEmpty().contains("common"))
+            } } catch (t: GradleException) { caughtFailure4 = t }; expect(caughtFailure4).toBeNotNull(); caughtFailure4!! })
+        expect(commonServicesEx.message.orEmpty().contains("Android-only")).toBe(true)
+        expect(commonServicesEx.message.orEmpty().contains("common")).toBe(true)
 
-        val winManifestEx = assertFailsWith<GradleException> {
-            ext.windows {
+        val winManifestEx = (run { var caughtFailure5: GradleException? = null; try { ext.windows {
                 manifest {
                     permission("android.permission.CAMERA")
                 }
-            }
-        }
-        assertTrue(winManifestEx.message.orEmpty().contains("Android-only"))
+            } } catch (t: GradleException) { caughtFailure5 = t }; expect(caughtFailure5).toBeNotNull(); caughtFailure5!! })
+        expect(winManifestEx.message.orEmpty().contains("Android-only")).toBe(true)
+
     }
 
-    @Test
-    fun `variant resolver defaults themeMode to auto and cascades globalStyleSheet across styles app and variants`() {
+
+    it("variant resolver defaults themeMode to auto and cascades globalStyleSheet across styles app and variants") {
+
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("com.nexustools.genericui")
         val ext = project.extensions.getByType(GenericUiExtension::class.java)
@@ -319,13 +297,13 @@ class Phase2ModelAndResolutionTest {
         // Default unconfigured themeMode must be "auto"
         val defaultWeb = GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WEB)
         val defaultWin = GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WINDOWS)
-        assertEquals("auto", defaultWeb.themeMode)
-        assertEquals("auto", defaultWin.themeMode)
+        expect(defaultWeb.themeMode).toEqual("auto")
+        expect(defaultWin.themeMode).toEqual("auto")
 
         ext.styles {
             globalStyleSheet = "styles/global.scss"
         }
-        assertEquals("styles/global.scss", GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WEB).globalStyleSheet)
+        expect(GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WEB).globalStyleSheet).toEqual("styles/global.scss")
 
         ext.desktopCommon {
             styleSheet("styles/desktop.scss")
@@ -333,8 +311,9 @@ class Phase2ModelAndResolutionTest {
         ext.windows {
             styleSheet = "styles/windows.scss"
         }
-        assertEquals("styles/global.scss", GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WEB).globalStyleSheet)
-        assertEquals("styles/desktop.scss", GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.MACOS).globalStyleSheet)
-        assertEquals("styles/windows.scss", GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WINDOWS).globalStyleSheet)
+        expect(GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WEB).globalStyleSheet).toEqual("styles/global.scss")
+        expect(GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.MACOS).globalStyleSheet).toEqual("styles/desktop.scss")
+        expect(GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WINDOWS).globalStyleSheet).toEqual("styles/windows.scss")
+
     }
 }

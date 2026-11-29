@@ -1,71 +1,167 @@
 package com.nexustools.genericui.util
 
-import com.nexustools.genericui.component.system.BinarySerializable
-import com.nexustools.genericui.component.system.DataClassCodec
-import com.nexustools.genericui.component.system.DataClassCodecRegistry
-import com.nexustools.genericui.component.system.PreferenceElement
-import com.nexustools.genericui.component.system.PreferenceElementKind
-import com.nexustools.genericui.component.system.PreferenceObjectCodec
-import com.nexustools.genericui.component.system.PreferenceSerializable
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.io.ByteOrder
-import com.nexustools.genericui.io.FileSystem
-import com.nexustools.genericui.io.ReadableByteBuffer
-import com.nexustools.genericui.io.WritableByteBuffer
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.EmptyCoroutineContext
-import kotlin.coroutines.startCoroutine
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.codecs.BinarySerializable
+import com.nexustools.knode.codecs.BinaryCodec
+import com.nexustools.knode.codecs.BinaryCodecRegistry
+import com.nexustools.knode.codecs.BinaryValue
+import com.nexustools.knode.codecs.BinaryValueKind
+import com.nexustools.knode.codecs.BinaryObjectCodec
+import com.nexustools.knode.codecs.BinarySerializableObject
+import com.nexustools.knode.codecs.BinaryBufferStreamAdapter
+import com.nexustools.knode.codecs.ByteBuffer
+import com.nexustools.knode.codecs.ByteOrder
+import com.nexustools.knode.codecs.WritableByteBuffer
+import com.nexustools.knode.codecs.BinaryPlist
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class BinaryPlistTest {
+private data class MacWindowPreference(
+    val title: String,
+    val width: Int,
+    val height: Int,
+    val retinaScale: Double,
+    val maximized: Boolean,
+    val recentFiles: List<String>
+) : BinarySerializableObject {
+    override fun toBinaryMap(): Map<String, Any?> = linkedMapOf(
+        "title" to title,
+        "width" to width,
+        "height" to height,
+        "retinaScale" to retinaScale,
+        "maximized" to maximized,
+        "recentFiles" to recentFiles
+    )
 
-    private data class MacWindowPreference(
-        val title: String,
-        val width: Int,
-        val height: Int,
-        val retinaScale: Double,
-        val maximized: Boolean,
-        val recentFiles: List<String>
-    ) : PreferenceSerializable {
-        override fun toPreferenceMap(): Map<String, Any?> = linkedMapOf(
-            "title" to title,
-            "width" to width,
-            "height" to height,
-            "retinaScale" to retinaScale,
-            "maximized" to maximized,
-            "recentFiles" to recentFiles
-        )
-
-        override fun fromPreferenceElements(fields: Map<String, PreferenceElement>): Any = MacWindowPreference(
-            title = fields["title"]?.asString() ?: title,
-            width = fields["width"]?.asInt(width) ?: width,
-            height = fields["height"]?.asInt(height) ?: height,
-            retinaScale = fields["retinaScale"]?.asDouble(retinaScale) ?: retinaScale,
-            maximized = fields["maximized"]?.asBoolean(maximized) ?: maximized,
-            recentFiles = fields["recentFiles"]?.arrayElements?.mapNotNull { it.asString() } ?: recentFiles
-        )
+    override fun fromBinaryFields(fields: Map<String, BinaryValue>): Any = MacWindowPreference(
+        title = fields["title"]?.asString() ?: title,
+        width = fields["width"]?.asInt(width) ?: width,
+        height = fields["height"]?.asInt(height) ?: height,
+        retinaScale = fields["retinaScale"]?.asDouble(retinaScale) ?: retinaScale,
+        maximized = fields["maximized"]?.asBoolean(maximized) ?: maximized,
+        recentFiles = fields["recentFiles"]?.arrayElements?.mapNotNull { it.asString() } ?: recentFiles
+    )
+}
+private enum class PlistSyncMode {
+    LOCAL,
+    ICLOUD
+}
+@BinarySerializable
+    
+private data class PlistBlobEntry(
+    val key: String,
+    val digest: ByteArray,
+    val syncMode: PlistSyncMode
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PlistBlobEntry) return false
+        return key == other.key &&
+            digest.contentEquals(other.digest) &&
+            syncMode == other.syncMode
     }
 
-    private fun runSuspend(block: suspend () -> Unit) {
-        var failure: Throwable? = null
-        var completed = false
-        block.startCoroutine(
-            Continuation(EmptyCoroutineContext) { result ->
-                completed = true
-                failure = result.exceptionOrNull()
-            }
-        )
-        failure?.let { throw it }
-        assertTrue(completed, "Expected suspend test block to complete synchronously")
+    override fun hashCode(): Int {
+        var result = key.hashCode()
+        result = 31 * result + digest.contentHashCode()
+        result = 31 * result + syncMode.hashCode()
+        return result
+    }
+}
+@BinarySerializable
+    
+private data class PlistWorkspaceBundle(
+    val workspaceId: String,
+    val activeEntry: PlistBlobEntry,
+    val fallbackEntry: PlistBlobEntry?,
+    val entries: List<PlistBlobEntry>,
+    val flags: Set<String>,
+    val byName: Map<String, PlistBlobEntry>,
+    val shorts: ShortArray,
+    val chars: CharArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PlistWorkspaceBundle) return false
+        return workspaceId == other.workspaceId &&
+            activeEntry == other.activeEntry &&
+            fallbackEntry == other.fallbackEntry &&
+            entries == other.entries &&
+            flags == other.flags &&
+            byName == other.byName &&
+            shorts.contentEquals(other.shorts) &&
+            chars.contentEquals(other.chars)
     }
 
-    @Test
-    fun `encode and decode Apple bplist00 binary property list via Writable and Readable streams`() = runSuspend {
+    override fun hashCode(): Int {
+        var result = workspaceId.hashCode()
+        result = 31 * result + activeEntry.hashCode()
+        result = 31 * result + (fallbackEntry?.hashCode() ?: 0)
+        result = 31 * result + entries.hashCode()
+        result = 31 * result + flags.hashCode()
+        result = 31 * result + byName.hashCode()
+        result = 31 * result + shorts.contentHashCode()
+        result = 31 * result + chars.contentHashCode()
+        return result
+    }
+}
+private object PlistBlobEntryCodec : BinaryCodec<PlistBlobEntry> {
+    override fun encode(value: PlistBlobEntry): BinaryValue = BinaryValue.ofObject(
+        linkedMapOf(
+            "key" to BinaryObjectCodec.toValue(value.key),
+            "digest" to BinaryObjectCodec.toValue(value.digest),
+            "syncMode" to BinaryObjectCodec.toValue(value.syncMode)
+        )
+    )
+
+    override fun decode(value: BinaryValue): PlistBlobEntry {
+        val modeStr = value["syncMode"]?.asString() ?: PlistSyncMode.LOCAL.name
+        val mode = PlistSyncMode.entries.firstOrNull { it.name == modeStr } ?: PlistSyncMode.LOCAL
+        return PlistBlobEntry(
+            key = value["key"]?.asString() ?: "",
+            digest = value["digest"]?.asBytes() ?: ByteArray(0),
+            syncMode = mode
+        )
+    }
+}
+private object PlistWorkspaceBundleCodec : BinaryCodec<PlistWorkspaceBundle> {
+    override fun encode(value: PlistWorkspaceBundle): BinaryValue = BinaryValue.ofObject(
+        linkedMapOf(
+            "workspaceId" to BinaryObjectCodec.toValue(value.workspaceId),
+            "activeEntry" to BinaryObjectCodec.toValue(value.activeEntry),
+            "fallbackEntry" to BinaryObjectCodec.toValue(value.fallbackEntry),
+            "entries" to BinaryObjectCodec.toValue(value.entries),
+            "flags" to BinaryObjectCodec.toValue(value.flags),
+            "byName" to BinaryObjectCodec.toValue(value.byName),
+            "shorts" to BinaryObjectCodec.toValue(value.shorts),
+            "chars" to BinaryObjectCodec.toValue(value.chars)
+        )
+    )
+
+    override fun decode(value: BinaryValue): PlistWorkspaceBundle = PlistWorkspaceBundle(
+        workspaceId = value["workspaceId"]?.asString() ?: "",
+        activeEntry = BinaryObjectCodec.fromValue(value["activeEntry"], PlistBlobEntry::class)
+            ?: error("Missing activeEntry"),
+        fallbackEntry = BinaryObjectCodec.fromValue(value["fallbackEntry"], PlistBlobEntry::class),
+        entries = value["entries"]?.arrayElements?.map { item ->
+            BinaryObjectCodec.fromValue(item, PlistBlobEntry::class)
+                ?: error("Invalid entry")
+        } ?: emptyList(),
+        flags = value["flags"]?.arrayElements?.mapNotNull { it.asString() }?.toCollection(LinkedHashSet()) ?: emptySet(),
+        byName = value["byName"]?.mapEntries?.mapValues { (_, item) ->
+            BinaryObjectCodec.fromValue(item, PlistBlobEntry::class)
+                ?: error("Invalid named entry")
+        } ?: emptyMap(),
+        shorts = BinaryObjectCodec.fromValue(value["shorts"], ShortArray::class) ?: ShortArray(0),
+        chars = BinaryObjectCodec.fromValue(value["chars"], CharArray::class) ?: CharArray(0)
+    )
+}
+
+@JestSuite
+val binaryPlistSuite: JestSuiteNode = jestSuite("BinaryPlistTest") {
+
+    it("encode and decode Apple bplist00 binary property list via Writable and Readable streams") {
+
         val pref = MacWindowPreference(
             title = "Studio Workspace — 4K",
             width = 2560,
@@ -76,82 +172,78 @@ class BinaryPlistTest {
         )
 
         val bplistBytes = BinaryPlist.encode(pref)
-        assertTrue(BinaryPlist.isBinaryPlist(bplistBytes), "Encoded bytes must start with bplist00 magic header")
-        assertEquals("bplist00", ByteBuffer.wrap(bplistBytes).toString("utf8", 0, 8))
+        expect(BinaryPlist.isBinaryPlist(bplistBytes)).toBe(true)
+        expect(ByteBuffer.wrap(bplistBytes).toString("utf8", 0, 8)).toEqual("bplist00")
 
-        val decodedElement = BinaryPlist.decodeElement(bplistBytes)
-        assertTrue(decodedElement.isObject)
-        assertEquals("Studio Workspace — 4K", decodedElement["title"]?.asString())
-        assertEquals(2560, decodedElement["width"]?.asInt())
-        assertEquals(1440, decodedElement["height"]?.asInt())
-        assertEquals(2.0, decodedElement["retinaScale"]?.asDouble())
-        assertEquals(true, decodedElement["maximized"]?.asBoolean())
-        assertEquals(
-            listOf("/Users/dev/scene1.svg", "/Users/dev/scene2.svg"),
-            decodedElement["recentFiles"]?.arrayElements?.map { it.asString() }
-        )
+        val decodedElement = BinaryPlist.decodeValue(bplistBytes)
+        expect(decodedElement.isObject).toBe(true)
+        expect(decodedElement["title"]?.asString()).toEqual("Studio Workspace — 4K")
+        expect(decodedElement["width"]?.asInt()).toEqual(2560)
+        expect(decodedElement["height"]?.asInt()).toEqual(1440)
+        expect(decodedElement["retinaScale"]?.asDouble()).toEqual(2.0)
+        expect(decodedElement["maximized"]?.asBoolean()).toEqual(true)
+        expect(decodedElement["recentFiles"]?.arrayElements?.map { it.asString() }).toEqual(listOf("/Users/dev/scene1.svg", "/Users/dev/scene2.svg"))
 
         val reconstructed = BinaryPlist.decodeAs(
             bplistBytes,
             MacWindowPreference("", 0, 0, 1.0, false, emptyList())
         )
-        assertEquals(pref, reconstructed)
+        expect(reconstructed).toEqual(pref)
 
-        // Direct WritableByteBuffer & ReadableByteBuffer (via Writable / Readable interfaces)
+        // Direct WritableByteBuffer & ByteBuffer roundtrip
         val writableBuf = WritableByteBuffer(initialCapacity = 128, byteOrder = ByteOrder.BIG_ENDIAN)
         BinaryPlist.encode(pref, writableBuf)
-        val readableBuf = ReadableByteBuffer(writableBuf.toByteBuffer())
-        val streamReconstructed = BinaryPlist.decodeAs(
-            readableBuf,
+        val bufferReconstructed = BinaryPlist.decodeAs(
+            writableBuf.toByteBuffer(),
             MacWindowPreference("", 0, 0, 1.0, false, emptyList())
         )
-        assertEquals(pref, streamReconstructed)
+        expect(bufferReconstructed).toEqual(pref)
 
-        // Direct FileSystem Writable & Readable stream roundtrip
-        FileSystem.resetFallback()
-        val fileOut = FileSystem.openWritable("/tmp/window.plist", append = false)
-        BinaryPlist.encode(pref, fileOut)
-        fileOut.end()
-        val fileIn = FileSystem.openReadable("/tmp/window.plist")
-        assertNotNull(fileIn)
-        val fileReconstructed = BinaryPlist.decodeAs(
-            fileIn,
+        // KNodeWritable & KNodeReadable async stream roundtrip via BinaryBufferStreamAdapter
+        val streamSink = WritableByteBuffer(initialCapacity = 128, byteOrder = ByteOrder.BIG_ENDIAN)
+        val streamOut = BinaryBufferStreamAdapter.toWritable(streamSink)
+        BinaryPlist.encodeAsync(pref, streamOut, endStream = true)
+        val streamIn = BinaryBufferStreamAdapter.toReadable(streamSink.toByteBuffer())
+        val streamReconstructed = BinaryPlist.decodeAs(
+            streamIn,
             MacWindowPreference("", 0, 0, 1.0, false, emptyList())
         )
-        assertEquals(pref, fileReconstructed)
+        expect(streamReconstructed).toEqual(pref)
+
     }
 
-    @Test
-    fun `decodeElementOrNull distinguishes valid bplist00 null from corrupt truncated out-of-bounds and cyclic bplist00`() {
-        // Valid bplist00 encoding 0x00 (Null) must decode to PreferenceElement.Null (non-null)
-        val validNullPlist = BinaryPlist.encodeElement(PreferenceElement.Null)
-        assertTrue(BinaryPlist.isBinaryPlist(validNullPlist))
-        val decodedNull = BinaryPlist.decodeElementOrNull(validNullPlist)
-        assertNotNull(decodedNull)
-        assertTrue(decodedNull.isNull)
+
+    it("decodeValueOrNull distinguishes valid bplist00 null from corrupt truncated out-of-bounds and cyclic bplist00") {
+
+        // Valid bplist00 encoding 0x00 (Null) must decode to BinaryValue.Null (non-null)
+        val validNullPlist = BinaryPlist.encodeValue(BinaryValue.Null)
+        expect(BinaryPlist.isBinaryPlist(validNullPlist)).toBe(true)
+        val decodedNull = BinaryPlist.decodeValueOrNull(validNullPlist)
+        expect(decodedNull).toBeNotNull(); if (decodedNull == null) throw AssertionError("Expected decodedNull to be non-null")
+        expect(decodedNull.isNull).toBe(true)
 
         // Empty / wrong header / too short
-        assertNull(BinaryPlist.decodeElementOrNull(byteArrayOf()))
-        assertNull(BinaryPlist.decodeElementOrNull(ByteBuffer.empty()))
-        assertNull(BinaryPlist.decodeElementOrNull("{CORRUPT}".encodeToByteArray()))
-        assertNull(BinaryPlist.decodeElementOrNull("bplist00short".encodeToByteArray()))
-        assertNull(BinaryPlist.decodeElementOrNull(ByteArray(40) { 0x41 }))
+        expect(BinaryPlist.decodeValueOrNull(byteArrayOf())).toBeNull()
+        expect(BinaryPlist.decodeValueOrNull(ByteBuffer.allocate(0))).toBeNull()
+        expect(BinaryPlist.decodeValueOrNull("{CORRUPT}".encodeToByteArray())).toBeNull()
+        expect(BinaryPlist.decodeValueOrNull("bplist00short".encodeToByteArray())).toBeNull()
+        expect(BinaryPlist.decodeValueOrNull(ByteArray(40) { 0x41 })).toBeNull()
 
         val validPayload = BinaryPlist.encode(mapOf("theme" to "dark", "count" to 42))
-        assertNotNull(BinaryPlist.decodeElementOrNull(validPayload))
-        assertNotNull(BinaryPlist.decodeElementOrNull(ByteBuffer.wrap(validPayload)))
+        expect(BinaryPlist.decodeValueOrNull(validPayload)).toBeNotNull()
+        expect(BinaryPlist.decodeValueOrNull(ByteBuffer.wrap(validPayload))).toBeNotNull()
 
         // Truncated by 1 byte
-        assertNull(BinaryPlist.decodeElementOrNull(validPayload.copyOf(validPayload.size - 1)))
+        expect(BinaryPlist.decodeValueOrNull(validPayload.copyOf(validPayload.size - 1))).toBeNull()
 
         // Invalid trailer offsetIntSize (3) and objectRefSize (5)
         val badOffsetSize = validPayload.copyOf()
         badOffsetSize[badOffsetSize.size - 32 + 6] = 3
-        assertNull(BinaryPlist.decodeElementOrNull(badOffsetSize))
+        expect(BinaryPlist.decodeValueOrNull(badOffsetSize)).toBeNull()
 
         val badRefSize = validPayload.copyOf()
         badRefSize[badRefSize.size - 32 + 7] = 5
-        assertNull(BinaryPlist.decodeElementOrNull(badRefSize))
+        expect(BinaryPlist.decodeValueOrNull(badRefSize)).toBeNull()
 
         // Out-of-bounds numObjects in trailer (must return null without OOM)
         val badNumObjects = validPayload.copyOf()
@@ -160,23 +252,23 @@ class BinaryPlistTest {
         badNumObjects[numObjPos + 5] = 0xFF.toByte()
         badNumObjects[numObjPos + 6] = 0xFF.toByte()
         badNumObjects[numObjPos + 7] = 0xFF.toByte()
-        assertNull(BinaryPlist.decodeElementOrNull(badNumObjects))
+        expect(BinaryPlist.decodeValueOrNull(badNumObjects)).toBeNull()
 
         // Invalid topObjectIndex >= numObjects
         val badTopIdx = validPayload.copyOf()
         badTopIdx[badTopIdx.size - 32 + 23] = 99
-        assertNull(BinaryPlist.decodeElementOrNull(badTopIdx))
+        expect(BinaryPlist.decodeValueOrNull(badTopIdx)).toBeNull()
 
         // Object offset pointing outside [8, offsetTableStart)
         val badOffsetLow = validNullPlist.copyOf()
         val trailerStart = badOffsetLow.size - 32
         val offsetTableStart = badOffsetLow[trailerStart + 31].toInt() and 0xFF
         badOffsetLow[offsetTableStart] = 4 // < 8
-        assertNull(BinaryPlist.decodeElementOrNull(badOffsetLow))
+        expect(BinaryPlist.decodeValueOrNull(badOffsetLow)).toBeNull()
 
         val badOffsetHigh = validNullPlist.copyOf()
         badOffsetHigh[offsetTableStart] = offsetTableStart.toByte() // >= offsetTableStart
-        assertNull(BinaryPlist.decodeElementOrNull(badOffsetHigh))
+        expect(BinaryPlist.decodeValueOrNull(badOffsetHigh)).toBeNull()
 
         // Hand-crafted minimal cyclic bplist00 (object 0 is Array[ref 0])
         val cyclicBplist = byteArrayOf(
@@ -194,7 +286,7 @@ class BinaryPlistTest {
             0, 0, 0, 0, 0, 0, 0, 0, // topObjectIndex = 0
             0, 0, 0, 0, 0, 0, 0, 10 // offsetTableStart = 10
         )
-        assertNull(BinaryPlist.decodeElementOrNull(cyclicBplist))
+        expect(BinaryPlist.decodeValueOrNull(cyclicBplist)).toBeNull()
 
         // Truncated ASCII string (declares length 10 inside 2-byte object body)
         val truncatedStringBplist = byteArrayOf(
@@ -206,13 +298,13 @@ class BinaryPlistTest {
             0, 0, 0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 11
         )
-        assertNull(BinaryPlist.decodeElementOrNull(truncatedStringBplist))
+        expect(BinaryPlist.decodeValueOrNull(truncatedStringBplist)).toBeNull()
 
         // Unknown marker (0x70) must return null (unlike 0x00 Null)
         val unknownMarkerBplist = validNullPlist.copyOf()
         unknownMarkerBplist[8] = 0x70
-        assertFalse(unknownMarkerBplist.contentEquals(validNullPlist))
-        assertNull(BinaryPlist.decodeElementOrNull(unknownMarkerBplist))
+        expect(unknownMarkerBplist.contentEquals(validNullPlist)).toBe(false)
+        expect(BinaryPlist.decodeValueOrNull(unknownMarkerBplist)).toBeNull()
 
         // Truncated NSData (0x4A declares 10 bytes, only 2 bytes present before offset table)
         val truncatedDataBplist = byteArrayOf(
@@ -224,170 +316,57 @@ class BinaryPlistTest {
             0, 0, 0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 11
         )
-        assertNull(BinaryPlist.decodeElementOrNull(truncatedDataBplist))
+        expect(BinaryPlist.decodeValueOrNull(truncatedDataBplist)).toBeNull()
+
     }
 
-    private enum class PlistSyncMode {
-        LOCAL,
-        ICLOUD
-    }
 
-    @BinarySerializable
-    private data class PlistBlobEntry(
-        val key: String,
-        val digest: ByteArray,
-        val syncMode: PlistSyncMode
-    ) {
-        override fun equals(other: Any?): Boolean {
-            if (this === other) return true
-            if (other !is PlistBlobEntry) return false
-            return key == other.key &&
-                digest.contentEquals(other.digest) &&
-                syncMode == other.syncMode
-        }
+    it("NSData 0x4n encodes and decodes BinaryValueKind BYTES and ByteArrays cleanly") {
 
-        override fun hashCode(): Int {
-            var result = key.hashCode()
-            result = 31 * result + digest.contentHashCode()
-            result = 31 * result + syncMode.hashCode()
-            return result
-        }
-    }
-
-    @BinarySerializable
-    private data class PlistWorkspaceBundle(
-        val workspaceId: String,
-        val activeEntry: PlistBlobEntry,
-        val fallbackEntry: PlistBlobEntry?,
-        val entries: List<PlistBlobEntry>,
-        val flags: Set<String>,
-        val byName: Map<String, PlistBlobEntry>,
-        val shorts: ShortArray,
-        val chars: CharArray
-    ) {
-        override fun equals(other: Any?): Boolean {
-            if (this === other) return true
-            if (other !is PlistWorkspaceBundle) return false
-            return workspaceId == other.workspaceId &&
-                activeEntry == other.activeEntry &&
-                fallbackEntry == other.fallbackEntry &&
-                entries == other.entries &&
-                flags == other.flags &&
-                byName == other.byName &&
-                shorts.contentEquals(other.shorts) &&
-                chars.contentEquals(other.chars)
-        }
-
-        override fun hashCode(): Int {
-            var result = workspaceId.hashCode()
-            result = 31 * result + activeEntry.hashCode()
-            result = 31 * result + (fallbackEntry?.hashCode() ?: 0)
-            result = 31 * result + entries.hashCode()
-            result = 31 * result + flags.hashCode()
-            result = 31 * result + byName.hashCode()
-            result = 31 * result + shorts.contentHashCode()
-            result = 31 * result + chars.contentHashCode()
-            return result
-        }
-    }
-
-    private object PlistBlobEntryCodec : DataClassCodec<PlistBlobEntry> {
-        override fun encode(value: PlistBlobEntry): PreferenceElement = PreferenceElement.ofObject(
-            linkedMapOf(
-                "key" to PreferenceObjectCodec.toElement(value.key),
-                "digest" to PreferenceObjectCodec.toElement(value.digest),
-                "syncMode" to PreferenceObjectCodec.toElement(value.syncMode)
-            )
-        )
-
-        override fun decode(element: PreferenceElement): PlistBlobEntry {
-            val modeStr = element["syncMode"]?.asString() ?: PlistSyncMode.LOCAL.name
-            val mode = PlistSyncMode.entries.firstOrNull { it.name == modeStr } ?: PlistSyncMode.LOCAL
-            return PlistBlobEntry(
-                key = element["key"]?.asString() ?: "",
-                digest = element["digest"]?.asBytes() ?: ByteArray(0),
-                syncMode = mode
-            )
-        }
-    }
-
-    private object PlistWorkspaceBundleCodec : DataClassCodec<PlistWorkspaceBundle> {
-        override fun encode(value: PlistWorkspaceBundle): PreferenceElement = PreferenceElement.ofObject(
-            linkedMapOf(
-                "workspaceId" to PreferenceObjectCodec.toElement(value.workspaceId),
-                "activeEntry" to PreferenceObjectCodec.toElement(value.activeEntry),
-                "fallbackEntry" to PreferenceObjectCodec.toElement(value.fallbackEntry),
-                "entries" to PreferenceObjectCodec.toElement(value.entries),
-                "flags" to PreferenceObjectCodec.toElement(value.flags),
-                "byName" to PreferenceObjectCodec.toElement(value.byName),
-                "shorts" to PreferenceObjectCodec.toElement(value.shorts),
-                "chars" to PreferenceObjectCodec.toElement(value.chars)
-            )
-        )
-
-        override fun decode(element: PreferenceElement): PlistWorkspaceBundle = PlistWorkspaceBundle(
-            workspaceId = element["workspaceId"]?.asString() ?: "",
-            activeEntry = PreferenceObjectCodec.fromElement(element["activeEntry"], PlistBlobEntry::class)
-                ?: error("Missing activeEntry"),
-            fallbackEntry = PreferenceObjectCodec.fromElement(element["fallbackEntry"], PlistBlobEntry::class),
-            entries = PreferenceObjectCodec.decodeList(element["entries"]) { item ->
-                PreferenceObjectCodec.fromElement(item, PlistBlobEntry::class)
-                    ?: error("Invalid entry")
-            } ?: emptyList(),
-            flags = PreferenceObjectCodec.decodeSet(element["flags"]) { it.asString("") ?: "" } ?: emptySet(),
-            byName = PreferenceObjectCodec.decodeMap(element["byName"]) { item ->
-                PreferenceObjectCodec.fromElement(item, PlistBlobEntry::class)
-                    ?: error("Invalid named entry")
-            } ?: emptyMap(),
-            shorts = PreferenceObjectCodec.fromElement(element["shorts"], ShortArray::class) ?: ShortArray(0),
-            chars = PreferenceObjectCodec.fromElement(element["chars"], CharArray::class) ?: CharArray(0)
-        )
-    }
-
-    @Test
-    fun `NSData 0x4n encodes and decodes PreferenceElementKind BYTES and ByteArrays cleanly`() = runSuspend {
         // Empty ByteArray -> marker 0x40
         val emptyBytes = ByteArray(0)
         val encodedEmpty = BinaryPlist.encode(emptyBytes)
-        assertTrue(BinaryPlist.isBinaryPlist(encodedEmpty))
-        assertEquals(0x40.toByte(), encodedEmpty[8])
-        val emptyElem = BinaryPlist.decodeElementOrNull(encodedEmpty)
-        assertNotNull(emptyElem)
-        assertEquals(PreferenceElementKind.BYTES, emptyElem.kind)
-        assertTrue(emptyBytes.contentEquals(emptyElem.bytesOrNull()))
-        assertTrue(emptyBytes.contentEquals(BinaryPlist.decode(encodedEmpty) as? ByteArray))
-        assertTrue(emptyBytes.contentEquals(BinaryPlist.decodeAs<ByteArray>(encodedEmpty)))
+        expect(BinaryPlist.isBinaryPlist(encodedEmpty)).toBe(true)
+        expect(encodedEmpty[8]).toEqual(0x40.toByte())
+        val emptyElem = BinaryPlist.decodeValueOrNull(encodedEmpty)
+        expect(emptyElem).toBeNotNull(); if (emptyElem == null) throw AssertionError("Expected emptyElem to be non-null")
+        expect(emptyElem.kind).toEqual(BinaryValueKind.BYTES)
+        expect(emptyBytes.contentEquals(emptyElem.bytesOrNull())).toBe(true)
+        expect(emptyBytes.contentEquals(BinaryPlist.decode(encodedEmpty) as? ByteArray)).toBe(true)
+        expect(emptyBytes.contentEquals(BinaryPlist.decodeAs<ByteArray>(encodedEmpty))).toBe(true)
 
         // Short (< 15 bytes) -> marker 0x4A
         val tenBytes = byteArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
         val encodedTen = BinaryPlist.encode(tenBytes)
-        assertEquals(0x4A.toByte(), encodedTen[8])
-        assertTrue(tenBytes.contentEquals(BinaryPlist.decodeAs<ByteArray>(encodedTen)))
+        expect(encodedTen[8]).toEqual(0x4A.toByte())
+        expect(tenBytes.contentEquals(BinaryPlist.decodeAs<ByteArray>(encodedTen))).toBe(true)
 
         // Extended (>= 15 bytes, all 256 byte values 0x00..0xFF) -> marker 0x4F
         val allBytes = ByteArray(256) { it.toByte() }
         val encodedAll = BinaryPlist.encode(allBytes)
-        assertEquals(0x4F.toByte(), encodedAll[8])
-        val decodedAllElem = BinaryPlist.decodeElementOrNull(encodedAll)
-        assertNotNull(decodedAllElem)
-        assertEquals(PreferenceElementKind.BYTES, decodedAllElem.kind)
-        assertTrue(allBytes.contentEquals(decodedAllElem.bytesOrNull()))
-        assertTrue(allBytes.contentEquals(BinaryPlist.decode(encodedAll) as? ByteArray))
-        assertTrue(allBytes.contentEquals(BinaryPlist.decodeAs<ByteArray>(encodedAll)))
+        expect(encodedAll[8]).toEqual(0x4F.toByte())
+        val decodedAllElem = BinaryPlist.decodeValueOrNull(encodedAll)
+        expect(decodedAllElem).toBeNotNull(); if (decodedAllElem == null) throw AssertionError("Expected decodedAllElem to be non-null")
+        expect(decodedAllElem.kind).toEqual(BinaryValueKind.BYTES)
+        expect(allBytes.contentEquals(decodedAllElem.bytesOrNull())).toBe(true)
+        expect(allBytes.contentEquals(BinaryPlist.decode(encodedAll) as? ByteArray)).toBe(true)
+        expect(allBytes.contentEquals(BinaryPlist.decodeAs<ByteArray>(encodedAll))).toBe(true)
 
         // Stream round-trip
         val writableBuf = WritableByteBuffer(initialCapacity = 128, byteOrder = ByteOrder.BIG_ENDIAN)
         BinaryPlist.encode(allBytes, writableBuf)
-        val readableBuf = ReadableByteBuffer(writableBuf.toByteBuffer())
-        val streamDecoded = BinaryPlist.decodeAs<ByteArray>(readableBuf)
-        assertNotNull(streamDecoded)
-        assertTrue(allBytes.contentEquals(streamDecoded))
+        val streamReadable = BinaryBufferStreamAdapter.toReadable(writableBuf.toByteBuffer())
+        val streamDecoded = BinaryPlist.decodeAs<ByteArray>(streamReadable)
+        expect(streamDecoded).toBeNotNull(); if (streamDecoded == null) throw AssertionError("Expected streamDecoded to be non-null")
+        expect(allBytes.contentEquals(streamDecoded)).toBe(true)
+
     }
 
-    @Test
-    fun `DataClassCodecRegistry round-trips nested data classes collections enums and binary blobs via BinaryPlist`() {
-        DataClassCodecRegistry.register(PlistBlobEntry::class, PlistBlobEntryCodec)
-        DataClassCodecRegistry.register(PlistWorkspaceBundle::class, PlistWorkspaceBundleCodec)
+
+    it("BinaryCodecRegistry round-trips nested data classes collections enums and binary blobs via BinaryPlist") {
+
+        BinaryCodecRegistry.register(PlistBlobEntry::class, PlistBlobEntryCodec)
+        BinaryCodecRegistry.register(PlistWorkspaceBundle::class, PlistWorkspaceBundleCodec)
         try {
             val bundle = PlistWorkspaceBundle(
                 workspaceId = "ws-macos-arm64",
@@ -406,19 +385,20 @@ class BinaryPlistTest {
             )
 
             val encoded = BinaryPlist.encodeDataClass(bundle)
-            assertTrue(BinaryPlist.isBinaryPlist(encoded))
+            expect(BinaryPlist.isBinaryPlist(encoded)).toBe(true)
 
             val decoded = BinaryPlist.decodeDataClass<PlistWorkspaceBundle>(encoded)
-            assertEquals(bundle, decoded)
+            expect(decoded).toEqual(bundle)
 
             val decodedViaDecodeAs = BinaryPlist.decodeAs(encoded, PlistWorkspaceBundle::class)
-            assertEquals(bundle, decodedViaDecodeAs)
+            expect(decodedViaDecodeAs).toEqual(bundle)
 
-            assertNull(BinaryPlist.decodeDataClass<PlistWorkspaceBundle>(BinaryPlist.encode(null)))
-            assertNull(BinaryPlist.decodeDataClass<PlistWorkspaceBundle>("invalid".encodeToByteArray()))
+            expect(BinaryPlist.decodeDataClass<PlistWorkspaceBundle>(BinaryPlist.encode(null))).toBeNull()
+            expect(BinaryPlist.decodeDataClass<PlistWorkspaceBundle>("invalid".encodeToByteArray())).toBeNull()
         } finally {
-            DataClassCodecRegistry.unregister<PlistWorkspaceBundle>()
-            DataClassCodecRegistry.unregister<PlistBlobEntry>()
+            BinaryCodecRegistry.unregister<PlistWorkspaceBundle>()
+            BinaryCodecRegistry.unregister<PlistBlobEntry>()
         }
+
     }
 }

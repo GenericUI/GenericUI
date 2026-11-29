@@ -8,32 +8,32 @@ import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.res.R
 import com.nexustools.genericui.res.Resource
 import com.nexustools.genericui.res.Resources
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class Wave0AResourceIDAndExtensionRegistryTest {
+@JestSuite
+val wave0AResourceIDAndExtensionRegistrySuite: JestSuiteNode = jestSuite("Wave0AResourceIDAndExtensionRegistryTest") {
+    afterEach {
 
-    @AfterTest
-    fun tearDown() {
         GenericUiExtensionRegistry.clear()
+
     }
 
-    @Test
-    fun `resource ID derives three-tier group id nativeResourceKey canonicalRelativePath and flatName`() {
+
+    it("resource ID derives three-tier group id nativeResourceKey canonicalRelativePath and flatName") {
+
         val coreLoading = ResourceID(0x7e010001, ResourceType.DRAWABLE, "loading", "drawable/loading.svg")
-        assertEquals("genericui", coreLoading.nativeLibraryGroupId)
-        assertEquals("drawable_loading_svg", coreLoading.nativeResourceKey)
-        assertEquals("gui/drawable/loading.svg", coreLoading.canonicalRelativePath)
-        assertEquals("gui_drawable_loading", coreLoading.flatName)
+        expect(coreLoading.nativeLibraryGroupId).toEqual("genericui")
+        expect(coreLoading.nativeResourceKey).toEqual("drawable_loading_svg")
+        expect(coreLoading.canonicalRelativePath).toEqual("gui/drawable/loading.svg")
+        expect(coreLoading.flatName).toEqual("gui_drawable_loading")
 
         val coreJs = ResourceID(0x7e070001, ResourceType.RAW, "bootstrap_bundle_min", "gui/raw/bootstrap.bundle.min.js")
-        assertEquals("genericui", coreJs.nativeLibraryGroupId)
-        assertEquals("raw_bootstrap_bundle_min_js", coreJs.nativeResourceKey)
-        assertEquals("gui/raw/bootstrap.bundle.min.js", coreJs.canonicalRelativePath)
-        assertEquals("gui_raw_bootstrap_bundle_min", coreJs.flatName)
+        expect(coreJs.nativeLibraryGroupId).toEqual("genericui")
+        expect(coreJs.nativeResourceKey).toEqual("raw_bootstrap_bundle_min_js")
+        expect(coreJs.canonicalRelativePath).toEqual("gui/raw/bootstrap.bundle.min.js")
+        expect(coreJs.flatName).toEqual("gui_raw_bootstrap_bundle_min")
 
         val extIcon = ResourceID(
             id = 0x82010001.toInt(),
@@ -42,23 +42,25 @@ class Wave0AResourceIDAndExtensionRegistryTest {
             relativePath = "gui/ext/ui/alien/drawable/ic_alien.svg",
             nativeLibraryGroupId = "genericui-ext-alien"
         )
-        assertEquals("genericui-ext-alien", extIcon.nativeLibraryGroupId)
-        assertEquals("drawable_ic_alien_svg", extIcon.nativeResourceKey)
-        assertEquals("gui/ext/ui/alien/drawable/ic_alien.svg", extIcon.canonicalRelativePath)
-        assertEquals("gui_ext_ui_alien_drawable_ic_alien", extIcon.flatName)
+        expect(extIcon.nativeLibraryGroupId).toEqual("genericui-ext-alien")
+        expect(extIcon.nativeResourceKey).toEqual("drawable_ic_alien_svg")
+        expect(extIcon.canonicalRelativePath).toEqual("gui/ext/ui/alien/drawable/ic_alien.svg")
+        expect(extIcon.flatName).toEqual("gui_ext_ui_alien_drawable_ic_alien")
 
         val appCast = ResourceID(0x7f010001, ResourceType.DRAWABLE, "ic_cast", "drawable/ic_cast.svg")
-        assertEquals("", appCast.nativeLibraryGroupId)
-        assertEquals("drawable_ic_cast_svg", appCast.nativeResourceKey)
-        assertEquals("app/drawable/ic_cast.svg", appCast.canonicalRelativePath)
-        assertEquals("app_drawable_ic_cast", appCast.flatName)
+        expect(appCast.nativeLibraryGroupId).toEqual("")
+        expect(appCast.nativeResourceKey).toEqual("drawable_ic_cast_svg")
+        expect(appCast.canonicalRelativePath).toEqual("app/drawable/ic_cast.svg")
+        expect(appCast.flatName).toEqual("app_drawable_ic_cast")
 
-        assertSame(Resource.drawable.loading, R.drawable.loading)
-        assertEquals(Resource.style.genericui, Resources.GENERICUI)
+        expect(R.drawable.loading === Resource.drawable.loading).toBe(true)
+        expect(Resources.GENERICUI).toEqual(Resource.style.genericui)
+
     }
 
-    @Test
-    fun `extension registry dispatches prepare run and shutdown hooks in registration order`() {
+
+    it("extension registry dispatches prepare run and shutdown hooks in registration order") {
+
         val events = mutableListOf<String>()
         val hook = object : ApplicationLifecycleExtensionHook {
             override fun onBeforeAppPrepare(descriptor: GenericUiAppDescriptor) {
@@ -78,14 +80,15 @@ class Wave0AResourceIDAndExtensionRegistryTest {
             }
         }
         GenericUiExtensionRegistry.registerLifecycleHook(hook)
-        assertEquals(1, GenericUiExtensionRegistry.registeredLifecycleHooks().size)
+        expect(GenericUiExtensionRegistry.registeredLifecycleHooks().size).toEqual(1)
         GenericUiExtensionRegistry.setExtensionProperty("worker.mode", "bg")
-        assertEquals("bg", GenericUiExtensionRegistry.getExtensionProperty("worker.mode"))
+        expect(GenericUiExtensionRegistry.getExtensionProperty("worker.mode")).toEqual("bg")
 
         val descriptor = GenericUiAppDescriptor(appId = "org.test.ext", appName = "ExtApp")
         GenericUiExtensionRegistry.dispatchBeforeAppPrepare(descriptor)
         GenericUiExtensionRegistry.dispatchAppShutdown(null)
-        assertTrue(events.contains("beforePrepare:org.test.ext"))
-        assertTrue(events.contains("shutdown"))
+        expect(events.contains("beforePrepare:org.test.ext")).toBe(true)
+        expect(events.contains("shutdown")).toBe(true)
+
     }
 }

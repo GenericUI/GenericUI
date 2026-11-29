@@ -17,7 +17,8 @@ data class CssRule(
     val mediaMinWidthPx: Int? = null,
     val mediaMaxWidthPx: Int? = null,
     val backendMask: Int = BackendStyleMask.ALL,
-    val mediaQuery: CssMediaQuery? = null
+    val mediaQuery: CssMediaQuery? = null,
+    val compiledStyle: ComponentStyle? = null
 ) {
     private val subjectParsedToken: ParsedSelectorToken
 

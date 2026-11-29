@@ -103,9 +103,9 @@ open class ColumnLayout(
 
     override fun onMount() {
         host.addClass("row")
-        host.setDisplay(DisplayMode.FLEX)
-        host.setFlexDirection(FlexDirection.ROW)
-        host.setFlexWrap(FlexWrap.WRAP)
+        host.bootstrap.display = DisplayMode.FLEX
+        host.bootstrap.flexDirection = FlexDirection.ROW
+        host.bootstrap.flexWrap = FlexWrap.WRAP
         impl.syncLayout(lastViewportWidthDp, lastViewportHeightDp)
     }
 
@@ -218,7 +218,7 @@ open class ColumnLayout(
             val c = "g-${it.token}"
             host.addClass(c)
             managedHostClasses.add(c)
-            host.getBootstrap().setGap(it)
+            host.bootstrap.gap = it
         }
         gutterX?.let {
             val c = "gx-${it.token}"

@@ -2,8 +2,6 @@ package com.nexustools.genericui.res
 
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.ImageDecodeOptions
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.io.Readable
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceResolver
 import com.nexustools.genericui.resources.ResourceTable
@@ -13,6 +11,8 @@ import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.css.PrecompiledStyleSheet
 import com.nexustools.genericui.style.css.StyleSheetRegistry
 import com.nexustools.genericui.style.sass.SassCompiler
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.io.KNodeReadable
 
 /**
  * Global Android-like resource manager (`Resources`) providing unified access to compiled
@@ -153,11 +153,11 @@ object Resources {
 
     fun getBytes(resId: ResourceID): ByteArray? = ResourceResolver.getBytes(resId)
 
-    fun getBuffer(resId: ResourceID): ByteBuffer? = ResourceResolver.getBuffer(resId)
+    fun getBuffer(resId: ResourceID): KNodeBuffer? = ResourceResolver.getBuffer(resId)
 
-    suspend fun openReadable(resId: ResourceID): Readable? = ResourceResolver.openReadable(resId)
+    suspend fun openReadable(resId: ResourceID): KNodeReadable? = ResourceResolver.openReadable(resId)
 
-    suspend fun openStream(resId: ResourceID): Readable? = ResourceResolver.openReadable(resId)
+    suspend fun openStream(resId: ResourceID): KNodeReadable? = ResourceResolver.openReadable(resId)
 
     fun getUrl(resId: ResourceID): String = ResourceResolver.getUrl(resId)
 

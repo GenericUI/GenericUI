@@ -4,27 +4,47 @@ import com.nexustools.genericui.enums.bootstrap.AlignItems
 import com.nexustools.genericui.enums.bootstrap.AlignSelf
 import com.nexustools.genericui.enums.bootstrap.FlexDirection
 import com.nexustools.genericui.enums.bootstrap.FlexWrap
+import com.nexustools.genericui.enums.bootstrap.FontWeight
 import com.nexustools.genericui.enums.bootstrap.JustifyContent
 import com.nexustools.genericui.enums.bootstrap.OverflowBehavior
+import com.nexustools.genericui.enums.bootstrap.TextAlignment
 import com.nexustools.genericui.enums.bootstrap.TextOverflow
 import com.nexustools.genericui.enums.bootstrap.TextTransform
 import com.nexustools.genericui.enums.css.CssAlignContent
+import com.nexustools.genericui.enums.css.CssAnimationDirection
+import com.nexustools.genericui.enums.css.CssAnimationFillMode
+import com.nexustools.genericui.enums.css.CssAnimationPlayState
+import com.nexustools.genericui.enums.css.CssBackgroundAttachment
 import com.nexustools.genericui.enums.css.CssBackgroundClip
 import com.nexustools.genericui.enums.css.CssBackgroundOrigin
+import com.nexustools.genericui.enums.css.CssBackgroundRepeat
+import com.nexustools.genericui.enums.css.CssBorderCollapse
+import com.nexustools.genericui.enums.css.CssBorderStyle
 import com.nexustools.genericui.enums.css.CssBoxSizing
+import com.nexustools.genericui.enums.css.CssClear
+import com.nexustools.genericui.enums.css.CssDisplay
+import com.nexustools.genericui.enums.css.CssFloat
 import com.nexustools.genericui.enums.css.CssFontStyle
+import com.nexustools.genericui.enums.css.CssGridAutoFlow
+import com.nexustools.genericui.enums.css.CssJustifyItems
+import com.nexustools.genericui.enums.css.CssJustifySelf
+import com.nexustools.genericui.enums.css.CssListStyleType
+import com.nexustools.genericui.enums.css.CssPointerEvents
+import com.nexustools.genericui.enums.css.CssPosition
 import com.nexustools.genericui.enums.css.CssTextDecoration
 import com.nexustools.genericui.enums.css.CssUserSelect
+import com.nexustools.genericui.enums.css.CssVerticalAlign
 import com.nexustools.genericui.enums.css.CssVisibility
+import com.nexustools.genericui.enums.css.CssWhiteSpace
 import com.nexustools.genericui.enums.css.CssWordBreak
 import com.nexustools.genericui.enums.ui.ObjectFit
 import com.nexustools.genericui.style.color.RgbaColor
-import com.nexustools.genericui.style.gradient.Gradient.Gradient
-import com.nexustools.genericui.style.transition.CssTransform2D
+import com.nexustools.genericui.style.transition.CssTimingFunction
 import com.nexustools.genericui.style.transition.CssTransitionSpec
 
 /**
  * Strongly-typed resolved CSS style for a component after cascading matching rules and inline styles.
+ * Zero raw CSS strings or unit-lost pixel scalars are stored here.
  */
 data class ComputedStyle(
     val backgroundColor: RgbaColor? = null,
@@ -37,31 +57,28 @@ data class ComputedStyle(
     val accentColor: RgbaColor? = null,
     val outlineColor: RgbaColor? = null,
     val focusRingColor: RgbaColor? = null,
-    val focusRingWidthPx: Float? = null,
-    val backgroundGradient: Gradient? = null,
-    val backgroundImageUrl: String? = null,
-    val backgroundRepeat: String? = null,
-    val backgroundAttachment: String? = null,
-    val backgroundPosition: String? = null,
-    val backgroundSize: String? = null,
+    val focusRingWidth: CssLength? = null,
+    val backgroundImage: CssBackgroundImage? = null,
+    val backgroundRepeat: CssBackgroundRepeat? = null,
+    val backgroundAttachment: CssBackgroundAttachment? = null,
+    val backgroundPosition: CssBackgroundPosition? = null,
+    val backgroundSize: CssBackgroundSize? = null,
     val backgroundClip: CssBackgroundClip? = null,
     val backgroundOrigin: CssBackgroundOrigin? = null,
-    val borderRadiusPx: Float? = null,
-    val borderRadiusPercent: Float? = null,
-    val borderRadiusTopLeftPx: Float? = null,
-    val borderRadiusTopRightPx: Float? = null,
-    val borderRadiusBottomRightPx: Float? = null,
-    val borderRadiusBottomLeftPx: Float? = null,
     val borderRadius: CssCornerRadii? = null,
-    val borderWidthPx: Float? = null,
-    val borderTopWidthPx: Float? = null,
-    val borderRightWidthPx: Float? = null,
-    val borderBottomWidthPx: Float? = null,
-    val borderLeftWidthPx: Float? = null,
-    val borderStyle: String? = null,
-    val outlineWidthPx: Float? = null,
-    val outlineStyle: String? = null,
-    val outlineOffsetPx: Float? = null,
+    val borderWidth: CssEdgeLengths? = null,
+    val borderTopWidth: CssLength? = null,
+    val borderRightWidth: CssLength? = null,
+    val borderBottomWidth: CssLength? = null,
+    val borderLeftWidth: CssLength? = null,
+    val borderStyle: CssBorderStyle? = null,
+    val borderTopStyle: CssBorderStyle? = null,
+    val borderRightStyle: CssBorderStyle? = null,
+    val borderBottomStyle: CssBorderStyle? = null,
+    val borderLeftStyle: CssBorderStyle? = null,
+    val outlineWidth: CssLength? = null,
+    val outlineStyle: CssBorderStyle? = null,
+    val outlineOffset: CssLength? = null,
     val padding: CssEdgeLengths? = null,
     val paddingTop: CssLength? = null,
     val paddingRight: CssLength? = null,
@@ -73,47 +90,59 @@ data class ComputedStyle(
     val marginBottom: CssLength? = null,
     val marginLeft: CssLength? = null,
     val boxSizing: CssBoxSizing? = null,
-    val fontSizePx: Float? = null,
-    val fontSizePercent: Float? = null,
-    val fontFamily: String? = null,
+    val fontSize: CssLength? = null,
+    val fontFamily: CssFontFamily? = null,
+    val fontWeight: FontWeight? = null,
     val fontWeightNumeric: Int? = null,
     val fontStyle: CssFontStyle? = null,
     val lineHeight: CssLength? = null,
     val letterSpacing: CssLength? = null,
+    val textAlign: TextAlignment? = null,
     val textDecoration: CssTextDecoration? = null,
     val textTransform: TextTransform? = null,
     val textOverflow: TextOverflow? = null,
+    val whiteSpace: CssWhiteSpace? = null,
     val wordBreak: CssWordBreak? = null,
+    val verticalAlign: CssVerticalAlign? = null,
+    val textIndent: CssLength? = null,
     val opacity: Float = 1.0f,
-    val cursor: String? = null,
-    val customCursor: CssCursorValue? = null,
+    val cursor: CssCursorValue? = null,
     val filter: CssFilter? = null,
     val backdropFilter: CssFilter? = null,
-    val boxShadow: String? = null,
-    val boxShadowList: CssShadowList? = null,
-    val textShadow: String? = null,
-    val textShadowList: CssShadowList? = null,
-    val transform: String? = null,
-    val transform2D: CssTransform2D? = null,
+    val boxShadow: CssShadowList? = null,
+    val textShadow: CssShadowList? = null,
+    val transform: CssTransform? = null,
     val transformOrigin: CssBackgroundPosition? = null,
-    val transition: String? = null,
     val transitions: List<CssTransitionSpec>? = null,
+    val transitionProperties: List<CssTransitionProperty>? = null,
+    val transitionDurations: List<CssLength>? = null,
+    val transitionTimingFunctions: List<CssTimingFunction>? = null,
+    val transitionDelays: List<CssLength>? = null,
+    val animations: List<CssAnimationSpec>? = null,
+    val animationNames: List<String>? = null,
+    val animationDurations: List<CssLength>? = null,
+    val animationTimingFunctions: List<CssTimingFunction>? = null,
+    val animationDelays: List<CssLength>? = null,
+    val animationIterationCounts: List<CssIterationCount>? = null,
+    val animationDirections: List<CssAnimationDirection>? = null,
+    val animationFillModes: List<CssAnimationFillMode>? = null,
+    val animationPlayStates: List<CssAnimationPlayState>? = null,
     val zIndex: Int? = null,
-    val aspectRatio: Float? = null,
-    val width: String? = null,
-    val height: String? = null,
-    val minWidth: String? = null,
-    val minHeight: String? = null,
-    val maxWidth: String? = null,
-    val maxHeight: String? = null,
-    val top: String? = null,
-    val left: String? = null,
-    val right: String? = null,
-    val bottom: String? = null,
-    val display: String? = null,
+    val aspectRatio: CssAspectRatio? = null,
+    val width: CssLength? = null,
+    val height: CssLength? = null,
+    val minWidth: CssLength? = null,
+    val minHeight: CssLength? = null,
+    val maxWidth: CssLength? = null,
+    val maxHeight: CssLength? = null,
+    val top: CssLength? = null,
+    val right: CssLength? = null,
+    val bottom: CssLength? = null,
+    val left: CssLength? = null,
+    val display: CssDisplay? = null,
     val visibility: CssVisibility? = null,
-    val position: String? = null,
-    val overflow: String? = null,
+    val position: CssPosition? = null,
+    val overflow: OverflowBehavior? = null,
     val overflowX: OverflowBehavior? = null,
     val overflowY: OverflowBehavior? = null,
     val flexDirection: FlexDirection? = null,
@@ -129,116 +158,92 @@ data class ComputedStyle(
     val gap: CssLength? = null,
     val rowGap: CssLength? = null,
     val columnGap: CssLength? = null,
-    val textAlign: String? = null,
-    val verticalAlign: String? = null,
-    val whiteSpace: String? = null,
-    val floatSide: String? = null,
-    val clearSide: String? = null,
+    val floatSide: CssFloat? = null,
+    val clearSide: CssClear? = null,
     val userSelect: CssUserSelect? = null,
     val objectFit: ObjectFit? = null,
-    val pointerEventsEnabled: Boolean = true,
+    val pointerEvents: CssPointerEvents? = null,
+    val listStyleType: CssListStyleType? = null,
+    val content: CssContentValue? = null,
+    val borderCollapse: CssBorderCollapse? = null,
+    val borderSpacing: CssLength? = null,
+    val gridTemplateColumns: CssGridTrackList? = null,
+    val gridTemplateRows: CssGridTrackList? = null,
+    val gridTemplateAreas: CssGridTemplateAreas? = null,
+    val gridArea: CssGridArea? = null,
+    val gridColumn: CssGridPlacement? = null,
+    val gridColumnStart: CssGridLine? = null,
+    val gridColumnEnd: CssGridLine? = null,
+    val gridRow: CssGridPlacement? = null,
+    val gridRowStart: CssGridLine? = null,
+    val gridRowEnd: CssGridLine? = null,
+    val gridAutoFlow: CssGridAutoFlow? = null,
+    val gridAutoRows: CssGridTrackList? = null,
+    val gridAutoColumns: CssGridTrackList? = null,
+    val justifyItems: CssJustifyItems? = null,
+    val justifySelf: CssJustifySelf? = null,
+    val customProperties: Map<String, CssCustomPropertyValue> = emptyMap(),
     val hoverStyle: ComputedStyle? = null,
     val focusStyle: ComputedStyle? = null,
     val activeStyle: ComputedStyle? = null,
     val disabledStyle: ComputedStyle? = null,
     val checkedStyle: ComputedStyle? = null,
-    val activeBitmaskLow: Long = 0L,
-    val activeBitmaskHigh: Long = 0L,
-    val importantBitmaskLow: Long = 0L,
-    val importantBitmaskHigh: Long = 0L,
-    val animation: String? = null,
-    val animations: List<CssAnimationSpec>? = null,
-    val animationName: String? = null,
-    val animationDuration: String? = null,
-    val animationTimingFunction: String? = null,
-    val animationDelay: String? = null,
-    val animationIterationCount: String? = null,
-    val animationDirection: String? = null,
-    val animationFillMode: String? = null,
-    val animationPlayState: String? = null,
-    val borderTopStyle: String? = null,
-    val borderRightStyle: String? = null,
-    val borderBottomStyle: String? = null,
-    val borderLeftStyle: String? = null,
-    val textIndent: CssLength? = null,
-    val listStyleType: String? = null,
-    val content: String? = null,
-    val borderCollapse: String? = null,
-    val borderSpacing: CssLength? = null,
-    val transitionProperty: String? = null,
-    val transitionDuration: String? = null,
-    val transitionTimingFunction: String? = null,
-    val transitionDelay: String? = null,
-    val gridTemplateColumns: String? = null,
-    val gridTemplateRows: String? = null,
-    val gridTemplateAreas: String? = null,
-    val gridArea: String? = null,
-    val gridColumn: String? = null,
-    val gridColumnStart: String? = null,
-    val gridColumnEnd: String? = null,
-    val gridRow: String? = null,
-    val gridRowStart: String? = null,
-    val gridRowEnd: String? = null,
-    val gridAutoFlow: String? = null,
-    val gridAutoRows: String? = null,
-    val gridAutoColumns: String? = null,
-    val justifyItems: String? = null,
-    val justifySelf: String? = null,
-    val placeItems: String? = null,
-    val placeSelf: String? = null,
-    val placeContent: String? = null,
-    val customProperties: Map<String, String> = emptyMap(),
     val beforeStyle: ComputedStyle? = null,
     val afterStyle: ComputedStyle? = null,
+    val activeBitmaskLow: Long = 0L,
+    val activeBitmaskHigh: Long = 0L,
     val activeBitmaskExt: Long = 0L,
+    val importantBitmaskLow: Long = 0L,
+    val importantBitmaskHigh: Long = 0L,
     val importantBitmaskExt: Long = 0L
 ) {
-    val transformSpec: CssTransform?
-        get() = transform2D?.let { CssTransform.fromTransform2D(it) }
+    val pointerEventsEnabled: Boolean
+        get() = pointerEvents != CssPointerEvents.NONE
 
-    fun resolveEffectiveTransitions(): List<CssTransitionSpec> {
-        if (!transitions.isNullOrEmpty() &&
-            transitionProperty == null &&
-            transitionDuration == null &&
-            transitionTimingFunction == null &&
-            transitionDelay == null
-        ) {
-            return transitions
-        }
-        return CssTransitionSpec.resolveEffectiveSpecs(
-            transitionShorthand = transition,
-            transitionProperty = transitionProperty,
-            transitionDuration = transitionDuration,
-            transitionTimingFunction = transitionTimingFunction,
-            transitionDelay = transitionDelay
+    fun resolveEffectiveTransitions(): List<CssTransitionSpec> =
+        CssTransitionSpec.resolveEffectiveSpecs(
+            transitions = transitions,
+            transitionProperties = transitionProperties,
+            transitionDurations = transitionDurations,
+            transitionTimingFunctions = transitionTimingFunctions,
+            transitionDelays = transitionDelays
         )
+
+    fun resolveEffectiveAnimations(): List<CssAnimationSpec> =
+        CssAnimationSpec.resolveEffectiveSpecs(
+            animations = animations,
+            animationNames = animationNames,
+            animationDurations = animationDurations,
+            animationTimingFunctions = animationTimingFunctions,
+            animationDelays = animationDelays,
+            animationIterationCounts = animationIterationCounts,
+            animationDirections = animationDirections,
+            animationFillModes = animationFillModes,
+            animationPlayStates = animationPlayStates
+        )
+
+    /**
+     * Resolves effective `(overflowX, overflowY)` applying W3C CSS Overflow Level 3 axis-pairing coercion:
+     * if one axis establishes a scroll container (`SCROLL`/`AUTO`/`HIDDEN`) and the other is `VISIBLE`,
+     * the `VISIBLE` axis computes to `AUTO`; if one is `CLIP` and the other is `VISIBLE`, `VISIBLE` computes to `CLIP`.
+     */
+    fun resolveEffectiveOverflowAxes(
+        defaultOverflow: OverflowBehavior = OverflowBehavior.VISIBLE
+    ): Pair<OverflowBehavior, OverflowBehavior> {
+        val rawX = overflowX ?: overflow ?: defaultOverflow
+        val rawY = overflowY ?: overflow ?: defaultOverflow
+        return coercePairedAxis(rawX, rawY) to coercePairedAxis(rawY, rawX)
     }
 
-    fun resolveEffectiveAnimations(): List<CssAnimationSpec> {
-        if (!animations.isNullOrEmpty() &&
-            animationName == null &&
-            animationDuration == null &&
-            animationTimingFunction == null &&
-            animationDelay == null &&
-            animationIterationCount == null &&
-            animationDirection == null &&
-            animationFillMode == null &&
-            animationPlayState == null
-        ) {
-            return animations
+    private fun coercePairedAxis(axis: OverflowBehavior, other: OverflowBehavior): OverflowBehavior {
+        if (axis != OverflowBehavior.VISIBLE) return axis
+        return when (other) {
+            OverflowBehavior.CLIP -> OverflowBehavior.CLIP
+            OverflowBehavior.AUTO, OverflowBehavior.SCROLL, OverflowBehavior.HIDDEN -> OverflowBehavior.AUTO
+            OverflowBehavior.VISIBLE -> OverflowBehavior.VISIBLE
         }
-        return CssAnimationSpec.resolveEffectiveSpecs(
-            animationShorthand = animation,
-            animationName = animationName,
-            animationDuration = animationDuration,
-            animationTimingFunction = animationTimingFunction,
-            animationDelay = animationDelay,
-            animationIterationCount = animationIterationCount,
-            animationDirection = animationDirection,
-            animationFillMode = animationFillMode,
-            animationPlayState = animationPlayState
-        )
     }
+
     fun hasProperty(property: CssProperty): Boolean {
         val ord = property.ordinal
         return when {
@@ -279,31 +284,28 @@ data class ComputedStyle(
             accentColor = null,
             outlineColor = null,
             focusRingColor = null,
-            focusRingWidthPx = null,
-            backgroundGradient = null,
-            backgroundImageUrl = null,
+            focusRingWidth = null,
+            backgroundImage = null,
             backgroundRepeat = null,
             backgroundAttachment = null,
             backgroundPosition = null,
             backgroundSize = null,
             backgroundClip = null,
             backgroundOrigin = null,
-            borderRadiusPx = null,
-            borderRadiusPercent = null,
-            borderRadiusTopLeftPx = null,
-            borderRadiusTopRightPx = null,
-            borderRadiusBottomRightPx = null,
-            borderRadiusBottomLeftPx = null,
             borderRadius = null,
-            borderWidthPx = null,
-            borderTopWidthPx = null,
-            borderRightWidthPx = null,
-            borderBottomWidthPx = null,
-            borderLeftWidthPx = null,
+            borderWidth = null,
+            borderTopWidth = null,
+            borderRightWidth = null,
+            borderBottomWidth = null,
+            borderLeftWidth = null,
             borderStyle = null,
-            outlineWidthPx = null,
+            borderTopStyle = null,
+            borderRightStyle = null,
+            borderBottomStyle = null,
+            borderLeftStyle = null,
+            outlineWidth = null,
             outlineStyle = null,
-            outlineOffsetPx = null,
+            outlineOffset = null,
             padding = padding,
             paddingTop = paddingTop,
             paddingRight = paddingRight,
@@ -315,31 +317,43 @@ data class ComputedStyle(
             marginBottom = marginBottom,
             marginLeft = marginLeft,
             boxSizing = boxSizing,
-            fontSizePx = if (allowTypography) fontSizePx else null,
-            fontSizePercent = if (allowTypography) fontSizePercent else null,
+            fontSize = if (allowTypography) fontSize else null,
             fontFamily = if (allowTypography) fontFamily else null,
+            fontWeight = if (allowTypography) fontWeight else null,
             fontWeightNumeric = if (allowTypography) fontWeightNumeric else null,
             fontStyle = if (allowTypography) fontStyle else null,
             lineHeight = if (allowTypography) lineHeight else null,
             letterSpacing = if (allowTypography) letterSpacing else null,
+            textAlign = if (allowTypography) textAlign else null,
             textDecoration = if (allowTypography) textDecoration else null,
             textTransform = if (allowTypography) textTransform else null,
             textOverflow = if (allowTypography) textOverflow else null,
+            whiteSpace = if (allowTypography) whiteSpace else null,
             wordBreak = if (allowTypography) wordBreak else null,
+            verticalAlign = verticalAlign,
+            textIndent = if (allowTypography) textIndent else null,
             opacity = opacity,
             cursor = cursor,
-            customCursor = customCursor,
             filter = if (allowFilter) filter else null,
             backdropFilter = null,
             boxShadow = null,
-            boxShadowList = null,
             textShadow = null,
-            textShadowList = null,
             transform = transform,
-            transform2D = transform2D,
             transformOrigin = transformOrigin,
-            transition = transition,
             transitions = transitions,
+            transitionProperties = transitionProperties,
+            transitionDurations = transitionDurations,
+            transitionTimingFunctions = transitionTimingFunctions,
+            transitionDelays = transitionDelays,
+            animations = animations,
+            animationNames = animationNames,
+            animationDurations = animationDurations,
+            animationTimingFunctions = animationTimingFunctions,
+            animationDelays = animationDelays,
+            animationIterationCounts = animationIterationCounts,
+            animationDirections = animationDirections,
+            animationFillModes = animationFillModes,
+            animationPlayStates = animationPlayStates,
             zIndex = zIndex,
             aspectRatio = aspectRatio,
             width = width,
@@ -349,9 +363,9 @@ data class ComputedStyle(
             maxWidth = maxWidth,
             maxHeight = maxHeight,
             top = top,
-            left = left,
             right = right,
             bottom = bottom,
+            left = left,
             display = display,
             visibility = visibility,
             position = position,
@@ -371,41 +385,15 @@ data class ComputedStyle(
             gap = gap,
             rowGap = rowGap,
             columnGap = columnGap,
-            textAlign = if (allowTypography) textAlign else null,
-            verticalAlign = verticalAlign,
-            whiteSpace = if (allowTypography) whiteSpace else null,
             floatSide = floatSide,
             clearSide = clearSide,
             userSelect = userSelect,
             objectFit = objectFit,
-            pointerEventsEnabled = pointerEventsEnabled,
-            hoverStyle = hoverStyle?.copyFilteredForSystemComponent(allowTypography, false, allowFilter = allowFilter),
-            focusStyle = focusStyle?.copyFilteredForSystemComponent(allowTypography, false, allowFilter = allowFilter),
-            activeStyle = activeStyle?.copyFilteredForSystemComponent(allowTypography, false, allowFilter = allowFilter),
-            disabledStyle = disabledStyle?.copyFilteredForSystemComponent(allowTypography, false, allowFilter = allowFilter),
-            checkedStyle = checkedStyle?.copyFilteredForSystemComponent(allowTypography, false, allowFilter = allowFilter),
-            activeBitmaskLow = activeBitmaskLow and maskLow,
-            activeBitmaskHigh = activeBitmaskHigh and maskHigh,
-            importantBitmaskLow = importantBitmaskLow and maskLow,
-            importantBitmaskHigh = importantBitmaskHigh and maskHigh,
-            animation = animation,
-            animations = animations,
-            animationName = animationName,
-            animationDuration = animationDuration,
-            animationTimingFunction = animationTimingFunction,
-            animationDelay = animationDelay,
-            animationIterationCount = animationIterationCount,
-            animationDirection = animationDirection,
-            animationFillMode = animationFillMode,
-            animationPlayState = animationPlayState,
-            textIndent = if (allowTypography) textIndent else null,
+            pointerEvents = pointerEvents,
             listStyleType = if (allowTypography) listStyleType else null,
+            content = content,
             borderCollapse = borderCollapse,
             borderSpacing = borderSpacing,
-            transitionProperty = transitionProperty,
-            transitionDuration = transitionDuration,
-            transitionTimingFunction = transitionTimingFunction,
-            transitionDelay = transitionDelay,
             gridTemplateColumns = gridTemplateColumns,
             gridTemplateRows = gridTemplateRows,
             gridTemplateAreas = gridTemplateAreas,
@@ -421,11 +409,17 @@ data class ComputedStyle(
             gridAutoColumns = gridAutoColumns,
             justifyItems = justifyItems,
             justifySelf = justifySelf,
-            placeItems = placeItems,
-            placeSelf = placeSelf,
-            placeContent = placeContent,
             customProperties = customProperties,
+            hoverStyle = hoverStyle?.copyFilteredForSystemComponent(allowTypography, false, allowFilter = allowFilter),
+            focusStyle = focusStyle?.copyFilteredForSystemComponent(allowTypography, false, allowFilter = allowFilter),
+            activeStyle = activeStyle?.copyFilteredForSystemComponent(allowTypography, false, allowFilter = allowFilter),
+            disabledStyle = disabledStyle?.copyFilteredForSystemComponent(allowTypography, false, allowFilter = allowFilter),
+            checkedStyle = checkedStyle?.copyFilteredForSystemComponent(allowTypography, false, allowFilter = allowFilter),
+            activeBitmaskLow = activeBitmaskLow and maskLow,
+            activeBitmaskHigh = activeBitmaskHigh and maskHigh,
             activeBitmaskExt = activeBitmaskExt and systemFilterExtBitmask(allowTypography),
+            importantBitmaskLow = importantBitmaskLow and maskLow,
+            importantBitmaskHigh = importantBitmaskHigh and maskHigh,
             importantBitmaskExt = importantBitmaskExt and systemFilterExtBitmask(allowTypography)
         )
     }
@@ -477,31 +471,28 @@ data class ComputedStyle(
             accentColor = other.accentColor ?: accentColor,
             outlineColor = other.outlineColor ?: outlineColor,
             focusRingColor = other.focusRingColor ?: focusRingColor,
-            focusRingWidthPx = other.focusRingWidthPx ?: focusRingWidthPx,
-            backgroundGradient = other.backgroundGradient ?: backgroundGradient,
-            backgroundImageUrl = other.backgroundImageUrl ?: backgroundImageUrl,
+            focusRingWidth = other.focusRingWidth ?: focusRingWidth,
+            backgroundImage = other.backgroundImage ?: backgroundImage,
             backgroundRepeat = other.backgroundRepeat ?: backgroundRepeat,
             backgroundAttachment = other.backgroundAttachment ?: backgroundAttachment,
             backgroundPosition = other.backgroundPosition ?: backgroundPosition,
             backgroundSize = other.backgroundSize ?: backgroundSize,
             backgroundClip = other.backgroundClip ?: backgroundClip,
             backgroundOrigin = other.backgroundOrigin ?: backgroundOrigin,
-            borderRadiusPx = other.borderRadiusPx ?: borderRadiusPx,
-            borderRadiusPercent = other.borderRadiusPercent ?: borderRadiusPercent,
-            borderRadiusTopLeftPx = other.borderRadiusTopLeftPx ?: borderRadiusTopLeftPx,
-            borderRadiusTopRightPx = other.borderRadiusTopRightPx ?: borderRadiusTopRightPx,
-            borderRadiusBottomRightPx = other.borderRadiusBottomRightPx ?: borderRadiusBottomRightPx,
-            borderRadiusBottomLeftPx = other.borderRadiusBottomLeftPx ?: borderRadiusBottomLeftPx,
             borderRadius = other.borderRadius ?: borderRadius,
-            borderWidthPx = other.borderWidthPx ?: borderWidthPx,
-            borderTopWidthPx = other.borderTopWidthPx ?: borderTopWidthPx,
-            borderRightWidthPx = other.borderRightWidthPx ?: borderRightWidthPx,
-            borderBottomWidthPx = other.borderBottomWidthPx ?: borderBottomWidthPx,
-            borderLeftWidthPx = other.borderLeftWidthPx ?: borderLeftWidthPx,
+            borderWidth = other.borderWidth ?: borderWidth,
+            borderTopWidth = other.borderTopWidth ?: borderTopWidth,
+            borderRightWidth = other.borderRightWidth ?: borderRightWidth,
+            borderBottomWidth = other.borderBottomWidth ?: borderBottomWidth,
+            borderLeftWidth = other.borderLeftWidth ?: borderLeftWidth,
             borderStyle = other.borderStyle ?: borderStyle,
-            outlineWidthPx = other.outlineWidthPx ?: outlineWidthPx,
+            borderTopStyle = other.borderTopStyle ?: borderTopStyle,
+            borderRightStyle = other.borderRightStyle ?: borderRightStyle,
+            borderBottomStyle = other.borderBottomStyle ?: borderBottomStyle,
+            borderLeftStyle = other.borderLeftStyle ?: borderLeftStyle,
+            outlineWidth = other.outlineWidth ?: outlineWidth,
             outlineStyle = other.outlineStyle ?: outlineStyle,
-            outlineOffsetPx = other.outlineOffsetPx ?: outlineOffsetPx,
+            outlineOffset = other.outlineOffset ?: outlineOffset,
             padding = other.padding ?: padding,
             paddingTop = other.paddingTop ?: paddingTop,
             paddingRight = other.paddingRight ?: paddingRight,
@@ -513,31 +504,43 @@ data class ComputedStyle(
             marginBottom = other.marginBottom ?: marginBottom,
             marginLeft = other.marginLeft ?: marginLeft,
             boxSizing = other.boxSizing ?: boxSizing,
-            fontSizePx = other.fontSizePx ?: fontSizePx,
-            fontSizePercent = other.fontSizePercent ?: fontSizePercent,
+            fontSize = other.fontSize ?: fontSize,
             fontFamily = other.fontFamily ?: fontFamily,
+            fontWeight = other.fontWeight ?: fontWeight,
             fontWeightNumeric = other.fontWeightNumeric ?: fontWeightNumeric,
             fontStyle = other.fontStyle ?: fontStyle,
             lineHeight = other.lineHeight ?: lineHeight,
             letterSpacing = other.letterSpacing ?: letterSpacing,
+            textAlign = other.textAlign ?: textAlign,
             textDecoration = other.textDecoration ?: textDecoration,
             textTransform = other.textTransform ?: textTransform,
             textOverflow = other.textOverflow ?: textOverflow,
+            whiteSpace = other.whiteSpace ?: whiteSpace,
             wordBreak = other.wordBreak ?: wordBreak,
+            verticalAlign = other.verticalAlign ?: verticalAlign,
+            textIndent = other.textIndent ?: textIndent,
             opacity = if (other.hasProperty(CssProperty.OPACITY) || other.opacity != 1.0f) other.opacity else opacity,
             cursor = other.cursor ?: cursor,
-            customCursor = other.customCursor ?: customCursor,
             filter = other.filter ?: filter,
             backdropFilter = other.backdropFilter ?: backdropFilter,
             boxShadow = other.boxShadow ?: boxShadow,
-            boxShadowList = other.boxShadowList ?: boxShadowList,
             textShadow = other.textShadow ?: textShadow,
-            textShadowList = other.textShadowList ?: textShadowList,
             transform = other.transform ?: transform,
-            transform2D = other.transform2D ?: transform2D,
             transformOrigin = other.transformOrigin ?: transformOrigin,
-            transition = other.transition ?: transition,
             transitions = other.transitions ?: transitions,
+            transitionProperties = other.transitionProperties ?: transitionProperties,
+            transitionDurations = other.transitionDurations ?: transitionDurations,
+            transitionTimingFunctions = other.transitionTimingFunctions ?: transitionTimingFunctions,
+            transitionDelays = other.transitionDelays ?: transitionDelays,
+            animations = other.animations ?: animations,
+            animationNames = other.animationNames ?: animationNames,
+            animationDurations = other.animationDurations ?: animationDurations,
+            animationTimingFunctions = other.animationTimingFunctions ?: animationTimingFunctions,
+            animationDelays = other.animationDelays ?: animationDelays,
+            animationIterationCounts = other.animationIterationCounts ?: animationIterationCounts,
+            animationDirections = other.animationDirections ?: animationDirections,
+            animationFillModes = other.animationFillModes ?: animationFillModes,
+            animationPlayStates = other.animationPlayStates ?: animationPlayStates,
             zIndex = other.zIndex ?: zIndex,
             aspectRatio = other.aspectRatio ?: aspectRatio,
             width = other.width ?: width,
@@ -547,9 +550,9 @@ data class ComputedStyle(
             maxWidth = other.maxWidth ?: maxWidth,
             maxHeight = other.maxHeight ?: maxHeight,
             top = other.top ?: top,
-            left = other.left ?: left,
             right = other.right ?: right,
             bottom = other.bottom ?: bottom,
+            left = other.left ?: left,
             display = other.display ?: display,
             visibility = other.visibility ?: visibility,
             position = other.position ?: position,
@@ -569,17 +572,34 @@ data class ComputedStyle(
             gap = other.gap ?: gap,
             rowGap = other.rowGap ?: rowGap,
             columnGap = other.columnGap ?: columnGap,
-            textAlign = other.textAlign ?: textAlign,
-            verticalAlign = other.verticalAlign ?: verticalAlign,
-            whiteSpace = other.whiteSpace ?: whiteSpace,
             floatSide = other.floatSide ?: floatSide,
             clearSide = other.clearSide ?: clearSide,
             userSelect = other.userSelect ?: userSelect,
             objectFit = other.objectFit ?: objectFit,
-            pointerEventsEnabled = if (other.hasProperty(CssProperty.POINTER_EVENTS) || !other.pointerEventsEnabled) {
-                other.pointerEventsEnabled
-            } else {
-                pointerEventsEnabled
+            pointerEvents = other.pointerEvents ?: pointerEvents,
+            listStyleType = other.listStyleType ?: listStyleType,
+            content = other.content ?: content,
+            borderCollapse = other.borderCollapse ?: borderCollapse,
+            borderSpacing = other.borderSpacing ?: borderSpacing,
+            gridTemplateColumns = other.gridTemplateColumns ?: gridTemplateColumns,
+            gridTemplateRows = other.gridTemplateRows ?: gridTemplateRows,
+            gridTemplateAreas = other.gridTemplateAreas ?: gridTemplateAreas,
+            gridArea = other.gridArea ?: gridArea,
+            gridColumn = other.gridColumn ?: gridColumn,
+            gridColumnStart = other.gridColumnStart ?: gridColumnStart,
+            gridColumnEnd = other.gridColumnEnd ?: gridColumnEnd,
+            gridRow = other.gridRow ?: gridRow,
+            gridRowStart = other.gridRowStart ?: gridRowStart,
+            gridRowEnd = other.gridRowEnd ?: gridRowEnd,
+            gridAutoFlow = other.gridAutoFlow ?: gridAutoFlow,
+            gridAutoRows = other.gridAutoRows ?: gridAutoRows,
+            gridAutoColumns = other.gridAutoColumns ?: gridAutoColumns,
+            justifyItems = other.justifyItems ?: justifyItems,
+            justifySelf = other.justifySelf ?: justifySelf,
+            customProperties = when {
+                other.customProperties.isEmpty() -> customProperties
+                customProperties.isEmpty() -> other.customProperties
+                else -> customProperties + other.customProperties
             },
             hoverStyle = when {
                 hoverStyle != null && other.hoverStyle != null -> hoverStyle.mergeWith(other.hoverStyle)
@@ -601,56 +621,6 @@ data class ComputedStyle(
                 checkedStyle != null && other.checkedStyle != null -> checkedStyle.mergeWith(other.checkedStyle)
                 else -> other.checkedStyle ?: checkedStyle
             },
-            activeBitmaskLow = activeBitmaskLow or other.activeBitmaskLow,
-            activeBitmaskHigh = activeBitmaskHigh or other.activeBitmaskHigh,
-            importantBitmaskLow = importantBitmaskLow or other.importantBitmaskLow,
-            importantBitmaskHigh = importantBitmaskHigh or other.importantBitmaskHigh,
-            animation = other.animation ?: animation,
-            animations = other.animations ?: animations,
-            animationName = other.animationName ?: animationName,
-            animationDuration = other.animationDuration ?: animationDuration,
-            animationTimingFunction = other.animationTimingFunction ?: animationTimingFunction,
-            animationDelay = other.animationDelay ?: animationDelay,
-            animationIterationCount = other.animationIterationCount ?: animationIterationCount,
-            animationDirection = other.animationDirection ?: animationDirection,
-            animationFillMode = other.animationFillMode ?: animationFillMode,
-            animationPlayState = other.animationPlayState ?: animationPlayState,
-            borderTopStyle = other.borderTopStyle ?: borderTopStyle,
-            borderRightStyle = other.borderRightStyle ?: borderRightStyle,
-            borderBottomStyle = other.borderBottomStyle ?: borderBottomStyle,
-            borderLeftStyle = other.borderLeftStyle ?: borderLeftStyle,
-            textIndent = other.textIndent ?: textIndent,
-            listStyleType = other.listStyleType ?: listStyleType,
-            content = other.content ?: content,
-            borderCollapse = other.borderCollapse ?: borderCollapse,
-            borderSpacing = other.borderSpacing ?: borderSpacing,
-            transitionProperty = other.transitionProperty ?: transitionProperty,
-            transitionDuration = other.transitionDuration ?: transitionDuration,
-            transitionTimingFunction = other.transitionTimingFunction ?: transitionTimingFunction,
-            transitionDelay = other.transitionDelay ?: transitionDelay,
-            gridTemplateColumns = other.gridTemplateColumns ?: gridTemplateColumns,
-            gridTemplateRows = other.gridTemplateRows ?: gridTemplateRows,
-            gridTemplateAreas = other.gridTemplateAreas ?: gridTemplateAreas,
-            gridArea = other.gridArea ?: gridArea,
-            gridColumn = other.gridColumn ?: gridColumn,
-            gridColumnStart = other.gridColumnStart ?: gridColumnStart,
-            gridColumnEnd = other.gridColumnEnd ?: gridColumnEnd,
-            gridRow = other.gridRow ?: gridRow,
-            gridRowStart = other.gridRowStart ?: gridRowStart,
-            gridRowEnd = other.gridRowEnd ?: gridRowEnd,
-            gridAutoFlow = other.gridAutoFlow ?: gridAutoFlow,
-            gridAutoRows = other.gridAutoRows ?: gridAutoRows,
-            gridAutoColumns = other.gridAutoColumns ?: gridAutoColumns,
-            justifyItems = other.justifyItems ?: justifyItems,
-            justifySelf = other.justifySelf ?: justifySelf,
-            placeItems = other.placeItems ?: placeItems,
-            placeSelf = other.placeSelf ?: placeSelf,
-            placeContent = other.placeContent ?: placeContent,
-            customProperties = when {
-                other.customProperties.isEmpty() -> customProperties
-                customProperties.isEmpty() -> other.customProperties
-                else -> customProperties + other.customProperties
-            },
             beforeStyle = when {
                 beforeStyle != null && other.beforeStyle != null -> beforeStyle.mergeWith(other.beforeStyle)
                 else -> other.beforeStyle ?: beforeStyle
@@ -659,7 +629,11 @@ data class ComputedStyle(
                 afterStyle != null && other.afterStyle != null -> afterStyle.mergeWith(other.afterStyle)
                 else -> other.afterStyle ?: afterStyle
             },
+            activeBitmaskLow = activeBitmaskLow or other.activeBitmaskLow,
+            activeBitmaskHigh = activeBitmaskHigh or other.activeBitmaskHigh,
             activeBitmaskExt = activeBitmaskExt or other.activeBitmaskExt,
+            importantBitmaskLow = importantBitmaskLow or other.importantBitmaskLow,
+            importantBitmaskHigh = importantBitmaskHigh or other.importantBitmaskHigh,
             importantBitmaskExt = importantBitmaskExt or other.importantBitmaskExt
         )
     }

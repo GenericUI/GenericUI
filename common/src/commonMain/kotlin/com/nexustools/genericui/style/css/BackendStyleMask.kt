@@ -18,9 +18,11 @@ object BackendStyleMask {
     const val IOS: Int = 1 shl 6
     const val IPADOS: Int = 1 shl 7
     const val WEB: Int = 1 shl 8
-    const val ALL: Int = 0x1FF
+    const val CURSES: Int = 1 shl 9
+    const val ALL: Int = 0x3FF
 
     const val SYSTEM: Int = ALL and WEB.inv()
+    const val TERMINAL: Int = CURSES
     const val DESKTOP: Int = WINDOWS or MACOS or GTK or KDE or SWING
     const val NATIVE_DESKTOP: Int = WINDOWS or MACOS or GTK or KDE
     const val LINUX: Int = GTK or KDE
@@ -42,6 +44,9 @@ object BackendStyleMask {
         "@gtk" to "Linux GTK4 / Libadwaita backend only",
         "@kde" to "Linux KDE Plasma backend only",
         "@swing" to "JVM Swing backend only",
+        "@curses" to "Interactive Terminal (ANSI / Curses) backend only",
+        "@terminal" to "Interactive Terminal (ANSI / Curses) backend only",
+        "@tui" to "Interactive Terminal (ANSI / Curses) backend only",
         "@android" to "Android backend only",
         "@ios" to "iOS (UIKit) backend only",
         "@ipados" to "iPadOS (UIKit) backend only",
@@ -71,6 +76,7 @@ object BackendStyleMask {
         BackendTarget.Gtk -> GTK
         BackendTarget.Kde -> KDE
         BackendTarget.Swing -> SWING
+        BackendTarget.Curses -> CURSES
         BackendTarget.Android -> ANDROID
         BackendTarget.IOS -> IOS
         BackendTarget.IPadOS -> IPADOS
@@ -91,6 +97,7 @@ object BackendStyleMask {
         "gtk" -> GTK
         "kde" -> KDE
         "swing" -> SWING
+        "curses", "terminal", "tui" -> CURSES
         "android" -> ANDROID
         "ios" -> IOS
         "ipados" -> IPADOS
@@ -324,6 +331,7 @@ object BackendStyleMask {
             GTK -> "@gtk"
             KDE -> "@kde"
             SWING -> "@swing"
+            CURSES -> "@curses"
             ANDROID -> "@android"
             IOS -> "@ios"
             IPADOS -> "@ipados"
@@ -357,6 +365,7 @@ object BackendStyleMask {
             GTK -> "BackendStyleMask.GTK"
             KDE -> "BackendStyleMask.KDE"
             SWING -> "BackendStyleMask.SWING"
+            CURSES -> "BackendStyleMask.CURSES"
             ANDROID -> "BackendStyleMask.ANDROID"
             IOS -> "BackendStyleMask.IOS"
             IPADOS -> "BackendStyleMask.IPADOS"

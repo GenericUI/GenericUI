@@ -23,17 +23,23 @@ import com.nexustools.genericui.enums.bootstrap.FlexDirection
 import com.nexustools.genericui.enums.bootstrap.FlexWrap
 import com.nexustools.genericui.enums.bootstrap.JustifyContent
 import com.nexustools.genericui.enums.bootstrap.OverflowBehavior
-import com.nexustools.genericui.enums.bootstrap.PositionMode
 import com.nexustools.genericui.enums.bootstrap.SpacingScale
 import com.nexustools.genericui.enums.css.CssAlignContent
 import com.nexustools.genericui.enums.css.CssBoxSizing
 import com.nexustools.genericui.enums.css.CssDisplay
 import com.nexustools.genericui.enums.css.CssPosition
+import com.nexustools.genericui.enums.css.CssUnit
 import com.nexustools.genericui.enums.css.CssVisibility
 import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.geometry.Rect
+import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.style.css.CssCustomPropertyValue
 import com.nexustools.genericui.style.css.CssEdgeLengths
 import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssProperty
+import com.nexustools.genericui.style.css.CssResolveContext
+import com.nexustools.genericui.style.css.CssTransform
+import com.nexustools.genericui.style.css.CssTransformOp
 import kotlin.math.roundToInt
 
 /**
@@ -94,7 +100,6 @@ data class LayoutStyleSnapshot(
 ) {
     companion object {
         private val WHITESPACE_REGEX = Regex("\\s+")
-        private val PX_NUMBER_REGEX = Regex("(\\d+(?:\\.\\d+)?)px")
 
         private fun isAsciiFloatToken(s: String): Boolean {
             val len = s.length
@@ -141,14 +146,41 @@ data class LayoutStyleSnapshot(
             }
             return s.toIntOrNull()
         }
-        private val CALC_PERCENT_PX_REGEX = Regex(
-            """calc\(\s*(-?\d+(?:\.\d+)?)%\s*([+-])\s*(-?\d+(?:\.\d+)?)\s*(?:px)?\s*\)""",
-            RegexOption.IGNORE_CASE
-        )
-        private val TRANSLATE_FN_REGEX = Regex(
-            """(translate3d|translateX|translateY|translate)\(\s*([^)]+)\s*\)""",
-            RegexOption.IGNORE_CASE
-        )
+        private fun extractTransformTranslate(transform: CssTransform?, ctx: CssResolveContext): FloatArray {
+            // [txPercent, tyPercent, txPx, tyPx]
+            val result = FloatArray(4)
+            if (transform == null || transform.isIdentity) return result
+            for (op in transform.operations) {
+                when (op) {
+                    is CssTransformOp.Translate -> {
+                        if (op.x.calc == null && op.x.unit == CssUnit.PERCENT) {
+                            result[0] += op.x.value
+                        } else {
+                            op.x.resolvePx(ctx)?.let { result[2] += it }
+                        }
+                        if (op.y.calc == null && op.y.unit == CssUnit.PERCENT) {
+                            result[1] += op.y.value
+                        } else {
+                            op.y.resolvePx(ctx)?.let { result[3] += it }
+                        }
+                    }
+                    is CssTransformOp.Matrix -> {
+                        result[2] += op.e
+                        result[3] += op.f
+                    }
+                    else -> Unit
+                }
+            }
+            return result
+        }
+
+        private fun parseTransformTranslate(rawTransform: String?, ctx: CssResolveContext = CssResolveContext()): FloatArray {
+            if (rawTransform.isNullOrBlank() || rawTransform.equals("none", ignoreCase = true)) {
+                return FloatArray(4)
+            }
+            return extractTransformTranslate(CssTransform.parse(rawTransform), ctx)
+        }
+
         private fun splitAsciiWhitespace(raw: String): List<String> {
             val out = ArrayList<String>(4)
             var start = -1
@@ -306,38 +338,6 @@ data class LayoutStyleSnapshot(
             return CssLength.parse(cleaned) to 0f
         }
 
-        private fun parseTransformTranslate(rawTransform: String?): FloatArray {
-            // [txPercent, tyPercent, txPx, tyPx]
-            val result = FloatArray(4)
-            if (rawTransform.isNullOrBlank() || rawTransform.equals("none", ignoreCase = true)) {
-                return result
-            }
-            for (match in TRANSLATE_FN_REGEX.findAll(rawTransform)) {
-                val fn = match.groupValues[1].lowercase()
-                val args = match.groupValues[2].split(',').map { it.trim() }
-                when (fn) {
-                    "translatex" -> applyTranslateToken(args.getOrNull(0), isX = true, result)
-                    "translatey" -> applyTranslateToken(args.getOrNull(0), isX = false, result)
-                    "translate", "translate3d" -> {
-                        applyTranslateToken(args.getOrNull(0), isX = true, result)
-                        applyTranslateToken(args.getOrNull(1), isX = false, result)
-                    }
-                }
-            }
-            return result
-        }
-
-        private fun applyTranslateToken(token: String?, isX: Boolean, out: FloatArray) {
-            val t = token?.trim()?.takeIf { it.isNotEmpty() } ?: return
-            if (t.endsWith("%")) {
-                val pct = safeToFloatOrNull(t.removeSuffix("%")) ?: return
-                if (isX) out[0] += pct else out[1] += pct
-            } else {
-                val num = safeToFloatOrNull(t.removeSuffix("px")) ?: return
-                if (isX) out[2] += num else out[3] += num
-            }
-        }
-
         private fun parseAspectRatioValue(raw: String?): Float? {
             val cleaned = raw?.trim()?.removeSuffix("!important")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             if (cleaned.equals("auto", ignoreCase = true)) return null
@@ -390,177 +390,106 @@ data class LayoutStyleSnapshot(
 
         private fun isContainerLikeTag(normalizedTag: String): Boolean = normalizedTag in CONTAINER_LIKE_TAGS
 
-        fun fromComponent(
-            component: AbstractComponent,
-            viewportWidthPx: Int = 1280,
-            viewportHeightPx: Int = 800
-        ): LayoutStyleSnapshot {
-            val bootstrap = component.getBootstrap()
-            val compStyle = component.getStyle()
-            val computed = if (component.computedStyle != null) component.resolveEffectiveStyle() else null
-            val allClasses = LinkedHashSet<String>()
-            if (component.componentClassPrefix.isNotBlank()) {
-                allClasses.addAll(splitAsciiWhitespace(component.componentClassPrefix))
-            }
-            allClasses.addAll(bootstrap.toEnumClassSet(component.componentClassPrefix))
-            allClasses.addAll(component.getClasses())
+        private class MutableLayoutBuildState(
+            var display: CssDisplay,
+            var flexDirection: FlexDirection,
+            var flexWrap: FlexWrap,
+            var justifyContent: JustifyContent,
+            var alignItems: AlignItems,
+            var alignSelf: AlignSelf = AlignSelf.AUTO,
+            var alignContent: CssAlignContent = CssAlignContent.STRETCH,
+            var isGridRow: Boolean,
+            var gridColSpan: Int? = null,
+            var bestColBpRank: Int = -1,
+            var isGridAutoCol: Boolean = false,
+            var position: CssPosition,
+            var visibility: CssVisibility = CssVisibility.VISIBLE,
+            var overflowX: OverflowBehavior = OverflowBehavior.VISIBLE,
+            var overflowY: OverflowBehavior = OverflowBehavior.VISIBLE,
+            var flexGrow: Float = 0f,
+            var flexShrink: Float = 1f,
+            var flexBasis: CssLength? = null,
+            var aspectRatio: Float? = null,
+            var widthLength: CssLength? = null,
+            var heightLength: CssLength? = null,
+            var minWidthLength: CssLength? = null,
+            var minHeightLength: CssLength? = null,
+            var maxWidthLength: CssLength? = null,
+            var maxHeightLength: CssLength? = null,
+            var padTop: Int = 0,
+            var padRight: Int = 0,
+            var padBottom: Int = 0,
+            var padLeft: Int = 0,
+            var marTop: CssLength? = null,
+            var marRight: CssLength? = null,
+            var marBottom: CssLength? = null,
+            var marLeft: CssLength? = null,
+            var rowGapPx: Int = 0,
+            var columnGapPx: Int = 0,
+            var borderTop: Int = 0,
+            var borderRight: Int = 0,
+            var borderBottom: Int = 0,
+            var borderLeft: Int = 0
+        )
 
-            val styleProps = linkedMapOf<String, String>()
-            if (computed != null) {
-                computed.display?.let { styleProps["display"] = it }
-                computed.visibility?.cssValue?.let { styleProps["visibility"] = it }
-                computed.position?.let { styleProps["position"] = it }
-                computed.top?.let { styleProps["top"] = it }
-                computed.right?.let { styleProps["right"] = it }
-                computed.bottom?.let { styleProps["bottom"] = it }
-                computed.left?.let { styleProps["left"] = it }
-                computed.boxSizing?.cssValue?.let { styleProps["box-sizing"] = it }
-                computed.width?.let { styleProps["width"] = it }
-                computed.height?.let { styleProps["height"] = it }
-                computed.minWidth?.let { styleProps["min-width"] = it }
-                computed.minHeight?.let { styleProps["min-height"] = it }
-                computed.maxWidth?.let { styleProps["max-width"] = it }
-                computed.maxHeight?.let { styleProps["max-height"] = it }
-                computed.aspectRatio?.let { styleProps["aspect-ratio"] = it.toString() }
-                computed.padding?.toCssString()?.let { styleProps["padding"] = it }
-                computed.paddingTop?.toCssString()?.let { styleProps["padding-top"] = it }
-                computed.paddingRight?.toCssString()?.let { styleProps["padding-right"] = it }
-                computed.paddingBottom?.toCssString()?.let { styleProps["padding-bottom"] = it }
-                computed.paddingLeft?.toCssString()?.let { styleProps["padding-left"] = it }
-                computed.margin?.toCssString()?.let { styleProps["margin"] = it }
-                computed.marginTop?.toCssString()?.let { styleProps["margin-top"] = it }
-                computed.marginRight?.toCssString()?.let { styleProps["margin-right"] = it }
-                computed.marginBottom?.toCssString()?.let { styleProps["margin-bottom"] = it }
-                computed.marginLeft?.toCssString()?.let { styleProps["margin-left"] = it }
-                computed.borderWidthPx?.let { styleProps["border-width"] = "${it}px" }
-                computed.flexDirection?.let { styleProps["flex-direction"] = it.name.lowercase().replace('_', '-') }
-                computed.flexWrap?.let { styleProps["flex-wrap"] = it.name.lowercase().replace('_', '-') }
-                computed.justifyContent?.let {
-                    styleProps["justify-content"] = when (it) {
-                        JustifyContent.START -> "flex-start"
-                        JustifyContent.END -> "flex-end"
-                        JustifyContent.CENTER -> "center"
-                        JustifyContent.BETWEEN -> "space-between"
-                        JustifyContent.AROUND -> "space-around"
-                        JustifyContent.EVENLY -> "space-evenly"
-                    }
-                }
-                computed.alignItems?.let {
-                    styleProps["align-items"] = when (it) {
-                        AlignItems.START -> "flex-start"
-                        AlignItems.END -> "flex-end"
-                        AlignItems.CENTER -> "center"
-                        AlignItems.BASELINE -> "baseline"
-                        AlignItems.STRETCH -> "stretch"
-                    }
-                }
-                computed.alignSelf?.let {
-                    styleProps["align-self"] = when (it) {
-                        AlignSelf.AUTO -> "auto"
-                        AlignSelf.START -> "flex-start"
-                        AlignSelf.END -> "flex-end"
-                        AlignSelf.CENTER -> "center"
-                        AlignSelf.BASELINE -> "baseline"
-                        AlignSelf.STRETCH -> "stretch"
-                    }
-                }
-                computed.alignContent?.cssValue?.let { styleProps["align-content"] = it }
-                computed.flexGrow?.let { styleProps["flex-grow"] = it.toString() }
-                computed.flexShrink?.let { styleProps["flex-shrink"] = it.toString() }
-                computed.flexBasis?.toCssString()?.let { styleProps["flex-basis"] = it }
-                computed.order?.let { styleProps["order"] = it.toString() }
-                computed.gap?.toCssString()?.let { styleProps["gap"] = it }
-                computed.rowGap?.toCssString()?.let { styleProps["row-gap"] = it }
-                computed.columnGap?.toCssString()?.let { styleProps["column-gap"] = it }
-                computed.overflow?.let { styleProps["overflow"] = it }
-                computed.overflowX?.let { styleProps["overflow-x"] = it.name.lowercase() }
-                computed.overflowY?.let { styleProps["overflow-y"] = it.name.lowercase() }
-                computed.zIndex?.let { styleProps["z-index"] = it.toString() }
-                computed.transform?.let { styleProps["transform"] = it }
+        private fun createInitialState(
+            normalizedTag: String,
+            normalizedClasses: Set<String>,
+            attributes: Map<String, String>,
+            padding: EdgeInsets,
+            margin: EdgeInsets
+        ): MutableLayoutBuildState {
+            val isColumnStack = normalizedTag == "vstack" ||
+                normalizedTag == "hybridcolumnlayout" ||
+                normalizedTag == "hybrid-column-layout" ||
+                normalizedTag == "hybridsplitnavigationlayout" ||
+                normalizedTag == "hybrid-split-navigation-layout"
+            val display = when (normalizedTag) {
+                "vstack", "hybridcolumnlayout", "hybrid-column-layout",
+                "hybridsplitnavigationlayout", "hybrid-split-navigation-layout",
+                "hstack", "flexbox", "navbar", "bottomnavigationbar", "bottom-navigation-bar",
+                "columnlayout", "row" -> CssDisplay.FLEX
+                "span", "badge", "label" -> CssDisplay.INLINE_BLOCK
+                else -> CssDisplay.BLOCK
             }
-            if (!compStyle.isEmpty()) {
-                for ((k, pair) in compStyle.toCssPropertyMap()) {
-                    styleProps[k.lowercase()] = pair.first
-                }
+            val flexDirection = if (isColumnStack) FlexDirection.COLUMN else FlexDirection.ROW
+            val flexWrap = if (normalizedTag == "columnlayout" || normalizedTag == "row") FlexWrap.WRAP else FlexWrap.NOWRAP
+            val alignItems = if (normalizedTag == "navbar" || normalizedTag == "bottomnavigationbar" || normalizedTag == "bottom-navigation-bar") {
+                AlignItems.CENTER
+            } else {
+                AlignItems.STRETCH
             }
-            // Include component top-level properties if not already in styleProps
-            component.aspectRatio?.let { if (!styleProps.containsKey("aspect-ratio")) styleProps["aspect-ratio"] = it.toString() }
-            component.zIndex?.let { if (!styleProps.containsKey("z-index")) styleProps["z-index"] = it.toString() }
-            component.leftOffset?.let { if (!styleProps.containsKey("left")) styleProps["left"] = it }
-            component.topOffset?.let { if (!styleProps.containsKey("top")) styleProps["top"] = it }
-            component.transform?.let { if (!styleProps.containsKey("transform")) styleProps["transform"] = it }
-            component.widthPx?.let { styleProps["width"] = "${it}px" }
-            component.heightPx?.let { styleProps["height"] = "${it}px" }
-            component.minWidthPx?.let { styleProps["min-width"] = "${it}px" }
-            component.minHeightPx?.let { styleProps["min-height"] = "${it}px" }
-            component.maxWidthPx?.let { styleProps["max-width"] = "${it}px" }
-            component.maxHeightPx?.let { styleProps["max-height"] = "${it}px" }
-
-            val attrs = LinkedHashMap(component.getAttributes())
-            when (component) {
-                is AspectRatioContainer -> {
-                    allClasses.add("ratio")
-                    if (!styleProps.containsKey("aspect-ratio")) styleProps["aspect-ratio"] = component.effectiveAspectRatio.toString()
-                    if (!styleProps.containsKey("position")) styleProps["position"] = "relative"
-                    if (!styleProps.containsKey("width")) styleProps["width"] = "100%"
-                }
-                is LayeredContainer -> {
-                    allClasses.add("gui-layered-container")
-                    if (!styleProps.containsKey("position")) styleProps["position"] = "relative"
-                }
-                is VStack -> {
-                    allClasses.add("d-flex")
-                    allClasses.add("flex-column")
-                }
-                is HStack -> {
-                    allClasses.add("d-flex")
-                    allClasses.add("flex-row")
-                }
-                is FlexBox -> {
-                    allClasses.add("d-flex")
-                }
-                is Navbar -> {
-                    allClasses.add("navbar")
-                }
-                is BottomNavigationBar -> {
-                    allClasses.add("bottom-navigation-bar")
-                }
+            val position = if (normalizedTag == "aspectratiocontainer" || normalizedTag == "aspect-ratio-container" ||
+                normalizedTag == "layeredcontainer" || normalizedTag == "layered-container" ||
+                "gui-layered-container" in normalizedClasses ||
+                attributes["isLayeredHost"]?.equals("true", ignoreCase = true) == true
+            ) {
+                CssPosition.RELATIVE
+            } else {
+                CssPosition.STATIC
             }
-
-            val explicitBounds = Rect(
-                x = 0,
-                y = 0,
-                width = component.widthPx ?: 0,
-                height = component.heightPx ?: 0
-            )
-
-            return fromAttributesAndStyles(
-                tagName = component.htmlTag,
-                classes = allClasses,
-                attributes = attrs,
-                styleProps = styleProps,
-                explicitBounds = explicitBounds,
-                padding = component.padding,
-                margin = component.margin,
-                visible = component.isVisible,
-                viewportWidthPx = viewportWidthPx,
-                viewportHeightPx = viewportHeightPx
+            val widthLength = if (normalizedTag in FULL_WIDTH_DEFAULT_TAGS) CssLength.percent(100f) else null
+            return MutableLayoutBuildState(
+                display = display,
+                flexDirection = flexDirection,
+                flexWrap = flexWrap,
+                justifyContent = JustifyContent.START,
+                alignItems = alignItems,
+                isGridRow = normalizedTag == "columnlayout" || normalizedTag == "row",
+                position = position,
+                widthLength = widthLength,
+                padTop = padding.top,
+                padRight = padding.right,
+                padBottom = padding.bottom,
+                padLeft = padding.left,
+                marTop = if (margin.top != 0) CssLength.px(margin.top) else null,
+                marRight = if (margin.right != 0) CssLength.px(margin.right) else null,
+                marBottom = if (margin.bottom != 0) CssLength.px(margin.bottom) else null,
+                marLeft = if (margin.left != 0) CssLength.px(margin.left) else null
             )
         }
 
-        fun fromAttributesAndStyles(
-            tagName: String,
-            classes: Set<String>,
-            attributes: Map<String, String>,
-            styleProps: Map<String, String>,
-            explicitBounds: Rect = Rect.ZERO,
-            padding: EdgeInsets = EdgeInsets.ZERO,
-            margin: EdgeInsets = EdgeInsets.ZERO,
-            visible: Boolean = true,
-            viewportWidthPx: Int = 1280,
-            viewportHeightPx: Int = 800
-        ): LayoutStyleSnapshot {
-            val normalizedTag = tagName.trim().lowercase().removePrefix("genericui:")
+        private fun normalizeClasses(classes: Set<String>): LinkedHashSet<String> {
             val normalizedClasses = LinkedHashSet<String>(classes.size * 2)
             for (rawCls in classes) {
                 val trimmed = rawCls.trim()
@@ -580,91 +509,14 @@ data class LayoutStyleSnapshot(
                     }
                 }
             }
+            return normalizedClasses
+        }
 
-            val normalizedStyle = linkedMapOf<String, String>()
-            for ((k, v) in styleProps) {
-                val cleanVal = v.trim().removeSuffix("!important").trim()
-                if (cleanVal.isNotEmpty()) {
-                    normalizedStyle[k.trim().lowercase()] = cleanVal
-                }
-            }
-
-            if (!visible) {
-                return LayoutStyleSnapshot(display = CssDisplay.NONE)
-            }
-
-            // 1. Default display & flex direction from tag & classes
-            var display: CssDisplay = when (normalizedTag) {
-                "vstack", "hybridcolumnlayout", "hybrid-column-layout",
-                "hybridsplitnavigationlayout", "hybrid-split-navigation-layout" -> CssDisplay.FLEX
-                "hstack", "flexbox", "navbar", "bottomnavigationbar", "bottom-navigation-bar" -> CssDisplay.FLEX
-                "columnlayout", "row" -> CssDisplay.FLEX
-                "span", "badge", "label" -> CssDisplay.INLINE_BLOCK
-                else -> CssDisplay.BLOCK
-            }
-            var flexDirection: FlexDirection = when (normalizedTag) {
-                "vstack", "hybridcolumnlayout", "hybrid-column-layout",
-                "hybridsplitnavigationlayout", "hybrid-split-navigation-layout" -> FlexDirection.COLUMN
-                else -> FlexDirection.ROW
-            }
-            var flexWrap: FlexWrap = if (normalizedTag == "columnlayout" || normalizedTag == "row") {
-                FlexWrap.WRAP
-            } else {
-                FlexWrap.NOWRAP
-            }
-            var justifyContent = JustifyContent.START
-            var alignItems = if (normalizedTag == "navbar" || normalizedTag == "bottomnavigationbar" || normalizedTag == "bottom-navigation-bar") {
-                AlignItems.CENTER
-            } else {
-                AlignItems.STRETCH
-            }
-            var alignSelf = AlignSelf.AUTO
-            var alignContent = CssAlignContent.STRETCH
-            var isGridRow = normalizedTag == "columnlayout" || normalizedTag == "row"
-            var gridColSpan: Int? = null
-            var bestColBpRank = -1
-            var isGridAutoCol = false
-            var position = if (normalizedTag == "aspectratiocontainer" || normalizedTag == "aspect-ratio-container" ||
-                normalizedTag == "layeredcontainer" || normalizedTag == "layered-container" ||
-                "gui-layered-container" in normalizedClasses ||
-                attributes["isLayeredHost"]?.equals("true", ignoreCase = true) == true
-            ) {
-                CssPosition.RELATIVE
-            } else {
-                CssPosition.STATIC
-            }
-            var visibility = CssVisibility.VISIBLE
-            var overflowX = OverflowBehavior.VISIBLE
-            var overflowY = OverflowBehavior.VISIBLE
-            var flexGrow = 0f
-            var flexShrink = 1f
-            var flexBasis: CssLength? = null
-            var aspectRatio: Float? = null
-            var widthLength: CssLength? = if (normalizedTag in FULL_WIDTH_DEFAULT_TAGS) {
-                CssLength.percent(100f)
-            } else {
-                null
-            }
-            var heightLength: CssLength? = null
-            var minWidthLength: CssLength? = null
-            var minHeightLength: CssLength? = null
-            var maxWidthLength: CssLength? = null
-            var maxHeightLength: CssLength? = null
-
-            var padTop = padding.top
-            var padRight = padding.right
-            var padBottom = padding.bottom
-            var padLeft = padding.left
-
-            var marTop: CssLength? = if (margin.top != 0) CssLength.px(margin.top) else null
-            var marRight: CssLength? = if (margin.right != 0) CssLength.px(margin.right) else null
-            var marBottom: CssLength? = if (margin.bottom != 0) CssLength.px(margin.bottom) else null
-            var marLeft: CssLength? = if (margin.left != 0) CssLength.px(margin.left) else null
-
-            var rowGapPx = 0
-            var columnGapPx = 0
-
-            // 2. Scan Bootstrap & utility classes
+        private fun applyBootstrapUtilityClasses(
+            state: MutableLayoutBuildState,
+            normalizedClasses: Set<String>,
+            viewportWidthPx: Int
+        ) {
             var bestDisplayBpRank = -1
             for (cls in normalizedClasses) {
                 val dispMatch = parseResponsiveDisplayClass(cls)
@@ -673,7 +525,7 @@ data class LayoutStyleSnapshot(
                     val rank = breakpointRank(bp)
                     if (matchesBreakpoint(bp, viewportWidthPx) && rank >= bestDisplayBpRank) {
                         bestDisplayBpRank = rank
-                        display = dispMatch.second
+                        state.display = dispMatch.second
                     }
                     continue
                 }
@@ -684,9 +536,9 @@ data class LayoutStyleSnapshot(
                         val bp = colSpanMatch.first
                         val rank = breakpointRank(bp)
                         val span = colSpanMatch.second
-                        if (matchesBreakpoint(bp, viewportWidthPx) && rank >= bestColBpRank) {
-                            bestColBpRank = rank
-                            gridColSpan = span
+                        if (matchesBreakpoint(bp, viewportWidthPx) && rank >= state.bestColBpRank) {
+                            state.bestColBpRank = rank
+                            state.gridColSpan = span
                         }
                         continue
                     }
@@ -695,7 +547,7 @@ data class LayoutStyleSnapshot(
                     if (colAutoBp != null) {
                         val bp = colAutoBp.takeIf { it.isNotEmpty() }
                         if (matchesBreakpoint(bp, viewportWidthPx)) {
-                            isGridAutoCol = true
+                            state.isGridAutoCol = true
                         }
                         continue
                     }
@@ -703,347 +555,192 @@ data class LayoutStyleSnapshot(
 
                 when (cls) {
                     "row" -> {
-                        isGridRow = true
-                        if (display != CssDisplay.NONE) display = CssDisplay.FLEX
-                        flexDirection = FlexDirection.ROW
+                        state.isGridRow = true
+                        if (state.display != CssDisplay.NONE) state.display = CssDisplay.FLEX
+                        state.flexDirection = FlexDirection.ROW
                         if ("flex-nowrap" !in normalizedClasses) {
-                            flexWrap = FlexWrap.WRAP
+                            state.flexWrap = FlexWrap.WRAP
                         }
                     }
                     "vstack" -> {
-                        if (display != CssDisplay.NONE) display = CssDisplay.FLEX
-                        flexDirection = FlexDirection.COLUMN
+                        if (state.display != CssDisplay.NONE) state.display = CssDisplay.FLEX
+                        state.flexDirection = FlexDirection.COLUMN
                     }
                     "hstack" -> {
-                        if (display != CssDisplay.NONE) display = CssDisplay.FLEX
-                        flexDirection = FlexDirection.ROW
+                        if (state.display != CssDisplay.NONE) state.display = CssDisplay.FLEX
+                        state.flexDirection = FlexDirection.ROW
                     }
-                    "flex-row" -> flexDirection = FlexDirection.ROW
-                    "flex-row-reverse" -> flexDirection = FlexDirection.ROW_REVERSE
-                    "flex-column" -> flexDirection = FlexDirection.COLUMN
-                    "flex-column-reverse" -> flexDirection = FlexDirection.COLUMN_REVERSE
-                    "flex-wrap" -> flexWrap = FlexWrap.WRAP
-                    "flex-nowrap" -> flexWrap = FlexWrap.NOWRAP
-                    "flex-wrap-reverse" -> flexWrap = FlexWrap.WRAP_REVERSE
-                    "justify-content-start" -> justifyContent = JustifyContent.START
-                    "justify-content-end" -> justifyContent = JustifyContent.END
-                    "justify-content-center" -> justifyContent = JustifyContent.CENTER
-                    "justify-content-between" -> justifyContent = JustifyContent.BETWEEN
-                    "justify-content-around" -> justifyContent = JustifyContent.AROUND
-                    "justify-content-evenly" -> justifyContent = JustifyContent.EVENLY
-                    "align-items-start" -> alignItems = AlignItems.START
-                    "align-items-end" -> alignItems = AlignItems.END
-                    "align-items-center" -> alignItems = AlignItems.CENTER
-                    "align-items-baseline" -> alignItems = AlignItems.BASELINE
-                    "align-items-stretch" -> alignItems = AlignItems.STRETCH
-                    "align-self-auto" -> alignSelf = AlignSelf.AUTO
-                    "align-self-start" -> alignSelf = AlignSelf.START
-                    "align-self-end" -> alignSelf = AlignSelf.END
-                    "align-self-center" -> alignSelf = AlignSelf.CENTER
-                    "align-self-baseline" -> alignSelf = AlignSelf.BASELINE
-                    "align-self-stretch" -> alignSelf = AlignSelf.STRETCH
-                    "flex-grow-0" -> flexGrow = 0f
-                    "flex-grow-1", "flex-fill" -> flexGrow = 1f
-                    "flex-shrink-0" -> flexShrink = 0f
-                    "flex-shrink-1" -> flexShrink = 1f
-                    "w-25" -> widthLength = CssLength.percent(25f)
-                    "w-50" -> widthLength = CssLength.percent(50f)
-                    "w-75" -> widthLength = CssLength.percent(75f)
-                    "w-100", "vw-100", "min-vw-100" -> widthLength = CssLength.percent(100f)
-                    "w-auto" -> widthLength = CssLength.AUTO
-                    "mw-100" -> maxWidthLength = CssLength.percent(100f)
-                    "h-25" -> heightLength = CssLength.percent(25f)
-                    "h-50" -> heightLength = CssLength.percent(50f)
-                    "h-75" -> heightLength = CssLength.percent(75f)
-                    "h-100", "vh-100", "min-vh-100" -> heightLength = CssLength.percent(100f)
-                    "h-auto" -> heightLength = CssLength.AUTO
-                    "mh-100" -> maxHeightLength = CssLength.percent(100f)
-                    "position-static" -> position = CssPosition.STATIC
-                    "position-relative" -> position = CssPosition.RELATIVE
-                    "position-absolute" -> position = CssPosition.ABSOLUTE
-                    "position-fixed" -> position = CssPosition.FIXED
-                    "position-sticky" -> position = CssPosition.STICKY
+                    "flex-row" -> state.flexDirection = FlexDirection.ROW
+                    "flex-row-reverse" -> state.flexDirection = FlexDirection.ROW_REVERSE
+                    "flex-column" -> state.flexDirection = FlexDirection.COLUMN
+                    "flex-column-reverse" -> state.flexDirection = FlexDirection.COLUMN_REVERSE
+                    "flex-wrap" -> state.flexWrap = FlexWrap.WRAP
+                    "flex-nowrap" -> state.flexWrap = FlexWrap.NOWRAP
+                    "flex-wrap-reverse" -> state.flexWrap = FlexWrap.WRAP_REVERSE
+                    "justify-content-start" -> state.justifyContent = JustifyContent.START
+                    "justify-content-end" -> state.justifyContent = JustifyContent.END
+                    "justify-content-center" -> state.justifyContent = JustifyContent.CENTER
+                    "justify-content-between" -> state.justifyContent = JustifyContent.BETWEEN
+                    "justify-content-around" -> state.justifyContent = JustifyContent.AROUND
+                    "justify-content-evenly" -> state.justifyContent = JustifyContent.EVENLY
+                    "align-items-start" -> state.alignItems = AlignItems.START
+                    "align-items-end" -> state.alignItems = AlignItems.END
+                    "align-items-center" -> state.alignItems = AlignItems.CENTER
+                    "align-items-baseline" -> state.alignItems = AlignItems.BASELINE
+                    "align-items-stretch" -> state.alignItems = AlignItems.STRETCH
+                    "align-self-auto" -> state.alignSelf = AlignSelf.AUTO
+                    "align-self-start" -> state.alignSelf = AlignSelf.START
+                    "align-self-end" -> state.alignSelf = AlignSelf.END
+                    "align-self-center" -> state.alignSelf = AlignSelf.CENTER
+                    "align-self-baseline" -> state.alignSelf = AlignSelf.BASELINE
+                    "align-self-stretch" -> state.alignSelf = AlignSelf.STRETCH
+                    "flex-grow-0" -> state.flexGrow = 0f
+                    "flex-grow-1", "flex-fill" -> state.flexGrow = 1f
+                    "flex-shrink-0" -> state.flexShrink = 0f
+                    "flex-shrink-1" -> state.flexShrink = 1f
+                    "w-25" -> state.widthLength = CssLength.percent(25f)
+                    "w-50" -> state.widthLength = CssLength.percent(50f)
+                    "w-75" -> state.widthLength = CssLength.percent(75f)
+                    "w-100", "vw-100", "min-vw-100" -> state.widthLength = CssLength.percent(100f)
+                    "w-auto" -> state.widthLength = CssLength.AUTO
+                    "mw-100" -> state.maxWidthLength = CssLength.percent(100f)
+                    "h-25" -> state.heightLength = CssLength.percent(25f)
+                    "h-50" -> state.heightLength = CssLength.percent(50f)
+                    "h-75" -> state.heightLength = CssLength.percent(75f)
+                    "h-100", "vh-100", "min-vh-100" -> state.heightLength = CssLength.percent(100f)
+                    "h-auto" -> state.heightLength = CssLength.AUTO
+                    "mh-100" -> state.maxHeightLength = CssLength.percent(100f)
+                    "position-static" -> state.position = CssPosition.STATIC
+                    "position-relative" -> state.position = CssPosition.RELATIVE
+                    "position-absolute" -> state.position = CssPosition.ABSOLUTE
+                    "position-fixed" -> state.position = CssPosition.FIXED
+                    "position-sticky" -> state.position = CssPosition.STICKY
                     "overflow-auto" -> {
-                        overflowX = OverflowBehavior.AUTO
-                        overflowY = OverflowBehavior.AUTO
+                        state.overflowX = OverflowBehavior.AUTO
+                        state.overflowY = OverflowBehavior.AUTO
                     }
                     "overflow-hidden" -> {
-                        overflowX = OverflowBehavior.HIDDEN
-                        overflowY = OverflowBehavior.HIDDEN
+                        state.overflowX = OverflowBehavior.HIDDEN
+                        state.overflowY = OverflowBehavior.HIDDEN
                     }
                     "overflow-visible" -> {
-                        overflowX = OverflowBehavior.VISIBLE
-                        overflowY = OverflowBehavior.VISIBLE
+                        state.overflowX = OverflowBehavior.VISIBLE
+                        state.overflowY = OverflowBehavior.VISIBLE
                     }
                     "overflow-scroll" -> {
-                        overflowX = OverflowBehavior.SCROLL
-                        overflowY = OverflowBehavior.SCROLL
+                        state.overflowX = OverflowBehavior.SCROLL
+                        state.overflowY = OverflowBehavior.SCROLL
                     }
-                    "visible" -> visibility = CssVisibility.VISIBLE
-                    "invisible" -> visibility = CssVisibility.HIDDEN
+                    "overflow-clip" -> {
+                        state.overflowX = OverflowBehavior.CLIP
+                        state.overflowY = OverflowBehavior.CLIP
+                    }
+                    "visible" -> state.visibility = CssVisibility.VISIBLE
+                    "invisible" -> state.visibility = CssVisibility.HIDDEN
                     "ratio" -> {
-                        position = CssPosition.RELATIVE
-                        if (widthLength == null) widthLength = CssLength.percent(100f)
-                        if (aspectRatio == null) aspectRatio = 16f / 9f
+                        state.position = CssPosition.RELATIVE
+                        if (state.widthLength == null) state.widthLength = CssLength.percent(100f)
+                        if (state.aspectRatio == null) state.aspectRatio = 16f / 9f
                     }
-                    "ratio-1x1" -> aspectRatio = 1f
-                    "ratio-4x3" -> aspectRatio = 4f / 3f
-                    "ratio-16x9" -> aspectRatio = 16f / 9f
-                    "ratio-21x9" -> aspectRatio = 21f / 9f
+                    "ratio-1x1" -> state.aspectRatio = 1f
+                    "ratio-4x3" -> state.aspectRatio = 4f / 3f
+                    "ratio-16x9" -> state.aspectRatio = 16f / 9f
+                    "ratio-21x9" -> state.aspectRatio = 21f / 9f
                     "hybrid-columns-row", "gui-hybrid-columns-row" -> {
-                        if (flexGrow == 0f) flexGrow = 1f
-                        flexWrap = FlexWrap.NOWRAP
+                        if (state.flexGrow == 0f) state.flexGrow = 1f
+                        state.flexWrap = FlexWrap.NOWRAP
                     }
-                    "mt-auto" -> marTop = CssLength.AUTO
-                    "mb-auto" -> marBottom = CssLength.AUTO
-                    "ms-auto", "ml-auto" -> marLeft = CssLength.AUTO
-                    "me-auto", "mr-auto" -> marRight = CssLength.AUTO
+                    "mt-auto" -> state.marTop = CssLength.AUTO
+                    "mb-auto" -> state.marBottom = CssLength.AUTO
+                    "ms-auto", "ml-auto" -> state.marLeft = CssLength.AUTO
+                    "me-auto", "mr-auto" -> state.marRight = CssLength.AUTO
                     "mx-auto" -> {
-                        marLeft = CssLength.AUTO
-                        marRight = CssLength.AUTO
+                        state.marLeft = CssLength.AUTO
+                        state.marRight = CssLength.AUTO
                     }
                     "my-auto" -> {
-                        marTop = CssLength.AUTO
-                        marBottom = CssLength.AUTO
+                        state.marTop = CssLength.AUTO
+                        state.marBottom = CssLength.AUTO
                     }
                     else -> {
                         when {
                             cls.startsWith("gap-") || cls.startsWith("g-") -> {
                                 val tok = cls.substringAfter('-')
                                 SpacingScale.fromToken(tok)?.toPixels()?.let {
-                                    rowGapPx = it
-                                    columnGapPx = it
+                                    state.rowGapPx = it
+                                    state.columnGapPx = it
                                 }
                             }
                             cls.startsWith("row-gap-") || cls.startsWith("gy-") -> {
                                 val tok = cls.substringAfterLast('-')
-                                SpacingScale.fromToken(tok)?.toPixels()?.let { rowGapPx = it }
+                                SpacingScale.fromToken(tok)?.toPixels()?.let { state.rowGapPx = it }
                             }
                             cls.startsWith("column-gap-") || cls.startsWith("gx-") -> {
                                 val tok = cls.substringAfterLast('-')
-                                SpacingScale.fromToken(tok)?.toPixels()?.let { columnGapPx = it }
+                                SpacingScale.fromToken(tok)?.toPixels()?.let { state.columnGapPx = it }
                             }
                             cls.startsWith("p-") -> {
                                 SpacingScale.fromToken(cls.removePrefix("p-"))?.toPixels()?.let {
-                                    padTop = it; padRight = it; padBottom = it; padLeft = it
+                                    state.padTop = it; state.padRight = it; state.padBottom = it; state.padLeft = it
                                 }
                             }
                             cls.startsWith("px-") -> {
                                 SpacingScale.fromToken(cls.removePrefix("px-"))?.toPixels()?.let {
-                                    padLeft = it; padRight = it
+                                    state.padLeft = it; state.padRight = it
                                 }
                             }
                             cls.startsWith("py-") -> {
                                 SpacingScale.fromToken(cls.removePrefix("py-"))?.toPixels()?.let {
-                                    padTop = it; padBottom = it
+                                    state.padTop = it; state.padBottom = it
                                 }
                             }
-                            cls.startsWith("pt-") -> SpacingScale.fromToken(cls.removePrefix("pt-"))?.toPixels()?.let { padTop = it }
-                            cls.startsWith("pb-") -> SpacingScale.fromToken(cls.removePrefix("pb-"))?.toPixels()?.let { padBottom = it }
-                            cls.startsWith("ps-") -> SpacingScale.fromToken(cls.removePrefix("ps-"))?.toPixels()?.let { padLeft = it }
-                            cls.startsWith("pe-") -> SpacingScale.fromToken(cls.removePrefix("pe-"))?.toPixels()?.let { padRight = it }
+                            cls.startsWith("pt-") -> SpacingScale.fromToken(cls.removePrefix("pt-"))?.toPixels()?.let { state.padTop = it }
+                            cls.startsWith("pb-") -> SpacingScale.fromToken(cls.removePrefix("pb-"))?.toPixels()?.let { state.padBottom = it }
+                            cls.startsWith("ps-") -> SpacingScale.fromToken(cls.removePrefix("ps-"))?.toPixels()?.let { state.padLeft = it }
+                            cls.startsWith("pe-") -> SpacingScale.fromToken(cls.removePrefix("pe-"))?.toPixels()?.let { state.padRight = it }
                             cls.startsWith("m-") -> {
                                 SpacingScale.fromToken(cls.removePrefix("m-"))?.toPixels()?.let {
                                     val len = CssLength.px(it)
-                                    marTop = len; marRight = len; marBottom = len; marLeft = len
+                                    state.marTop = len; state.marRight = len; state.marBottom = len; state.marLeft = len
                                 }
                             }
                             cls.startsWith("mx-") -> {
                                 SpacingScale.fromToken(cls.removePrefix("mx-"))?.toPixels()?.let {
                                     val len = CssLength.px(it)
-                                    marLeft = len; marRight = len
+                                    state.marLeft = len; state.marRight = len
                                 }
                             }
                             cls.startsWith("my-") -> {
                                 SpacingScale.fromToken(cls.removePrefix("my-"))?.toPixels()?.let {
                                     val len = CssLength.px(it)
-                                    marTop = len; marBottom = len
+                                    state.marTop = len; state.marBottom = len
                                 }
                             }
-                            cls.startsWith("mt-") -> SpacingScale.fromToken(cls.removePrefix("mt-"))?.toPixels()?.let { marTop = CssLength.px(it) }
-                            cls.startsWith("mb-") -> SpacingScale.fromToken(cls.removePrefix("mb-"))?.toPixels()?.let { marBottom = CssLength.px(it) }
-                            cls.startsWith("ms-") -> SpacingScale.fromToken(cls.removePrefix("ms-"))?.toPixels()?.let { marLeft = CssLength.px(it) }
-                            cls.startsWith("me-") -> SpacingScale.fromToken(cls.removePrefix("me-"))?.toPixels()?.let { marRight = CssLength.px(it) }
+                            cls.startsWith("mt-") -> SpacingScale.fromToken(cls.removePrefix("mt-"))?.toPixels()?.let { state.marTop = CssLength.px(it) }
+                            cls.startsWith("mb-") -> SpacingScale.fromToken(cls.removePrefix("mb-"))?.toPixels()?.let { state.marBottom = CssLength.px(it) }
+                            cls.startsWith("ms-") -> SpacingScale.fromToken(cls.removePrefix("ms-"))?.toPixels()?.let { state.marLeft = CssLength.px(it) }
+                            cls.startsWith("me-") -> SpacingScale.fromToken(cls.removePrefix("me-"))?.toPixels()?.let { state.marRight = CssLength.px(it) }
                         }
                     }
                 }
             }
+        }
 
-            // 3. Apply CSS inline & stylesheet declarations (overriding class defaults unless d-none was set)
-            normalizedStyle["display"]?.let { raw ->
-                CssDisplay.fromCss(raw)?.let { display = it }
-            }
-            if ("d-none" in normalizedClasses) {
-                display = CssDisplay.NONE
-            }
-            normalizedStyle["visibility"]?.let { raw ->
-                CssVisibility.fromCss(raw)?.let { visibility = it }
-            }
-            normalizedStyle["position"]?.let { raw ->
-                CssPosition.fromCss(raw)?.let { position = it }
-            }
-            val boxSizing = CssBoxSizing.fromCss(normalizedStyle["box-sizing"]) ?: CssBoxSizing.BORDER_BOX
-
-            normalizedStyle["flex-direction"]?.let { raw ->
-                when (raw.lowercase()) {
-                    "row" -> flexDirection = FlexDirection.ROW
-                    "row-reverse" -> flexDirection = FlexDirection.ROW_REVERSE
-                    "column" -> flexDirection = FlexDirection.COLUMN
-                    "column-reverse" -> flexDirection = FlexDirection.COLUMN_REVERSE
-                }
-            }
-            normalizedStyle["flex-wrap"]?.let { raw ->
-                when (raw.lowercase()) {
-                    "nowrap" -> flexWrap = FlexWrap.NOWRAP
-                    "wrap" -> flexWrap = FlexWrap.WRAP
-                    "wrap-reverse" -> flexWrap = FlexWrap.WRAP_REVERSE
-                }
-            }
-            normalizedStyle["justify-content"]?.let { raw ->
-                when (raw.lowercase()) {
-                    "flex-start", "start", "left" -> justifyContent = JustifyContent.START
-                    "flex-end", "end", "right" -> justifyContent = JustifyContent.END
-                    "center" -> justifyContent = JustifyContent.CENTER
-                    "space-between" -> justifyContent = JustifyContent.BETWEEN
-                    "space-around" -> justifyContent = JustifyContent.AROUND
-                    "space-evenly" -> justifyContent = JustifyContent.EVENLY
-                }
-            }
-            normalizedStyle["align-items"]?.let { raw ->
-                when (raw.lowercase()) {
-                    "flex-start", "start", "self-start" -> alignItems = AlignItems.START
-                    "flex-end", "end", "self-end" -> alignItems = AlignItems.END
-                    "center" -> alignItems = AlignItems.CENTER
-                    "baseline" -> alignItems = AlignItems.BASELINE
-                    "stretch" -> alignItems = AlignItems.STRETCH
-                }
-            }
-            normalizedStyle["align-self"]?.let { raw ->
-                when (raw.lowercase()) {
-                    "auto" -> alignSelf = AlignSelf.AUTO
-                    "flex-start", "start", "self-start" -> alignSelf = AlignSelf.START
-                    "flex-end", "end", "self-end" -> alignSelf = AlignSelf.END
-                    "center" -> alignSelf = AlignSelf.CENTER
-                    "baseline" -> alignSelf = AlignSelf.BASELINE
-                    "stretch" -> alignSelf = AlignSelf.STRETCH
-                }
-            }
-            normalizedStyle["align-content"]?.let { raw ->
-                CssAlignContent.fromCss(raw)?.let { alignContent = it }
-            }
-
-            parseFlexShorthand(normalizedStyle["flex"])?.let { (g, s, b) ->
-                flexGrow = g
-                flexShrink = s
-                flexBasis = b
-            }
-            safeToFloatOrNull(normalizedStyle["flex-grow"])?.let { flexGrow = it }
-            safeToFloatOrNull(normalizedStyle["flex-shrink"])?.let { flexShrink = it }
-            normalizedStyle["flex-basis"]?.let { raw ->
-                CssLength.parse(raw)?.let { flexBasis = it }
-            }
-            safeToFloatOrNull(attributes["flexGrow"])?.let { flexGrow = it }
-            safeToFloatOrNull(attributes["flexShrink"])?.let { flexShrink = it }
-            attributes["flexBasis"]?.let { raw -> CssLength.parse(raw)?.let { flexBasis = it } }
-
-            normalizedStyle["gap"]?.let { raw ->
-                val parts = splitAsciiWhitespace(raw)
-                val r = CssLength.parse(parts.getOrNull(0))?.resolvePx(viewportWidthPx = viewportWidthPx.toFloat(), viewportHeightPx = viewportHeightPx.toFloat())?.roundToInt()
-                val c = CssLength.parse(parts.getOrNull(1) ?: parts.getOrNull(0))?.resolvePx(viewportWidthPx = viewportWidthPx.toFloat(), viewportHeightPx = viewportHeightPx.toFloat())?.roundToInt()
-                if (r != null) rowGapPx = r
-                if (c != null) columnGapPx = c
-            }
-            normalizedStyle["row-gap"]?.let { raw ->
-                CssLength.parse(raw)?.resolvePx(viewportWidthPx = viewportWidthPx.toFloat(), viewportHeightPx = viewportHeightPx.toFloat())?.roundToInt()?.let { rowGapPx = it }
-            }
-            normalizedStyle["column-gap"]?.let { raw ->
-                CssLength.parse(raw)?.resolvePx(viewportWidthPx = viewportWidthPx.toFloat(), viewportHeightPx = viewportHeightPx.toFloat())?.roundToInt()?.let { columnGapPx = it }
-            }
-            safeToIntOrNull(attributes["gapPx"])?.let {
-                rowGapPx = it
-                columnGapPx = it
-            }
-
-            parseBsAspectRatioVar(normalizedStyle["--bs-aspect-ratio"])?.let { aspectRatio = it }
-            parseAspectRatioValue(normalizedStyle["aspect-ratio"])?.let { aspectRatio = it }
-            safeToFloatOrNull(attributes["aspectRatio"])?.takeIf { it > 0f }?.let { aspectRatio = it }
-
-            normalizedStyle["width"]?.let { raw -> CssLength.parse(raw)?.let { widthLength = it } }
-            normalizedStyle["height"]?.let { raw -> CssLength.parse(raw)?.let { heightLength = it } }
-            normalizedStyle["min-width"]?.let { raw -> CssLength.parse(raw)?.let { minWidthLength = it } }
-            normalizedStyle["min-height"]?.let { raw -> CssLength.parse(raw)?.let { minHeightLength = it } }
-            normalizedStyle["max-width"]?.let { raw -> CssLength.parse(raw)?.let { maxWidthLength = it } }
-            normalizedStyle["max-height"]?.let { raw -> CssLength.parse(raw)?.let { maxHeightLength = it } }
-
-            // Padding from CSS
-            CssEdgeLengths.parse(normalizedStyle["padding"])?.toEdgeInsets()?.let {
-                padTop = it.top; padRight = it.right; padBottom = it.bottom; padLeft = it.left
-            }
-            CssLength.parse(normalizedStyle["padding-top"] ?: normalizedStyle["padding-block"])?.resolvePx()?.roundToInt()?.let { padTop = it }
-            CssLength.parse(normalizedStyle["padding-right"] ?: normalizedStyle["padding-inline"])?.resolvePx()?.roundToInt()?.let { padRight = it }
-            CssLength.parse(normalizedStyle["padding-bottom"] ?: normalizedStyle["padding-block"])?.resolvePx()?.roundToInt()?.let { padBottom = it }
-            CssLength.parse(normalizedStyle["padding-left"] ?: normalizedStyle["padding-inline"])?.resolvePx()?.roundToInt()?.let { padLeft = it }
-
-            // Margin from CSS
-            normalizedStyle["margin"]?.let { raw ->
-                val parts = raw.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }.map { CssLength.parse(it) }
-                when (parts.size) {
-                    1 -> { marTop = parts[0]; marRight = parts[0]; marBottom = parts[0]; marLeft = parts[0] }
-                    2 -> { marTop = parts[0]; marBottom = parts[0]; marRight = parts[1]; marLeft = parts[1] }
-                    3 -> { marTop = parts[0]; marRight = parts[1]; marLeft = parts[1]; marBottom = parts[2] }
-                    4 -> { marTop = parts[0]; marRight = parts[1]; marBottom = parts[2]; marLeft = parts[3] }
-                }
-            }
-            normalizedStyle["margin-top"]?.let { CssLength.parse(it)?.let { l -> marTop = l } }
-            normalizedStyle["margin-right"]?.let { CssLength.parse(it)?.let { l -> marRight = l } }
-            normalizedStyle["margin-bottom"]?.let { CssLength.parse(it)?.let { l -> marBottom = l } }
-            normalizedStyle["margin-left"]?.let { CssLength.parse(it)?.let { l -> marLeft = l } }
-
-            // Border widths from CSS
-            val borderBase = CssLength.parse(normalizedStyle["border-width"])?.resolvePx()?.roundToInt()
-                ?: normalizedStyle["border"]?.let { raw ->
-                    safeToFloatOrNull(PX_NUMBER_REGEX.find(raw)?.groupValues?.getOrNull(1))?.roundToInt()
-                } ?: 0
-            val borderTop = CssLength.parse(normalizedStyle["border-top-width"])?.resolvePx()?.roundToInt() ?: borderBase
-            val borderRight = CssLength.parse(normalizedStyle["border-right-width"])?.resolvePx()?.roundToInt() ?: borderBase
-            val borderBottom = CssLength.parse(normalizedStyle["border-bottom-width"])?.resolvePx()?.roundToInt() ?: borderBase
-            val borderLeft = CssLength.parse(normalizedStyle["border-left-width"])?.resolvePx()?.roundToInt() ?: borderBase
-
-            // Overflow from CSS
-            normalizedStyle["overflow"]?.let { raw ->
-                val ov = parseOverflowValue(raw)
-                if (ov != null) {
-                    overflowX = ov
-                    overflowY = ov
-                }
-            }
-            normalizedStyle["overflow-x"]?.let { raw -> parseOverflowValue(raw)?.let { overflowX = it } }
-            normalizedStyle["overflow-y"]?.let { raw -> parseOverflowValue(raw)?.let { overflowY = it } }
-
-            // Insets & calc(...) offsets
-            val insetLength = CssLength.parse(normalizedStyle["inset"])
-            val (parsedTop, calcTopOffsetPx) = parseLengthWithCalcOffset(normalizedStyle["top"])
-            val (parsedRight, _) = parseLengthWithCalcOffset(normalizedStyle["right"])
-            val (parsedBottom, _) = parseLengthWithCalcOffset(normalizedStyle["bottom"])
-            val (parsedLeft, calcLeftOffsetPx) = parseLengthWithCalcOffset(normalizedStyle["left"])
-
-            val topLength = parsedTop ?: insetLength
-            val rightLength = parsedRight ?: insetLength
-            val bottomLength = parsedBottom ?: insetLength
-            val leftLength = parsedLeft ?: insetLength
-
-            val transforms = parseTransformTranslate(normalizedStyle["transform"])
-            var translateXPercent = transforms[0]
-            var translateYPercent = transforms[1]
-            var translateXPx = transforms[2] + calcLeftOffsetPx
-            var translateYPx = transforms[3] + calcTopOffsetPx
-
-            val zIndex = safeToIntOrNull(normalizedStyle["z-index"])
-                ?: safeToIntOrNull(attributes["layerZIndex"])
-                ?: safeToIntOrNull(attributes["zIndex"])
-                ?: 0
-
-            // Layer metadata attributes (LayeredContainer / Desktop widget layer attributes)
+        private fun finalizeSnapshot(
+            state: MutableLayoutBuildState,
+            normalizedTag: String,
+            normalizedClasses: Set<String>,
+            attributes: Map<String, String>,
+            topLength: CssLength?,
+            rightLength: CssLength?,
+            bottomLength: CssLength?,
+            leftLength: CssLength?,
+            boxSizing: CssBoxSizing,
+            zIndex: Int,
+            transforms: FloatArray,
+            hasExplicitHeightStyle: Boolean,
+            explicitBounds: Rect = Rect.ZERO
+        ): LayoutStyleSnapshot {
             val rawLayerSizing = attributes["layerSizingMode"] ?: attributes["layerRole"]
             val layerRole = when {
                 rawLayerSizing.equals("FILL", ignoreCase = true) || "gui-layer-fill" in normalizedClasses -> "fill"
@@ -1070,67 +767,64 @@ data class LayoutStyleSnapshot(
             val layerBottomPx = safeToIntOrNull(attributes["layerBottomPx"])
                 ?: safeToIntOrNull(attributes["bottomPx"])
 
-            if (layerRole != null && position == CssPosition.STATIC) {
-                position = CssPosition.ABSOLUTE
+            if (layerRole != null && state.position == CssPosition.STATIC) {
+                state.position = CssPosition.ABSOLUTE
             }
 
-            // Use explicitBounds for leaf nodes when no CSS/Bootstrap width or height was specified
             val containerLike = isContainerLikeTag(normalizedTag)
-            if (widthLength == null && explicitBounds.width > 0 && gridColSpan == null && !isGridAutoCol && flexGrow == 0f && !containerLike) {
-                widthLength = CssLength.px(explicitBounds.width)
+            if (state.widthLength == null && explicitBounds.width > 0 && state.gridColSpan == null && !state.isGridAutoCol && state.flexGrow == 0f && !containerLike) {
+                state.widthLength = CssLength.px(explicitBounds.width)
             }
-            if (heightLength == null && explicitBounds.height > 0 && aspectRatio == null && flexGrow == 0f && !containerLike) {
-                heightLength = CssLength.px(explicitBounds.height)
+            if (state.heightLength == null && explicitBounds.height > 0 && state.aspectRatio == null && state.flexGrow == 0f && !containerLike) {
+                state.heightLength = CssLength.px(explicitBounds.height)
             }
-            // If aspectRatio is active and height was not explicitly set in CSS, ensure height is auto (null)
-            // so BrowserLayoutEngine computes height = width / aspectRatio.
-            if (aspectRatio != null && "height" !in normalizedStyle && "h-100" !in normalizedClasses) {
-                heightLength = null
+            if (state.aspectRatio != null && !hasExplicitHeightStyle && "h-100" !in normalizedClasses) {
+                state.heightLength = null
             }
 
             return LayoutStyleSnapshot(
-                display = display,
-                visibility = visibility,
-                position = position,
+                display = state.display,
+                visibility = state.visibility,
+                position = state.position,
                 top = topLength,
                 right = rightLength,
                 bottom = bottomLength,
                 left = leftLength,
                 boxSizing = boxSizing,
-                width = widthLength,
-                height = heightLength,
-                minWidth = minWidthLength,
-                minHeight = minHeightLength,
-                maxWidth = maxWidthLength,
-                maxHeight = maxHeightLength,
-                aspectRatio = aspectRatio,
-                marginTop = marTop,
-                marginRight = marRight,
-                marginBottom = marBottom,
-                marginLeft = marLeft,
-                padding = EdgeInsets(padTop, padRight, padBottom, padLeft),
-                border = EdgeInsets(borderTop, borderRight, borderBottom, borderLeft),
-                flexDirection = flexDirection,
-                flexWrap = flexWrap,
-                justifyContent = justifyContent,
-                alignItems = alignItems,
-                alignSelf = alignSelf,
-                alignContent = alignContent,
-                flexGrow = flexGrow,
-                flexShrink = flexShrink,
-                flexBasis = flexBasis,
-                rowGapPx = rowGapPx,
-                columnGapPx = columnGapPx,
-                gridColSpan = gridColSpan,
-                isGridAutoCol = isGridAutoCol,
-                isGridRow = isGridRow,
-                overflowX = overflowX,
-                overflowY = overflowY,
+                width = state.widthLength,
+                height = state.heightLength,
+                minWidth = state.minWidthLength,
+                minHeight = state.minHeightLength,
+                maxWidth = state.maxWidthLength,
+                maxHeight = state.maxHeightLength,
+                aspectRatio = state.aspectRatio,
+                marginTop = state.marTop,
+                marginRight = state.marRight,
+                marginBottom = state.marBottom,
+                marginLeft = state.marLeft,
+                padding = EdgeInsets(state.padTop, state.padRight, state.padBottom, state.padLeft),
+                border = EdgeInsets(state.borderTop, state.borderRight, state.borderBottom, state.borderLeft),
+                flexDirection = state.flexDirection,
+                flexWrap = state.flexWrap,
+                justifyContent = state.justifyContent,
+                alignItems = state.alignItems,
+                alignSelf = state.alignSelf,
+                alignContent = state.alignContent,
+                flexGrow = state.flexGrow,
+                flexShrink = state.flexShrink,
+                flexBasis = state.flexBasis,
+                rowGapPx = state.rowGapPx,
+                columnGapPx = state.columnGapPx,
+                gridColSpan = state.gridColSpan,
+                isGridAutoCol = state.isGridAutoCol,
+                isGridRow = state.isGridRow,
+                overflowX = state.overflowX,
+                overflowY = state.overflowY,
                 zIndex = zIndex,
-                translateXPercent = translateXPercent,
-                translateYPercent = translateYPercent,
-                translateXPx = translateXPx,
-                translateYPx = translateYPx,
+                translateXPercent = transforms[0],
+                translateYPercent = transforms[1],
+                translateXPx = transforms[2],
+                translateYPx = transforms[3],
                 layerRole = layerRole,
                 layerAlignment = layerAlignment,
                 layerOffsetXPx = layerOffsetXPx,
@@ -1142,11 +836,419 @@ data class LayoutStyleSnapshot(
             )
         }
 
+        fun fromComponent(
+            component: AbstractComponent,
+            viewportWidthPx: Int = 1280,
+            viewportHeightPx: Int = 800,
+            densityScale: Float = 1f,
+            fontScale: Float = 1f
+        ): LayoutStyleSnapshot {
+            if (!component.isVisible) {
+                return LayoutStyleSnapshot(display = CssDisplay.NONE)
+            }
+            val bootstrap = component.bootstrap
+            val compStyle = component.style
+            val computed = if (component.computedStyle != null) component.resolveEffectiveStyle() else null
+            val effectiveStyle: ComputedStyle? = when {
+                computed != null && !compStyle.isEmpty() -> compStyle.toComputedStyle(computed)
+                computed != null -> computed
+                !compStyle.isEmpty() -> compStyle.toComputedStyle(null)
+                else -> null
+            }
+
+            val allClasses = LinkedHashSet<String>()
+            if (component.componentClassPrefix.isNotBlank()) {
+                allClasses.addAll(splitAsciiWhitespace(component.componentClassPrefix))
+            }
+            allClasses.addAll(bootstrap.toEnumClassSet(component.componentClassPrefix))
+            allClasses.addAll(component.getClasses())
+            when (component) {
+                is AspectRatioContainer -> allClasses.add("ratio")
+                is LayeredContainer -> allClasses.add("gui-layered-container")
+                is VStack -> {
+                    allClasses.add("d-flex")
+                    allClasses.add("flex-column")
+                }
+                is HStack -> {
+                    allClasses.add("d-flex")
+                    allClasses.add("flex-row")
+                }
+                is FlexBox -> allClasses.add("d-flex")
+                is Navbar -> allClasses.add("navbar")
+                is BottomNavigationBar -> allClasses.add("bottom-navigation-bar")
+            }
+
+            val attrs = component.getAttributes()
+            val normalizedTag = component.htmlTag.trim().lowercase().removePrefix("genericui:")
+            val normalizedClasses = normalizeClasses(allClasses)
+            val state = createInitialState(
+                normalizedTag = normalizedTag,
+                normalizedClasses = normalizedClasses,
+                attributes = attrs,
+                padding = EdgeInsets.ZERO,
+                margin = EdgeInsets.ZERO
+            )
+            applyBootstrapUtilityClasses(state, normalizedClasses, viewportWidthPx)
+
+            when (component) {
+                is AspectRatioContainer -> {
+                    state.aspectRatio = component.effectiveAspectRatio
+                    state.position = CssPosition.RELATIVE
+                    if (state.widthLength == null) state.widthLength = CssLength.percent(100f)
+                }
+                is LayeredContainer -> state.position = CssPosition.RELATIVE
+                else -> Unit
+            }
+
+            val resolveCtx = CssResolveContext(
+                viewportWidthPx = viewportWidthPx.toFloat(),
+                viewportHeightPx = viewportHeightPx.toFloat(),
+                densityScale = densityScale,
+                fontScale = fontScale
+            )
+
+            if (effectiveStyle != null) {
+                effectiveStyle.display?.let { state.display = it }
+                if ("d-none" in normalizedClasses && !compStyle.isImportant(CssProperty.DISPLAY)) {
+                    state.display = CssDisplay.NONE
+                }
+                effectiveStyle.visibility?.let { state.visibility = it }
+                effectiveStyle.position?.let { state.position = it }
+                effectiveStyle.flexDirection?.let { state.flexDirection = it }
+                effectiveStyle.flexWrap?.let { state.flexWrap = it }
+                effectiveStyle.justifyContent?.let { state.justifyContent = it }
+                effectiveStyle.alignItems?.let { state.alignItems = it }
+                effectiveStyle.alignSelf?.let { state.alignSelf = it }
+                effectiveStyle.alignContent?.let { state.alignContent = it }
+                effectiveStyle.flexGrow?.let { state.flexGrow = it }
+                effectiveStyle.flexShrink?.let { state.flexShrink = it }
+                effectiveStyle.flexBasis?.let { state.flexBasis = it }
+
+                effectiveStyle.gap?.resolvePx(resolveCtx)?.roundToInt()?.let {
+                    state.rowGapPx = it
+                    state.columnGapPx = it
+                }
+                effectiveStyle.rowGap?.resolvePx(resolveCtx)?.roundToInt()?.let { state.rowGapPx = it }
+                effectiveStyle.columnGap?.resolvePx(resolveCtx)?.roundToInt()?.let { state.columnGapPx = it }
+
+                effectiveStyle.width?.let { state.widthLength = it }
+                effectiveStyle.height?.let { state.heightLength = it }
+                effectiveStyle.minWidth?.let { state.minWidthLength = it }
+                effectiveStyle.minHeight?.let { state.minHeightLength = it }
+                effectiveStyle.maxWidth?.let { state.maxWidthLength = it }
+                effectiveStyle.maxHeight?.let { state.maxHeightLength = it }
+
+                effectiveStyle.padding?.let { p ->
+                    p.top.resolvePx(resolveCtx)?.roundToInt()?.let { state.padTop = it }
+                    p.right.resolvePx(resolveCtx)?.roundToInt()?.let { state.padRight = it }
+                    p.bottom.resolvePx(resolveCtx)?.roundToInt()?.let { state.padBottom = it }
+                    p.left.resolvePx(resolveCtx)?.roundToInt()?.let { state.padLeft = it }
+                }
+                effectiveStyle.paddingTop?.resolvePx(resolveCtx)?.roundToInt()?.let { state.padTop = it }
+                effectiveStyle.paddingRight?.resolvePx(resolveCtx)?.roundToInt()?.let { state.padRight = it }
+                effectiveStyle.paddingBottom?.resolvePx(resolveCtx)?.roundToInt()?.let { state.padBottom = it }
+                effectiveStyle.paddingLeft?.resolvePx(resolveCtx)?.roundToInt()?.let { state.padLeft = it }
+
+                effectiveStyle.margin?.let { m ->
+                    state.marTop = m.top
+                    state.marRight = m.right
+                    state.marBottom = m.bottom
+                    state.marLeft = m.left
+                }
+                effectiveStyle.marginTop?.let { state.marTop = it }
+                effectiveStyle.marginRight?.let { state.marRight = it }
+                effectiveStyle.marginBottom?.let { state.marBottom = it }
+                effectiveStyle.marginLeft?.let { state.marLeft = it }
+
+                effectiveStyle.borderWidth?.let { bw ->
+                    state.borderTop = bw.top.resolvePx(resolveCtx)?.roundToInt() ?: 0
+                    state.borderRight = bw.right.resolvePx(resolveCtx)?.roundToInt() ?: 0
+                    state.borderBottom = bw.bottom.resolvePx(resolveCtx)?.roundToInt() ?: 0
+                    state.borderLeft = bw.left.resolvePx(resolveCtx)?.roundToInt() ?: 0
+                }
+                effectiveStyle.borderTopWidth?.resolvePx(resolveCtx)?.roundToInt()?.let { state.borderTop = it }
+                effectiveStyle.borderRightWidth?.resolvePx(resolveCtx)?.roundToInt()?.let { state.borderRight = it }
+                effectiveStyle.borderBottomWidth?.resolvePx(resolveCtx)?.roundToInt()?.let { state.borderBottom = it }
+                effectiveStyle.borderLeftWidth?.resolvePx(resolveCtx)?.roundToInt()?.let { state.borderLeft = it }
+
+                if (effectiveStyle.overflow != null || effectiveStyle.overflowX != null || effectiveStyle.overflowY != null) {
+                    val fallbackOv = if (state.overflowX == state.overflowY) state.overflowX else OverflowBehavior.VISIBLE
+                    val (effOvX, effOvY) = effectiveStyle.resolveEffectiveOverflowAxes(fallbackOv)
+                    state.overflowX = effOvX
+                    state.overflowY = effOvY
+                }
+            } else if ("d-none" in normalizedClasses) {
+                state.display = CssDisplay.NONE
+            }
+
+            safeToIntOrNull(attrs["gapPx"])?.let {
+                state.rowGapPx = it
+                state.columnGapPx = it
+            }
+
+            val bsAspectVar = compStyle.customProperties["--bs-aspect-ratio"]
+                ?: effectiveStyle?.customProperties?.get("--bs-aspect-ratio")
+            when (bsAspectVar) {
+                is CssCustomPropertyValue.Number -> if (bsAspectVar.length.value > 0f) {
+                    state.aspectRatio = 100f / bsAspectVar.length.value
+                }
+                is CssCustomPropertyValue.RawTokens -> parseBsAspectRatioVar(bsAspectVar.raw)?.let { state.aspectRatio = it }
+                else -> Unit
+            }
+            effectiveStyle?.aspectRatio?.numericRatio?.takeIf { it > 0f }?.let { state.aspectRatio = it }
+            safeToFloatOrNull(attrs["aspectRatio"])?.takeIf { it > 0f }?.let { state.aspectRatio = it }
+
+            val transforms = extractTransformTranslate(effectiveStyle?.transform, resolveCtx)
+            val zIndex = effectiveStyle?.zIndex
+                ?: safeToIntOrNull(attrs["layerZIndex"])
+                ?: safeToIntOrNull(attrs["zIndex"])
+                ?: 0
+
+            return finalizeSnapshot(
+                state = state,
+                normalizedTag = normalizedTag,
+                normalizedClasses = normalizedClasses,
+                attributes = attrs,
+                topLength = effectiveStyle?.top,
+                rightLength = effectiveStyle?.right,
+                bottomLength = effectiveStyle?.bottom,
+                leftLength = effectiveStyle?.left,
+                boxSizing = effectiveStyle?.boxSizing ?: CssBoxSizing.BORDER_BOX,
+                zIndex = zIndex,
+                transforms = transforms,
+                hasExplicitHeightStyle = effectiveStyle?.height != null
+            )
+        }
+
+        fun fromAttributesAndStyles(
+            tagName: String,
+            classes: Set<String>,
+            attributes: Map<String, String>,
+            styleProps: Map<String, String>,
+            explicitBounds: Rect = Rect.ZERO,
+            padding: EdgeInsets = EdgeInsets.ZERO,
+            margin: EdgeInsets = EdgeInsets.ZERO,
+            visible: Boolean = true,
+            viewportWidthPx: Int = 1280,
+            viewportHeightPx: Int = 800
+        ): LayoutStyleSnapshot {
+            val normalizedTag = tagName.trim().lowercase().removePrefix("genericui:")
+            val normalizedClasses = normalizeClasses(classes)
+
+            val normalizedStyle = linkedMapOf<String, String>()
+            for ((k, v) in styleProps) {
+                val cleanVal = v.trim().removeSuffix("!important").trim()
+                if (cleanVal.isNotEmpty()) {
+                    normalizedStyle[k.trim().lowercase()] = cleanVal
+                }
+            }
+
+            if (!visible) {
+                return LayoutStyleSnapshot(display = CssDisplay.NONE)
+            }
+
+            val state = createInitialState(normalizedTag, normalizedClasses, attributes, padding, margin)
+            applyBootstrapUtilityClasses(state, normalizedClasses, viewportWidthPx)
+
+            // 3. Apply CSS inline & stylesheet declarations (overriding class defaults unless d-none was set)
+            normalizedStyle["display"]?.let { raw ->
+                CssDisplay.fromCss(raw)?.let { state.display = it }
+            }
+            if ("d-none" in normalizedClasses) {
+                state.display = CssDisplay.NONE
+            }
+            normalizedStyle["visibility"]?.let { raw ->
+                CssVisibility.fromCss(raw)?.let { state.visibility = it }
+            }
+            normalizedStyle["position"]?.let { raw ->
+                CssPosition.fromCss(raw)?.let { state.position = it }
+            }
+            val boxSizing = CssBoxSizing.fromCss(normalizedStyle["box-sizing"]) ?: CssBoxSizing.BORDER_BOX
+
+            normalizedStyle["flex-direction"]?.let { raw ->
+                when (raw.lowercase()) {
+                    "row" -> state.flexDirection = FlexDirection.ROW
+                    "row-reverse" -> state.flexDirection = FlexDirection.ROW_REVERSE
+                    "column" -> state.flexDirection = FlexDirection.COLUMN
+                    "column-reverse" -> state.flexDirection = FlexDirection.COLUMN_REVERSE
+                }
+            }
+            normalizedStyle["flex-wrap"]?.let { raw ->
+                when (raw.lowercase()) {
+                    "nowrap" -> state.flexWrap = FlexWrap.NOWRAP
+                    "wrap" -> state.flexWrap = FlexWrap.WRAP
+                    "wrap-reverse" -> state.flexWrap = FlexWrap.WRAP_REVERSE
+                }
+            }
+            normalizedStyle["justify-content"]?.let { raw ->
+                when (raw.lowercase()) {
+                    "flex-start", "start", "left" -> state.justifyContent = JustifyContent.START
+                    "flex-end", "end", "right" -> state.justifyContent = JustifyContent.END
+                    "center" -> state.justifyContent = JustifyContent.CENTER
+                    "space-between" -> state.justifyContent = JustifyContent.BETWEEN
+                    "space-around" -> state.justifyContent = JustifyContent.AROUND
+                    "space-evenly" -> state.justifyContent = JustifyContent.EVENLY
+                }
+            }
+            normalizedStyle["align-items"]?.let { raw ->
+                when (raw.lowercase()) {
+                    "flex-start", "start", "self-start" -> state.alignItems = AlignItems.START
+                    "flex-end", "end", "self-end" -> state.alignItems = AlignItems.END
+                    "center" -> state.alignItems = AlignItems.CENTER
+                    "baseline" -> state.alignItems = AlignItems.BASELINE
+                    "stretch" -> state.alignItems = AlignItems.STRETCH
+                }
+            }
+            normalizedStyle["align-self"]?.let { raw ->
+                when (raw.lowercase()) {
+                    "auto" -> state.alignSelf = AlignSelf.AUTO
+                    "flex-start", "start", "self-start" -> state.alignSelf = AlignSelf.START
+                    "flex-end", "end", "self-end" -> state.alignSelf = AlignSelf.END
+                    "center" -> state.alignSelf = AlignSelf.CENTER
+                    "baseline" -> state.alignSelf = AlignSelf.BASELINE
+                    "stretch" -> state.alignSelf = AlignSelf.STRETCH
+                }
+            }
+            normalizedStyle["align-content"]?.let { raw ->
+                CssAlignContent.fromCss(raw)?.let { state.alignContent = it }
+            }
+
+            parseFlexShorthand(normalizedStyle["flex"])?.let { (g, s, b) ->
+                state.flexGrow = g
+                state.flexShrink = s
+                state.flexBasis = b
+            }
+            safeToFloatOrNull(normalizedStyle["flex-grow"])?.let { state.flexGrow = it }
+            safeToFloatOrNull(normalizedStyle["flex-shrink"])?.let { state.flexShrink = it }
+            normalizedStyle["flex-basis"]?.let { raw ->
+                CssLength.parse(raw)?.let { state.flexBasis = it }
+            }
+            safeToFloatOrNull(attributes["flexGrow"])?.let { state.flexGrow = it }
+            safeToFloatOrNull(attributes["flexShrink"])?.let { state.flexShrink = it }
+            attributes["flexBasis"]?.let { raw -> CssLength.parse(raw)?.let { state.flexBasis = it } }
+
+            val gapResolveCtx = CssResolveContext(
+                viewportWidthPx = viewportWidthPx.toFloat(),
+                viewportHeightPx = viewportHeightPx.toFloat()
+            )
+            normalizedStyle["gap"]?.let { raw ->
+                val parts = splitAsciiWhitespace(raw)
+                val r = CssLength.parse(parts.getOrNull(0))?.resolvePx(gapResolveCtx)?.roundToInt()
+                val c = CssLength.parse(parts.getOrNull(1) ?: parts.getOrNull(0))?.resolvePx(gapResolveCtx)?.roundToInt()
+                if (r != null) state.rowGapPx = r
+                if (c != null) state.columnGapPx = c
+            }
+            normalizedStyle["row-gap"]?.let { raw ->
+                CssLength.parse(raw)?.resolvePx(gapResolveCtx)?.roundToInt()?.let { state.rowGapPx = it }
+            }
+            normalizedStyle["column-gap"]?.let { raw ->
+                CssLength.parse(raw)?.resolvePx(gapResolveCtx)?.roundToInt()?.let { state.columnGapPx = it }
+            }
+            safeToIntOrNull(attributes["gapPx"])?.let {
+                state.rowGapPx = it
+                state.columnGapPx = it
+            }
+
+            parseBsAspectRatioVar(normalizedStyle["--bs-aspect-ratio"])?.let { state.aspectRatio = it }
+            parseAspectRatioValue(normalizedStyle["aspect-ratio"])?.let { state.aspectRatio = it }
+            safeToFloatOrNull(attributes["aspectRatio"])?.takeIf { it > 0f }?.let { state.aspectRatio = it }
+
+            normalizedStyle["width"]?.let { raw -> CssLength.parse(raw)?.let { state.widthLength = it } }
+            normalizedStyle["height"]?.let { raw -> CssLength.parse(raw)?.let { state.heightLength = it } }
+            normalizedStyle["min-width"]?.let { raw -> CssLength.parse(raw)?.let { state.minWidthLength = it } }
+            normalizedStyle["min-height"]?.let { raw -> CssLength.parse(raw)?.let { state.minHeightLength = it } }
+            normalizedStyle["max-width"]?.let { raw -> CssLength.parse(raw)?.let { state.maxWidthLength = it } }
+            normalizedStyle["max-height"]?.let { raw -> CssLength.parse(raw)?.let { state.maxHeightLength = it } }
+
+            CssEdgeLengths.parse(normalizedStyle["padding"])?.toEdgeInsets()?.let {
+                state.padTop = it.top; state.padRight = it.right; state.padBottom = it.bottom; state.padLeft = it.left
+            }
+            CssLength.parse(normalizedStyle["padding-top"] ?: normalizedStyle["padding-block"])?.resolvePx()?.roundToInt()?.let { state.padTop = it }
+            CssLength.parse(normalizedStyle["padding-right"] ?: normalizedStyle["padding-inline"])?.resolvePx()?.roundToInt()?.let { state.padRight = it }
+            CssLength.parse(normalizedStyle["padding-bottom"] ?: normalizedStyle["padding-block"])?.resolvePx()?.roundToInt()?.let { state.padBottom = it }
+            CssLength.parse(normalizedStyle["padding-left"] ?: normalizedStyle["padding-inline"])?.resolvePx()?.roundToInt()?.let { state.padLeft = it }
+
+            normalizedStyle["margin"]?.let { raw ->
+                val parts = raw.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }.map { CssLength.parse(it) }
+                when (parts.size) {
+                    1 -> { state.marTop = parts[0]; state.marRight = parts[0]; state.marBottom = parts[0]; state.marLeft = parts[0] }
+                    2 -> { state.marTop = parts[0]; state.marBottom = parts[0]; state.marRight = parts[1]; state.marLeft = parts[1] }
+                    3 -> { state.marTop = parts[0]; state.marRight = parts[1]; state.marLeft = parts[1]; state.marBottom = parts[2] }
+                    4 -> { state.marTop = parts[0]; state.marRight = parts[1]; state.marBottom = parts[2]; state.marLeft = parts[3] }
+                }
+            }
+            normalizedStyle["margin-top"]?.let { CssLength.parse(it)?.let { l -> state.marTop = l } }
+            normalizedStyle["margin-right"]?.let { CssLength.parse(it)?.let { l -> state.marRight = l } }
+            normalizedStyle["margin-bottom"]?.let { CssLength.parse(it)?.let { l -> state.marBottom = l } }
+            normalizedStyle["margin-left"]?.let { CssLength.parse(it)?.let { l -> state.marLeft = l } }
+
+            val borderBase = CssLength.parse(normalizedStyle["border-width"])?.resolvePx()?.roundToInt()
+                ?: normalizedStyle["border"]?.let { raw ->
+                    splitAsciiWhitespace(raw).firstNotNullOfOrNull { tok ->
+                        CssLength.parse(tok)?.resolvePx()?.roundToInt()
+                    }
+                } ?: 0
+            state.borderTop = CssLength.parse(normalizedStyle["border-top-width"])?.resolvePx()?.roundToInt() ?: borderBase
+            state.borderRight = CssLength.parse(normalizedStyle["border-right-width"])?.resolvePx()?.roundToInt() ?: borderBase
+            state.borderBottom = CssLength.parse(normalizedStyle["border-bottom-width"])?.resolvePx()?.roundToInt() ?: borderBase
+            state.borderLeft = CssLength.parse(normalizedStyle["border-left-width"])?.resolvePx()?.roundToInt() ?: borderBase
+
+            normalizedStyle["overflow"]?.let { raw ->
+                val ov = parseOverflowValue(raw)
+                if (ov != null) {
+                    state.overflowX = ov
+                    state.overflowY = ov
+                }
+            }
+            normalizedStyle["overflow-x"]?.let { raw -> parseOverflowValue(raw)?.let { state.overflowX = it } }
+            normalizedStyle["overflow-y"]?.let { raw -> parseOverflowValue(raw)?.let { state.overflowY = it } }
+
+            val insetLength = CssLength.parse(normalizedStyle["inset"])
+            val (parsedTop, calcTopOffsetPx) = parseLengthWithCalcOffset(normalizedStyle["top"])
+            val (parsedRight, _) = parseLengthWithCalcOffset(normalizedStyle["right"])
+            val (parsedBottom, _) = parseLengthWithCalcOffset(normalizedStyle["bottom"])
+            val (parsedLeft, calcLeftOffsetPx) = parseLengthWithCalcOffset(normalizedStyle["left"])
+
+            val topLength = parsedTop ?: insetLength
+            val rightLength = parsedRight ?: insetLength
+            val bottomLength = parsedBottom ?: insetLength
+            val leftLength = parsedLeft ?: insetLength
+
+            val transforms = parseTransformTranslate(
+                normalizedStyle["transform"],
+                CssResolveContext(viewportWidthPx = viewportWidthPx.toFloat(), viewportHeightPx = viewportHeightPx.toFloat())
+            )
+            transforms[2] += calcLeftOffsetPx
+            transforms[3] += calcTopOffsetPx
+
+            val zIndex = safeToIntOrNull(normalizedStyle["z-index"])
+                ?: safeToIntOrNull(attributes["layerZIndex"])
+                ?: safeToIntOrNull(attributes["zIndex"])
+                ?: 0
+
+            return finalizeSnapshot(
+                state = state,
+                normalizedTag = normalizedTag,
+                normalizedClasses = normalizedClasses,
+                attributes = attributes,
+                topLength = topLength,
+                rightLength = rightLength,
+                bottomLength = bottomLength,
+                leftLength = leftLength,
+                boxSizing = boxSizing,
+                zIndex = zIndex,
+                transforms = transforms,
+                hasExplicitHeightStyle = "height" in normalizedStyle,
+                explicitBounds = explicitBounds
+            )
+        }
+
         private fun parseOverflowValue(raw: String): OverflowBehavior? = when (raw.trim().lowercase()) {
             "auto" -> OverflowBehavior.AUTO
-            "hidden", "clip" -> OverflowBehavior.HIDDEN
+            "hidden" -> OverflowBehavior.HIDDEN
             "visible" -> OverflowBehavior.VISIBLE
             "scroll" -> OverflowBehavior.SCROLL
+            "clip" -> OverflowBehavior.CLIP
             else -> null
         }
     }

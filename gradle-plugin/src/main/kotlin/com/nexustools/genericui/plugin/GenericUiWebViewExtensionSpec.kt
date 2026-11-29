@@ -17,6 +17,7 @@ class GenericUiWebViewExtensionSpec {
     var enableShadowDom: Boolean = true
     var enableIframes: Boolean = true
     var enableWorkers: Boolean = true
+    var enableDevTools: Boolean = false
 
     fun toOptionsMap(): Map<String, String> = linkedMapOf(
         OPTION_ENABLE_CANVAS2D to enableCanvas2D.toString(),
@@ -28,7 +29,8 @@ class GenericUiWebViewExtensionSpec {
         OPTION_ENABLE_STORAGE to enableStorage.toString(),
         OPTION_ENABLE_SHADOW_DOM to enableShadowDom.toString(),
         OPTION_ENABLE_IFRAMES to enableIframes.toString(),
-        OPTION_ENABLE_WORKERS to enableWorkers.toString()
+        OPTION_ENABLE_WORKERS to enableWorkers.toString(),
+        OPTION_ENABLE_DEVTOOLS to enableDevTools.toString()
     )
 
     companion object {
@@ -42,5 +44,6 @@ class GenericUiWebViewExtensionSpec {
         const val OPTION_ENABLE_SHADOW_DOM: String = "webView.enableShadowDom"
         const val OPTION_ENABLE_IFRAMES: String = "webView.enableIframes"
         const val OPTION_ENABLE_WORKERS: String = "webView.enableWorkers"
+        const val OPTION_ENABLE_DEVTOOLS: String = "webView.enableDevTools"
     }
 }

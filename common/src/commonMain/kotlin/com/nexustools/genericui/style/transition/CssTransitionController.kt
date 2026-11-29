@@ -6,20 +6,14 @@ import com.nexustools.genericui.core.AbstractContainer
 import com.nexustools.genericui.core.AbstractContainerNativeImpl
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssProperty
+import com.nexustools.genericui.style.css.CssTransform
 import kotlin.math.roundToInt
 
 /**
  * Coordinates CSS property transitions (`opacity`, `transform`, `left`, `top`, `width`, `height`,
  * `background-color`) for an [AbstractComponent] or [AbstractContainer].
- *
- * - **Native Transition Processing First**: When attached to a backend whose `NativeImpl`
- *   reports `supportsNativeTransitions() == true` (`:web`, `:macos`, `:ios`, `:android`, `:gtk`, `:kde`),
- *   delegates transition execution to the native compositor (`runNativeTransition`) and enables
- *   native hardware layer caching (`enableHardwareLayerCache(true)`).
- * - **Window-Manager-Style Pre-Rendered Container Buffer Caching**: For [AbstractContainer] instances,
- *   pre-renders the container's child tree into [ContainerRenderCache] once at transition start and
- *   animates the cached [com.nexustools.genericui.image.ImageBuffer] across frames (`step(deltaMs)`),
- *   re-rendering interior contents during animation **only** if a child is marked dirty (`isDirty == true`).
  */
 class CssTransitionController(
     private val owner: AbstractComponent
@@ -29,8 +23,8 @@ class CssTransitionController(
         val spec: CssTransitionSpec,
         val fromFloat: Float = 0f,
         val toFloat: Float = 0f,
-        val fromTransform: CssTransform2D = CssTransform2D.IDENTITY,
-        val toTransform: CssTransform2D = CssTransform2D.IDENTITY,
+        val fromTransform: CssTransform = CssTransform.IDENTITY,
+        val toTransform: CssTransform = CssTransform.IDENTITY,
         val fromColor: RgbaColor? = null,
         val toColor: RgbaColor? = null,
         var elapsedMs: Float = 0f,
@@ -91,8 +85,12 @@ class CssTransitionController(
      * covered by [specs].
      */
     fun onStyleChanged(previous: ComputedStyle?, next: ComputedStyle) {
-        if (next.transition != null && next.transition != previous?.transition) {
-            updateTransitionCss(next.transition)
+        val resolvedSpecs = next.resolveEffectiveTransitions()
+        val prevResolvedSpecs = previous?.resolveEffectiveTransitions().orEmpty()
+        if (resolvedSpecs.isNotEmpty() || prevResolvedSpecs.isNotEmpty()) {
+            if (resolvedSpecs != specs) {
+                updateTransitionSpecs(resolvedSpecs)
+            }
         }
         if (specs.isEmpty() || previous == null) {
             currentFrameState = buildSteadyState(next)
@@ -100,10 +98,10 @@ class CssTransitionController(
         }
 
         // Check opacity
-        val prevOpacity = previous.opacity ?: 1f
-        val nextOpacity = next.opacity ?: 1f
+        val prevOpacity = previous.opacity
+        val nextOpacity = next.opacity
         if (prevOpacity != nextOpacity) {
-            CssTransitionSpec.findMatching(specs, "opacity")?.let { spec ->
+            CssTransitionSpec.findMatching(specs, CssProperty.OPACITY)?.let { spec ->
                 val startVal = if (activeTransitions.containsKey("opacity")) currentFrameState.opacity else prevOpacity
                 startPropertyTransition(
                     ActivePropertyTransition(
@@ -119,26 +117,25 @@ class CssTransitionController(
         }
 
         // Check transform
-        val prevTransformStr = previous.transform
-        val nextTransformStr = next.transform
-        if (prevTransformStr != nextTransformStr && (prevTransformStr != null || nextTransformStr != null)) {
-            CssTransitionSpec.findMatching(specs, "transform")?.let { spec ->
+        val prevTf = previous.transform ?: CssTransform.IDENTITY
+        val nextTf = next.transform ?: CssTransform.IDENTITY
+        if (prevTf != nextTf) {
+            CssTransitionSpec.findMatching(specs, CssProperty.TRANSFORM)?.let { spec ->
                 val startTf = if (activeTransitions.containsKey("transform")) {
                     currentFrameState.transform
                 } else {
-                    CssTransform2D.parse(prevTransformStr)
+                    prevTf
                 }
-                val endTf = CssTransform2D.parse(nextTransformStr)
-                if (startTf != endTf) {
+                if (startTf != nextTf) {
                     startPropertyTransition(
                         ActivePropertyTransition(
                             property = "transform",
                             spec = spec,
                             fromTransform = startTf,
-                            toTransform = endTf
+                            toTransform = nextTf
                         ),
-                        fromRaw = prevTransformStr ?: "none",
-                        toRaw = nextTransformStr ?: "none"
+                        fromRaw = null,
+                        toRaw = nextTf.toString()
                     )
                 }
             }
@@ -147,12 +144,12 @@ class CssTransitionController(
         // Check left, top, width, height
         checkNumericDimensionTransition("left", previous.left, next.left, currentFrameState.leftPx)
         checkNumericDimensionTransition("top", previous.top, next.top, currentFrameState.topPx)
-        checkNumericDimensionTransition("width", previous.width?.toString(), next.width?.toString(), currentFrameState.widthPx)
-        checkNumericDimensionTransition("height", previous.height?.toString(), next.height?.toString(), currentFrameState.heightPx)
+        checkNumericDimensionTransition("width", previous.width, next.width, currentFrameState.widthPx)
+        checkNumericDimensionTransition("height", previous.height, next.height, currentFrameState.heightPx)
 
         // Check background-color
         if (previous.backgroundColor != next.backgroundColor && previous.backgroundColor != null && next.backgroundColor != null) {
-            CssTransitionSpec.findMatching(specs, "background-color")?.let { spec ->
+            CssTransitionSpec.findMatching(specs, CssProperty.BACKGROUND_COLOR)?.let { spec ->
                 startPropertyTransition(
                     ActivePropertyTransition(
                         property = "background-color",
@@ -169,14 +166,14 @@ class CssTransitionController(
 
     private fun checkNumericDimensionTransition(
         property: String,
-        prevRaw: String?,
-        nextRaw: String?,
+        prevLen: CssLength?,
+        nextLen: CssLength?,
         currentAnimatedPx: Float?
     ) {
-        if (prevRaw == nextRaw || (prevRaw == null && nextRaw == null)) return
+        if (prevLen == nextLen || (prevLen == null && nextLen == null)) return
         val spec = CssTransitionSpec.findMatching(specs, property) ?: return
-        val prevNum = currentAnimatedPx ?: parsePxNumber(prevRaw) ?: return
-        val nextNum = parsePxNumber(nextRaw) ?: return
+        val prevNum = currentAnimatedPx ?: prevLen?.resolvePx() ?: return
+        val nextNum = nextLen?.resolvePx() ?: return
         if (prevNum == nextNum) return
 
         startPropertyTransition(
@@ -203,7 +200,6 @@ class CssTransitionController(
 
         if (wasEmpty && owner is AbstractContainer) {
             (impl as? AbstractContainerNativeImpl<*>)?.enableHardwareLayerCache(true)
-            // Pre-render the container into its cached buffer once when the animation begins!
             owner.renderCache.ensurePrerenderedBuffer(owner)
         }
 
@@ -232,11 +228,6 @@ class CssTransitionController(
         }
     }
 
-    /**
-     * Advances all active CSS transitions by [deltaMs] milliseconds, updating [currentFrameState]
-     * and compositing the pre-rendered container buffer (re-rendering children ONLY if
-     * `container.renderCache.isDirty` was marked `true` during the animation).
-     */
     fun step(deltaMs: Float) {
         if (activeTransitions.isEmpty()) return
         val safeDelta = deltaMs.coerceAtLeast(0f)
@@ -272,9 +263,6 @@ class CssTransitionController(
         }
     }
 
-    /**
-     * Immediately completes all active transitions and snaps [currentFrameState] to target values.
-     */
     fun finishAllTransitions() {
         if (activeTransitions.isEmpty()) return
         val hadSoftwareOpacity = hasActiveSoftwareTransition("opacity")
@@ -316,21 +304,25 @@ class CssTransitionController(
 
     private fun recomputeCurrentFrameState(isInitialStart: Boolean) {
         val style = owner.computedStyle
-        var opacity = style?.opacity ?: owner.opacity
-        var transform = CssTransform2D.parse(style?.transform)
-        var leftPx = parsePxNumber(style?.left)
-        var topPx = parsePxNumber(style?.top)
-        var widthPx = parsePxNumber(style?.width) ?: owner.widthPx?.toFloat()
-        var heightPx = parsePxNumber(style?.height) ?: owner.heightPx?.toFloat()
+        var opacity = style?.opacity ?: owner.currentOpacityInternal()
+        var transform = style?.transform ?: CssTransform.IDENTITY
+        var leftPx = style?.left?.resolvePx()
+        var topPx = style?.top?.resolvePx()
+        var widthPx = style?.width?.resolvePx() ?: owner.style.width?.resolvePx()
+        var heightPx = style?.height?.resolvePx() ?: owner.style.height?.resolvePx()
         var bgColor = style?.backgroundColor
         var maxProgress = if (isInitialStart) 0f else 1f
+
+        val bounds = owner.getBounds()
+        val refW = bounds.width.toFloat()
+        val refH = bounds.height.toFloat()
 
         for ((prop, tr) in activeTransitions) {
             val p = tr.easedProgress()
             maxProgress = p
             when (prop) {
                 "opacity" -> opacity = lerp(tr.fromFloat, tr.toFloat, p)
-                "transform" -> transform = tr.fromTransform.interpolateTo(tr.toTransform, p)
+                "transform" -> transform = tr.fromTransform.interpolateTo(tr.toTransform, p, refW, refH)
                 "left" -> leftPx = lerp(tr.fromFloat, tr.toFloat, p)
                 "top" -> topPx = lerp(tr.fromFloat, tr.toFloat, p)
                 "width" -> widthPx = lerp(tr.fromFloat, tr.toFloat, p)
@@ -366,28 +358,17 @@ class CssTransitionController(
 
     private fun buildSteadyState(style: ComputedStyle): ContainerAnimationFrameState =
         ContainerAnimationFrameState(
-            opacity = style.opacity ?: owner.opacity,
-            transform = CssTransform2D.parse(style.transform),
-            leftPx = parsePxNumber(style.left),
-            topPx = parsePxNumber(style.top),
-            widthPx = parsePxNumber(style.width) ?: owner.widthPx?.toFloat(),
-            heightPx = parsePxNumber(style.height) ?: owner.heightPx?.toFloat(),
+            opacity = style.opacity,
+            transform = style.transform ?: CssTransform.IDENTITY,
+            leftPx = style.left?.resolvePx(),
+            topPx = style.top?.resolvePx(),
+            widthPx = style.width?.resolvePx() ?: owner.style.width?.resolvePx(),
+            heightPx = style.height?.resolvePx() ?: owner.style.height?.resolvePx(),
             backgroundColor = style.backgroundColor,
             progress = 1.0f,
             isAnimating = false,
             usingNativeTransition = usingNativeTransitionBackend
         )
-
-    private fun parsePxNumber(raw: String?): Float? {
-        if (raw.isNullOrBlank()) return null
-        val cleaned = raw.replace("!important", "", ignoreCase = true)
-            .trim()
-            .lowercase()
-            .removeSuffix("px")
-            .removeSuffix("%")
-            .trim()
-        return cleaned.toFloatOrNull()
-    }
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t.coerceIn(0f, 1f)
 }

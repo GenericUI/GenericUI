@@ -1,5 +1,8 @@
 package com.nexustools.genericui.plugin
 
+import com.nexustools.knode.gradle.KNodeKlibManifestInfo
+import com.nexustools.knode.gradle.KNodeNativeSharedLibraryCatalog
+import com.nexustools.knode.gradle.KNodeSharedLibraryGroupPlan
 import java.io.File
 import java.io.StringReader
 import java.util.Locale
@@ -8,29 +11,17 @@ import java.util.zip.ZipFile
 
 /**
  * Maps resolved Kotlin/Native klibs on native desktop targets (`macos_arm64`, `linux_x64`,
- * `linux_arm64`, `mingw_x64`) into shared library groups (`genericui`, `genericui-<backend>`,
- * `njs`, `genericui-ext-<ext>`, `genericui-ext-<ext>-dsl`, `genericui-ext-dsl`, `genericui-tests`)
- * while leaving consumer application klibs uncached so they compile directly into the final binary.
+ * `linux_arm64`, `mingw_x64`) into shared library groups, genuinely extending
+ * [KNodeNativeSharedLibraryCatalog] so `stdlib`, `atomicfu`, `kotlinx-coroutines-core`,
+ * `knode:common`, `knode:system`, `knode:apple`, `knode:desktop`, `knode:modules:*`,
+ * `knode:extensions:*`, and `knode:jest:*` belong to KNode (`knode`, `knode-windows`/`macos`/`linux`,
+ * `knode-mod-*`, `knode-ext-*`, `knode-jest`), while `genericui:common`, `genericui:system`, and
+ * `genericui:apple` form `genericui` linking dynamically upstream against `knode` with zero
+ * duplicate `stdlib`/`coroutines` ownership.
  */
-object GenericUiNativeSharedLibraryCatalog {
-
-    const val CORE_GROUP_ID: String = "genericui"
-    const val NJS_GROUP_ID: String = "njs"
-    const val TESTS_GROUP_ID: String = "genericui-tests"
-
-    private val SUPPORTED_NATIVE_DESKTOP_TARGETS: Set<String> = setOf(
-        "macos_arm64",
-        "macos_x64",
-        "linux_x64",
-        "linux_arm64",
-        "mingw_x64"
-    )
-
-    private val GENERICUI_CORE_UNIQUE_NAMES: Set<String> = setOf(
-        "stdlib",
-        "com.nexustools.genericui:common",
-        "com.nexustools.genericui:system"
-    )
+open class GenericUiNativeSharedLibraryCatalog(
+    var defaultBackendVariant: String = "gtk"
+) : KNodeNativeSharedLibraryCatalog() {
 
     data class KlibManifestInfo(
         val file: File,
@@ -58,28 +49,105 @@ object GenericUiNativeSharedLibraryCatalog {
         val klibToGroupId: Map<String, String>
     )
 
-    fun isNativeDesktopKonanTarget(konanTargetName: String): Boolean {
-        return konanTargetName in SUPPORTED_NATIVE_DESKTOP_TARGETS
-    }
+    override fun classifyKlibGroup(
+        manifest: KNodeKlibManifestInfo,
+        konanTarget: String
+    ): KNodeSharedLibraryGroupPlan? {
+        if (!isNativeDesktopKonanTarget(konanTarget)) return null
+        val uniqueName = manifest.uniqueName.trim()
+        if (KNodeNativeSharedLibraryCatalog.isPlatformKlibUniqueName(uniqueName)) return null
 
-    fun isWindowsKonanTarget(konanTargetName: String): Boolean {
-        return konanTargetName.startsWith("mingw")
-    }
-
-    fun isMacOsKonanTarget(konanTargetName: String): Boolean {
-        return konanTargetName.startsWith("macos")
-    }
-
-    fun isLinuxKonanTarget(konanTargetName: String): Boolean {
-        return konanTargetName.startsWith("linux")
-    }
-
-    fun isPlatformKlibUniqueName(uniqueName: String): Boolean {
-        return uniqueName.startsWith("org.jetbrains.kotlin.native.platform.") ||
-            uniqueName.startsWith("org.jetbrains.kotlin.native.llvm.")
+        // Classify GenericUI and NJS artifacts first so their short artifact names (e.g. "desktop")
+        // are never claimed by upstream KNode heuristics.
+        if (uniqueName in GENERICUI_CORE_UNIQUE_NAMES) {
+            return KNodeSharedLibraryGroupPlan(
+                stem = CORE_GROUP_ID,
+                tierOrder = TIER_GENERICUI_CORE,
+                isCoreRuntime = false
+            )
+        }
+        if (uniqueName == "com.nexustools.genericui:apple") {
+            return if (konanTarget.startsWith("macos")) {
+                KNodeSharedLibraryGroupPlan(
+                    stem = CORE_GROUP_ID,
+                    tierOrder = TIER_GENERICUI_CORE,
+                    isCoreRuntime = false
+                )
+            } else {
+                null
+            }
+        }
+        if (uniqueName == "com.nexustools.genericui:desktop") {
+            return KNodeSharedLibraryGroupPlan(
+                stem = backendGroupId(konanTarget, defaultBackendVariant),
+                tierOrder = TIER_GENERICUI_DESKTOP,
+                isCoreRuntime = false
+            )
+        }
+        if (uniqueName == "com.nexustools.genericui:curses") {
+            return KNodeSharedLibraryGroupPlan(
+                stem = "genericui-curses",
+                tierOrder = TIER_GENERICUI_DESKTOP,
+                isCoreRuntime = false
+            )
+        }
+        if (uniqueName.startsWith("com.nexustools.njs:")) {
+            return KNodeSharedLibraryGroupPlan(
+                stem = NJS_GROUP_ID,
+                tierOrder = TIER_NJS
+            )
+        }
+        if (uniqueName == "com.nexustools.genericui:tests") {
+            return KNodeSharedLibraryGroupPlan(
+                stem = TESTS_GROUP_ID,
+                tierOrder = TIER_GENERICUI_TESTS,
+                isTestingFramework = true
+            )
+        }
+        if (uniqueName == "com.nexustools.genericui.extensions.ui:dsl") {
+            return KNodeSharedLibraryGroupPlan(
+                stem = "genericui-ext-dsl",
+                tierOrder = TIER_GENERICUI_EXT_DSL,
+                isExtension = true
+            )
+        }
+        if (uniqueName.startsWith("com.nexustools.genericui.extensions.")) {
+            val colonIdx = uniqueName.indexOf(':')
+            if (colonIdx > 0 && colonIdx < uniqueName.length - 1) {
+                val groupPart = uniqueName.substring(0, colonIdx)
+                val artifactPart = uniqueName.substring(colonIdx + 1)
+                val sub = groupPart.removePrefix("com.nexustools.genericui.extensions.")
+                val stem = when {
+                    artifactPart == "dsl" && sub.contains('.') -> {
+                        val extLeaf = sub.substringAfterLast('.').lowercase(Locale.ROOT)
+                        "genericui-ext-$extLeaf-dsl"
+                    }
+                    artifactPart == "alien" && sub.contains('.') -> {
+                        val extLeaf = sub.substringAfterLast('.').lowercase(Locale.ROOT)
+                        "genericui-ext-$extLeaf-alien"
+                    }
+                    else -> "genericui-ext-${artifactPart.lowercase(Locale.ROOT)}"
+                }
+                val tier = if (stem.endsWith("-dsl") || stem.endsWith("-alien")) {
+                    TIER_GENERICUI_EXT_SUB
+                } else {
+                    TIER_GENERICUI_EXT
+                }
+                return KNodeSharedLibraryGroupPlan(
+                    stem = stem,
+                    tierOrder = tier,
+                    isExtension = true
+                )
+            }
+        }
+        // Let KNode own stdlib, atomicfu, kotlinx-coroutines-core, knode:*, modules, extensions, and jest.
+        return super.classifyKlibGroup(manifest, konanTarget)
     }
 
     fun backendGroupId(konanTargetName: String, backendVariant: String): String {
+        if (backendVariant.equals("curses", ignoreCase = true)) {
+            return "genericui-curses"
+        }
         return when {
             konanTargetName.startsWith("macos") -> "genericui-macos"
             konanTargetName.startsWith("mingw") -> "genericui-windows"
@@ -96,36 +164,9 @@ object GenericUiNativeSharedLibraryCatalog {
 
     /**
      * Returns the emitted shared library file name for [groupId] on [konanTargetName].
-     * Windows DLLs intentionally omit the `lib` prefix (`genericui.dll`, `genericui-windows.dll`, etc.).
      */
-    fun sharedLibraryFileName(groupId: String, konanTargetName: String): String {
-        return when {
-            konanTargetName.startsWith("macos") -> "lib$groupId.dylib"
-            konanTargetName.startsWith("linux") -> "lib$groupId.so"
-            konanTargetName.startsWith("mingw") -> "$groupId.dll"
-            else -> throw IllegalArgumentException("Unsupported native desktop target '$konanTargetName'")
-        }
-    }
-
-    /**
-     * Replaces colon (`:`) characters in a klib `uniqueName` with underscore (`_`) so file/directory
-     * names used for Kotlin/Native compiler caches remain valid on Windows NTFS.
-     */
-    fun cacheStem(uniqueName: String): String = uniqueName.replace(':', '_')
-
-    /**
-     * Matches Kotlin/Native `CachedLibrariesKt.getArtifactName` (`Family.dynamicPrefix + cacheName + "." + dynamicSuffix`)
-     * with `:` replaced by `_` for Windows filesystem compatibility.
-     */
-    fun cacheArtifactFileName(uniqueName: String, konanTargetName: String): String {
-        val cacheName = "${cacheStem(uniqueName)}-cache"
-        return when {
-            konanTargetName.startsWith("macos") -> "lib$cacheName.dylib"
-            konanTargetName.startsWith("linux") -> "lib$cacheName.so"
-            konanTargetName.startsWith("mingw") -> "$cacheName.dll"
-            else -> throw IllegalArgumentException("Unsupported native desktop target '$konanTargetName'")
-        }
-    }
+    fun sharedLibraryFileName(groupId: String, konanTargetName: String): String =
+        formatSharedLibraryFileName(groupId, konanTargetName)
 
     /**
      * Classifies a single non-platform klib into its logical shared library group ID, or `null`
@@ -137,54 +178,19 @@ object GenericUiNativeSharedLibraryCatalog {
         backendVariant: String
     ): String? {
         if (!isNativeDesktopKonanTarget(konanTargetName)) return null
-        if (isPlatformKlibUniqueName(uniqueName)) return null
-
-        if (uniqueName in GENERICUI_CORE_UNIQUE_NAMES) {
-            return CORE_GROUP_ID
+        if (KNodeNativeSharedLibraryCatalog.isPlatformKlibUniqueName(uniqueName)) return null
+        val savedVariant = defaultBackendVariant
+        return try {
+            defaultBackendVariant = backendVariant
+            val syntheticManifest = KNodeKlibManifestInfo(
+                klibFile = File(uniqueName),
+                uniqueName = uniqueName,
+                libraryShortName = uniqueName.substringAfterLast(':')
+            )
+            classifyKlibGroup(syntheticManifest, konanTargetName)?.stem
+        } finally {
+            defaultBackendVariant = savedVariant
         }
-        if (uniqueName.startsWith("org.jetbrains.kotlinx:atomicfu") ||
-            uniqueName.startsWith("org.jetbrains.kotlinx:kotlinx-coroutines-core")
-        ) {
-            return CORE_GROUP_ID
-        }
-        if (uniqueName == "com.nexustools.genericui:apple") {
-            return if (konanTargetName.startsWith("macos")) CORE_GROUP_ID else null
-        }
-        if (uniqueName == "com.nexustools.genericui:desktop") {
-            return backendGroupId(konanTargetName, backendVariant)
-        }
-        if (uniqueName.startsWith("com.nexustools.njs:")) {
-            return NJS_GROUP_ID
-        }
-        if (uniqueName == "com.nexustools.genericui:tests" ||
-            uniqueName == "kotlin-test" ||
-            uniqueName.startsWith("org.jetbrains.kotlin:kotlin-test")
-        ) {
-            return TESTS_GROUP_ID
-        }
-        if (uniqueName == "com.nexustools.genericui.extensions.ui:dsl") {
-            return "genericui-ext-dsl"
-        }
-        if (uniqueName.startsWith("com.nexustools.genericui.extensions.")) {
-            val colonIdx = uniqueName.indexOf(':')
-            if (colonIdx > 0 && colonIdx < uniqueName.length - 1) {
-                val groupPart = uniqueName.substring(0, colonIdx)
-                val artifactPart = uniqueName.substring(colonIdx + 1)
-                val sub = groupPart.removePrefix("com.nexustools.genericui.extensions.")
-                return when {
-                    artifactPart == "dsl" && sub.contains('.') -> {
-                        val extLeaf = sub.substringAfterLast('.').lowercase(Locale.ROOT)
-                        "genericui-ext-$extLeaf-dsl"
-                    }
-                    artifactPart == "alien" && sub.contains('.') -> {
-                        val extLeaf = sub.substringAfterLast('.').lowercase(Locale.ROOT)
-                        "genericui-ext-$extLeaf-alien"
-                    }
-                    else -> "genericui-ext-${artifactPart.lowercase(Locale.ROOT)}"
-                }
-            }
-        }
-        return null
     }
 
     /**
@@ -197,12 +203,14 @@ object GenericUiNativeSharedLibraryCatalog {
             if (!manifestFile.isFile) return null
             manifestFile.readText(Charsets.UTF_8)
         } else if (klibFile.isFile && klibFile.extension.equals("klib", ignoreCase = true)) {
-            runCatching {
+            try {
                 ZipFile(klibFile).use { zip ->
                     val entry = zip.getEntry("default/manifest") ?: return@use null
                     zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText()
                 }
-            }.getOrNull() ?: return null
+            } catch (_: Throwable) {
+                null
+            } ?: return null
         } else {
             return null
         }
@@ -230,13 +238,9 @@ object GenericUiNativeSharedLibraryCatalog {
     }
 
     /**
-     * Computes a topologically ordered plan of shared library groups and their constituent klibs.
-     * Any klib that depends directly or transitively on an uncached klib is automatically excluded
-     * from caching to preserve Kotlin/Native's closed-world cache invariant.
-     *
-     * When [platformKlibsRootDir] is provided, transitively referenced Kotlin/Native platform klibs
-     * (`org.jetbrains.kotlin.native.platform.*`) are discovered under [platformKlibsRootDir] and
-     * assigned to the dominating cached shared library group (`consumer`, backend, or `genericui`).
+     * Computes a topologically ordered plan of KNode + GenericUI shared library groups and their
+     * constituent klibs, ensuring KNode owns `stdlib`/`atomicfu`/`kotlinx-coroutines-core` and
+     * shared Kotlin/Native `platform.*` klibs while `genericui` links dynamically upstream against `knode`.
      */
     fun planSharedLibraries(
         libraryFiles: Collection<File>,
@@ -350,14 +354,28 @@ object GenericUiNativeSharedLibraryCatalog {
             } else {
                 ""
             }
+            val knodeBackendGrp = if (isNativeDesktopKonanTarget(konanTargetName)) {
+                KNodeNativeSharedLibraryCatalog.desktopStemForKonanTarget(konanTargetName)
+            } else {
+                ""
+            }
+            val defaultSharedPlatformOwner = if (KNodeNativeSharedLibraryCatalog.CORE_STEM in cachedNonPlatformGroups) {
+                KNodeNativeSharedLibraryCatalog.CORE_STEM
+            } else {
+                CORE_GROUP_ID
+            }
             for ((platName, consumers) in platformConsumers) {
                 groupByUniqueName[platName] = when {
                     consumers.size == 1 -> consumers.first()
+                    knodeBackendGrp.isNotEmpty() &&
+                        knodeBackendGrp in cachedNonPlatformGroups &&
+                        consumers.all { it == knodeBackendGrp || knodeBackendGrp in nonPlatformUpstreamByGroup[it].orEmpty() } ->
+                        knodeBackendGrp
                     backendGrp.isNotEmpty() &&
                         backendGrp in cachedNonPlatformGroups &&
                         consumers.all { it == backendGrp || backendGrp in nonPlatformUpstreamByGroup[it].orEmpty() } ->
                         backendGrp
-                    else -> CORE_GROUP_ID
+                    else -> defaultSharedPlatformOwner
                 }
             }
         }
@@ -398,7 +416,7 @@ object GenericUiNativeSharedLibraryCatalog {
             }
         }
         check(cachedOrdered.size == cachedMap.size) {
-            "Cyclic klib dependency detected among cached GenericUI libraries: ${cachedMap.keys - cachedOrdered.map { it.uniqueName }.toSet()}"
+            "Cyclic klib dependency detected among cached GenericUI/KNode libraries: ${cachedMap.keys - cachedOrdered.map { it.uniqueName }.toSet()}"
         }
 
         val uncached = byUniqueName.values.filter { groupByUniqueName[it.uniqueName] == null }
@@ -428,6 +446,15 @@ object GenericUiNativeSharedLibraryCatalog {
                             groupInDegree[gid] = (groupInDegree[gid] ?: 0) + 1
                         }
                     }
+                }
+            }
+        }
+        val knodeCore = KNodeNativeSharedLibraryCatalog.CORE_STEM
+        if (knodeCore in groupKlibs) {
+            for (gid in groupKlibs.keys) {
+                if (gid != knodeCore && groupDirectUpstream[gid]!!.add(knodeCore)) {
+                    groupDependents[knodeCore]!!.add(gid)
+                    groupInDegree[gid] = (groupInDegree[gid] ?: 0) + 1
                 }
             }
         }
@@ -494,19 +521,26 @@ object GenericUiNativeSharedLibraryCatalog {
 
     private fun groupRank(groupId: String): Int {
         return when {
-            groupId == CORE_GROUP_ID -> 0
+            groupId == KNodeNativeSharedLibraryCatalog.CORE_STEM -> 0
+            groupId == "knode-macos" ||
+                groupId == "knode-windows" ||
+                groupId == "knode-linux" -> 1
+            groupId == CORE_GROUP_ID -> 2
             groupId.startsWith("genericui-macos") ||
                 groupId.startsWith("genericui-windows") ||
                 groupId.startsWith("genericui-gtk") ||
                 groupId.startsWith("genericui-kde") ||
-                groupId.startsWith("genericui-linux") -> 1
-            groupId == NJS_GROUP_ID -> 2
-            groupId == "genericui-ext-dsl" -> 3
-            groupId == "genericui-ext-alien" -> 4
-            groupId.startsWith("genericui-ext-") && !groupId.endsWith("-dsl") && !groupId.endsWith("-alien") -> 4
-            groupId.startsWith("genericui-ext-") && (groupId.endsWith("-dsl") || groupId.endsWith("-alien")) -> 5
-            groupId == TESTS_GROUP_ID -> 6
-            else -> 7
+                groupId.startsWith("genericui-linux") ||
+                groupId.startsWith("genericui-curses") -> 3
+            groupId.startsWith("knode-mod-") -> 4
+            groupId.startsWith("knode-ext-") -> 5
+            groupId == NJS_GROUP_ID -> 6
+            groupId == "genericui-ext-dsl" -> 7
+            groupId.startsWith("genericui-ext-") && !groupId.endsWith("-dsl") && !groupId.endsWith("-alien") -> 8
+            groupId.startsWith("genericui-ext-") && (groupId.endsWith("-dsl") || groupId.endsWith("-alien")) -> 9
+            groupId == KNodeNativeSharedLibraryCatalog.JEST_STEM -> 10
+            groupId == TESTS_GROUP_ID -> 11
+            else -> 12
         }
     }
 
@@ -523,10 +557,13 @@ object GenericUiNativeSharedLibraryCatalog {
             uniqueName.startsWith("org.jetbrains.kotlinx:atomicfu-cinterop-") -> 2
             uniqueName.startsWith("org.jetbrains.kotlinx:atomicfu") -> 3
             uniqueName.startsWith("org.jetbrains.kotlinx:kotlinx-coroutines-core") -> 4
-            uniqueName == "com.nexustools.genericui:common" -> 5
-            uniqueName == "com.nexustools.genericui:system" -> 6
-            uniqueName == "com.nexustools.genericui:apple" -> 7
-            groupId != null -> 10 + groupRank(groupId)
+            uniqueName == "com.nexustools.knode:common" || uniqueName == "knode:common" -> 5
+            uniqueName == "com.nexustools.knode:system" || uniqueName == "knode:system" -> 6
+            uniqueName == "com.nexustools.knode:apple" || uniqueName == "knode:apple" -> 7
+            uniqueName == "com.nexustools.genericui:common" -> 8
+            uniqueName == "com.nexustools.genericui:system" -> 9
+            uniqueName == "com.nexustools.genericui:apple" -> 10
+            groupId != null -> 15 + groupRank(groupId)
             else -> 100
         }
     }
@@ -538,48 +575,106 @@ object GenericUiNativeSharedLibraryCatalog {
             if (ra != rb) ra.compareTo(rb) else a.compareTo(b)
         }
 
-    internal fun splitWhitespaceTokens(raw: String?): List<String> {
-        if (raw.isNullOrBlank()) return emptyList()
-        return raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    }
+    companion object : GenericUiNativeSharedLibraryCatalog() {
+        const val CORE_GROUP_ID: String = "genericui"
+        const val NJS_GROUP_ID: String = "njs"
+        const val TESTS_GROUP_ID: String = "genericui-tests"
 
-    internal fun splitShellTokens(raw: String?): List<String> {
-        if (raw.isNullOrBlank()) return emptyList()
-        val result = mutableListOf<String>()
-        val current = StringBuilder()
-        var quoteChar = '\u0000'
-        var escaping = false
-        for (ch in raw.trim()) {
-            when {
-                escaping -> {
+        private const val TIER_GENERICUI_CORE = 15
+        private const val TIER_GENERICUI_DESKTOP = 25
+        private const val TIER_NJS = 35
+        private const val TIER_GENERICUI_EXT_DSL = 43
+        private const val TIER_GENERICUI_EXT = 45
+        private const val TIER_GENERICUI_EXT_SUB = 47
+        private const val TIER_GENERICUI_TESTS = 55
+
+        private val GENERICUI_CORE_UNIQUE_NAMES: Set<String> = setOf(
+            "com.nexustools.genericui:common",
+            "com.nexustools.genericui:system"
+        )
+
+        fun isNativeDesktopKonanTarget(konanTargetName: String): Boolean =
+            KNodeNativeSharedLibraryCatalog.isNativeDesktopKonanTarget(konanTargetName)
+
+        fun isWindowsKonanTarget(konanTargetName: String): Boolean =
+            KNodeNativeSharedLibraryCatalog.isWindowsKonanTarget(konanTargetName)
+
+        fun isMacOsKonanTarget(konanTargetName: String): Boolean =
+            KNodeNativeSharedLibraryCatalog.isMacOsKonanTarget(konanTargetName)
+
+        fun isLinuxKonanTarget(konanTargetName: String): Boolean =
+            KNodeNativeSharedLibraryCatalog.isLinuxKonanTarget(konanTargetName)
+
+        fun isPlatformKlibUniqueName(uniqueName: String): Boolean =
+            KNodeNativeSharedLibraryCatalog.isPlatformKlibUniqueName(uniqueName)
+
+        fun cacheStem(uniqueName: String): String =
+            KNodeNativeSharedLibraryCatalog.cacheStem(uniqueName)
+
+        fun cacheArtifactFileName(uniqueName: String, konanTargetName: String): String =
+            KNodeNativeSharedLibraryCatalog.cacheArtifactFileName(uniqueName, konanTargetName)
+
+        internal fun splitWhitespaceTokens(raw: String?): List<String> =
+            raw?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.split(Regex("\\s+"))
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
+
+        internal fun splitShellTokens(raw: String?): List<String> {
+            val text = raw?.trim().orEmpty()
+            if (text.isEmpty()) return emptyList()
+            val tokens = ArrayList<String>()
+            val current = StringBuilder()
+            var quote: Char? = null
+            var escaped = false
+            var hasToken = false
+            for (ch in text) {
+                if (escaped) {
                     current.append(ch)
-                    escaping = false
+                    escaped = false
+                    hasToken = true
+                    continue
                 }
-                ch == '\\' && quoteChar != '\'' -> {
-                    escaping = true
+                if (ch == '\\' && quote != '\'') {
+                    escaped = true
+                    hasToken = true
+                    continue
                 }
-                quoteChar != '\u0000' -> {
-                    if (ch == quoteChar) {
-                        quoteChar = '\u0000'
+                if (quote != null) {
+                    if (ch == quote) {
+                        quote = null
                     } else {
                         current.append(ch)
                     }
+                    hasToken = true
+                    continue
                 }
-                ch == '"' || ch == '\'' -> {
-                    quoteChar = ch
-                }
-                ch.isWhitespace() -> {
-                    if (current.isNotEmpty()) {
-                        result.add(current.toString())
-                        current.clear()
+                when {
+                    ch == '\'' || ch == '"' -> {
+                        quote = ch
+                        hasToken = true
+                    }
+                    ch.isWhitespace() -> {
+                        if (hasToken) {
+                            tokens.add(current.toString())
+                            current.setLength(0)
+                            hasToken = false
+                        }
+                    }
+                    else -> {
+                        current.append(ch)
+                        hasToken = true
                     }
                 }
-                else -> current.append(ch)
             }
+            if (escaped) {
+                current.append('\\')
+            }
+            if (hasToken) {
+                tokens.add(current.toString())
+            }
+            return tokens
         }
-        if (current.isNotEmpty()) {
-            result.add(current.toString())
-        }
-        return result
     }
 }

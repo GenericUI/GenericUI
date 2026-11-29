@@ -269,7 +269,11 @@ object FragmentRegistry {
         fragmentIdByClass[fragmentClass]?.let { return it }
         val qualifiedFallback = resolveQualifiedNameFallback(fragmentClass)
         if (!qualifiedFallback.isNullOrBlank()) return qualifiedFallback
-        val simple = runCatching { fragmentClass.simpleName }.getOrNull()
+        val simple = try {
+            fragmentClass.simpleName
+        } catch (_: Throwable) {
+            null
+        }
         if (!simple.isNullOrBlank()) return simple
         return "Fragment"
     }
@@ -321,7 +325,11 @@ object FragmentRegistry {
             addAll(routeByClass.keys)
         }
         for (cls in knownClasses) {
-            val simple = runCatching { cls.simpleName }.getOrNull()
+            val simple = try {
+                cls.simpleName
+            } catch (_: Throwable) {
+                null
+            }
             val qualified = resolveQualifiedNameFallback(cls)
             if (simple == query || qualified == query || (qualified != null && qualified.endsWith(dotSuffix))) {
                 suffixMatches.add(cls)
@@ -362,7 +370,11 @@ object FragmentRegistry {
             return reflected.also { it.arguments = launchArgs }
         }
         val fragmentId = resolveFragmentId(fragmentClass)
-        val label = runCatching { fragmentClass.simpleName }.getOrNull() ?: "Fragment"
+        val label = try {
+            fragmentClass.simpleName
+        } catch (_: Throwable) {
+            null
+        } ?: "Fragment"
         throw FragmentNotRegisteredException(
             fragmentId = fragmentId,
             message = "Fragment class '$label' (id '$fragmentId') is not registered in FragmentRegistry. " +
@@ -383,7 +395,11 @@ object FragmentRegistry {
     }
 
     private fun resolveQualifiedNameFallback(fragmentClass: KClass<*>): String? {
-        val raw = runCatching { fragmentClass.toString() }.getOrNull()?.trim().orEmpty()
+        val raw = try {
+            fragmentClass.toString()
+        } catch (_: Throwable) {
+            null
+        }?.trim().orEmpty()
         val trimmed = raw
             .removePrefix("class ")
             .removePrefix("interface ")

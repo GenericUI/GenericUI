@@ -13,8 +13,6 @@ enum class CssGenericFontFamily(val cssValue: String) : CssValue {
     CURSIVE("cursive"),
     FANTASY("fantasy");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssGenericFontFamily? {
             val cleaned = raw?.trim()?.removeSurrounding("\"")?.removeSurrounding("'")?.lowercase() ?: return null

@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinJvm)
     `java-library`
+    id("com.nexustools.knode.jest")
 }
 
 group = "com.nexustools.genericui"
@@ -20,8 +21,8 @@ kotlin {
 }
 
 dependencies {
-    testImplementation(libs.kotlin.test)
-    testImplementation(libs.junit)
+    api("com.nexustools.knode:idea-plugin:0.1.0-SNAPSHOT")
+    testImplementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
 }
 
 tasks.jar {

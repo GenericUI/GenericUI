@@ -27,7 +27,7 @@ class Badge(
     init {
         htmlTag = "span"
         setAttribute("componentRole", "badge")
-        this.type = type
+        this.bootstrap.type = type
     }
 
     /**
@@ -46,7 +46,7 @@ class Badge(
             ) {
                 return true
             }
-            val bg = cur.getStyle().backgroundColor ?: cur.customBackgroundColor ?: cur.computedStyle?.backgroundColor
+            val bg = cur.style.backgroundColor ?: cur.computedStyle?.backgroundColor
             if (bg != null && bg.a >= 120) {
                 return ThemeConfig.relativeLuminance(bg) < 138
             }
@@ -62,12 +62,12 @@ class Badge(
     fun resolveEffectivePillBackgroundColor(
         darkTheme: Boolean = isOnDarkSurface()
     ): RgbaColor {
-        val explicitBg = getStyle().backgroundColor ?: customBackgroundColor ?: computedStyle?.backgroundColor
+        val explicitBg = style.backgroundColor ?: computedStyle?.backgroundColor
         if (explicitBg != null && explicitBg.a > 0) {
             return explicitBg
         }
-        val activeType = backgroundType?.takeIf { it != BootstrapType.NONE }
-            ?: type?.takeIf { it != BootstrapType.NONE }
+        val activeType = bootstrap.backgroundType?.takeIf { it != BootstrapType.NONE }
+            ?: bootstrap.type?.takeIf { it != BootstrapType.NONE }
         if (activeType != null) {
             return BootstrapColorPalette.resolveColor(activeType, darkTheme)
         }
@@ -86,7 +86,7 @@ class Badge(
         val compositedBg = ThemeConfig.compositeOver(rawBg, backdrop)
         val bgIsDark = ThemeConfig.relativeLuminance(compositedBg) < 150
 
-        val explicitUserFg = getStyle().color ?: textColor
+        val explicitUserFg = style.color
         if (explicitUserFg != null && explicitUserFg.a > 0) {
             val compositedExplicit = ThemeConfig.compositeOver(explicitUserFg, compositedBg)
             if (ThemeConfig.contrastRatio(compositedExplicit, compositedBg) >= 3.0) {
@@ -104,10 +104,10 @@ class Badge(
             return if (bgIsDark) RgbaColor.WHITE else RgbaColor(33, 37, 41)
         }
 
-        val explicitRawBg = getStyle().backgroundColor ?: customBackgroundColor ?: computedStyle?.backgroundColor
+        val explicitRawBg = style.backgroundColor ?: computedStyle?.backgroundColor
         if (explicitRawBg == null || explicitRawBg.a == 0) {
-            val activeType = backgroundType?.takeIf { it != BootstrapType.NONE }
-                ?: type?.takeIf { it != BootstrapType.NONE }
+            val activeType = bootstrap.backgroundType?.takeIf { it != BootstrapType.NONE }
+                ?: bootstrap.type?.takeIf { it != BootstrapType.NONE }
             if (activeType != null) {
                 val themeFg = BootstrapColorPalette.resolveForegroundOn(activeType, darkTheme)
                 if (ThemeConfig.contrastRatio(themeFg, compositedBg) >= 3.0) {
@@ -129,7 +129,7 @@ class Badge(
             impl.setAttribute("data-badge-bg", effectiveBg.toCssRgbaString())
             impl.setAttribute("data-badge-fg", effectiveFg.toCssRgbaString())
             val effectiveStyle = ComponentStyle().apply { copyFrom(effectiveComponentStyle()) }
-            val currentFg = effectiveStyle.getColor()
+            val currentFg = effectiveStyle.color
             val compositedBg = ThemeConfig.compositeOver(
                 effectiveBg,
                 if (darkTheme) RgbaColor(14, 16, 22) else RgbaColor.WHITE
@@ -137,7 +137,7 @@ class Badge(
             if (currentFg == null ||
                 ThemeConfig.contrastRatio(ThemeConfig.compositeOver(currentFg, compositedBg), compositedBg) < 3.0
             ) {
-                effectiveStyle.setColor(effectiveFg)
+                effectiveStyle.color = effectiveFg
                 impl.applyComponentStyle(effectiveStyle)
             }
         }

@@ -143,16 +143,16 @@ open class TabContainer(
             val nativeSupportsFade = typedNative<TabContainerNativeImpl<*>>()?.supportsNativeFadeTransition == true
             val incomingContent = _entries.getOrNull(clamped)?.content
             if (fadeTransition && !nativeSupportsFade && previousAnimatedIndex != clamped && incomingContent != null) {
-                incomingContent.opacity = 0f
+                incomingContent.style.opacity = 0f
                 var handle: AnimationHandle? = null
                 handle = incomingContent.animate(
                     durationMs = 180,
                     timingFunction = CssTimingFunction.EASE_OUT,
                     onUpdate = { progress ->
-                        incomingContent.opacity = progress
+                        incomingContent.style.opacity = progress
                     },
                     onComplete = {
-                        incomingContent.opacity = 1f
+                        incomingContent.style.opacity = 1f
                         if (activeTabFadeHandle === handle) {
                             activeTabFadeHandle = null
                         }
@@ -160,7 +160,7 @@ open class TabContainer(
                 )
                 activeTabFadeHandle = handle
             } else if (incomingContent != null && !nativeSupportsFade) {
-                incomingContent.opacity = 1f
+                incomingContent.style.opacity = 1f
             }
             selectedEntry?.tab?.onSelected?.invoke()
             onTabSelected?.invoke(clamped)
@@ -195,8 +195,8 @@ open class TabContainer(
                 content.isVisible = isActive
                 if (isActive) {
                     content.removeClass("d-none")
-                    if (content.getStyle().getDisplay() == com.nexustools.genericui.enums.css.CssDisplay.NONE) {
-                        content.getStyle().setDisplay(null)
+                    if (content.style.display == com.nexustools.genericui.enums.css.CssDisplay.NONE) {
+                        content.style.display = null
                     }
                 } else {
                     content.addClass("d-none")
@@ -309,7 +309,7 @@ open class TabContainer(
         iconRes: ResourceID? = null,
         image: Image? = null,
         tintImageToTheme: Boolean? = null,
-        iconSizePx: Int = image?.widthPx ?: image?.heightPx ?: 20,
+        iconSizePx: Int = image?.style?.width?.resolvePx()?.toInt() ?: image?.style?.height?.resolvePx()?.toInt() ?: 20,
         iconPlacement: TabIconPlacement = TabIconPlacement.START,
         index: Int = -1,
         onClick: () -> Unit
@@ -360,7 +360,7 @@ open class TabContainer(
         iconRes: ResourceID? = null,
         image: Image? = null,
         tintImageToTheme: Boolean? = null,
-        iconSizePx: Int = image?.widthPx ?: image?.heightPx ?: 20,
+        iconSizePx: Int = image?.style?.width?.resolvePx()?.toInt() ?: image?.style?.height?.resolvePx()?.toInt() ?: 20,
         iconPlacement: TabIconPlacement = TabIconPlacement.START
     ): TabContainer = apply {
         val tab: Tab = if (closable) {
@@ -404,7 +404,7 @@ open class TabContainer(
         iconRes: ResourceID? = null,
         image: Image? = null,
         tintImageToTheme: Boolean? = null,
-        iconSizePx: Int = image?.widthPx ?: image?.heightPx ?: 20,
+        iconSizePx: Int = image?.style?.width?.resolvePx()?.toInt() ?: image?.style?.height?.resolvePx()?.toInt() ?: 20,
         iconPlacement: TabIconPlacement = TabIconPlacement.START,
         onCloseRequested: (() -> Boolean)? = null
     ): CloseableTab {

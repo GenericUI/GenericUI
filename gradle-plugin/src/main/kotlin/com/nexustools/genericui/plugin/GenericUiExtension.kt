@@ -3,6 +3,7 @@ package com.nexustools.genericui.plugin
 import com.nexustools.genericui.plugin.nativebuild.GenericUiCInteropConfig
 import com.nexustools.genericui.plugin.nativebuild.GenericUiJniConfig
 import com.nexustools.genericui.plugin.nativebuild.GenericUiNativeLibraryLinkConfig
+import com.nexustools.knode.gradle.KNodeModulesConfig
 import org.gradle.api.Action
 
 /**
@@ -15,10 +16,14 @@ import org.gradle.api.Action
  * `macDevelopment`, `macProduction`, `linuxDevelopmentGtk`, `linuxProductionGtk`,
  * `linuxDevelopmentKde`, `linuxProductionKde`, `swingDevelopment`, `swingProduction`,
  * `androidDevelopment`, `androidProduction`, `iosDevelopment`, `iosProduction`,
- * `webDevelopment`, `webProduction`), executable binaries, SASS->CSS/Kotlin compilation, and extensions.
+ * `webDevelopment`, `webProduction`), executable binaries, SASS->CSS/Kotlin compilation,
+ * extensions, and the embedded KNode runtime configuration (`genericui { knode { ... } }`).
  */
 open class GenericUiExtension {
-    /** Whether to automatically wire `:common` (`com.nexustools.genericui:common`) into `commonMainImplementation` / `implementation`. */
+    /** Embedded KNode DSL configuration (`genericui { knode { modules { ... }; extensions { ... } } }`). */
+    val knode: GenericUiKNodeConfig = GenericUiKNodeConfig()
+
+    /** Whether to automatically wire `:common` (`com.nexustools.genericui:common`) and KNode core dependencies. */
     var includeCommon: Boolean = true
 
     /**
@@ -30,7 +35,7 @@ open class GenericUiExtension {
 
     /**
      * Whether to automatically include `org.jetbrains.kotlinx:kotlinx-coroutines-core` in `commonMain`
-     * and `org.jetbrains.kotlin:kotlin-test` in `commonTest`.
+     * and `com.nexustools.knode.jest:core` in `commonTest`.
      */
     var includeCoroutines: Boolean = true
 
@@ -40,8 +45,16 @@ open class GenericUiExtension {
     /** Version string used when resolving GenericUI composite build or Maven coordinates. */
     var version: String = "0.1.0-SNAPSHOT"
 
-    /** Core application identity and metadata (`genericui { app { ... } }`). */
-    val app: GenericUiAppConfig = GenericUiAppConfig()
+    /** Version string used when resolving KNode composite build or Maven coordinates. */
+    var knodeVersion: String
+        get() = knode.knodeVersion
+        set(value) {
+            knode.knodeVersion = value
+        }
+
+    /** Core application identity and metadata (`genericui { app { ... } }`), backed by [GenericUiKNodeConfig.app]. */
+    val app: GenericUiAppConfig
+        get() = knode.app
 
     /** Top-level window geometry and chrome defaults (`genericui { window { ... } }`). */
     val windowConfig: GenericUiWindowConfig = GenericUiWindowConfig()
@@ -104,6 +117,9 @@ open class GenericUiExtension {
     /** Variant scope configuration for [GenericUiVariantScope.SWING]. */
     val swing: GenericUiVariantConfig = GenericUiVariantConfig(GenericUiVariantScope.SWING)
 
+    /** Variant scope configuration for [GenericUiVariantScope.CURSES]. */
+    val curses: GenericUiVariantConfig = GenericUiVariantConfig(GenericUiVariantScope.CURSES)
+
     /** Android variant scope configuration (`manifest { ... }`, `services { ... }`, `window { ... }`, `theme { ... }`). */
     val android: GenericUiAndroidConfig = GenericUiAndroidConfig()
 
@@ -123,8 +139,17 @@ open class GenericUiExtension {
     /** Application binary entry point, executable baseName, Windows GUI subsystem, and Android namespace config. */
     val application: GenericUiApplicationConfig = GenericUiApplicationConfig()
 
-    /** Target platform backends configuration (`windows`, `macos`, `gtk`, `kde`, `swing`, `android`, `ios`, `web`). */
-    val backends: GenericUiBackendsConfig = GenericUiBackendsConfig(webManifest = application.desktop.webManifest)
+    /** Target platform backends configuration (`windows`, `macos`, `gtk`, `kde`, `swing`, `android`, `ios`, `web`), backed by [GenericUiKNodeConfig.backends]. */
+    val backends: GenericUiBackendsConfig
+        get() = knode.backends
+
+    /** KNode builtin modules configuration (`genericui { knode { modules { ... } } }` / `genericui { modules { ... } }`). */
+    val modules: KNodeModulesConfig
+        get() = knode.modules
+
+    init {
+        knode.backends.webManifest = application.desktop.webManifest
+    }
 
     /** Desktop client build configuration, Windows/macOS/Linux application icons, window settings, and app metadata. */
     val desktop: GenericUiDesktopConfig
@@ -140,6 +165,10 @@ open class GenericUiExtension {
     /** Native GPU drivers, ANGLE, MoltenVK, and Shaderc configuration. */
     val graphics: GenericUiGraphicsConfig = GenericUiGraphicsConfig()
 
+    /** Pure-JVM cross-platform release installer/archive packager (`genericui { packaging { ... } }`). */
+    val packaging: com.nexustools.genericui.plugin.packaging.config.GenericUiPackagingConfig =
+        com.nexustools.genericui.plugin.packaging.config.GenericUiPackagingConfig()
+
     /** Optional first-party extension modules (`dsl`, `aiChat`, `threeJs`, `box2d`, `box3d`, etc.). */
     @get:JvmName("getExtensionsConfig")
     val extensions: GenericUiExtensionsConfig = GenericUiExtensionsConfig()
@@ -150,8 +179,9 @@ open class GenericUiExtension {
     /** Android-like `R` / `RC` cross-platform resource compiler & multi-backend translator configuration. */
     val resources: GenericUiResourcesConfig = GenericUiResourcesConfig()
 
-    /** Cross-platform `JestElectricRunner` UI testing suite configuration (`:tests:*`). */
-    val testing: GenericUiTestingConfig = GenericUiTestingConfig()
+    /** Cross-platform `knode:jest` and visual UI testing configuration (`genericui { testing { ... } }`), backed by [GenericUiKNodeConfig.testing]. */
+    val testing: GenericUiTestingConfig
+        get() = knode.testing
 
     /** Top-level consumer JNI libraries, prebuilt `jniLibsDirs`, and external CMake builds (`genericui { jni { ... } }`). */
     val jni: GenericUiJniConfig = GenericUiJniConfig()
@@ -584,7 +614,31 @@ open class GenericUiExtension {
         action.execute(resources)
     }
 
-    /** Configures the `JestElectricRunner` UI testing suite (`:tests:*`) and Windows visual test runner. */
+    /** Configures the embedded KNode runtime (`genericui { knode { modules { ... }; extensions { ... } } }`). */
+    fun knode(action: Action<in GenericUiKNodeConfig>) {
+        action.execute(knode)
+        onConfiguredCallback?.invoke()
+    }
+
+    /** Shorthand for `knode { modules { ... } }` (`genericui { modules { ... } }`). */
+    fun modules(action: Action<in KNodeModulesConfig>) {
+        knode.modules(Action<KNodeModulesConfig> {
+            action.execute(this)
+        })
+        onConfiguredCallback?.invoke()
+    }
+
+    /** Synchronizes GenericUI's mandatory KNode modules, extensions, and `lazyLoadModules` policy. */
+    internal fun syncKNodeConfiguration(isConsumerApp: Boolean) {
+        knode.isLibrary = !isConsumerApp
+        knode.syncGenericUiRequirements(
+            includeCore = includeCommon,
+            isConsumerApp = isConsumerApp,
+            extensionsConfig = extensions
+        )
+    }
+
+    /** Configures the `JestElectricRunner` / `knode:jest` UI testing suite and Windows visual test runner. */
     fun testing(action: Action<in GenericUiTestingConfig>) {
         action.execute(testing)
     }
@@ -738,6 +792,12 @@ open class GenericUiExtension {
         onConfiguredCallback?.invoke()
     }
 
+    /** Configures the `curses` scope (`genericui { curses { ... } }`). */
+    fun curses(action: Action<in GenericUiVariantConfig>) {
+        action.execute(curses)
+        onConfiguredCallback?.invoke()
+    }
+
     /** Configures the `android` scope (`genericui { android { manifest { ... }; services { ... }; window { ... } } }`). */
     fun android(action: Action<in GenericUiAndroidConfig>) {
         action.execute(android)
@@ -783,6 +843,7 @@ open class GenericUiExtension {
         GenericUiVariantScope.GTK -> gtk
         GenericUiVariantScope.KDE -> kde
         GenericUiVariantScope.SWING -> swing
+        GenericUiVariantScope.CURSES -> curses
         GenericUiVariantScope.ANDROID -> android
         GenericUiVariantScope.IOS -> ios
         GenericUiVariantScope.IPADOS -> ipados
@@ -792,4 +853,16 @@ open class GenericUiExtension {
     /** Resolves the effective [GenericUiResolvedVariantConfig] for [scope] along its specificity chain. */
     fun resolveVariantConfig(scope: GenericUiVariantScope): GenericUiResolvedVariantConfig =
         GenericUiVariantResolver.resolve(this, scope)
+
+    /** Configures pure-JVM release installer packaging (`genericui { packaging { ... } }`). */
+    fun packaging(action: Action<in com.nexustools.genericui.plugin.packaging.config.GenericUiPackagingConfig>) {
+        action.execute(packaging)
+        onConfiguredCallback?.invoke()
+    }
+
+    /** Configures pure-JVM release installer packaging (`genericui { packaging { ... } }`). */
+    fun packaging(configure: com.nexustools.genericui.plugin.packaging.config.GenericUiPackagingConfig.() -> Unit) {
+        packaging.configure()
+        onConfiguredCallback?.invoke()
+    }
 }

@@ -2,6 +2,7 @@ package com.nexustools.genericui.plugin.spi
 
 import com.nexustools.genericui.plugin.GenericUiModuleResourceManifestParser
 import com.nexustools.genericui.plugin.GenericUiVariantScope
+import com.nexustools.knode.gradle.spi.KNodeExtensionContributorRegistry
 import java.io.File
 import java.net.URLDecoder
 import java.util.ServiceLoader
@@ -15,6 +16,9 @@ import java.util.jar.JarFile
  * 3. Declarative `META-INF/genericui/extensions/<name>.json` descriptors on the classpath
  *    or inside a project's `META-INF/genericui/extensions/` directories
  * 4. Programmatically registered contributors (for DSL plugins and tests)
+ *
+ * Mirrors active contributors into [KNodeExtensionContributorRegistry] so KNode SPI discovery
+ * sees all GenericUI extension contributors natively.
  */
 object GenericUiExtensionContributorRegistry {
 
@@ -22,6 +26,24 @@ object GenericUiExtensionContributorRegistry {
 
     @Volatile
     private var cachedClasspathContributors: List<GenericUiExtensionContributor>? = null
+
+    init {
+        syncBuiltinsToKNodeRegistry()
+    }
+
+    fun syncBuiltinsToKNodeRegistry() {
+        KNodeExtensionContributorRegistry.register(PipExtensionContributor)
+        KNodeExtensionContributorRegistry.register(SchemaExtensionContributor)
+        KNodeExtensionContributorRegistry.register(ServiceWorkerExtensionContributor)
+        KNodeExtensionContributorRegistry.register(WebViewExtensionContributor)
+        KNodeExtensionContributorRegistry.register(WebViewDevToolsExtensionContributor)
+        KNodeExtensionContributorRegistry.register(GpuProcessExtensionContributor)
+        KNodeExtensionContributorRegistry.register(Box2dExtensionContributor)
+        KNodeExtensionContributorRegistry.register(Box3dExtensionContributor)
+        KNodeExtensionContributorRegistry.register(RemoteExtensionContributor)
+        KNodeExtensionContributorRegistry.register(DaemonGuiExtensionContributor)
+        KNodeExtensionContributorRegistry.register(WysiwygExtensionContributor)
+    }
 
     fun register(contributor: GenericUiExtensionContributor) {
         if (customContributors.none {
@@ -31,13 +53,18 @@ object GenericUiExtensionContributorRegistry {
         ) {
             customContributors.add(contributor)
         }
+        KNodeExtensionContributorRegistry.register(contributor)
     }
 
     fun unregister(contributor: GenericUiExtensionContributor) {
         customContributors.remove(contributor)
+        KNodeExtensionContributorRegistry.unregister(contributor.id)
     }
 
     fun clearCustomContributors() {
+        for (contributor in customContributors) {
+            KNodeExtensionContributorRegistry.unregister(contributor.id)
+        }
         customContributors.clear()
     }
 
@@ -57,6 +84,13 @@ object GenericUiExtensionContributorRegistry {
         addContributor(SchemaExtensionContributor)
         addContributor(ServiceWorkerExtensionContributor)
         addContributor(WebViewExtensionContributor)
+        addContributor(WebViewDevToolsExtensionContributor)
+        addContributor(GpuProcessExtensionContributor)
+        addContributor(Box2dExtensionContributor)
+        addContributor(Box3dExtensionContributor)
+        addContributor(RemoteExtensionContributor)
+        addContributor(DaemonGuiExtensionContributor)
+        addContributor(WysiwygExtensionContributor)
 
         val loaded = cachedClasspathContributors ?: loadClasspathContributors(classLoader).also {
             cachedClasspathContributors = it
@@ -160,15 +194,17 @@ object GenericUiExtensionContributorRegistry {
 
     private fun loadClasspathContributors(classLoader: ClassLoader?): List<GenericUiExtensionContributor> {
         val result = mutableListOf<GenericUiExtensionContributor>()
-        runCatching {
+        try {
             val loader = ServiceLoader.load(GenericUiExtensionContributor::class.java, classLoader)
             for (item in loader) {
                 result.add(item)
             }
+        } catch (_: Throwable) {
+            // Ignore malformed or unavailable ServiceLoader entries.
         }
-        runCatching {
-            val urls = classLoader?.getResources("META-INF/genericui/extensions") ?: return@runCatching
-            while (urls.hasMoreElements()) {
+        try {
+            val urls = classLoader?.getResources("META-INF/genericui/extensions")
+            while (urls != null && urls.hasMoreElements()) {
                 val url = urls.nextElement()
                 when (url.protocol) {
                     "file" -> {
@@ -198,6 +234,8 @@ object GenericUiExtensionContributorRegistry {
                     }
                 }
             }
+        } catch (_: Throwable) {
+            // Ignore classpath resource scan errors.
         }
         return result
     }
@@ -206,7 +244,13 @@ object GenericUiExtensionContributorRegistry {
         dir.listFiles()
             ?.filter { it.isFile && it.extension.equals("json", ignoreCase = true) }
             ?.sortedBy { it.name }
-            ?.mapNotNull { file -> runCatching { parseJsonContributor(file.readText(Charsets.UTF_8)) }.getOrNull() }
+            ?.mapNotNull { file ->
+                try {
+                    parseJsonContributor(file.readText(Charsets.UTF_8))
+                } catch (_: Throwable) {
+                    null
+                }
+            }
             .orEmpty()
 
     internal fun parseJsonContributor(jsonText: String): GenericUiExtensionContributor? {

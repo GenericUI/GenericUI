@@ -12,6 +12,7 @@ import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.style.theme.ThemeConfig
 import com.nexustools.genericui.threading.GenericUiThreading
+import com.nexustools.knode.loop.KNodeEventLoop
 import kotlin.reflect.KClass
 
 /**
@@ -99,6 +100,7 @@ object GenericUI {
         Window.clearShownWindowsForTests()
         FragmentLaunchCoordinator.resetForTests()
         FragmentRegistry.clear()
+        KNodeEventLoop.default.callbackDispatcher = KNodeEventLoop.default.hook.defaultDispatcher
         applicationName = "GenericUI"
         appVersion = "1.0.0"
         appGitHash = ""

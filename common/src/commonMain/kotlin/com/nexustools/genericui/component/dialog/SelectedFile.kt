@@ -1,9 +1,14 @@
 package com.nexustools.genericui.component.dialog
 
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.io.FileSystem
-import com.nexustools.genericui.io.Readable
-import com.nexustools.genericui.io.Writable
+import com.nexustools.knode.KNode
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.io.KNodeWritable
+import com.nexustools.knode.loop.KNodeEventLoop
+import com.nexustools.knode.model.KNodeFsWriteStreamOptions
+import com.nexustools.knode.modules.stream.KNodeStream
+import com.nexustools.knode.promise.KNodePromise
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * Cross-platform representation of a file or folder returned by [FileBrowserDialog].
@@ -22,53 +27,68 @@ class SelectedFile(
     private val bytesReader: (suspend () -> ByteArray)? = null,
     private val bytesWriter: (suspend (ByteArray) -> Unit)? = null,
     private val childrenLister: (suspend () -> List<SelectedFile>)? = null,
-    private val readableOpener: (suspend () -> Readable?)? = null,
-    private val writableOpener: (suspend (Boolean) -> Writable)? = null
+    private val readableOpener: (suspend () -> KNodeReadable?)? = null,
+    private val writableOpener: (suspend (Boolean) -> KNodeWritable)? = null
 ) {
     val extension: String
         get() = name.substringAfterLast('.', "")
 
     /**
-     * Asynchronously opens a [Readable] byte stream for this selected file without loading the entire file into memory.
+     * Asynchronously opens a [KNodeReadable] byte stream for this selected file without loading the entire file into memory.
      */
-    suspend fun openReadable(): Readable? {
+    suspend fun openReadable(): KNodeReadable? {
         readableOpener?.let { return it() }
         if (bytesReader != null) {
-            return Readable.fromBytes(bytesReader.invoke())
+            return KNodeStream.readableFromBytes(bytesReader.invoke())
         }
-        return FileSystem.openReadable(pathOrUri)
+        return try {
+            KNode.fs.access(pathOrUri).await()
+            KNode.fs.createReadStream(pathOrUri)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /**
-     * Asynchronously opens a [Writable] byte stream for writing or appending to this selected file.
+     * Asynchronously opens a [KNodeWritable] byte stream for writing or appending to this selected file.
      */
-    suspend fun openWritable(append: Boolean = false): Writable {
+    suspend fun openWritable(append: Boolean = false): KNodeWritable {
         writableOpener?.let { return it(append) }
         if (bytesWriter != null) {
-            return Writable.toMemory { committed ->
-                if (append && bytesReader != null) {
-                    val existing = bytesReader.invoke()
-                    bytesWriter.invoke(if (existing.isEmpty()) committed else existing + committed)
-                } else {
-                    bytesWriter.invoke(committed)
+            val loop = KNodeEventLoop.current()
+            return KNodeStream.createMemoryWritable { committed ->
+                KNodePromise.async(CoroutineScope(loop.callbackDispatcher), loop) {
+                    val bytes = committed.toByteArray()
+                    if (append && bytesReader != null) {
+                        val existing = bytesReader.invoke()
+                        bytesWriter.invoke(if (existing.isEmpty()) bytes else existing + bytes)
+                    } else {
+                        bytesWriter.invoke(bytes)
+                    }
                 }
             }
         }
-        return FileSystem.openWritable(pathOrUri, append)
+        return KNode.fs.createWriteStream(
+            pathOrUri,
+            KNodeFsWriteStreamOptions(flags = if (append) "a" else "w")
+        )
     }
 
-    suspend fun readBuffer(): ByteBuffer =
-        ByteBuffer.wrap(readBytes())
+    suspend fun readBuffer(): KNodeBuffer =
+        KNodeBuffer.wrap(readBytes())
 
     suspend fun readBytes(): ByteArray =
         bytesReader?.invoke()
-            ?: FileSystem.readFile(pathOrUri)
-            ?: ByteArray(0)
+            ?: try {
+                KNode.fs.readFile(pathOrUri).await().toByteArray()
+            } catch (_: Throwable) {
+                ByteArray(0)
+            }
 
     suspend fun readText(): String =
         readBytes().decodeToString()
 
-    suspend fun writeBuffer(buffer: ByteBuffer) {
+    suspend fun writeBuffer(buffer: KNodeBuffer) {
         writeBytes(buffer.toByteArray())
     }
 
@@ -76,7 +96,7 @@ class SelectedFile(
         if (bytesWriter != null) {
             bytesWriter.invoke(bytes)
         } else {
-            FileSystem.writeFile(pathOrUri, bytes)
+            KNode.fs.writeFile(pathOrUri, KNodeBuffer.wrap(bytes)).await()
         }
     }
 

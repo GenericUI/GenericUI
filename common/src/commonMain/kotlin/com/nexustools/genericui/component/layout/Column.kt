@@ -204,6 +204,6 @@ open class Column(
             managedBootstrapClasses.add(cls)
         }
         val ord = spec.order
-        getStyle().setOrder(ord)
+        style.order = ord
     }
 }

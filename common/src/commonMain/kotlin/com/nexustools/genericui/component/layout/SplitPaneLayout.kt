@@ -69,7 +69,7 @@ open class SplitPaneLayout(
 
     override fun onMount() {
         host.addClass("split-pane")
-        host.setDisplay(DisplayMode.FLEX)
+        host.bootstrap.display = DisplayMode.FLEX
         if (!host.children.contains(firstPaneHost)) {
             host.addChild(firstPaneHost)
         }
@@ -123,23 +123,33 @@ open class SplitPaneLayout(
         val secondPct = (100 - firstPct).coerceIn(5, 95)
 
         if (orientation == Orientation.HORIZONTAL) {
-            host.setFlexDirection(FlexDirection.ROW)
+            host.bootstrap.flexDirection = FlexDirection.ROW
             host.addClass("gui-split-pane-horizontal")
             host.removeClass("gui-split-pane-vertical")
-            firstPaneHost.getStyle().setWidth(com.nexustools.genericui.style.css.CssLength.percent(firstPct))
-            firstPaneHost.getStyle().setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            secondPaneHost.getStyle().setWidth(com.nexustools.genericui.style.css.CssLength.percent(secondPct))
-            secondPaneHost.getStyle().setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
+            firstPaneHost.style.update {
+                width = com.nexustools.genericui.style.css.CssLength.percent(firstPct)
+                height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                flexGrow = dividerPosition
+            }
+            secondPaneHost.style.update {
+                width = com.nexustools.genericui.style.css.CssLength.percent(secondPct)
+                height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                flexGrow = 1f - dividerPosition
+            }
         } else {
-            host.setFlexDirection(FlexDirection.COLUMN)
+            host.bootstrap.flexDirection = FlexDirection.COLUMN
             host.addClass("gui-split-pane-vertical")
             host.removeClass("gui-split-pane-horizontal")
-            firstPaneHost.getStyle().setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            firstPaneHost.getStyle().setHeight(com.nexustools.genericui.style.css.CssLength.percent(firstPct))
-            secondPaneHost.getStyle().setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            secondPaneHost.getStyle().setHeight(com.nexustools.genericui.style.css.CssLength.percent(secondPct))
+            firstPaneHost.style.update {
+                width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                height = com.nexustools.genericui.style.css.CssLength.percent(firstPct)
+                flexGrow = dividerPosition
+            }
+            secondPaneHost.style.update {
+                width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                height = com.nexustools.genericui.style.css.CssLength.percent(secondPct)
+                flexGrow = 1f - dividerPosition
+            }
         }
-        firstPaneHost.getStyle().setFlexGrow(dividerPosition)
-        secondPaneHost.getStyle().setFlexGrow(1f - dividerPosition)
     }
 }

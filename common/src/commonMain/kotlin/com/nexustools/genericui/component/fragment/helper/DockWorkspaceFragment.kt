@@ -105,9 +105,9 @@ open class DockWorkspaceFragment(
         yOffsetPx: Int? = null
     ): DockWorkspaceFragment = apply {
         dockWorkspace.overlayMode = true
-        if (xOffsetPx != null) panel.leftOffset = "${xOffsetPx}px"
-        if (yOffsetPx != null) panel.topOffset = "${yOffsetPx}px"
-        panel.zIndex = 20
+        if (xOffsetPx != null) panel.style.left = com.nexustools.genericui.style.css.CssLength.px(xOffsetPx)
+        if (yOffsetPx != null) panel.style.top = com.nexustools.genericui.style.css.CssLength.px(yOffsetPx)
+        panel.style.zIndex = 20
         addDockPanel(panel, position)
     }
 

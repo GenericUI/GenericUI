@@ -10,22 +10,21 @@ import com.nexustools.genericui.style.color.BootstrapColorPalette
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComponentStyle
 import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.style.css.CssCornerRadii
 import com.nexustools.genericui.style.css.CssFilter
 import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.style.css.StyledVisualSpec
 import com.nexustools.genericui.style.mapper.BootstrapStyleSnapshot
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class StyledWidgetVisualControllerAndSurfaceResolverTest {
+@JestSuite
+val styledWidgetVisualControllerAndSurfaceResolverSuite: JestSuiteNode = jestSuite("StyledWidgetVisualControllerAndSurfaceResolverTest") {
 
-    @Test
-    fun pseudoStatePrecedenceDisabledOverrideAndAnimatedOpacity() {
+    it("pseudoStatePrecedenceDisabledOverrideAndAnimatedOpacity") {
+
         val controller = StyledWidgetVisualController(allowsBootstrapTypeTint = true)
         val baseBg = RgbaColor(20, 30, 40, 255)
         val hoverBg = RgbaColor(40, 60, 80, 255)
@@ -35,7 +34,7 @@ class StyledWidgetVisualControllerAndSurfaceResolverTest {
 
         controller.lastComputedStyle = ComputedStyle(
             backgroundColor = baseBg,
-            hoverStyle = ComputedStyle(backgroundColor = hoverBg, borderRadiusPx = 8f),
+            hoverStyle = ComputedStyle(backgroundColor = hoverBg, borderRadius = CssCornerRadii.px(8f)),
             focusStyle = ComputedStyle(backgroundColor = focusBg),
             activeStyle = ComputedStyle(backgroundColor = activeBg),
             disabledStyle = ComputedStyle(backgroundColor = disabledBg)
@@ -43,33 +42,35 @@ class StyledWidgetVisualControllerAndSurfaceResolverTest {
         controller.hoverVisuals = StyledVisualSpec(borderWidthPx = 2f)
         controller.focusVisuals = StyledVisualSpec(focusRingColor = RgbaColor(0, 122, 255, 255), focusRingWidthPx = 3f)
 
-        assertEquals(baseBg, controller.resolveCurrentVisuals(isDarkTheme = true).backgroundColor)
+        expect(controller.resolveCurrentVisuals(isDarkTheme = true).backgroundColor).toEqual(baseBg)
 
         controller.hovered = true
         val hoveredSpec = controller.resolveCurrentVisuals(isDarkTheme = true)
-        assertEquals(hoverBg, hoveredSpec.backgroundColor)
-        assertEquals(8f, hoveredSpec.borderRadiusPx)
-        assertEquals(2f, hoveredSpec.borderWidthPx)
+        expect(hoveredSpec.backgroundColor).toEqual(hoverBg)
+        expect(hoveredSpec.borderRadiusPx).toEqual(8f)
+        expect(hoveredSpec.borderWidthPx).toEqual(2f)
 
         controller.focused = true
         val focusedSpec = controller.resolveCurrentVisuals(isDarkTheme = true)
-        assertEquals(focusBg, focusedSpec.backgroundColor)
-        assertEquals(3f, focusedSpec.focusRingWidthPx)
+        expect(focusedSpec.backgroundColor).toEqual(focusBg)
+        expect(focusedSpec.focusRingWidthPx).toEqual(3f)
 
         controller.activePressed = true
         val activeSpec = controller.resolveCurrentVisuals(isDarkTheme = true, animatedOpacity = 0.45f)
-        assertEquals(activeBg, activeSpec.backgroundColor)
-        assertEquals(0.45f, activeSpec.opacity)
+        expect(activeSpec.backgroundColor).toEqual(activeBg)
+        expect(activeSpec.opacity).toEqual(0.45f)
 
         controller.enabled = false
         val disabledSpec = controller.resolveCurrentVisuals(isDarkTheme = true, animatedOpacity = 0.6f)
-        assertEquals(disabledBg, disabledSpec.backgroundColor)
-        assertEquals(0.6f, disabledSpec.opacity)
-        assertNull(disabledSpec.focusRingColor)
+        expect(disabledSpec.backgroundColor).toEqual(disabledBg)
+        expect(disabledSpec.opacity).toEqual(0.6f)
+        expect(disabledSpec.focusRingColor).toBeNull()
+
     }
 
-    @Test
-    fun policyBlocksBootstrapTintingForNonButtonWidgetsWhilePreservingExplicitCss() {
+
+    it("policyBlocksBootstrapTintingForNonButtonWidgetsWhilePreservingExplicitCss") {
+
         val dangerBg = BootstrapColorPalette.resolveColor(BootstrapType.DANGER, darkMode = false)
         val dangerFg = BootstrapColorPalette.resolveForegroundOn(BootstrapType.DANGER, darkMode = false)
         val dangerSnapshot = BootstrapStyleSnapshot(type = BootstrapType.DANGER)
@@ -82,8 +83,8 @@ class StyledWidgetVisualControllerAndSurfaceResolverTest {
             isDarkTheme = false,
             backendTarget = LayoutBackendTarget.IOS
         )
-        assertNull(resolvedContainer.backgroundColor)
-        assertNull(resolvedContainer.textColor)
+        expect(resolvedContainer.backgroundColor).toBeNull()
+        expect(resolvedContainer.textColor).toBeNull()
 
         val customBg = RgbaColor(12, 34, 56, 255)
         val explicitStyle = ComponentStyle().apply {
@@ -95,7 +96,7 @@ class StyledWidgetVisualControllerAndSurfaceResolverTest {
             isDarkTheme = false,
             backendTarget = LayoutBackendTarget.IOS
         )
-        assertEquals(customBg, resolvedExplicit.backgroundColor)
+        expect(resolvedExplicit.backgroundColor).toEqual(customBg)
 
         val buttonController = StyledWidgetVisualController(allowsBootstrapTypeTint = true)
         buttonController.bootstrapSnapshot = dangerSnapshot
@@ -103,12 +104,14 @@ class StyledWidgetVisualControllerAndSurfaceResolverTest {
             isDarkTheme = false,
             backendTarget = LayoutBackendTarget.IOS
         )
-        assertEquals(dangerBg, resolvedButton.backgroundColor)
-        assertEquals(dangerFg, resolvedButton.textColor)
+        expect(resolvedButton.backgroundColor).toEqual(dangerBg)
+        expect(resolvedButton.textColor).toEqual(dangerFg)
+
     }
 
-    @Test
-    fun effectiveBackdropAndForegroundFiltersSkipNoneAndMergeLegacyBlur() {
+
+    it("effectiveBackdropAndForegroundFiltersSkipNoneAndMergeLegacyBlur") {
+
         val controller = StyledWidgetVisualController(allowsBootstrapTypeTint = false)
         val mergedBackdrop = controller.resolveEffectiveBackdropFilter(
             StyledVisualSpec(
@@ -116,40 +119,35 @@ class StyledWidgetVisualControllerAndSurfaceResolverTest {
                 backdropFilter = CssFilter(saturate = 1.6f)
             )
         )
-        assertNotNull(mergedBackdrop)
-        assertEquals(14f, mergedBackdrop.blur?.value)
-        assertEquals(1.6f, mergedBackdrop.saturate)
+        expect(mergedBackdrop).toBeNotNull(); if (mergedBackdrop == null) throw AssertionError("Expected mergedBackdrop to be non-null")
+        expect(mergedBackdrop.blur?.value).toEqual(14f)
+        expect(mergedBackdrop.saturate).toEqual(1.6f)
 
-        assertNull(
-            controller.resolveEffectiveBackdropFilter(
+        expect(controller.resolveEffectiveBackdropFilter(
                 StyledVisualSpec(backdropBlurPx = 14f, backdropFilter = CssFilter.NONE)
-            )
-        )
-        assertNull(
-            controller.resolveEffectiveForegroundFilter(
+            )).toBeNull()
+        expect(controller.resolveEffectiveForegroundFilter(
                 StyledVisualSpec(filter = CssFilter.NONE)
-            )
-        )
+            )).toBeNull()
         val fgFilter = controller.resolveEffectiveForegroundFilter(
             StyledVisualSpec(filter = CssFilter.blur(CssLength.px(6f)))
         )
-        assertNotNull(fgFilter)
-        assertEquals(6f, fgFilter.blur?.value)
+        expect(fgFilter).toBeNotNull(); if (fgFilter == null) throw AssertionError("Expected fgFilter to be non-null")
+        expect(fgFilter.blur?.value).toEqual(6f)
+
     }
 
-    @Test
-    fun semanticSurfaceResolverCoversSemanticWidgetsAndReturnsNullForPlainContainers() {
+
+    it("semanticSurfaceResolverCoversSemanticWidgetsAndReturnsNullForPlainContainers") {
+
         val snapshot = BootstrapStyleSnapshot(type = BootstrapType.SUCCESS)
         for (plainTag in listOf("Container", "HStack", "VStack", "FlexBox", "LayeredContainer", "Fragment")) {
-            assertNull(
-                SemanticSurfaceStyleResolver.resolveForTagAndClasses(
+            expect(SemanticSurfaceStyleResolver.resolveForTagAndClasses(
                     tagName = plainTag,
                     classTokens = emptySet(),
                     snapshot = snapshot,
                     darkTheme = false
-                ),
-                message = "Plain container $plainTag should resolve to null"
-            )
+                )).toBeNull()
         }
 
         val semanticCases = listOf(
@@ -172,15 +170,17 @@ class StyledWidgetVisualControllerAndSurfaceResolverTest {
                 snapshot = snapshot,
                 darkTheme = true
             )
-            assertNotNull(spec, "Expected semantic surface spec for tag=$tag classes=$classes")
-            assertNotNull(spec.backgroundColor)
-            assertNotNull(spec.textColor)
-            assertTrue((spec.borderRadiusPx ?: 0f) >= 0f)
+            expect(spec).toBeNotNull(); if (spec == null) throw AssertionError("Expected spec to be non-null")
+            expect(spec.backgroundColor).toBeNotNull()
+            expect(spec.textColor).toBeNotNull()
+            expect((spec.borderRadiusPx ?: 0f) >= 0f).toBe(true)
         }
+
     }
 
-    @Test
-    fun sanitizeBootstrapSnapshotStripsSemanticColorsWhilePreservingShapeAndSpacing() {
+
+    it("sanitizeBootstrapSnapshotStripsSemanticColorsWhilePreservingShapeAndSpacing") {
+
         val controller = StyledWidgetVisualController(allowsBootstrapTypeTint = false)
         val snapshot = BootstrapStyleSnapshot(
             type = BootstrapType.DANGER,
@@ -195,38 +195,35 @@ class StyledWidgetVisualControllerAndSurfaceResolverTest {
             gap = SpacingScale.TWO
         )
 
-        val sanitized = assertNotNull(
-            controller.sanitizeBootstrapSnapshot(snapshot, LayoutBackendTarget.WINDOWS)
-        )
-        assertEquals(BootstrapType.NONE, sanitized.type)
-        assertFalse(sanitized.outline)
-        assertNull(sanitized.backgroundType)
-        assertNull(sanitized.textColorType)
-        assertNull(sanitized.borderType)
-        assertEquals(BorderRadiusStyle.LARGE, sanitized.borderRadius)
-        assertEquals(BootstrapBorderWidth.BORDER_2, sanitized.borderWidth)
-        assertEquals(SpacingScale.THREE, sanitized.paddingAll)
-        assertEquals(ShadowElevation.SMALL, sanitized.shadow)
-        assertEquals(SpacingScale.TWO, sanitized.gap)
+        val sanitized = (controller.sanitizeBootstrapSnapshot(snapshot, LayoutBackendTarget.WINDOWS)).also { expect(it).toBeNotNull() }!!
+        expect(sanitized.type).toEqual(BootstrapType.NONE)
+        expect(sanitized.outline).toBe(false)
+        expect(sanitized.backgroundType).toBeNull()
+        expect(sanitized.textColorType).toBeNull()
+        expect(sanitized.borderType).toBeNull()
+        expect(sanitized.borderRadius).toEqual(BorderRadiusStyle.LARGE)
+        expect(sanitized.borderWidth).toEqual(BootstrapBorderWidth.BORDER_2)
+        expect(sanitized.paddingAll).toEqual(SpacingScale.THREE)
+        expect(sanitized.shadow).toEqual(ShadowElevation.SMALL)
+        expect(sanitized.gap).toEqual(SpacingScale.TWO)
 
         controller.bootstrapSnapshot = snapshot
         val resolved = controller.resolveCurrentVisuals(
             isDarkTheme = false,
             backendTarget = LayoutBackendTarget.WINDOWS
         )
-        assertNull(resolved.backgroundColor)
-        assertNull(resolved.textColor)
-        assertNull(resolved.borderColor)
-        assertEquals(8f, resolved.borderRadiusPx)
-        assertEquals(2f, resolved.borderWidthPx)
-        assertEquals(EdgeInsets(16, 16, 16, 16), resolved.padding)
-        assertEquals(4f, resolved.boxShadowBlurPx)
-        assertEquals(8, resolved.gapPx)
+        expect(resolved.backgroundColor).toBeNull()
+        expect(resolved.textColor).toBeNull()
+        expect(resolved.borderColor).toBeNull()
+        expect(resolved.borderRadiusPx).toEqual(8f)
+        expect(resolved.borderWidthPx).toEqual(2f)
+        expect(resolved.padding).toEqual(EdgeInsets(16, 16, 16, 16))
+        expect(resolved.boxShadowBlurPx).toEqual(4f)
+        expect(resolved.gapPx).toEqual(8)
 
-        val webSnapshot = assertNotNull(
-            controller.sanitizeBootstrapSnapshot(snapshot, LayoutBackendTarget.WEB)
-        )
-        assertEquals(snapshot, webSnapshot)
-        assertNull(controller.sanitizeBootstrapSnapshot(null, LayoutBackendTarget.WINDOWS))
+        val webSnapshot = (controller.sanitizeBootstrapSnapshot(snapshot, LayoutBackendTarget.WEB)).also { expect(it).toBeNotNull() }!!
+        expect(webSnapshot).toEqual(snapshot)
+        expect(controller.sanitizeBootstrapSnapshot(null, LayoutBackendTarget.WINDOWS)).toBeNull()
+
     }
 }

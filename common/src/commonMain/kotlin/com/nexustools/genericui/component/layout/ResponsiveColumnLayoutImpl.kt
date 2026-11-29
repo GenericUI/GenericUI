@@ -20,9 +20,11 @@ open class ResponsiveColumnLayoutImpl(
         layout.activeBreakpoint = tier
 
         layout.host.addClass("row")
-        layout.host.setDisplay(DisplayMode.FLEX)
-        layout.host.setFlexDirection(FlexDirection.ROW)
-        layout.host.setFlexWrap(FlexWrap.WRAP)
+        layout.host.bootstrap.apply {
+            display = DisplayMode.FLEX
+            flexDirection = FlexDirection.ROW
+            flexWrap = FlexWrap.WRAP
+        }
         layout.syncHostGridClasses()
 
         val rowColsForTier = layout.resolveRowColsForBreakpoint(tier)
@@ -37,12 +39,12 @@ open class ResponsiveColumnLayoutImpl(
 
             when {
                 isAuto -> {
-                    col.getStyle().apply {
-                        setFlexGrow(0f)
-                        setFlexShrink(0f)
-                        setFlexBasis(CssLength.AUTO)
-                        setWidth(CssLength.AUTO)
-                        setMaxWidth(null)
+                    col.style.update {
+                        flexGrow = 0f
+                        flexShrink = 0f
+                        flexBasis = CssLength.AUTO
+                        width = CssLength.AUTO
+                        maxWidth = null
                     }
                 }
                 effectiveSpan != null -> {
@@ -50,21 +52,21 @@ open class ResponsiveColumnLayoutImpl(
                     val pct = (clamped * 100.0) / 12.0
                     val roundedPct = ((pct * 10000.0).toInt() / 10000.0).toFloat()
                     val pctLen = CssLength.percent(roundedPct)
-                    col.getStyle().apply {
-                        setFlexGrow(0f)
-                        setFlexShrink(0f)
-                        setFlexBasis(pctLen)
-                        setWidth(pctLen)
-                        setMaxWidth(pctLen)
+                    col.style.update {
+                        flexGrow = 0f
+                        flexShrink = 0f
+                        flexBasis = pctLen
+                        width = pctLen
+                        maxWidth = pctLen
                     }
                 }
                 else -> {
-                    col.getStyle().apply {
-                        setFlexGrow(1f)
-                        setFlexShrink(0f)
-                        setFlexBasis(CssLength.percent(0))
-                        setWidth(null)
-                        setMaxWidth(null)
+                    col.style.update {
+                        flexGrow = 1f
+                        flexShrink = 0f
+                        flexBasis = CssLength.percent(0)
+                        width = null
+                        maxWidth = null
                     }
                 }
             }

@@ -44,6 +44,31 @@ genericui:styled-container,
 .styled-container {
     display: flex;
     position: relative;
+    overflow: hidden;
+    box-sizing: border-box;
+}
+
+/* Container Default Clipping (overflow: hidden) */
+genericui:container,
+genericui:box,
+genericui:hstack,
+genericui:vstack,
+genericui:flexbox,
+genericui:layered-container,
+.gui-layered-container,
+genericui:grid,
+genericui:splitpane,
+genericui:dockarea,
+genericui:dockworkspace {
+    overflow: hidden;
+    box-sizing: border-box;
+}
+
+genericui:scrollview,
+genericui:fragment.scroll-fragment,
+genericui:app.scroll-fragment {
+    display: block;
+    overflow: auto;
     box-sizing: border-box;
 }
 
@@ -358,6 +383,7 @@ genericui:dropdown,
     border-width: 1px;
     border-style: solid;
     padding: 0.25rem 0;
+    overflow: visible;
     box-sizing: border-box;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
@@ -372,10 +398,18 @@ genericui:dropdown,
 }
 
 genericui:popover,
+.popover,
+genericui:contextmenu,
+genericui:menu {
+    overflow: visible;
+}
+
+genericui:popover,
 .popover {
     border-radius: 0.5rem;
     border-width: 1px;
     border-style: solid;
+    overflow: visible;
     box-sizing: border-box;
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
 }

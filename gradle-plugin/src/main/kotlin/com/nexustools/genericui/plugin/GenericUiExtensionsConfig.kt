@@ -1,5 +1,7 @@
 package com.nexustools.genericui.plugin
 
+import com.nexustools.knode.gradle.KNodeExtensionsConfig
+
 /**
  * DSL configuration block for first-party GenericUI extension modules across the categorized
  * multiplatform project hierarchy:
@@ -14,6 +16,9 @@ package com.nexustools.genericui.plugin
  */
 open class GenericUiExtensionsConfig {
     var gpuEnabled: Boolean = false
+    var gpuProcessEnabled: Boolean = false
+    var gpuProcessExplicitlySet: Boolean = false
+    val gpuProcessConfig: GenericUiGpuProcessExtensionSpec = GenericUiGpuProcessExtensionSpec()
     var imageProcessingEnabled: Boolean = false
     var svgEnabled: Boolean = false
     var overlayEnabled: Boolean = false
@@ -29,17 +34,25 @@ open class GenericUiExtensionsConfig {
     var webViewEnabled: Boolean = false
 
     val webViewConfig: GenericUiWebViewExtensionSpec = GenericUiWebViewExtensionSpec()
+    var webViewDevToolsEnabled: Boolean = false
+    val webViewDevToolsConfig: GenericUiWebViewDevToolsExtensionSpec = GenericUiWebViewDevToolsExtensionSpec()
+    var wysiwygEnabled: Boolean = false
     var codeEditorEnabled: Boolean = false
     var aiChatEnabled: Boolean = false
     var threeJsEnabled: Boolean = false
     var box2dEnabled: Boolean = false
+    val box2dConfig: GenericUiBox2dExtensionSpec = GenericUiBox2dExtensionSpec()
     var box3dEnabled: Boolean = false
+    val box3dConfig: GenericUiBox3dExtensionSpec = GenericUiBox3dExtensionSpec()
     var gamepadEnabled: Boolean = false
     var engineEnabled: Boolean = false
     var engine2dEnabled: Boolean = false
     var engine3dEnabled: Boolean = false
     var alienEnabled: Boolean = false
     var pipEnabled: Boolean = false
+    var remoteEnabled: Boolean = false
+    var daemonGuiEnabled: Boolean = false
+    val daemonGuiConfig: GenericUiDaemonGuiExtensionSpec = GenericUiDaemonGuiExtensionSpec()
     var dslEnabled: Boolean = false
     val customModulePaths: LinkedHashSet<String> = linkedSetOf()
     val customDslModulePaths: LinkedHashSet<String> = linkedSetOf()
@@ -80,6 +93,50 @@ open class GenericUiExtensionsConfig {
      */
     fun gpu(enabled: Boolean = true) {
         gpuEnabled = enabled
+    }
+
+    /**
+     * Includes and configures `:extensions:graphics:gpuprocess` (shared desktop `-gpu` process with
+     * `knode:extensions:ipc` control, DXGI/IOSurface/DMA-BUF/SHM zero-copy presentation, and crash recovery).
+     */
+    fun gpuProcess(enabled: Boolean = true) {
+        gpuProcessEnabled = enabled
+        gpuProcessExplicitlySet = true
+        gpuProcessConfig.enabled = enabled
+        if (enabled) {
+            gpu(true)
+        }
+        syncGpuProcessExtensionOptions()
+    }
+
+    fun gpuProcess(configure: org.gradle.api.Action<GenericUiGpuProcessExtensionSpec>) {
+        gpuProcessEnabled = true
+        gpuProcessExplicitlySet = true
+        gpuProcessConfig.enabled = true
+        configure.execute(gpuProcessConfig)
+        gpu(true)
+        syncGpuProcessExtensionOptions()
+    }
+
+    fun gpuProcess(configure: GenericUiGpuProcessExtensionSpec.() -> Unit) {
+        gpuProcessEnabled = true
+        gpuProcessExplicitlySet = true
+        gpuProcessConfig.enabled = true
+        gpuProcessConfig.configure()
+        gpu(true)
+        syncGpuProcessExtensionOptions()
+    }
+
+    internal fun syncGpuProcessExtensionOptions() {
+        val active = gpuProcessEnabled || gpuProcessConfig.enabled || (webViewEnabled && !gpuProcessExplicitlySet)
+        val effConfig = if (gpuProcessExplicitlySet) gpuProcessConfig else gpuProcessConfig.apply { enabled = active }
+        if (active) {
+            extensionOptions.putAll(effConfig.toOptionsMap())
+        } else {
+            for (k in effConfig.toOptionsMap().keys) {
+                extensionOptions.remove(k)
+            }
+        }
     }
 
     /**
@@ -225,7 +282,7 @@ open class GenericUiExtensionsConfig {
     }
 
     /**
-     * Includes `:extensions:system:ipc` (target-scoped Desktop + Android cross-process IPC runtime;
+     * Enables KNode's `:extensions:ipc` (target-scoped Desktop + Android cross-process IPC runtime;
      * never wired to Web or iOS targets).
      */
     fun ipc(enabled: Boolean = true) {
@@ -261,19 +318,85 @@ open class GenericUiExtensionsConfig {
         }
     }
 
+    /** Includes `:extensions:ui:webviewdevtools` (`WebViewDevToolsFragment` & DOM/CSS/Console/Network/GPU DevTools). */
+    fun webViewDevTools(enabled: Boolean = true) {
+        webViewDevToolsEnabled = enabled
+        webViewDevToolsConfig.enabled = enabled
+        if (enabled) {
+            webViewEnabled = true
+            webViewConfig.enableDevTools = true
+            syncWebViewExtensionOptions()
+        }
+        syncWebViewDevToolsExtensionOptions()
+    }
+
+    fun webViewDevTools(configure: org.gradle.api.Action<GenericUiWebViewDevToolsExtensionSpec>) {
+        webViewDevToolsEnabled = true
+        webViewDevToolsConfig.enabled = true
+        configure.execute(webViewDevToolsConfig)
+        webViewEnabled = true
+        webViewConfig.enableDevTools = true
+        syncWebViewExtensionOptions()
+        syncWebViewDevToolsExtensionOptions()
+    }
+
+    fun webViewDevTools(configure: GenericUiWebViewDevToolsExtensionSpec.() -> Unit) {
+        webViewDevToolsEnabled = true
+        webViewDevToolsConfig.enabled = true
+        webViewDevToolsConfig.configure()
+        webViewEnabled = true
+        webViewConfig.enableDevTools = true
+        syncWebViewExtensionOptions()
+        syncWebViewDevToolsExtensionOptions()
+    }
+
+    /** Alias for [webViewDevTools]. */
+    fun devtools(enabled: Boolean = true) {
+        webViewDevTools(enabled)
+    }
+
+    /** Alias for [webViewDevTools]. */
+    fun devtools(configure: org.gradle.api.Action<GenericUiWebViewDevToolsExtensionSpec>) {
+        webViewDevTools(configure)
+    }
+
+    /** Alias for [webViewDevTools]. */
+    fun devtools(configure: GenericUiWebViewDevToolsExtensionSpec.() -> Unit) {
+        webViewDevTools(configure)
+    }
+
+    internal fun syncWebViewDevToolsExtensionOptions() {
+        if (webViewDevToolsEnabled) {
+            extensionOptions.putAll(webViewDevToolsConfig.toOptionsMap())
+        } else {
+            for (k in webViewDevToolsConfig.toOptionsMap().keys) {
+                extensionOptions.remove(k)
+            }
+        }
+    }
+
     /**
-     * Includes `:extensions:ui:codeeditor` (`IdeCodeEditor`). Automatically enables `canvas2d`.
+     * Includes `:extensions:ui:wysiwyg` (`WysiwygField`, `WysiwygEditor`, `WysiwygToolbar`,
+     * Markdown/HTML codecs, inline/block embedded components; pure GenericUI `:common` only).
+     */
+    fun wysiwyg(enabled: Boolean = true) {
+        wysiwygEnabled = enabled
+    }
+
+    /**
+     * Includes `:extensions:ui:codeeditor` (`IdeCodeEditor`). Automatically enables `wysiwyg`
+     * (with zero `canvas2d` or `gpu` dependencies).
      */
     fun codeEditor(enabled: Boolean = true) {
         codeEditorEnabled = enabled
         if (enabled) {
-            canvas2d(true)
+            wysiwyg(true)
         }
     }
 
     /**
      * Includes `:extensions:ui:aichat` (`AIChatDrawer`, `AiChatContainer`, `AIChatAgentOrchestrator`).
-     * Automatically enables `codeEditor` (and transitively `canvas2d`).
+     * Automatically enables `codeEditor` (and transitively `wysiwyg`, with zero `canvas2d` or `gpu`).
      */
     fun aiChat(enabled: Boolean = true) {
         aiChatEnabled = enabled
@@ -296,25 +419,82 @@ open class GenericUiExtensionsConfig {
 
     /**
      * Includes `:extensions:physics:box2d` (pure Kotlin Multiplatform 2D rigid-body physics engine).
-     * Automatically enables `canvas2d` and `canvas3d` (and transitively `gpu`).
+     * Automatically enables `canvas2d` and `canvas3d` (and transitively `gpu`), with `enableVulkan = true`.
      */
     fun box2d(enabled: Boolean = true) {
         box2dEnabled = enabled
+        box2dConfig.enabled = enabled
         if (enabled) {
             canvas2d(true)
             canvas3d(true)
         }
+        syncBoxPhysicsExtensionOptions()
+    }
+
+    fun box2d(configure: org.gradle.api.Action<GenericUiBox2dExtensionSpec>) {
+        box2dEnabled = true
+        box2dConfig.enabled = true
+        configure.execute(box2dConfig)
+        canvas2d(true)
+        canvas3d(true)
+        syncBoxPhysicsExtensionOptions()
+    }
+
+    fun box2d(configure: GenericUiBox2dExtensionSpec.() -> Unit) {
+        box2dEnabled = true
+        box2dConfig.enabled = true
+        box2dConfig.configure()
+        canvas2d(true)
+        canvas3d(true)
+        syncBoxPhysicsExtensionOptions()
     }
 
     /**
      * Includes `:extensions:physics:box3d` (pure Kotlin Multiplatform 3D rigid-body physics engine).
-     * Automatically enables `canvas3d` and `threeJs` (and transitively `gpu`).
+     * Automatically enables `canvas3d` and `threeJs` (and transitively `gpu`), with `enableVulkan = true`.
      */
     fun box3d(enabled: Boolean = true) {
         box3dEnabled = enabled
+        box3dConfig.enabled = enabled
         if (enabled) {
             canvas3d(true)
             threeJs(true)
+        }
+        syncBoxPhysicsExtensionOptions()
+    }
+
+    fun box3d(configure: org.gradle.api.Action<GenericUiBox3dExtensionSpec>) {
+        box3dEnabled = true
+        box3dConfig.enabled = true
+        configure.execute(box3dConfig)
+        canvas3d(true)
+        threeJs(true)
+        syncBoxPhysicsExtensionOptions()
+    }
+
+    fun box3d(configure: GenericUiBox3dExtensionSpec.() -> Unit) {
+        box3dEnabled = true
+        box3dConfig.enabled = true
+        box3dConfig.configure()
+        canvas3d(true)
+        threeJs(true)
+        syncBoxPhysicsExtensionOptions()
+    }
+
+    internal fun syncBoxPhysicsExtensionOptions() {
+        if (box2dEnabled) {
+            extensionOptions.putAll(box2dConfig.toOptionsMap())
+        } else {
+            for (k in box2dConfig.toOptionsMap().keys) {
+                extensionOptions.remove(k)
+            }
+        }
+        if (box3dEnabled) {
+            extensionOptions.putAll(box3dConfig.toOptionsMap())
+        } else {
+            for (k in box3dConfig.toOptionsMap().keys) {
+                extensionOptions.remove(k)
+            }
         }
     }
 
@@ -399,6 +579,77 @@ open class GenericUiExtensionsConfig {
     }
 
     /**
+     * Includes `:extensions:ui:remote` and automatically enables companion `:remote` modules
+     * (`:extensions:graphics:{svg,canvas2d,canvas3d}:remote`, `:extensions:media:media:remote`)
+     * for every matching graphics/media extension enabled on the project.
+     */
+    fun remote(enabled: Boolean = true) {
+        remoteEnabled = enabled
+    }
+
+    /**
+     * Includes `:extensions:system:daemongui` (`DaemonSupervisor`, `DaemonIpcBridge`, tray,
+     * `DaemonSettingsFragment`, `DaemonLogViewerFragment`, `DaemonCursesSession`, and
+     * `DaemonRemoteBridge`). Automatically enables `serviceWorker`, `schema`, and `remote`.
+     */
+    fun daemonGui(enabled: Boolean = true) {
+        daemonGuiEnabled = enabled
+        daemonGuiConfig.enabled = enabled
+        if (enabled) {
+            serviceWorker(true)
+            schema(true)
+            remote(true)
+        }
+        syncDaemonGuiExtensionOptions()
+    }
+
+    /** Includes and configures `:extensions:system:daemongui` via [GenericUiDaemonGuiExtensionSpec]. */
+    fun daemonGui(configure: org.gradle.api.Action<GenericUiDaemonGuiExtensionSpec>) {
+        daemonGuiEnabled = true
+        daemonGuiConfig.enabled = true
+        configure.execute(daemonGuiConfig)
+        serviceWorker(true)
+        schema(true)
+        remote(true)
+        syncDaemonGuiExtensionOptions()
+    }
+
+    fun daemonGui(configure: GenericUiDaemonGuiExtensionSpec.() -> Unit) {
+        daemonGuiEnabled = true
+        daemonGuiConfig.enabled = true
+        daemonGuiConfig.configure()
+        serviceWorker(true)
+        schema(true)
+        remote(true)
+        syncDaemonGuiExtensionOptions()
+    }
+
+    internal fun syncDaemonGuiExtensionOptions() {
+        for (key in com.nexustools.genericui.plugin.spi.DaemonGuiExtensionContributor.let {
+            listOf(
+                it.OPTION_ENABLED,
+                it.OPTION_DAEMON_BINARY_PROJECT,
+                it.OPTION_DAEMON_EXECUTABLE_NAME,
+                it.OPTION_DAEMON_ID,
+                it.OPTION_DAEMON_DISPLAY_NAME,
+                it.OPTION_CO_BUNDLE_DAEMON,
+                it.OPTION_AUTO_START_ON_LOGIN,
+                it.OPTION_IPC_ENDPOINT_NAME,
+                it.OPTION_ENABLE_REMOTE_BRIDGE,
+                it.OPTION_ENABLE_CURSES_ATTACH,
+                it.OPTION_TRAY_ICON,
+                it.OPTION_MACOS_TRAY_ICON,
+                it.OPTION_OPEN_WINDOW_ON_LAUNCH
+            )
+        }) {
+            extensionOptions.remove(key)
+        }
+        if (daemonGuiEnabled || daemonGuiConfig.enabled) {
+            extensionOptions.putAll(daemonGuiConfig.toOptionsMap())
+        }
+    }
+
+    /**
      * Includes `:extensions:ui:dsl` (`kotlinx.html`-style in-place component builders and MVC helpers)
      * plus `:dsl` companion modules for every enabled extension.
      */
@@ -409,6 +660,7 @@ open class GenericUiExtensionsConfig {
     /** Enables all first-party extension modules. */
     fun enableAll() {
         gpu(true)
+        gpuProcess(true)
         imageProcessing(true)
         svg(true)
         overlay(true)
@@ -417,6 +669,8 @@ open class GenericUiExtensionsConfig {
         media(true)
         mediaControls(true)
         webView(true)
+        webViewDevTools(true)
+        wysiwyg(true)
         codeEditor(true)
         aiChat(true)
         threeJs(true)
@@ -431,6 +685,8 @@ open class GenericUiExtensionsConfig {
         schema(true)
         ipc(true)
         serviceWorker(true)
+        remote(true)
+        daemonGui(true)
         dsl(true)
     }
 
@@ -439,8 +695,8 @@ open class GenericUiExtensionsConfig {
      * and returns the ordered list of target-safe common categorized extension module paths
      * (e.g. `":extensions:graphics:gpu"`, `":extensions:game:engine2d"`).
      *
-     * Target-scoped modules such as `:extensions:system:ipc` and Desktop-only `webView` companion
-     * modules are excluded from the common set and returned only by [enabledExtensionModulePathsForTarget].
+     * Target-scoped modules such as Desktop-only `webView` companion modules are excluded
+     * from the common set and returned only by [enabledExtensionModulePathsForTarget].
      */
     fun enabledExtensionModulePaths(): List<String> =
         enabledExtensionModulePathsForTarget(GenericUiVariantScope.COMMON)
@@ -466,8 +722,7 @@ open class GenericUiExtensionsConfig {
 
     /**
      * Returns the ordered list of enabled extension module paths resolved specifically for [targetScope],
-     * including target-scoped `:extensions:system:ipc` on Desktop/Android and Desktop-only Alien +
-     * capability companion modules when `webView` is enabled.
+     * including Desktop-only Alien + capability companion modules when `webView` is enabled.
      */
     fun enabledExtensionModulePathsForTarget(targetScope: GenericUiVariantScope): List<String> {
         val isDesktop = isDesktopTargetScope(targetScope)
@@ -482,18 +737,28 @@ open class GenericUiExtensionsConfig {
         val resolvedGamepad = gamepadEnabled || resolvedEngine
         val resolvedAiChat = aiChatEnabled
         val resolvedCodeEditor = codeEditorEnabled || resolvedAiChat
+        val resolvedWysiwyg = wysiwygEnabled || resolvedCodeEditor
         val resolvedAlien = alienEnabled || webViewDesktopActive
         val resolvedPip = pipEnabled
+        val resolvedDaemonGui = daemonGuiEnabled || daemonGuiConfig.enabled
+        val resolvedRemote = remoteEnabled || resolvedDaemonGui
         val resolvedWebView = webViewEnabled
+        val resolvedWebViewDevTools = webViewDevToolsEnabled || webViewDevToolsConfig.enabled && webViewDevToolsEnabled
         val resolvedMedia = mediaEnabled ||
             (webViewDesktopActive && (webViewConfig.enableMedia || webViewConfig.enableWebAudio))
         val resolvedMediaControls = mediaControlsEnabled
-        val resolvedSchema = schemaEnabled || resolvedMedia
-        val resolvedServiceWorker = serviceWorkerEnabled
+        val resolvedSchema = schemaEnabled || resolvedMedia || resolvedDaemonGui
+        val resolvedServiceWorker = serviceWorkerEnabled || resolvedDaemonGui
         syncServiceWorkerExtensionOptions()
+        syncDaemonGuiExtensionOptions()
         syncWebViewExtensionOptions()
+        syncWebViewDevToolsExtensionOptions()
+        syncGpuProcessExtensionOptions()
+        syncBoxPhysicsExtensionOptions()
         val resolvedSvg = svgEnabled || (webViewDesktopActive && webViewConfig.enableSvg)
-        val resolvedIpc = isIpcSupported && (ipcEnabled || resolvedServiceWorker || webViewDesktopActive)
+        val resolvedGpuProcess = isDesktop &&
+            (gpuProcessEnabled || gpuProcessConfig.enabled || (webViewDesktopActive && !gpuProcessExplicitlySet))
+        val resolvedIpc = isIpcSupported && (ipcEnabled || resolvedServiceWorker || resolvedDaemonGui || webViewDesktopActive || resolvedGpuProcess)
         val resolvedCanvas3d = canvas3dEnabled ||
             resolvedThreeJs ||
             resolvedBox2d ||
@@ -502,18 +767,18 @@ open class GenericUiExtensionsConfig {
             (webViewDesktopActive && webViewConfig.enableWebGL)
         val resolvedCanvas2d = canvas2dEnabled ||
             resolvedCanvas3d ||
-            resolvedCodeEditor ||
             resolvedBox2d ||
             resolvedAlien ||
             resolvedEngine2d ||
             (webViewDesktopActive && (webViewConfig.enableCanvas2D || webViewConfig.enableWebGL))
         val resolvedOverlay = overlayEnabled || resolvedMedia || resolvedCanvas2d || resolvedCanvas3d || resolvedPip
         val resolvedImageProcessing = imageProcessingEnabled || resolvedCanvas2d || resolvedEngine2d
-        val resolvedGpu = gpuEnabled || resolvedImageProcessing || resolvedCanvas3d || resolvedThreeJs
+        val resolvedGpu = gpuEnabled || resolvedImageProcessing || resolvedCanvas3d || resolvedThreeJs || resolvedBox2d || resolvedBox3d || resolvedGpuProcess
         val resolvedDsl = dslEnabled
 
         return buildList {
             if (resolvedGpu) add(":extensions:graphics:gpu")
+            if (resolvedGpuProcess) add(":extensions:graphics:gpuprocess")
             if (resolvedImageProcessing) add(":extensions:graphics:imageprocessing")
             if (resolvedSvg) add(":extensions:graphics:svg")
             if (resolvedOverlay) add(":extensions:ui:overlay")
@@ -523,6 +788,8 @@ open class GenericUiExtensionsConfig {
             if (resolvedMedia) add(":extensions:media:media")
             if (resolvedMediaControls) add(":extensions:media:mediacontrols")
             if (resolvedWebView) add(":extensions:ui:webview")
+            if (resolvedWebViewDevTools) add(":extensions:ui:webviewdevtools")
+            if (resolvedWysiwyg) add(":extensions:ui:wysiwyg")
             if (resolvedCodeEditor) add(":extensions:ui:codeeditor")
             if (resolvedAiChat) add(":extensions:ui:aichat")
             if (resolvedThreeJs) add(":extensions:graphics:threejs")
@@ -540,8 +807,15 @@ open class GenericUiExtensionsConfig {
                 if (resolvedMedia) add(":extensions:media:media:alien")
             }
             if (resolvedPip) add(":extensions:ui:pip")
+            if (resolvedRemote) {
+                add(":extensions:ui:remote")
+                if (resolvedSvg) add(":extensions:graphics:svg:remote")
+                if (resolvedCanvas2d) add(":extensions:graphics:canvas2d:remote")
+                if (resolvedCanvas3d) add(":extensions:graphics:canvas3d:remote")
+                if (resolvedMedia) add(":extensions:media:media:remote")
+            }
             if (resolvedServiceWorker) add(":extensions:system:serviceworker")
-            if (resolvedIpc) add(":extensions:system:ipc")
+            if (resolvedDaemonGui) add(":extensions:system:daemongui")
             for (customMod in customModulePaths) {
                 add(customMod)
             }
@@ -554,6 +828,7 @@ open class GenericUiExtensionsConfig {
                 if (resolvedCanvas3d) add(":extensions:graphics:canvas3d:dsl")
                 if (resolvedMedia) add(":extensions:media:media:dsl")
                 if (resolvedWebView) add(":extensions:ui:webview:dsl")
+                if (resolvedWysiwyg) add(":extensions:ui:wysiwyg:dsl")
                 if (resolvedCodeEditor) add(":extensions:ui:codeeditor:dsl")
                 if (resolvedAiChat) add(":extensions:ui:aichat:dsl")
                 if (resolvedThreeJs) add(":extensions:graphics:threejs:dsl")
@@ -617,9 +892,18 @@ open class GenericUiExtensionsConfig {
         val rawThreeJs = overrideOrDefault(threeJsEnabled, "threeJs", "threejs")
         val rawAiChat = overrideOrDefault(aiChatEnabled, "aiChat", "aichat")
         val rawCodeEditor = overrideOrDefault(codeEditorEnabled, "codeEditor", "codeeditor")
+        val rawWysiwyg = overrideOrDefault(wysiwygEnabled, "wysiwyg")
         val rawAlien = overrideOrDefault(alienEnabled, "alien")
         val rawPip = overrideOrDefault(pipEnabled, "pip", "PiP")
+        val rawDaemonGui = overrideOrDefault(daemonGuiEnabled || daemonGuiConfig.enabled, "daemonGui", "daemongui")
+        val rawRemote = overrideOrDefault(remoteEnabled, "remote")
         val rawWebView = overrideOrDefault(webViewEnabled, "webView", "webview")
+        val rawWebViewDevTools = overrideOrDefault(webViewDevToolsEnabled, "webViewDevTools", "webviewdevtools", "devtools")
+        val rawGpuProcess = overrideOrDefault(
+            gpuProcessEnabled || gpuProcessConfig.enabled,
+            "gpuProcess",
+            "gpuprocess"
+        )
         val rawMedia = overrideOrDefault(mediaEnabled, "media")
         val rawMediaControls = overrideOrDefault(mediaControlsEnabled, "mediaControls", "mediacontrols")
         val rawSchema = overrideOrDefault(schemaEnabled, "schema")
@@ -632,20 +916,29 @@ open class GenericUiExtensionsConfig {
         val rawGpu = overrideOrDefault(gpuEnabled, "gpu")
 
         syncWebViewExtensionOptions()
+        syncWebViewDevToolsExtensionOptions()
+        syncGpuProcessExtensionOptions()
+        syncBoxPhysicsExtensionOptions()
+        syncDaemonGuiExtensionOptions()
         val webViewDesktopActive = isDesktop && rawWebView
         val resolvedBox3d = rawBox3d || rawEngine3d
         val resolvedBox2d = rawBox2d || rawEngine2d
         val resolvedThreeJs = rawThreeJs || resolvedBox3d || rawEngine3d
         val resolvedCodeEditor = rawCodeEditor || rawAiChat
+        val resolvedWysiwyg = rawWysiwyg || resolvedCodeEditor
         val resolvedAlien = rawAlien || webViewDesktopActive
         val resolvedPip = rawPip
+        val resolvedDaemonGui = rawDaemonGui
+        val resolvedRemote = rawRemote || resolvedDaemonGui
         val resolvedWebView = rawWebView
+        val resolvedWebViewDevTools = rawWebViewDevTools
+        val resolvedGpuProcess = isDesktop && (rawGpuProcess || (webViewDesktopActive && !gpuProcessExplicitlySet))
         val resolvedMedia = rawMedia ||
             (webViewDesktopActive && (webViewConfig.enableMedia || webViewConfig.enableWebAudio))
         val resolvedMediaControls = rawMediaControls
-        val resolvedSchema = rawSchema || resolvedMedia
+        val resolvedSchema = rawSchema || resolvedMedia || resolvedDaemonGui
         val resolvedSvg = rawSvg || (webViewDesktopActive && webViewConfig.enableSvg)
-        val resolvedIpc = isIpcSupported && (rawIpc || rawServiceWorker || webViewDesktopActive)
+        val resolvedIpc = isIpcSupported && (rawIpc || rawServiceWorker || resolvedDaemonGui || webViewDesktopActive || resolvedGpuProcess)
         val resolvedCanvas3d = rawCanvas3d ||
             resolvedThreeJs ||
             resolvedBox2d ||
@@ -654,13 +947,12 @@ open class GenericUiExtensionsConfig {
             (webViewDesktopActive && webViewConfig.enableWebGL)
         val resolvedCanvas2d = rawCanvas2d ||
             resolvedCanvas3d ||
-            resolvedCodeEditor ||
             resolvedBox2d ||
             resolvedAlien ||
             rawEngine2d ||
             (webViewDesktopActive && (webViewConfig.enableCanvas2D || webViewConfig.enableWebGL))
         val resolvedImageProcessing = rawImageProcessing || resolvedCanvas2d || rawEngine2d
-        val resolvedGpu = rawGpu || resolvedImageProcessing || resolvedCanvas3d || resolvedThreeJs
+        val resolvedGpu = rawGpu || resolvedImageProcessing || resolvedCanvas3d || resolvedThreeJs || resolvedBox2d || resolvedBox3d || resolvedGpuProcess
 
         return buildList {
             if (resolvedGpu) {
@@ -836,7 +1128,7 @@ open class GenericUiExtensionsConfig {
             }
 
             if (resolvedIpc) {
-                add("com.nexustools.genericui.ext.ipc.IpcExtension.registerProviders()")
+                add("com.nexustools.knode.ipc.IpcExtension.registerProviders()")
             }
 
             if (resolvedWebView) {
@@ -958,6 +1250,46 @@ open class GenericUiExtensionsConfig {
                     add(":extensions:data:schema")
                 } else {
                     remove(":extensions:data:schema")
+                }
+                if (resolvedRemote) {
+                    add(":extensions:ui:remote")
+                    if (resolvedSvg) add(":extensions:graphics:svg:remote")
+                    if (resolvedCanvas2d) add(":extensions:graphics:canvas2d:remote")
+                    if (resolvedCanvas3d) add(":extensions:graphics:canvas3d:remote")
+                    if (resolvedMedia) add(":extensions:media:media:remote")
+                } else {
+                    remove(":extensions:ui:remote")
+                    remove(":extensions:graphics:svg:remote")
+                    remove(":extensions:graphics:canvas2d:remote")
+                    remove(":extensions:graphics:canvas3d:remote")
+                    remove(":extensions:media:media:remote")
+                }
+                if (resolvedDaemonGui) {
+                    add(":extensions:system:daemongui")
+                    add(":extensions:system:serviceworker")
+                } else {
+                    remove(":extensions:system:daemongui")
+                }
+                if (resolvedGpuProcess) {
+                    add(":extensions:graphics:gpuprocess")
+                } else {
+                    remove(":extensions:graphics:gpuprocess")
+                }
+                if (resolvedWebViewDevTools) {
+                    add(":extensions:ui:webviewdevtools")
+                } else {
+                    remove(":extensions:ui:webviewdevtools")
+                }
+                if (resolvedWysiwyg) {
+                    add(":extensions:ui:wysiwyg")
+                } else {
+                    remove(":extensions:ui:wysiwyg")
+                }
+                if (resolvedBox2d) {
+                    add(":extensions:physics:box2d")
+                }
+                if (resolvedBox3d) {
+                    add(":extensions:physics:box3d")
                 }
             }
             val spiPaths = customModulePaths + spiEnabledPaths

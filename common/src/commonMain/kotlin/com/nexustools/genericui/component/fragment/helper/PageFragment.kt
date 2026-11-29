@@ -2,6 +2,12 @@ package com.nexustools.genericui.component.fragment.helper
 
 import com.nexustools.genericui.component.fragment.Fragment
 import com.nexustools.genericui.component.fragment.FragmentBundle
+import com.nexustools.genericui.enums.css.CssPointerEvents
+import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssProperty
+import com.nexustools.genericui.style.css.CssTransitionProperty
+import com.nexustools.genericui.style.transition.CssTimingFunction
+import com.nexustools.genericui.style.transition.CssTransitionSpec
 import com.nexustools.genericui.window.WindowConfiguration
 
 /**
@@ -39,30 +45,44 @@ abstract class PageFragment(
 
     override fun onResize(viewportWidth: Int, viewportHeight: Int) {}
 
+    private fun opacityEaseTransition(durationMs: Int): List<CssTransitionSpec> = listOf(
+        CssTransitionSpec(
+            property = CssTransitionProperty.Property(CssProperty.OPACITY),
+            duration = CssLength.ms(durationMs.toFloat()),
+            timingFunction = CssTimingFunction.EASE
+        )
+    )
+
     open fun onBeginLoadTransition(durationMs: Int) {
         removeClass("destroyed")
         addClass("created")
-        pointerEventsEnabled = false
-        zIndex = 0
-        transition = "opacity ${durationMs}ms ease"
-        opacity = 0f
+        style.update {
+            pointerEvents = CssPointerEvents.NONE
+            zIndex = 0
+            transitions = opacityEaseTransition(durationMs)
+            opacity = 0f
+        }
     }
 
     open fun onFinishLoadTransition(durationMs: Int) {
         removeClass("created")
-        pointerEventsEnabled = true
-        zIndex = 5
-        transition = "opacity ${durationMs}ms ease"
-        opacity = 1f
+        style.update {
+            pointerEvents = CssPointerEvents.AUTO
+            zIndex = 5
+            transitions = opacityEaseTransition(durationMs)
+            opacity = 1f
+        }
     }
 
     open fun onBeginUnloadTransition(durationMs: Int) {
         removeClass("created")
         addClass("destroyed")
-        pointerEventsEnabled = false
-        zIndex = 0
-        transition = "opacity ${durationMs}ms ease"
-        opacity = 0f
+        style.update {
+            pointerEvents = CssPointerEvents.NONE
+            zIndex = 0
+            transitions = opacityEaseTransition(durationMs)
+            opacity = 0f
+        }
     }
 
     override fun onBeginEnterTransition(durationMs: Int) {

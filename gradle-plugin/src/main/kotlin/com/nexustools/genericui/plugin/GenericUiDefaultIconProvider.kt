@@ -62,7 +62,11 @@ object GenericUiDefaultIconProvider {
     fun loadDefaultIconSvgText(projectRootDir: File? = null): String {
         val repoFile = findRepositoryIconFile(projectRootDir, DEFAULT_ICON_SVG_FILE_NAME)
         if (repoFile != null) {
-            val text = runCatching { repoFile.readText(Charsets.UTF_8) }.getOrNull()
+            val text = try {
+                repoFile.readText(Charsets.UTF_8)
+            } catch (_: Throwable) {
+                null
+            }
             if (!text.isNullOrBlank() && text.contains("<svg")) {
                 return text
             }
@@ -85,7 +89,11 @@ object GenericUiDefaultIconProvider {
     fun loadDefaultIconPngBytes(projectRootDir: File? = null): ByteArray {
         val repoFile = findRepositoryIconFile(projectRootDir, DEFAULT_ICON_PNG_FILE_NAME)
         if (repoFile != null) {
-            val bytes = runCatching { repoFile.readBytes() }.getOrNull()
+            val bytes = try {
+                repoFile.readBytes()
+            } catch (_: Throwable) {
+                null
+            }
             if (bytes != null && bytes.size > 8 && isPngMagic(bytes)) {
                 return bytes
             }
@@ -108,7 +116,11 @@ object GenericUiDefaultIconProvider {
     fun loadDefaultIconIcoBytes(projectRootDir: File? = null): ByteArray {
         val repoFile = findRepositoryIconFile(projectRootDir, DEFAULT_ICON_ICO_FILE_NAME)
         if (repoFile != null) {
-            val bytes = runCatching { repoFile.readBytes() }.getOrNull()
+            val bytes = try {
+                repoFile.readBytes()
+            } catch (_: Throwable) {
+                null
+            }
             if (bytes != null && bytes.size > 22 && isIcoMagic(bytes)) {
                 return bytes
             }
@@ -230,7 +242,11 @@ object GenericUiDefaultIconProvider {
         if (sourceIconFile != null && sourceIconFile.exists() && sourceIconFile.isFile) {
             val ext = sourceIconFile.extension.lowercase()
             if (!wrapInAppleTile && ext == "icns") {
-                val bytes = runCatching { sourceIconFile.readBytes() }.getOrNull()
+                val bytes = try {
+                    sourceIconFile.readBytes()
+                } catch (_: Throwable) {
+                    null
+                }
                 if (bytes != null && isIcnsMagic(bytes)) {
                     if (sourceIconFile.canonicalFile != outFile.canonicalFile) {
                         sourceIconFile.copyTo(outFile, overwrite = true)
@@ -239,8 +255,18 @@ object GenericUiDefaultIconProvider {
                 }
             }
             val decoded = if (ext == "svg") {
-                val svgText = runCatching { sourceIconFile.readText(Charsets.UTF_8) }.getOrNull()
-                svgText?.let { runCatching { renderSvgTextToImage(it, 1024) }.getOrNull() }
+                val svgText = try {
+                    sourceIconFile.readText(Charsets.UTF_8)
+                } catch (_: Throwable) {
+                    null
+                }
+                svgText?.let {
+                    try {
+                        renderSvgTextToImage(it, 1024)
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
             } else {
                 decodeImageFromFile(sourceIconFile)
             }
@@ -290,8 +316,18 @@ object GenericUiDefaultIconProvider {
                 return outFile
             }
             val decoded = if (ext == "svg" && requestedSize >= 512) {
-                val svgText = runCatching { sourceIconFile.readText(Charsets.UTF_8) }.getOrNull()
-                svgText?.let { runCatching { renderSvgTextToImage(it, requestedSize) }.getOrNull() }
+                val svgText = try {
+                    sourceIconFile.readText(Charsets.UTF_8)
+                } catch (_: Throwable) {
+                    null
+                }
+                svgText?.let {
+                    try {
+                        renderSvgTextToImage(it, requestedSize)
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
             } else {
                 decodeImageFromFile(sourceIconFile)
             }
@@ -344,17 +380,33 @@ object GenericUiDefaultIconProvider {
         if (!file.exists() || !file.isFile) return null
         return when (file.extension.lowercase()) {
             "svg" -> {
-                val svgText = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return null
-                runCatching { downscaleStepwise(renderSvgTextToImage(svgText, 1024), 512) }.getOrNull()
+                val svgText = try {
+                    file.readText(Charsets.UTF_8)
+                } catch (_: Throwable) {
+                    null
+                } ?: return null
+                try {
+                    downscaleStepwise(renderSvgTextToImage(svgText, 1024), 512)
+                } catch (_: Throwable) {
+                    null
+                }
             }
             "ico" -> decodeLargestIcoEntry(file)
             "icns" -> decodeLargestIcnsEntry(file)
-            else -> runCatching { ImageIO.read(file) }.getOrNull()
+            else -> try {
+                ImageIO.read(file)
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
     private fun decodeLargestIcnsEntry(icnsFile: File): BufferedImage? {
-        val bytes = runCatching { icnsFile.readBytes() }.getOrNull() ?: return null
+        val bytes = try {
+            icnsFile.readBytes()
+        } catch (_: Throwable) {
+            null
+        } ?: return null
         if (!isIcnsMagic(bytes) || bytes.size < 16) return null
         val declaredLen = ByteBuffer.wrap(bytes, 4, 4).order(ByteOrder.BIG_ENDIAN).int
         val limit = declaredLen.coerceAtMost(bytes.size)
@@ -366,7 +418,11 @@ object GenericUiDefaultIconProvider {
             if (chunkLen < 8 || offset + chunkLen > limit) break
             val payload = bytes.copyOfRange(offset + 8, offset + chunkLen)
             if (isPngMagic(payload)) {
-                val decoded = runCatching { ImageIO.read(ByteArrayInputStream(payload)) }.getOrNull()
+                val decoded = try {
+                    ImageIO.read(ByteArrayInputStream(payload))
+                } catch (_: Throwable) {
+                    null
+                }
                 if (decoded != null) {
                     val area = decoded.width * decoded.height
                     if (area > bestArea) {
@@ -381,16 +437,28 @@ object GenericUiDefaultIconProvider {
     }
 
     private fun hasMultiResolutionIcoEntries(icoFile: File, minEntries: Int): Boolean {
-        val bytes = runCatching { icoFile.readBytes() }.getOrNull() ?: return false
+        val bytes = try {
+            icoFile.readBytes()
+        } catch (_: Throwable) {
+            null
+        } ?: return false
         if (!isIcoMagic(bytes) || bytes.size < 6) return false
         val count = ((bytes[4].toInt() and 0xFF) or ((bytes[5].toInt() and 0xFF) shl 8))
         return count >= minEntries
     }
 
     private fun decodeLargestIcoEntry(icoFile: File): BufferedImage? {
-        val bytes = runCatching { icoFile.readBytes() }.getOrNull() ?: return null
+        val bytes = try {
+            icoFile.readBytes()
+        } catch (_: Throwable) {
+            null
+        } ?: return null
         if (!isIcoMagic(bytes) || bytes.size < 22) {
-            return runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
+            return try {
+                ImageIO.read(ByteArrayInputStream(bytes))
+            } catch (_: Throwable) {
+                null
+            }
         }
         val count = ((bytes[4].toInt() and 0xFF) or ((bytes[5].toInt() and 0xFF) shl 8))
         if (count <= 0) return null
@@ -410,7 +478,11 @@ object GenericUiDefaultIconProvider {
 
             val payload = bytes.copyOfRange(dataOff, dataOff + size)
             val decoded = if (isPngMagic(payload)) {
-                runCatching { ImageIO.read(ByteArrayInputStream(payload)) }.getOrNull()
+                try {
+                    ImageIO.read(ByteArrayInputStream(payload))
+                } catch (_: Throwable) {
+                    null
+                }
             } else {
                 decodeBmpDibFromIcoPayload(payload, w, h)
             }
@@ -422,47 +494,51 @@ object GenericUiDefaultIconProvider {
         return bestImg
     }
 
-    private fun decodeBmpDibFromIcoPayload(payload: ByteArray, fallbackW: Int, fallbackH: Int): BufferedImage? = runCatching {
-        if (payload.size < 40) return null
-        val buf = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
-        val headerSize = buf.getInt(0)
-        val w = buf.getInt(4).takeIf { it > 0 } ?: fallbackW
-        val rawH = buf.getInt(8)
-        val h = (if (rawH > 0) rawH / 2 else fallbackH).takeIf { it > 0 } ?: fallbackH
-        val bpp = buf.getShort(14).toInt() and 0xFFFF
-        if (bpp != 32 && bpp != 24) return null
+    private fun decodeBmpDibFromIcoPayload(payload: ByteArray, fallbackW: Int, fallbackH: Int): BufferedImage? {
+        return try {
+            if (payload.size < 40) return null
+            val buf = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
+            val headerSize = buf.getInt(0)
+            val w = buf.getInt(4).takeIf { it > 0 } ?: fallbackW
+            val rawH = buf.getInt(8)
+            val h = (if (rawH > 0) rawH / 2 else fallbackH).takeIf { it > 0 } ?: fallbackH
+            val bpp = buf.getShort(14).toInt() and 0xFFFF
+            if (bpp != 32 && bpp != 24) return null
 
-        val img = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
-        val bytesPerPixel = bpp / 8
-        val xorRowStride = ((w * bytesPerPixel + 3) / 4) * 4
-        val xorStart = headerSize
-        val andStart = xorStart + xorRowStride * h
-        val andRowStride = ((w + 31) / 32) * 4
+            val img = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
+            val bytesPerPixel = bpp / 8
+            val xorRowStride = ((w * bytesPerPixel + 3) / 4) * 4
+            val xorStart = headerSize
+            val andStart = xorStart + xorRowStride * h
+            val andRowStride = ((w + 31) / 32) * 4
 
-        for (row in 0 until h) {
-            val y = h - 1 - row
-            val rowOff = xorStart + row * xorRowStride
-            val andRowOff = andStart + row * andRowStride
-            for (x in 0 until w) {
-                val pxOff = rowOff + x * bytesPerPixel
-                if (pxOff + bytesPerPixel > payload.size) continue
-                val b = payload[pxOff].toInt() and 0xFF
-                val g = payload[pxOff + 1].toInt() and 0xFF
-                val r = payload[pxOff + 2].toInt() and 0xFF
-                val a = if (bpp == 32) {
-                    payload[pxOff + 3].toInt() and 0xFF
-                } else {
-                    val byteIdx = x / 8
-                    val bitIdx = 7 - (x % 8)
-                    val maskByte = if (andRowOff + byteIdx < payload.size) payload[andRowOff + byteIdx].toInt() and 0xFF else 0
-                    if (((maskByte ushr bitIdx) and 1) != 0) 0 else 255
+            for (row in 0 until h) {
+                val y = h - 1 - row
+                val rowOff = xorStart + row * xorRowStride
+                val andRowOff = andStart + row * andRowStride
+                for (x in 0 until w) {
+                    val pxOff = rowOff + x * bytesPerPixel
+                    if (pxOff + bytesPerPixel > payload.size) continue
+                    val b = payload[pxOff].toInt() and 0xFF
+                    val g = payload[pxOff + 1].toInt() and 0xFF
+                    val r = payload[pxOff + 2].toInt() and 0xFF
+                    val a = if (bpp == 32) {
+                        payload[pxOff + 3].toInt() and 0xFF
+                    } else {
+                        val byteIdx = x / 8
+                        val bitIdx = 7 - (x % 8)
+                        val maskByte = if (andRowOff + byteIdx < payload.size) payload[andRowOff + byteIdx].toInt() and 0xFF else 0
+                        if (((maskByte ushr bitIdx) and 1) != 0) 0 else 255
+                    }
+                    val argb = (a shl 24) or (r shl 16) or (g shl 8) or b
+                    img.setRGB(x, y, argb)
                 }
-                val argb = (a shl 24) or (r shl 16) or (g shl 8) or b
-                img.setRGB(x, y, argb)
             }
+            img
+        } catch (_: Throwable) {
+            null
         }
-        img
-    }.getOrNull()
+    }
 
     private fun scaleImageBicubic(source: BufferedImage, targetSize: Int): BufferedImage {
         if (source.width >= targetSize * 2) {
@@ -614,10 +690,12 @@ object GenericUiDefaultIconProvider {
 
         if (backgroundDrawableFile != null && backgroundDrawableFile.isFile) {
             val bgImg = if (backgroundDrawableFile.extension.equals("svg", ignoreCase = true)) {
-                runCatching {
+                try {
                     val svg = backgroundDrawableFile.readText(Charsets.UTF_8)
                     renderSvgTextToImage(svg, size * 2, size * 2)
-                }.getOrNull()
+                } catch (_: Throwable) {
+                    null
+                }
             } else {
                 decodeImageFromFile(backgroundDrawableFile)
             }
@@ -639,7 +717,11 @@ object GenericUiDefaultIconProvider {
         val fgImg: BufferedImage? = when {
             sourceIconFile != null && sourceIconFile.isFile -> {
                 if (sourceIconFile.extension.equals("svg", ignoreCase = true)) {
-                    val svg = runCatching { sourceIconFile.readText(Charsets.UTF_8) }.getOrNull()
+                    val svg = try {
+                        sourceIconFile.readText(Charsets.UTF_8)
+                    } catch (_: Throwable) {
+                        null
+                    }
                     svg?.let {
                         val superFg = renderSvgTextToImage(it, (fgSize * 2).coerceAtLeast(256), (fgSize * 2).coerceAtLeast(256))
                         downscaleStepwiseRect(superFg, fgSize, fgSize)
@@ -690,7 +772,11 @@ object GenericUiDefaultIconProvider {
         val fgImg: BufferedImage? = when {
             sourceIconFile != null && sourceIconFile.isFile -> {
                 if (sourceIconFile.extension.equals("svg", ignoreCase = true)) {
-                    val svg = runCatching { sourceIconFile.readText(Charsets.UTF_8) }.getOrNull()
+                    val svg = try {
+                        sourceIconFile.readText(Charsets.UTF_8)
+                    } catch (_: Throwable) {
+                        null
+                    }
                     svg?.let {
                         val superFg = renderSvgTextToImage(it, (fgSize * 2).coerceAtLeast(256), (fgSize * 2).coerceAtLeast(256))
                         downscaleStepwiseRect(superFg, fgSize, fgSize)
@@ -869,7 +955,7 @@ object GenericUiDefaultIconProvider {
         g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
         g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE)
 
-        runCatching {
+        try {
             val dbf = GenericUiBuiltinSvgToVectorConverter.createSecureDocumentBuilderFactory(namespaceAware = false)
             val doc = dbf.newDocumentBuilder().parse(ByteArrayInputStream(svgText.toByteArray(Charsets.UTF_8)))
             val root = doc.documentElement
@@ -931,7 +1017,7 @@ object GenericUiDefaultIconProvider {
             }
             val rootPaint = applyElementPaintState(SvgPaintState(), root)
             renderSvgElements(g2, root, rootPaint, clipPaths, gradients)
-        }.onFailure {
+        } catch (_: Throwable) {
             g2.color = Color(0x18, 0x19, 0x20)
             g2.fillRect(0, 0, width, height)
         }

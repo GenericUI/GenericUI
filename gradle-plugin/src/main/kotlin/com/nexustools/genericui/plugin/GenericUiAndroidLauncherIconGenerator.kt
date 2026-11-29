@@ -287,7 +287,11 @@ object GenericUiAndroidLauncherIconGenerator {
         if (launcherConfig.roundIcon) {
             File(anydpiDir, "ic_launcher_round.xml").writeText(adaptiveXml, Charsets.UTF_8)
         } else {
-            runCatching { File(anydpiDir, "ic_launcher_round.xml").delete() }
+            try {
+                File(anydpiDir, "ic_launcher_round.xml").delete()
+            } catch (_: Throwable) {
+                // Ignore cleanup error.
+            }
         }
 
         // 5. Legacy density mipmap-*/ic_launcher.png & ic_launcher_round.png
@@ -321,7 +325,11 @@ object GenericUiAndroidLauncherIconGenerator {
                         )
                     )
                 } else {
-                    runCatching { File(mipDir, "ic_launcher_round.png").delete() }
+                    try {
+                        File(mipDir, "ic_launcher_round.png").delete()
+                    } catch (_: Throwable) {
+                        // Ignore cleanup error.
+                    }
                 }
             }
         }
@@ -493,7 +501,11 @@ object GenericUiAndroidLauncherIconGenerator {
             for (ext in extsToRemove) {
                 val candidate = File(dir, "$stem.$ext")
                 if (candidate.isFile) {
-                    runCatching { candidate.delete() }
+                    try {
+                        candidate.delete()
+                    } catch (_: Throwable) {
+                        // Ignore cleanup errors.
+                    }
                 }
             }
         }
@@ -513,14 +525,20 @@ object GenericUiAndroidLauncherIconGenerator {
         return if (trimmed.startsWith("#")) trimmed else "#$trimmed"
     }
 
-    private fun parseXml(xml: String): Document? = runCatching {
+    private fun parseXml(xml: String): Document? = try {
         val dbf = GenericUiBuiltinSvgToVectorConverter.createSecureDocumentBuilderFactory(namespaceAware = false)
         dbf.newDocumentBuilder().parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
-    }.getOrNull()
+    } catch (_: Throwable) {
+        null
+    }
 
     private fun serializeXml(doc: Document): String {
         val tf = TransformerFactory.newInstance()
-        runCatching { tf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+        try {
+            tf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        } catch (_: Throwable) {
+            // Optional Transformer security feature.
+        }
         val transformer = tf.newTransformer()
         transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8")
         transformer.setOutputProperty(OutputKeys.INDENT, "yes")

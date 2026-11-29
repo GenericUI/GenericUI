@@ -27,17 +27,212 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import javax.tools.ToolProvider
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.jest.dsl.expect
 
-class GenericUiJniBuildSystemTest {
+private data class ZipEntryOffsetInfo(
+    val compressionMethod: Int,
+    val dataOffset: Long
+)
+private fun compileAndInvokeJavaBridge(
+    workDir: File,
+    sharedLibFile: File,
+    a: Int,
+    b: Int
+): Int {
+    val compiler = ToolProvider.getSystemJavaCompiler()
+        ?: error("System Java compiler is required to verify JNI native execution.")
+    val javaSrcDir = File(workDir, "java-bridge-src-${System.nanoTime()}").apply { mkdirs() }
+    val javaClassDir = File(workDir, "java-bridge-classes-${System.nanoTime()}").apply { mkdirs() }
+    val bridgeSource = File(javaSrcDir, "com/example/GenericUiJniTestBridge.java").apply {
+        parentFile.mkdirs()
+        writeText(
+            """
+            package com.example;
 
-    @Test
-    fun testDslScopesMergingAndGradleTaskWiring() {
+            public final class GenericUiJniTestBridge {
+                public static native int compute(int a, int b);
+
+                public static int loadAndCompute(String libraryPath, int a, int b) {
+                    System.load(libraryPath);
+                    return compute(a, b);
+                }
+            }
+            """.trimIndent() + "\n"
+        )
+    }
+    val rc = compiler.run(null, null, null, "-d", javaClassDir.absolutePath, bridgeSource.absolutePath)
+    expect(rc).toEqual(0)
+
+    // Copy shared library to an isolated per-invocation file so Windows DLL locks on loaded modules
+    // do not block incremental re-linking of build/intermediates/genericui_jni/host/<os>-<arch>/*.
+    val isolatedLibCopy = File(javaClassDir, sharedLibFile.name)
+    sharedLibFile.copyTo(isolatedLibCopy, overwrite = true)
+
+    URLClassLoader(arrayOf(javaClassDir.toURI().toURL()), null).use { loader ->
+        val cls = Class.forName("com.example.GenericUiJniTestBridge", true, loader)
+        val method = cls.getMethod(
+            "loadAndCompute",
+            String::class.java,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType
+        )
+        return method.invoke(null, isolatedLibCopy.absolutePath, a, b) as Int
+    }
+}
+private fun verifySharedLibraryElf16Kb(
+    bytes: ByteArray,
+    expectedEiClass: Int,
+    expectedMachine: Int,
+    abiLabel: String,
+    expectedSymbol: String
+) {
+    expect(bytes.size >= 64).toBe(true)
+    expect(bytes[0]).toEqual(0x7F.toByte())
+    expect(bytes[1]).toEqual('E'.code.toByte())
+    expect(bytes[2]).toEqual('L'.code.toByte())
+    expect(bytes[3]).toEqual('F'.code.toByte())
+    expect(bytes[4].toInt() and 0xFF).toEqual(expectedEiClass)
+    expect(bytes[5].toInt() and 0xFF).toEqual(1)
+
+    val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    val eType = buf.getShort(16).toInt() and 0xFFFF
+    val eMachine = buf.getShort(18).toInt() and 0xFFFF
+    expect(eType).toEqual(3)
+    expect(eMachine).toEqual(expectedMachine)
+
+    var ptLoadCount = 0
+    if (expectedEiClass == 2) {
+        val phOff = buf.getLong(32).toInt()
+        val phEntSize = buf.getShort(54).toInt() and 0xFFFF
+        val phNum = buf.getShort(56).toInt() and 0xFFFF
+        expect(phNum > 0).toBe(true)
+        for (i in 0 until phNum) {
+            val base = phOff + i * phEntSize
+            val pType = buf.getInt(base)
+            if (pType == 1) { // PT_LOAD
+                ptLoadCount++
+                val pAlign = buf.getLong(base + 48)
+                expect(pAlign).toEqual(16384L)
+            }
+        }
+    } else {
+        val phOff = buf.getInt(28)
+        val phEntSize = buf.getShort(42).toInt() and 0xFFFF
+        val phNum = buf.getShort(44).toInt() and 0xFFFF
+        expect(phNum > 0).toBe(true)
+        for (i in 0 until phNum) {
+            val base = phOff + i * phEntSize
+            val pType = buf.getInt(base)
+            if (pType == 1) { // PT_LOAD
+                ptLoadCount++
+                val pAlign = buf.getInt(base + 28).toLong() and 0xFFFFFFFFL
+                expect(pAlign).toEqual(16384L)
+            }
+        }
+    }
+    expect(ptLoadCount > 0).toBe(true)
+
+    val asciiScan = String(bytes, StandardCharsets.ISO_8859_1)
+    expect(asciiScan.contains(expectedSymbol)).toBe(true)
+}
+private fun readZipEntryPayloadOffsets(zipFile: File): Map<String, ZipEntryOffsetInfo> {
+    val bytes = zipFile.readBytes()
+    val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    var eocdOffset = -1
+    val minStart = maxOf(0, bytes.size - 65557)
+    for (i in (bytes.size - 22) downTo minStart) {
+        if (buf.getInt(i) == 0x06054b50) {
+            eocdOffset = i
+            break
+        }
+    }
+    expect(eocdOffset >= 0).toBe(true)
+    val totalEntries = buf.getShort(eocdOffset + 10).toInt() and 0xFFFF
+    var cdOffset = buf.getInt(eocdOffset + 16)
+
+    val result = linkedMapOf<String, ZipEntryOffsetInfo>()
+    repeat(totalEntries) {
+        expect(buf.getInt(cdOffset)).toEqual(0x02014b50)
+        val method = buf.getShort(cdOffset + 10).toInt() and 0xFFFF
+        val nameLen = buf.getShort(cdOffset + 28).toInt() and 0xFFFF
+        val extraLen = buf.getShort(cdOffset + 30).toInt() and 0xFFFF
+        val commentLen = buf.getShort(cdOffset + 32).toInt() and 0xFFFF
+        val lfhOffset = buf.getInt(cdOffset + 42).toLong() and 0xFFFFFFFFL
+        val name = String(bytes, cdOffset + 46, nameLen, StandardCharsets.UTF_8)
+
+        val lfhOffInt = lfhOffset.toInt()
+        expect(buf.getInt(lfhOffInt)).toEqual(0x04034b50)
+        val lfhNameLen = buf.getShort(lfhOffInt + 26).toInt() and 0xFFFF
+        val lfhExtraLen = buf.getShort(lfhOffInt + 28).toInt() and 0xFFFF
+        val dataOffset = lfhOffset + 30L + lfhNameLen + lfhExtraLen
+
+        result[name] = ZipEntryOffsetInfo(method, dataOffset)
+        cdOffset += 46 + nameLen + extraLen + commentLen
+    }
+    return result
+}
+private fun buildZipArchive(entries: Map<String, ByteArray>): ByteArray {
+    val baos = ByteArrayOutputStream()
+    ZipOutputStream(baos).use { zos ->
+        for ((path, content) in entries) {
+            zos.putNextEntry(ZipEntry(path))
+            zos.write(content)
+            zos.closeEntry()
+        }
+    }
+    return baos.toByteArray()
+}
+private fun buildTarGzArchive(entries: Map<String, ByteArray>): ByteArray {
+    val baos = ByteArrayOutputStream()
+    GZIPOutputStream(baos).use { gzos ->
+        for ((path, content) in entries) {
+            val nameBytes = path.toByteArray(StandardCharsets.UTF_8)
+            require(nameBytes.size <= 100) { "Test tar path exceeds 100 bytes: $path" }
+            val header = ByteArray(512)
+            System.arraycopy(nameBytes, 0, header, 0, nameBytes.size)
+            writeAsciiOctal(header, 100, 8, 0b110_100_100) // 0644
+            writeAsciiOctal(header, 108, 8, 0)
+            writeAsciiOctal(header, 116, 8, 0)
+            writeAsciiOctal(header, 124, 12, content.size.toLong())
+            writeAsciiOctal(header, 136, 12, 1700000000L)
+            for (i in 148 until 156) header[i] = ' '.code.toByte()
+            header[156] = '0'.code.toByte()
+            System.arraycopy("ustar\u0000".toByteArray(StandardCharsets.US_ASCII), 0, header, 257, 6)
+            System.arraycopy("00".toByteArray(StandardCharsets.US_ASCII), 0, header, 263, 2)
+            var sum = 0
+            for (b in header) sum += (b.toInt() and 0xFF)
+            val chk = sum.toString(8).padStart(6, '0')
+            System.arraycopy(chk.toByteArray(StandardCharsets.US_ASCII), 0, header, 148, 6)
+            header[154] = 0
+            header[155] = ' '.code.toByte()
+
+            gzos.write(header)
+            gzos.write(content)
+            val rem = content.size % 512
+            if (rem != 0) {
+                gzos.write(ByteArray(512 - rem))
+            }
+        }
+        gzos.write(ByteArray(1024))
+    }
+    return baos.toByteArray()
+}
+private fun writeAsciiOctal(buf: ByteArray, offset: Int, length: Int, value: Long) {
+    val digitsLen = length - 1
+    val oct = value.toString(8).padStart(digitsLen, '0')
+    val bytes = oct.takeLast(digitsLen).toByteArray(StandardCharsets.US_ASCII)
+    System.arraycopy(bytes, 0, buf, offset, bytes.size)
+    buf[offset + digitsLen] = 0
+}
+
+@JestSuite
+val genericUiJniBuildSystemSuite: JestSuiteNode = jestSuite("GenericUiJniBuildSystemTest") {
+
+    it("testDslScopesMergingAndGradleTaskWiring") {
+
         val projectDir = Files.createTempDirectory("genericui_jni_dsl_test").toFile()
         try {
             File(projectDir, "native").mkdirs()
@@ -128,75 +323,65 @@ class GenericUiJniBuildSystemTest {
 
             val mergedLibs = GenericUiNativeBuildResolver.resolveJniLibraries(project, ext)
             val probe = mergedLibs.first { it.name == "probe" }
-            assertEquals("1", probe.defines["BASE"])
-            assertEquals("2", probe.defines["ANDROID_EXTRA"])
-            assertTrue(probe.androidLinkLibraries.contains("log"))
-            assertEquals(listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"), probe.abis)
-            assertTrue(probe.buildHostLibraryForTests)
-            assertTrue(probe.bundleInSwingJar)
-            assertTrue(probe.buildAndroidLibraries)
+            expect(probe.defines["BASE"]).toEqual("1")
+            expect(probe.defines["ANDROID_EXTRA"]).toEqual("2")
+            expect(probe.androidLinkLibraries.contains("log")).toBe(true)
+            expect(probe.abis).toEqual(listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"))
+            expect(probe.buildHostLibraryForTests).toBe(true)
+            expect(probe.bundleInSwingJar).toBe(true)
+            expect(probe.buildAndroidLibraries).toBe(true)
 
             val swingOnly = mergedLibs.first { it.name == "swing_only" }
-            assertFalse(swingOnly.buildAndroidLibraries)
-            assertTrue(swingOnly.buildHostLibraryForTests)
-            assertTrue(swingOnly.bundleInSwingJar)
+            expect(swingOnly.buildAndroidLibraries).toBe(false)
+            expect(swingOnly.buildHostLibraryForTests).toBe(true)
+            expect(swingOnly.bundleInSwingJar).toBe(true)
 
             val mergedCmake = GenericUiNativeBuildResolver.resolveJniCmakes(project, ext).first { it.name == "cmprobe" }
-            assertTrue(mergedCmake.arguments.contains("-DFOO=ON"))
+            expect(mergedCmake.arguments.contains("-DFOO=ON")).toBe(true)
 
             val prebuiltPaths = GenericUiNativeBuildResolver.resolveJniLibsDirPaths(project, ext)
-            assertTrue(prebuiltPaths.any { File(it).name == "global" })
+            expect(prebuiltPaths.any { File(it).name == "global" }).toBe(true)
 
             val fetchTask = project.tasks.getByName("fetchGenericUiNativeSources") as GenericUiFetchNativeSourceArchiveTask
             val compileTask = project.tasks.getByName("compileGenericUiJniLibraries") as GenericUiCompileJniTask
-            assertTrue(
-                compileTask.taskDependencies.getDependencies(compileTask).contains(fetchTask),
-                "compileGenericUiJniLibraries must depend on fetchGenericUiNativeSources"
-            )
+            expect(compileTask.taskDependencies.getDependencies(compileTask).contains(fetchTask)).toBe(true)
 
             val apkTasks = project.tasks.matching {
                 it.name.startsWith("packageGenericUiAndroid") && it.name.endsWith("Apk")
             }.toList()
-            assertTrue(apkTasks.isNotEmpty(), "Expected packageGenericUiAndroid*Apk tasks")
+            expect(apkTasks.isNotEmpty()).toBe(true)
             apkTasks.forEach { apkTask ->
-                assertTrue(
-                    apkTask.taskDependencies.getDependencies(apkTask).contains(compileTask),
-                    "${apkTask.name} must depend on compileGenericUiJniLibraries"
-                )
+                expect(apkTask.taskDependencies.getDependencies(apkTask).contains(compileTask)).toBe(true)
             }
 
             val jarTasks = project.tasks.matching {
                 it.name.startsWith("packageGenericUiSwing") && it.name.endsWith("Jar")
             }.toList()
-            assertTrue(jarTasks.isNotEmpty(), "Expected packageGenericUiSwing*Jar tasks")
+            expect(jarTasks.isNotEmpty()).toBe(true)
             jarTasks.forEach { jarTask ->
-                assertTrue(
-                    jarTask.taskDependencies.getDependencies(jarTask).contains(compileTask),
-                    "${jarTask.name} must depend on compileGenericUiJniLibraries"
-                )
+                expect(jarTask.taskDependencies.getDependencies(jarTask).contains(compileTask)).toBe(true)
             }
 
             // Register a Test task after plugin evaluation to verify configureEach wiring for
             // jvmTest / testAndroidHostTest / testDebugUnitTest / testReleaseUnitTest.
             val syntheticUnitTest = project.tasks.create("testDebugUnitTest", GradleTestTask::class.java)
-            assertTrue(
-                syntheticUnitTest.taskDependencies.getDependencies(syntheticUnitTest).contains(compileTask),
-                "testDebugUnitTest must depend on compileGenericUiJniLibraries"
-            )
+            expect(syntheticUnitTest.taskDependencies.getDependencies(syntheticUnitTest).contains(compileTask)).toBe(true)
             // Execute only the prepended doFirst injection action so java.library.path and PATH/LD/DYLD are verified.
             syntheticUnitTest.actions.first().execute(syntheticUnitTest)
             val expectedHostDir = project.layout.buildDirectory.dir(
                 "intermediates/genericui_jni/host/${GenericUiJniToolchainResolver.hostOsArchTag()}"
             ).get().asFile.absolutePath
             val libPath = syntheticUnitTest.systemProperties["java.library.path"]?.toString().orEmpty()
-            assertTrue(libPath.contains(expectedHostDir), "Expected $expectedHostDir in java.library.path: $libPath")
+            expect(libPath.contains(expectedHostDir)).toBe(true)
         } finally {
             projectDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun testRemoteSourceArchiveFetchShaVerificationOfflineReuseAndKonanDepCache() {
+
+    it("testRemoteSourceArchiveFetchShaVerificationOfflineReuseAndKonanDepCache") {
+
         val tempDir = Files.createTempDirectory("genericui_archive_fetch_test").toFile()
         try {
             val archiveEntries = linkedMapOf(
@@ -253,9 +438,13 @@ class GenericUiJniBuildSystemTest {
             }
             (badProject as ProjectInternal).evaluate()
             val badFetch = badProject.tasks.getByName("fetchGenericUiNativeSources") as GenericUiFetchNativeSourceArchiveTask
-            assertFailsWith<Exception> {
+            var caughtFailure1: Throwable? = null
+            try {
                 badFetch.fetchSources()
+            } catch (t: Throwable) {
+                caughtFailure1 = t
             }
+            expect(caughtFailure1 is Exception).toBe(true)
 
             // 2. Valid SHA-256 downloads, extracts with stripComponents=1, and writes manifest.
             val goodProject = ProjectBuilder.builder()
@@ -288,9 +477,9 @@ class GenericUiJniBuildSystemTest {
                     parts[0] to parts[1]
                 }
             val extractedRoot = mappedPaths["remoteprobe"]
-            assertNotNull(extractedRoot, "Expected remoteprobe entry in manifest")
-            assertTrue(File(extractedRoot, "include/probe_math.h").isFile)
-            assertTrue(File(extractedRoot, "src/probe_math.c").isFile)
+            expect(extractedRoot).toBeNotNull(); if (extractedRoot == null) throw AssertionError("Expected extractedRoot to be non-null")
+            expect(File(extractedRoot, "include/probe_math.h").isFile).toBe(true)
+            expect(File(extractedRoot, "src/probe_math.c").isFile).toBe(true)
 
             // 3. Test Konan dependency resolver download & caching against HttpServer.
             val mockKonanDeps = File(tempDir, "konan-deps").apply { mkdirs() }
@@ -302,16 +491,14 @@ class GenericUiJniBuildSystemTest {
                 dependenciesUrl = "$baseUrl/konan",
                 allowNetworkDownload = true
             )
-            assertNotNull(downloadedDep)
-            assertTrue(
-                File(downloadedDep, "usr/lib/aarch64-linux-android/24/crtbegin_so.o").isFile
-            )
+            expect(downloadedDep).toBeNotNull(); if (downloadedDep == null) throw AssertionError("Expected downloadedDep to be non-null")
+            expect(File(downloadedDep, "usr/lib/aarch64-linux-android/24/crtbegin_so.o").isFile).toBe(true)
 
             // 4. Stop HTTP server and verify both tasks work offline from cache.
             server.stop(0)
 
             goodFetch.fetchSources()
-            assertTrue(File(extractedRoot, "src/probe_math.c").isFile)
+            expect(File(extractedRoot, "src/probe_math.c").isFile).toBe(true)
 
             val offlineDep = GenericUiJniToolchainResolver.ensureKonanDependencyDir(
                 depsDir = mockKonanDeps,
@@ -321,15 +508,17 @@ class GenericUiJniBuildSystemTest {
                 dependenciesUrl = "$baseUrl/konan",
                 allowNetworkDownload = false
             )
-            assertNotNull(offlineDep)
-            assertEquals(downloadedDep.absolutePath, offlineDep.absolutePath)
+            expect(offlineDep).toBeNotNull(); if (offlineDep == null) throw AssertionError("Expected offlineDep to be non-null")
+            expect(offlineDep.absolutePath).toEqual(downloadedDep.absolutePath)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun testRealAndroid4Abi16KbElfAndHostDllCompilationIncrementalCacheAndJvmInvocation() {
+
+    it("testRealAndroid4Abi16KbElfAndHostDllCompilationIncrementalCacheAndJvmInvocation") {
+
         val tempDir = Files.createTempDirectory("genericui_real_native_compile_test").toFile()
         try {
             val gradleUserHome = File(System.getProperty("user.home"), ".gradle")
@@ -419,7 +608,7 @@ class GenericUiJniBuildSystemTest {
             )
             for ((abi, classAndMachine) in expectedMachines) {
                 val soFile = File(androidOut, "$abi/libcalcnative.so")
-                assertTrue(soFile.isFile && soFile.length() > 0L, "Missing Android .so for $abi: $soFile")
+                expect(soFile.isFile && soFile.length() > 0L).toBe(true)
                 val bytes = soFile.readBytes()
                 verifySharedLibraryElf16Kb(
                     bytes = bytes,
@@ -437,14 +626,11 @@ class GenericUiJniBuildSystemTest {
                 project.layout.buildDirectory.asFile.get(),
                 "intermediates/genericui_jni/host/$hostTag/$mappedHostName"
             )
-            assertTrue(hostLibFile.isFile && hostLibFile.length() > 0L, "Missing host shared lib: $hostLibFile")
+            expect(hostLibFile.isFile && hostLibFile.length() > 0L).toBe(true)
             val bundleManifest = compileTask.hostBundleManifestFile.get().asFile.readText()
-            assertTrue(
-                bundleManifest.contains("$hostTag\t${hostLibFile.absolutePath}\ttrue"),
-                "Unexpected host bundle manifest:\n$bundleManifest"
-            )
+            expect(bundleManifest.contains("$hostTag\t${hostLibFile.absolutePath}\ttrue")).toBe(true)
 
-            assertEquals(42, compileAndInvokeJavaBridge(tempDir, hostLibFile, 19, 23))
+            expect(compileAndInvokeJavaBridge(tempDir, hostLibFile, 19, 23)).toEqual(42)
 
             // 3. Verify incremental `.o` cache keeps object files untouched on rerun, then recompiles only modified TU.
             val arm64ObjDir = File(
@@ -452,16 +638,16 @@ class GenericUiJniBuildSystemTest {
                 "intermediates/genericui_jni/calcnative/android-arm64-v8a/obj"
             )
             val objFiles = arm64ObjDir.listFiles()?.filter { it.isFile && it.name.endsWith(".o") }.orEmpty()
-            assertEquals(2, objFiles.size, "Expected 2 cached .o files in $arm64ObjDir")
+            expect(objFiles.size).toEqual(2)
             val mathObj = objFiles.first { it.name.contains("calc_math") }
             val jniObj = objFiles.first { it.name.contains("calc_jni") }
             val sentinelMtime = 1_600_000_000_000L
-            assertTrue(mathObj.setLastModified(sentinelMtime))
-            assertTrue(jniObj.setLastModified(sentinelMtime))
+            expect(mathObj.setLastModified(sentinelMtime)).toBe(true)
+            expect(jniObj.setLastModified(sentinelMtime)).toBe(true)
 
             compileTask.compileAll()
-            assertEquals(sentinelMtime, mathObj.lastModified(), "calc_math.o should not be recompiled on unchanged inputs")
-            assertEquals(sentinelMtime, jniObj.lastModified(), "calc_jni.o should not be recompiled on unchanged inputs")
+            expect(mathObj.lastModified()).toEqual(sentinelMtime)
+            expect(jniObj.lastModified()).toEqual(sentinelMtime)
 
             // Modify ONLY calc_math.c and verify calc_math.o updates while calc_jni.o remains cached + output reflects change.
             calcMathC.writeText(
@@ -473,18 +659,18 @@ class GenericUiJniBuildSystemTest {
                 """.trimIndent() + "\n"
             )
             compileTask.compileAll()
-            assertTrue(mathObj.lastModified() > sentinelMtime, "calc_math.o should be recompiled after source edit")
-            assertEquals(sentinelMtime, jniObj.lastModified(), "calc_jni.o should remain cached when only calc_math.c changed")
+            expect(mathObj.lastModified() > sentinelMtime).toBe(true)
+            expect(jniObj.lastModified()).toEqual(sentinelMtime)
 
             val updatedHostLib = File(tempDir, "calcnative-v2-$mappedHostName")
             hostLibFile.copyTo(updatedHostLib, overwrite = true)
-            assertEquals(142, compileAndInvokeJavaBridge(tempDir, updatedHostLib, 19, 23))
+            expect(compileAndInvokeJavaBridge(tempDir, updatedHostLib, 19, 23)).toEqual(142)
 
             // 4. Verify bundled fallback OpenJDK-compatible jni.h / jni_md.h headers compile C JNI cleanly.
             val fallbackDir = File(tempDir, "bundled-jni-headers")
             val (bundledInc, bundledMd) = GenericUiJniToolchainResolver.extractBundledJniHeaders(fallbackDir)
-            assertTrue(File(bundledInc, "jni.h").isFile)
-            assertTrue(File(bundledMd, "jni_md.h").isFile)
+            expect(File(bundledInc, "jni.h").isFile).toBe(true)
+            expect(File(bundledMd, "jni_md.h").isFile).toBe(true)
             val hostTc = GenericUiJniToolchainResolver.resolveHostToolchain(projectDir, gradleUserHome)
             val bundledProbeOut = File(tempDir, "bundled-hdr-probe-$mappedHostName")
             val bundledObj = File(tempDir, "bundled_jni.o")
@@ -506,7 +692,7 @@ class GenericUiJniBuildSystemTest {
                 }
                 val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
                 val out = p.inputStream.bufferedReader().readText()
-                assertEquals(0, p.waitFor(), "Compile using bundled jni.h failed (${cmd.joinToString(" ")}):\n$out")
+                expect(p.waitFor()).toEqual(0)
             }
             compileWithBundledHeaders(calcJniC, bundledObj)
             compileWithBundledHeaders(calcMathC, bundledMathObj)
@@ -519,15 +705,17 @@ class GenericUiJniBuildSystemTest {
             )
             val proc = ProcessBuilder(linkCmd).redirectErrorStream(true).start()
             val procOut = proc.inputStream.bufferedReader().readText()
-            assertEquals(0, proc.waitFor(), "Compilation using bundled jni.h headers failed:\n$procOut")
-            assertTrue(bundledProbeOut.isFile && bundledProbeOut.length() > 0L)
+            expect(proc.waitFor()).toEqual(0)
+            expect(bundledProbeOut.isFile && bundledProbeOut.length() > 0L).toBe(true)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun testAndroidApkJniLibs16KbAlignmentAndSwingJarNativeBundling() {
+
+    it("testAndroidApkJniLibs16KbAlignmentAndSwingJarNativeBundling") {
+
         val tempDir = Files.createTempDirectory("genericui_apk_jar_jni_pkg_test").toFile()
         try {
             val gradleUserHome = File(System.getProperty("user.home"), ".gradle")
@@ -635,8 +823,8 @@ class GenericUiJniBuildSystemTest {
             )
             val expectedIncludeRes = "META-INF/native/$hostTag/$includedMapped"
             val expectedExcludeRes = "META-INF/native/$hostTag/$excludedMapped"
-            assertTrue(swingEntries.containsKey(expectedIncludeRes), "Missing $expectedIncludeRes in Swing entries")
-            assertFalse(swingEntries.containsKey(expectedExcludeRes), "Excluded lib must not be bundled: $expectedExcludeRes")
+            expect(swingEntries.containsKey(expectedIncludeRes)).toBe(true)
+            expect(swingEntries.containsKey(expectedExcludeRes)).toBe(false)
 
             val outJar = File(tempDir, "probe-swing-fat.jar")
             swingJarTask.buildFatSwingJar(
@@ -647,25 +835,22 @@ class GenericUiJniBuildSystemTest {
                 outputJarFile = outJar,
                 additionalEntries = swingEntries
             )
-            assertTrue(outJar.isFile && outJar.length() > 0L, "Expected packaged Swing JAR at $outJar")
+            expect(outJar.isFile && outJar.length() > 0L).toBe(true)
             JarFile(outJar).use { jar ->
                 val entry = jar.getJarEntry(expectedIncludeRes)
-                assertNotNull(entry, "Swing JAR missing $expectedIncludeRes")
-                assertEquals(null, jar.getJarEntry(expectedExcludeRes), "Swing JAR must not include $expectedExcludeRes")
+                expect(entry).toBeNotNull(); if (entry == null) throw AssertionError("Expected entry to be non-null")
+                expect(jar.getJarEntry(expectedExcludeRes)).toEqual(null)
                 val jarBytes = jar.getInputStream(entry).use { it.readBytes() }
                 val diskBytes = swingEntries.getValue(expectedIncludeRes).readBytes()
-                assertTrue(jarBytes.contentEquals(diskBytes), "Packaged JAR native lib bytes mismatch")
+                expect(jarBytes.contentEquals(diskBytes)).toBe(true)
             }
 
             // Build unsigned APK via GenericUiPackageAndroidApkTask.assembleUnsignedApk staging all native sources.
             val apkTask = project.tasks.matching {
                 it.name.startsWith("packageGenericUiAndroid") && it.name.endsWith("Apk")
             }.first() as GenericUiPackageAndroidApkTask
-            assertTrue(
-                apkTask.jniLibsDirectories.get().any { File(it).name == "custom-jnilibs" },
-                "Expected custom-jnilibs wired onto APK task jniLibsDirectories"
-            )
-            assertTrue(apkTask.pageSize16Kb.get())
+            expect(apkTask.jniLibsDirectories.get().any { File(it).name == "custom-jnilibs" }).toBe(true)
+            expect(apkTask.pageSize16Kb.get()).toBe(true)
 
             val linkedApFile = File(tempDir, "linked.ap_")
             ZipOutputStream(linkedApFile.outputStream().buffered()).use { zos ->
@@ -700,243 +885,27 @@ class GenericUiJniBuildSystemTest {
                 extraJniLibsDirs = emptyList(),
                 alignSoTo16Kb = true
             )
-            assertTrue(apkOut.isFile && apkOut.length() > 0L)
+            expect(apkOut.isFile && apkOut.length() > 0L).toBe(true)
 
             ZipFile(apkOut).use { zip ->
-                assertNotNull(zip.getEntry("lib/arm64-v8a/libprebuilt_main.so"))
-                assertNotNull(zip.getEntry("lib/arm64-v8a/libprebuilt_alt.so"))
-                assertNotNull(zip.getEntry("lib/arm64-v8a/libcustom_dir.so"))
-                assertNotNull(zip.getEntry("lib/arm64-v8a/libcompiledjni.so"))
-                assertEquals(null, zip.getEntry("lib/x86/libcompiledjni.so"))
+                expect(zip.getEntry("lib/arm64-v8a/libprebuilt_main.so")).toBeNotNull()
+                expect(zip.getEntry("lib/arm64-v8a/libprebuilt_alt.so")).toBeNotNull()
+                expect(zip.getEntry("lib/arm64-v8a/libcustom_dir.so")).toBeNotNull()
+                expect(zip.getEntry("lib/arm64-v8a/libcompiledjni.so")).toBeNotNull()
+                expect(zip.getEntry("lib/x86/libcompiledjni.so")).toEqual(null)
             }
 
             // Parse raw ZIP local file headers to verify every STORED lib/**/*.so payload starts on a 16KB boundary!
             val offsets = readZipEntryPayloadOffsets(apkOut)
             val soOffsets = offsets.filterKeys { it.startsWith("lib/") && it.endsWith(".so") }
-            assertEquals(4, soOffsets.size)
+            expect(soOffsets.size).toEqual(4)
             for ((entryName, info) in soOffsets) {
-                assertEquals(0, info.compressionMethod, "$entryName must be STORED (method=0) for direct mmap")
-                assertEquals(
-                    0L,
-                    info.dataOffset % 16384L,
-                    "$entryName payload offset ${info.dataOffset} is not 16KB (16384B) aligned"
-                )
+                expect(info.compressionMethod).toEqual(0)
+                expect(info.dataOffset % 16384L).toEqual(0L)
             }
         } finally {
             tempDir.deleteRecursively()
         }
-    }
 
-    private fun compileAndInvokeJavaBridge(
-        workDir: File,
-        sharedLibFile: File,
-        a: Int,
-        b: Int
-    ): Int {
-        val compiler = ToolProvider.getSystemJavaCompiler()
-            ?: error("System Java compiler is required to verify JNI native execution.")
-        val javaSrcDir = File(workDir, "java-bridge-src-${System.nanoTime()}").apply { mkdirs() }
-        val javaClassDir = File(workDir, "java-bridge-classes-${System.nanoTime()}").apply { mkdirs() }
-        val bridgeSource = File(javaSrcDir, "com/example/GenericUiJniTestBridge.java").apply {
-            parentFile.mkdirs()
-            writeText(
-                """
-                package com.example;
-
-                public final class GenericUiJniTestBridge {
-                    public static native int compute(int a, int b);
-
-                    public static int loadAndCompute(String libraryPath, int a, int b) {
-                        System.load(libraryPath);
-                        return compute(a, b);
-                    }
-                }
-                """.trimIndent() + "\n"
-            )
-        }
-        val rc = compiler.run(null, null, null, "-d", javaClassDir.absolutePath, bridgeSource.absolutePath)
-        assertEquals(0, rc, "Failed to compile Java JNI bridge class")
-
-        // Copy shared library to an isolated per-invocation file so Windows DLL locks on loaded modules
-        // do not block incremental re-linking of build/intermediates/genericui_jni/host/<os>-<arch>/*.
-        val isolatedLibCopy = File(javaClassDir, sharedLibFile.name)
-        sharedLibFile.copyTo(isolatedLibCopy, overwrite = true)
-
-        URLClassLoader(arrayOf(javaClassDir.toURI().toURL()), null).use { loader ->
-            val cls = Class.forName("com.example.GenericUiJniTestBridge", true, loader)
-            val method = cls.getMethod(
-                "loadAndCompute",
-                String::class.java,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType
-            )
-            return method.invoke(null, isolatedLibCopy.absolutePath, a, b) as Int
-        }
-    }
-
-    private fun verifySharedLibraryElf16Kb(
-        bytes: ByteArray,
-        expectedEiClass: Int,
-        expectedMachine: Int,
-        abiLabel: String,
-        expectedSymbol: String
-    ) {
-        assertTrue(bytes.size >= 64, "ELF too small for $abiLabel")
-        assertEquals(0x7F.toByte(), bytes[0], "Bad ELF magic[0] for $abiLabel")
-        assertEquals('E'.code.toByte(), bytes[1], "Bad ELF magic[1] for $abiLabel")
-        assertEquals('L'.code.toByte(), bytes[2], "Bad ELF magic[2] for $abiLabel")
-        assertEquals('F'.code.toByte(), bytes[3], "Bad ELF magic[3] for $abiLabel")
-        assertEquals(expectedEiClass, bytes[4].toInt() and 0xFF, "Unexpected EI_CLASS for $abiLabel")
-        assertEquals(1, bytes[5].toInt() and 0xFF, "Expected little-endian ELFDATA2LSB for $abiLabel")
-
-        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        val eType = buf.getShort(16).toInt() and 0xFFFF
-        val eMachine = buf.getShort(18).toInt() and 0xFFFF
-        assertEquals(3, eType, "Expected ET_DYN (3) shared object for $abiLabel")
-        assertEquals(expectedMachine, eMachine, "Unexpected ELF e_machine for $abiLabel")
-
-        var ptLoadCount = 0
-        if (expectedEiClass == 2) {
-            val phOff = buf.getLong(32).toInt()
-            val phEntSize = buf.getShort(54).toInt() and 0xFFFF
-            val phNum = buf.getShort(56).toInt() and 0xFFFF
-            assertTrue(phNum > 0, "Expected non-zero ELF64 program headers for $abiLabel")
-            for (i in 0 until phNum) {
-                val base = phOff + i * phEntSize
-                val pType = buf.getInt(base)
-                if (pType == 1) { // PT_LOAD
-                    ptLoadCount++
-                    val pAlign = buf.getLong(base + 48)
-                    assertEquals(
-                        16384L,
-                        pAlign,
-                        "PT_LOAD[$i] p_align=$pAlign for $abiLabel must be 16384 (16KB page size)"
-                    )
-                }
-            }
-        } else {
-            val phOff = buf.getInt(28)
-            val phEntSize = buf.getShort(42).toInt() and 0xFFFF
-            val phNum = buf.getShort(44).toInt() and 0xFFFF
-            assertTrue(phNum > 0, "Expected non-zero ELF32 program headers for $abiLabel")
-            for (i in 0 until phNum) {
-                val base = phOff + i * phEntSize
-                val pType = buf.getInt(base)
-                if (pType == 1) { // PT_LOAD
-                    ptLoadCount++
-                    val pAlign = buf.getInt(base + 28).toLong() and 0xFFFFFFFFL
-                    assertEquals(
-                        16384L,
-                        pAlign,
-                        "PT_LOAD[$i] p_align=$pAlign for $abiLabel must be 16384 (16KB page size)"
-                    )
-                }
-            }
-        }
-        assertTrue(ptLoadCount > 0, "Expected at least one PT_LOAD segment for $abiLabel")
-
-        val asciiScan = String(bytes, StandardCharsets.ISO_8859_1)
-        assertTrue(
-            asciiScan.contains(expectedSymbol),
-            "Expected exported JNI symbol '$expectedSymbol' in $abiLabel .so"
-        )
-    }
-
-    private data class ZipEntryOffsetInfo(
-        val compressionMethod: Int,
-        val dataOffset: Long
-    )
-
-    private fun readZipEntryPayloadOffsets(zipFile: File): Map<String, ZipEntryOffsetInfo> {
-        val bytes = zipFile.readBytes()
-        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        var eocdOffset = -1
-        val minStart = maxOf(0, bytes.size - 65557)
-        for (i in (bytes.size - 22) downTo minStart) {
-            if (buf.getInt(i) == 0x06054b50) {
-                eocdOffset = i
-                break
-            }
-        }
-        assertTrue(eocdOffset >= 0, "ZIP EOCD signature not found in ${zipFile.name}")
-        val totalEntries = buf.getShort(eocdOffset + 10).toInt() and 0xFFFF
-        var cdOffset = buf.getInt(eocdOffset + 16)
-
-        val result = linkedMapOf<String, ZipEntryOffsetInfo>()
-        repeat(totalEntries) {
-            assertEquals(0x02014b50, buf.getInt(cdOffset), "Bad CEN signature at $cdOffset")
-            val method = buf.getShort(cdOffset + 10).toInt() and 0xFFFF
-            val nameLen = buf.getShort(cdOffset + 28).toInt() and 0xFFFF
-            val extraLen = buf.getShort(cdOffset + 30).toInt() and 0xFFFF
-            val commentLen = buf.getShort(cdOffset + 32).toInt() and 0xFFFF
-            val lfhOffset = buf.getInt(cdOffset + 42).toLong() and 0xFFFFFFFFL
-            val name = String(bytes, cdOffset + 46, nameLen, StandardCharsets.UTF_8)
-
-            val lfhOffInt = lfhOffset.toInt()
-            assertEquals(0x04034b50, buf.getInt(lfhOffInt), "Bad LFH signature for $name")
-            val lfhNameLen = buf.getShort(lfhOffInt + 26).toInt() and 0xFFFF
-            val lfhExtraLen = buf.getShort(lfhOffInt + 28).toInt() and 0xFFFF
-            val dataOffset = lfhOffset + 30L + lfhNameLen + lfhExtraLen
-
-            result[name] = ZipEntryOffsetInfo(method, dataOffset)
-            cdOffset += 46 + nameLen + extraLen + commentLen
-        }
-        return result
-    }
-
-    private fun buildZipArchive(entries: Map<String, ByteArray>): ByteArray {
-        val baos = ByteArrayOutputStream()
-        ZipOutputStream(baos).use { zos ->
-            for ((path, content) in entries) {
-                zos.putNextEntry(ZipEntry(path))
-                zos.write(content)
-                zos.closeEntry()
-            }
-        }
-        return baos.toByteArray()
-    }
-
-    private fun buildTarGzArchive(entries: Map<String, ByteArray>): ByteArray {
-        val baos = ByteArrayOutputStream()
-        GZIPOutputStream(baos).use { gzos ->
-            for ((path, content) in entries) {
-                val nameBytes = path.toByteArray(StandardCharsets.UTF_8)
-                require(nameBytes.size <= 100) { "Test tar path exceeds 100 bytes: $path" }
-                val header = ByteArray(512)
-                System.arraycopy(nameBytes, 0, header, 0, nameBytes.size)
-                writeAsciiOctal(header, 100, 8, 0b110_100_100) // 0644
-                writeAsciiOctal(header, 108, 8, 0)
-                writeAsciiOctal(header, 116, 8, 0)
-                writeAsciiOctal(header, 124, 12, content.size.toLong())
-                writeAsciiOctal(header, 136, 12, 1700000000L)
-                for (i in 148 until 156) header[i] = ' '.code.toByte()
-                header[156] = '0'.code.toByte()
-                System.arraycopy("ustar\u0000".toByteArray(StandardCharsets.US_ASCII), 0, header, 257, 6)
-                System.arraycopy("00".toByteArray(StandardCharsets.US_ASCII), 0, header, 263, 2)
-                var sum = 0
-                for (b in header) sum += (b.toInt() and 0xFF)
-                val chk = sum.toString(8).padStart(6, '0')
-                System.arraycopy(chk.toByteArray(StandardCharsets.US_ASCII), 0, header, 148, 6)
-                header[154] = 0
-                header[155] = ' '.code.toByte()
-
-                gzos.write(header)
-                gzos.write(content)
-                val rem = content.size % 512
-                if (rem != 0) {
-                    gzos.write(ByteArray(512 - rem))
-                }
-            }
-            gzos.write(ByteArray(1024))
-        }
-        return baos.toByteArray()
-    }
-
-    private fun writeAsciiOctal(buf: ByteArray, offset: Int, length: Int, value: Long) {
-        val digitsLen = length - 1
-        val oct = value.toString(8).padStart(digitsLen, '0')
-        val bytes = oct.takeLast(digitsLen).toByteArray(StandardCharsets.US_ASCII)
-        System.arraycopy(bytes, 0, buf, offset, bytes.size)
-        buf[offset + digitsLen] = 0
     }
 }

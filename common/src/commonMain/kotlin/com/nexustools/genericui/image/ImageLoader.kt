@@ -6,7 +6,6 @@ import com.nexustools.genericui.image.cache.ImageCacheManager
 import com.nexustools.genericui.image.codec.LibJpegCodec
 import com.nexustools.genericui.image.codec.LibPngCodec
 import com.nexustools.genericui.image.codec.LibWebpCodec
-import com.nexustools.genericui.io.FileSystem
 import com.nexustools.genericui.nativeimpl.image.ImageCodecNativeImpl
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.resources.ResourceID
@@ -16,6 +15,7 @@ import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssCustomCursor
 import com.nexustools.genericui.util.CacheDirectory
 import com.nexustools.genericui.util.WeakReference
+import com.nexustools.knode.KNode
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -563,7 +563,11 @@ object ImageLoader {
                     ?: uri?.let { pathOrUrl ->
                         ImageCacheManager.fetchAndCacheBuffer(pathOrUrl)?.toByteArray()
                             ?: ImageCacheManager.fetchAndCacheBytes(pathOrUrl)
-                            ?: FileSystem.read(pathOrUrl)?.toByteArray()
+                            ?: try {
+                                KNode.fs.readFile(pathOrUrl).await().toByteArray()
+                            } catch (_: Throwable) {
+                                null
+                            }
                     }
                 if (bytes != null && bytes.isNotEmpty()) {
                     val decoded = decodeBytesInternal(bytes, options)

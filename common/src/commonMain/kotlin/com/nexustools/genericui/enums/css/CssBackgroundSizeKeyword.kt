@@ -10,8 +10,6 @@ enum class CssBackgroundSizeKeyword(val cssValue: String) : CssValue {
     COVER("cover"),
     CONTAIN("contain");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssBackgroundSizeKeyword? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

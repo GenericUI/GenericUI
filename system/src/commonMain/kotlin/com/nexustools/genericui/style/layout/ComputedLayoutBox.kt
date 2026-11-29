@@ -20,6 +20,12 @@ data class ComputedLayoutBox(
     val isVisibleInLayout: Boolean = true,
     val children: List<ComputedLayoutBox> = emptyList()
 ) {
+    val scrollWidth: Int
+        get() = scrollExtent.width
+
+    val scrollHeight: Int
+        get() = scrollExtent.height
+
     /**
      * Returns direct child layout boxes ordered deterministically by CSS `z-index` (preserving DOM order on ties).
      */

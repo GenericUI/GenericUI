@@ -3,7 +3,7 @@
 > **Root Repository**: [**GenericUI (`../README.md`)**](../README.md) | **Master Docs Index**: [**`docs/README.md`**](./README.md)  
 > **Related Guides**: [Tests Module README (`../tests/README.md`)](../tests/README.md) · [`JestElectricRunner` API (`../tests/docs/jest-electric-runner.md`)](../tests/docs/jest-electric-runner.md) · [Platform Test Runners (`../tests/docs/platform-test-runners.md`)](../tests/docs/platform-test-runners.md) · [Hierarchical SourceSets (`sourcesets.md`)](./sourcesets.md) · [Gradle Plugin (`gradle-plugin.md`)](./gradle-plugin.md)
 
-`GenericUI` includes a first-party cross-platform UI testing framework—**`JestElectricRunner`**—consolidated into the single multiplatform **`:tests`** module ([`tests/build.gradle.kts`](../tests/build.gradle.kts)). It combines **Jest-style BDD syntax** (`describe`, `beforeEach`, `afterEach`, `test`, `it`, `expect`, `runSuite`) with **Robolectric-style UI controllers** (`RoboAppController`, `RoboFragmentController`, `RoboNodeInteraction`, `RoboComponentExpectation`) across all 10 Kotlin targets and all 9 platform backends.
+`GenericUI` includes a first-party cross-platform UI testing framework—**`JestElectricRunner`**—consolidated into the single multiplatform **`:tests`** module ([`tests/build.gradle.kts`](../tests/build.gradle.kts)) and powered by **`lib/knode`'s `:jest` (`KJest`) engine with zero JUnit dependencies**. It combines **Jest-style BDD syntax** (`describe`, `beforeEach`, `afterEach`, `test`, `it`, `expect`, `runSuite`) with **Robolectric-style UI controllers** (`RoboAppController`, `RoboFragmentController`, `RoboNodeInteraction`, `RoboComponentExpectation`) across all Kotlin targets and all **10 platform backends** (plus `:curses` `CursesHeadlessTerminalDriver` and `:tools:alien-parity-harness`).
 
 ---
 
@@ -20,7 +20,8 @@
 | **`mingwMain` / `mingwX64Test`** | `:desktop` (`mingwMain`) | `WindowsVisualAppRunnerNativeImpl` — launches a **real onscreen Win32 window** (`PrintWindow(..., PW_RENDERFULLCONTENT)` retained `HWND` capture) when `testing { visualOnWindows = true }` (`windowsVisualTest`), or runs fast headless Win32/`ComCtl32 v6`/Direct2D verification (including `WindowsBackdropBlurTest`). |
 | **`macosMain` / `macosArm64Test`** | `:desktop` + `:apple` | `MacosJestElectricRunnerNativeImpl` for AppKit `NSWindow` / `NSView` retained widget capture (`cacheDisplayInRect:toBitmapImageRep:`) & runtime squircle icon verification. |
 | **`linuxMain` / `linuxTest`** | `:desktop` (`linuxMain`) | Co-hosts both **`GtkJestElectricRunnerNativeImpl`** (`GtkJestElectricBootstrap`, capturing retained GTK4 `GtkWidget*` surfaces via `GtkWidgetPaintable` + `GskRenderer`) and **`KdeJestElectricRunnerNativeImpl`** (`KdeJestElectricBootstrap`, capturing retained KDE `KF6` + `Breeze` `QWidget*` surfaces via `QWidget::render`) inside [`LinuxGtkAndKdeRunnerTest`](../tests/src/linuxTest/kotlin/com/nexustools/genericui/tests/linux/LinuxGtkAndKdeRunnerTest.kt). |
-| **`jvmMain` / `jvmTest`** | `:desktop` (`jvmMain`) + `:jvm` | `SwingJUnitRunnerNativeImpl` & `JestElectricSwingTestBase` (pumps AWT/Swing EDT `EventQueue`). |
+| **`jvmMain` / `jvmTest`** | `:desktop` (`jvmMain`) + `:jvm` | `SwingKJestRunnerNativeImpl` / `JestElectricSwingTestBase` (pumps AWT/Swing EDT `EventQueue` via `knode:jest`, zero JUnit). |
+| **`:curses` (`commonTest`)** | `:curses` + `:system` | `CursesLauncher.launchHeadless(...)` + `CursesHeadlessTerminalDriver` (headless VT100 cell/pixel-surface verification). |
 | **`mobileMain`** | `:mobile` | [`MobileSharedRunnerNativeImpl`](../tests/src/mobileMain/kotlin/com/nexustools/genericui/tests/mobile/MobileSharedRunnerNativeImpl.kt) shared posture & mobile lifecycle harness. |
 | **`androidMain` / `androidHostTest`** | `:mobile` + `:jvm` | `AndroidRobolectricRunnerNativeImpl` & `JestElectricRobolectricTestBase`. |
 | **`iosMain` / `iosTest`** | `:mobile` + `:apple` | Co-hosts both **`IosJestElectricRunnerNativeImpl`** (`BackendTarget.IOS`) and **`IpadosJestElectricRunnerNativeImpl`** (`BackendTarget.IPadOS` Stage Manager / `UIMenuSystem`, tested in `IosAndIpadosJestElectricRunnerTest`). |
@@ -48,13 +49,15 @@
 
 ## 3. Single-`commonTest` Consumer Workflow & Headed Linux XQuartz Setup
 
-Consumer apps write UI tests once in `src/commonTest/kotlin`. When `testing { enabled = true }` is set in `build.gradle.kts`, the Gradle plugin automatically generates backend test runners and registers convenience tasks (`testSwing`, `testWindows`, `testMac`, `testLinux`, `testLinuxGtk`, `testLinuxKde`, `testAndroid`, `testIos`, `testIpados`, `testWeb`):
+Consumer apps write UI tests once in `src/commonTest/kotlin`. When `testing { enabled = true }` is set in `build.gradle.kts`, the Gradle plugin automatically wires `com.nexustools.knode.jest:core`, generates backend test runners, and registers convenience tasks (`testSwing`, `testWindows`, `testMac`, `testLinux`, `testLinuxGtk`, `testLinuxKde`, `testAndroid`, `testIos`, `testIpados`, `testWeb`, plus `:curses` tests and `:tools:alien-parity-harness:jvmTest`):
 
 ```kotlin
 genericui {
     testing {
         enabled = true
         visualOnWindows = true
+        testTimeoutSeconds = 120L
+        perTestTimeoutMs = 15_000L
     }
 }
 ```

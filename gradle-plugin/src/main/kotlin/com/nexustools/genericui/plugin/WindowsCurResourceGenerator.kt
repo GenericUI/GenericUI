@@ -124,9 +124,11 @@ object WindowsCurResourceGenerator {
         targetWidth: Int = DEFAULT_CURSOR_SIZE,
         targetHeight: Int = DEFAULT_CURSOR_SIZE
     ): ByteArray {
-        val decoded = runCatching {
+        val decoded = try {
             if (pngBytes.isNotEmpty()) ImageIO.read(ByteArrayInputStream(pngBytes)) else null
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
         val finalImage = if (decoded != null && decoded.width > 0 && decoded.height > 0) {
             val w = decoded.width.coerceIn(1, 256)
             val h = decoded.height.coerceIn(1, 256)
@@ -304,7 +306,7 @@ object WindowsCurResourceGenerator {
         g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE)
 
         var drewAny = false
-        runCatching {
+        try {
             val dbf = DocumentBuilderFactory.newInstance()
             dbf.isNamespaceAware = false
             val doc = dbf.newDocumentBuilder().parse(ByteArrayInputStream(svgText.toByteArray(Charsets.UTF_8)))
@@ -312,6 +314,8 @@ object WindowsCurResourceGenerator {
             val (vbW, vbH) = parseViewBox(root, width.toFloat(), height.toFloat())
             g2.scale(width.toDouble() / vbW.toDouble(), height.toDouble() / vbH.toDouble())
             drewAny = renderSvgChildren(g2, root)
+        } catch (_: Throwable) {
+            drewAny = false
         }
         g2.dispose()
         return if (drewAny) img else createFallbackCursorImage(width, height)

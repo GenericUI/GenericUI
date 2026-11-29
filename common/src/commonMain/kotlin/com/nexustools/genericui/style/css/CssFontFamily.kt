@@ -25,28 +25,7 @@ data class CssFontFamily(
             resourceId.name.takeIf { it.isNotBlank() }?.let { return it }
         }
         familyName?.takeIf { it.isNotBlank() }?.let { return it }
-        return genericFamily?.toCssString()
-    }
-
-    override fun toCssString(): String {
-        val parts = mutableListOf<String>()
-        val primary = when {
-            resourceId != null -> {
-                val resolved = resolvedPrimaryName() ?: "font_${resourceId.id}"
-                formatFamilyToken(resolved)
-            }
-            familyName != null && familyName.isNotBlank() -> formatFamilyToken(familyName)
-            genericFamily != null -> genericFamily.toCssString()
-            else -> CssGenericFontFamily.SANS_SERIF.toCssString()
-        }
-        parts.add(primary)
-        for (fb in fallbacks) {
-            val fbToken = fb.toCssString()
-            if (fbToken != primary) {
-                parts.add(fbToken)
-            }
-        }
-        return parts.joinToString(", ")
+        return genericFamily?.cssValue
     }
 
     companion object {
@@ -84,12 +63,6 @@ data class CssFontFamily(
             } else {
                 CssFontFamily(familyName = first, fallbacks = fallbacks)
             }
-        }
-
-        private fun formatFamilyToken(name: String): String {
-            val clean = name.trim().removeSurrounding("\"").removeSurrounding("'")
-            if (CssGenericFontFamily.fromCss(clean) != null) return clean.lowercase()
-            return if (clean.any { it.isWhitespace() }) "\"$clean\"" else clean
         }
     }
 }

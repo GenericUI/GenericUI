@@ -3,12 +3,12 @@ package com.nexustools.genericui.plugin.spi
 import java.io.File
 
 /**
- * Compile-time parser and reflection-free [com.nexustools.genericui.component.system.DataClassCodec]
+ * Compile-time parser and reflection-free [com.nexustools.knode.codecs.BinaryCodec]
  * generator for `@BinarySerializable` `data class` declarations.
  *
  * Strictly emits 1 public top-level `object` per generated `.kt` file:
- * - `<Class>BinaryCodec.kt` implementing `DataClassCodec<<Class>>`
- * - `GeneratedBinaryCodecRegistrar.kt` registering every generated codec into `DataClassCodecRegistry`
+ * - `<Class>BinaryCodec.kt` implementing `BinaryCodec<<Class>>`
+ * - `GeneratedBinaryCodecRegistrar.kt` registering every generated codec into `BinaryCodecRegistry`
  */
 internal object BinaryCodecCodegen {
 
@@ -44,7 +44,7 @@ internal object BinaryCodecCodegen {
 
     private val DEFAULT_SIMPLE_ANNOTATIONS = setOf("BinarySerializable")
     private val DEFAULT_QUALIFIED_ANNOTATIONS = setOf(
-        "com.nexustools.genericui.component.system.BinarySerializable"
+        "com.nexustools.knode.codecs.BinarySerializable"
     )
 
     fun generateCodecSources(
@@ -70,7 +70,13 @@ internal object BinaryCodecCodegen {
                     .filter { it.isFile && it.extension.equals("kt", ignoreCase = true) }
                     .toList()
             }
-            .distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+            .distinctBy {
+                try {
+                    it.canonicalPath
+                } catch (_: Throwable) {
+                    it.absolutePath
+                }
+            }
             .sortedBy { it.invariantSeparatorsPath }
 
         val parsedFiles = ktFiles.map { file ->
@@ -156,12 +162,12 @@ internal object BinaryCodecCodegen {
     ): String = buildString {
         appendLine("package $registrarPackage")
         appendLine()
-        appendLine("import com.nexustools.genericui.component.system.DataClassCodecRegistry")
+        appendLine("import com.nexustools.knode.codecs.BinaryCodecRegistry")
         appendLine()
         appendLine("object GeneratedBinaryCodecRegistrar {")
         appendLine("    fun registerAll() {")
         for ((modelFqn, codecFqn) in registrations) {
-            appendLine("        DataClassCodecRegistry.register($modelFqn::class, $codecFqn)")
+            appendLine("        BinaryCodecRegistry.register($modelFqn::class, $codecFqn)")
         }
         appendLine("    }")
         appendLine("}")
@@ -175,29 +181,29 @@ internal object BinaryCodecCodegen {
     ): String = buildString {
         val codecSimpleName = "${dc.simpleName}BinaryCodec"
         val allHaveDefaults = dc.params.isNotEmpty() && dc.params.all { it.hasDefaultValue }
-        val reservedSimpleNames = setOf("DataClassCodec", "PreferenceElement")
+        val reservedSimpleNames = setOf("BinaryCodec", "BinaryValue")
         val filteredImports = parsedFile.imports.filter { imp ->
             val clean = imp.trim()
             val lastSeg = clean.substringAfterLast('.').substringBefore(" as ").trim()
             lastSeg !in reservedSimpleNames &&
-                clean != "com.nexustools.genericui.component.system.DataClassCodec" &&
-                clean != "com.nexustools.genericui.component.system.PreferenceElement" &&
-                clean != "com.nexustools.genericui.component.system.BinarySerializable"
+                clean != "com.nexustools.knode.codecs.BinaryCodec" &&
+                clean != "com.nexustools.knode.codecs.BinaryValue" &&
+                clean != "com.nexustools.knode.codecs.BinarySerializable"
         }.distinct()
 
         if (dc.packageName.isNotEmpty()) {
             appendLine("package ${dc.packageName}")
             appendLine()
         }
-        appendLine("import com.nexustools.genericui.component.system.DataClassCodec")
-        appendLine("import com.nexustools.genericui.component.system.PreferenceElement")
+        appendLine("import com.nexustools.knode.codecs.BinaryCodec")
+        appendLine("import com.nexustools.knode.codecs.BinaryValue")
         for (imp in filteredImports) {
             appendLine("import $imp")
         }
         appendLine()
-        appendLine("object $codecSimpleName : DataClassCodec<${dc.simpleName}> {")
-        appendLine("    override fun encode(value: ${dc.simpleName}): PreferenceElement {")
-        appendLine("        val fields = LinkedHashMap<String, PreferenceElement>(${dc.params.size})")
+        appendLine("object $codecSimpleName : BinaryCodec<${dc.simpleName}> {")
+        appendLine("    override fun encode(value: ${dc.simpleName}): BinaryValue {")
+        appendLine("        val fields = LinkedHashMap<String, BinaryValue>(${dc.params.size})")
         for (param in dc.params) {
             val encodeExpr = buildEncodeExpr(
                 rawType = param.rawType,
@@ -209,14 +215,14 @@ internal object BinaryCodecCodegen {
             )
             appendLine("        fields[${quoteString(param.name)}] = $encodeExpr")
         }
-        appendLine("        return PreferenceElement.ofObject(fields)")
+        appendLine("        return BinaryValue.ofObject(fields)")
         appendLine("    }")
         appendLine()
-        appendLine("    override fun decode(element: PreferenceElement): ${dc.simpleName} {")
+        appendLine("    override fun decode(value: BinaryValue): ${dc.simpleName} {")
         if (allHaveDefaults) {
             appendLine("        val defaults = ${dc.simpleName}()")
         }
-        appendLine("        val fields = element.mapEntries")
+        appendLine("        val fields = value.mapEntries")
         if (dc.params.isEmpty()) {
             appendLine("        return ${dc.simpleName}()")
         } else {
@@ -261,7 +267,7 @@ internal object BinaryCodecCodegen {
         val varName = "v$depth"
         val nonNull = buildNonNullEncodeExpr(base, if (isNullable) varName else valueExpr, parsedFile, enums, dataClasses, depth)
         return if (isNullable) {
-            "($valueExpr)?.let { $varName -> $nonNull } ?: PreferenceElement.Null"
+            "($valueExpr)?.let { $varName -> $nonNull } ?: BinaryValue.Null"
         } else {
             nonNull
         }
@@ -276,16 +282,16 @@ internal object BinaryCodecCodegen {
         depth: Int
     ): String {
         return when (baseType) {
-            "Boolean", "kotlin.Boolean" -> "PreferenceElement.ofBoolean($valueExpr)"
-            "Byte", "kotlin.Byte" -> "PreferenceElement.ofByte($valueExpr)"
-            "Short", "kotlin.Short" -> "PreferenceElement.ofShort($valueExpr)"
-            "Int", "kotlin.Int" -> "PreferenceElement.ofInt($valueExpr)"
-            "Long", "kotlin.Long" -> "PreferenceElement.ofLong($valueExpr)"
-            "Float", "kotlin.Float" -> "PreferenceElement.ofFloat($valueExpr)"
-            "Double", "kotlin.Double" -> "PreferenceElement.ofDouble($valueExpr)"
-            "String", "kotlin.String" -> "PreferenceElement.ofString($valueExpr)"
-            "ByteArray", "kotlin.ByteArray" -> "PreferenceElement.ofBytes($valueExpr)"
-            "PreferenceElement", "com.nexustools.genericui.component.system.PreferenceElement" -> valueExpr
+            "Boolean", "kotlin.Boolean" -> "BinaryValue.ofBoolean($valueExpr)"
+            "Byte", "kotlin.Byte" -> "BinaryValue.ofByte($valueExpr)"
+            "Short", "kotlin.Short" -> "BinaryValue.ofShort($valueExpr)"
+            "Int", "kotlin.Int" -> "BinaryValue.ofInt($valueExpr)"
+            "Long", "kotlin.Long" -> "BinaryValue.ofLong($valueExpr)"
+            "Float", "kotlin.Float" -> "BinaryValue.ofFloat($valueExpr)"
+            "Double", "kotlin.Double" -> "BinaryValue.ofDouble($valueExpr)"
+            "String", "kotlin.String" -> "BinaryValue.ofString($valueExpr)"
+            "ByteArray", "kotlin.ByteArray" -> "BinaryValue.ofBytes($valueExpr)"
+            "BinaryValue", "com.nexustools.knode.codecs.BinaryValue" -> valueExpr
             else -> {
                 val typeHead = baseType.substringBefore('<').trim()
                 val genericArgs = extractGenericTypeArguments(baseType)
@@ -296,7 +302,7 @@ internal object BinaryCodecCodegen {
                 ) {
                     val itemVar = "item$depth"
                     val itemEncode = buildEncodeExpr(genericArgs[0], itemVar, parsedFile, enums, dataClasses, depth + 1)
-                    "PreferenceElement.ofArray($valueExpr.map { $itemVar -> $itemEncode })"
+                    "BinaryValue.ofArray($valueExpr.map { $itemVar -> $itemEncode })"
                 } else if (typeHead in setOf(
                         "Map", "MutableMap", "LinkedHashMap",
                         "kotlin.collections.Map", "kotlin.collections.MutableMap", "kotlin.collections.LinkedHashMap"
@@ -306,7 +312,7 @@ internal object BinaryCodecCodegen {
                     val vVar = "mv$depth"
                     val keyEncode = buildMapKeyEncodeExpr(genericArgs[0], kVar, parsedFile, enums)
                     val valEncode = buildEncodeExpr(genericArgs[1], vVar, parsedFile, enums, dataClasses, depth + 1)
-                    "PreferenceElement.ofMap($valueExpr.entries.associate { ($kVar, $vVar) -> $keyEncode to $valEncode })"
+                    "BinaryValue.ofMap($valueExpr.entries.associate { ($kVar, $vVar) -> $keyEncode to $valEncode })"
                 } else {
                     val nestedClass = resolveDataClass(baseType, parsedFile, dataClasses)
                     if (nestedClass != null) {
@@ -319,7 +325,7 @@ internal object BinaryCodecCodegen {
                     } else {
                         val enumDecl = resolveEnumDecl(baseType, parsedFile, enums)
                         if (enumDecl != null) {
-                            "PreferenceElement.ofString($valueExpr.name)"
+                            "BinaryValue.ofString($valueExpr.name)"
                         } else {
                             throw IllegalArgumentException(
                                 "Unsupported property type '$baseType' in @BinarySerializable data class. " +
@@ -385,7 +391,7 @@ internal object BinaryCodecCodegen {
                 val fallback = defaultFallbackExpr ?: "ByteArray(0)"
                 "($elemExpr)?.let { b$depth -> b$depth.bytesOrNull() ?: b$depth.asBytes($fallback) } ?: $fallback"
             }
-            "PreferenceElement", "com.nexustools.genericui.component.system.PreferenceElement" -> "($elemExpr) ?: ${defaultFallbackExpr ?: "PreferenceElement.Null"}"
+            "BinaryValue", "com.nexustools.knode.codecs.BinaryValue" -> "($elemExpr) ?: ${defaultFallbackExpr ?: "BinaryValue.Null"}"
             else -> {
                 val typeHead = baseType.substringBefore('<').trim()
                 val genericArgs = extractGenericTypeArguments(baseType)
@@ -426,7 +432,7 @@ internal object BinaryCodecCodegen {
                         if (defaultFallbackExpr != null) {
                             "($elemExpr)?.takeIf { !it.isNull }?.let { nc$depth -> $codecFqn.decode(nc$depth) } ?: $defaultFallbackExpr"
                         } else {
-                            "$codecFqn.decode(($elemExpr) ?: PreferenceElement.Null)"
+                            "$codecFqn.decode(($elemExpr) ?: BinaryValue.Null)"
                         }
                     } else {
                         val enumDecl = resolveEnumDecl(baseType, parsedFile, enums)

@@ -3,7 +3,7 @@ package com.nexustools.genericui.plugin.spi
 import java.io.File
 
 /**
- * Compile-time parser and reflection-free `PreferenceElement` codec generator for
+ * Compile-time parser and reflection-free `BinaryValue` codec generator for
  * `@ServiceWorkerMessage` data classes.
  *
  * Strictly emits 1 public top-level `object` per generated `.kt` file:
@@ -52,7 +52,13 @@ internal object ServiceWorkerMessageCodegen {
                     .filter { it.isFile && it.extension.equals("kt", ignoreCase = true) }
                     .toList()
             }
-            .distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+            .distinctBy {
+                try {
+                    it.canonicalPath
+                } catch (_: Throwable) {
+                    it.absolutePath
+                }
+            }
             .sortedBy { it.invariantSeparatorsPath }
 
         val parsedFiles = ktFiles.map { file ->
@@ -155,7 +161,7 @@ internal object ServiceWorkerMessageCodegen {
             appendLine("package ${msg.packageName}")
             appendLine()
         }
-        appendLine("import com.nexustools.genericui.component.system.PreferenceElement")
+        appendLine("import com.nexustools.knode.codecs.BinaryValue")
         appendLine("import com.nexustools.genericui.ext.serviceworker.ServiceWorkerMessageCodec")
         appendLine("import kotlin.reflect.KClass")
         appendLine()
@@ -163,8 +169,8 @@ internal object ServiceWorkerMessageCodegen {
         appendLine("    override val typeId: String = ${quoteString(msg.qualifiedName)}")
         appendLine("    override val messageClass: KClass<${msg.simpleName}> = ${msg.simpleName}::class")
         appendLine()
-        appendLine("    override fun encode(value: ${msg.simpleName}): PreferenceElement {")
-        appendLine("        val fields = LinkedHashMap<String, PreferenceElement>(${msg.params.size})")
+        appendLine("    override fun encode(value: ${msg.simpleName}): BinaryValue {")
+        appendLine("        val fields = LinkedHashMap<String, BinaryValue>(${msg.params.size})")
         for (param in msg.params) {
             val encodeExpr = buildEncodeExpr(
                 rawType = param.rawType,
@@ -176,14 +182,14 @@ internal object ServiceWorkerMessageCodegen {
             )
             appendLine("        fields[${quoteString(param.name)}] = $encodeExpr")
         }
-        appendLine("        return PreferenceElement.ofObject(fields)")
+        appendLine("        return BinaryValue.ofObject(fields)")
         appendLine("    }")
         appendLine()
-        appendLine("    override fun decode(element: PreferenceElement): ${msg.simpleName} {")
+        appendLine("    override fun decode(value: BinaryValue): ${msg.simpleName} {")
         if (allHaveDefaults) {
             appendLine("        val defaults = ${msg.simpleName}()")
         }
-        appendLine("        val fields = element.mapEntries")
+        appendLine("        val fields = value.mapEntries")
         if (msg.params.isEmpty()) {
             appendLine("        return ${msg.simpleName}()")
         } else {
@@ -222,7 +228,7 @@ internal object ServiceWorkerMessageCodegen {
         val varName = "v$depth"
         val nonNull = buildNonNullEncodeExpr(base, if (isNullable) varName else valueExpr, parsedFile, enums, messages, depth)
         return if (isNullable) {
-            "($valueExpr)?.let { $varName -> $nonNull } ?: PreferenceElement.Null"
+            "($valueExpr)?.let { $varName -> $nonNull } ?: BinaryValue.Null"
         } else {
             nonNull
         }
@@ -237,13 +243,13 @@ internal object ServiceWorkerMessageCodegen {
         depth: Int
     ): String {
         return when (baseType) {
-            "String", "kotlin.String" -> "PreferenceElement.ofString($valueExpr)"
-            "Int", "kotlin.Int" -> "PreferenceElement.ofInt($valueExpr)"
-            "Long", "kotlin.Long" -> "PreferenceElement.ofLong($valueExpr)"
-            "Float", "kotlin.Float" -> "PreferenceElement.ofFloat($valueExpr)"
-            "Double", "kotlin.Double" -> "PreferenceElement.ofDouble($valueExpr)"
-            "Boolean", "kotlin.Boolean" -> "PreferenceElement.ofBoolean($valueExpr)"
-            "PreferenceElement", "com.nexustools.genericui.component.system.PreferenceElement" -> valueExpr
+            "String", "kotlin.String" -> "BinaryValue.ofString($valueExpr)"
+            "Int", "kotlin.Int" -> "BinaryValue.ofInt($valueExpr)"
+            "Long", "kotlin.Long" -> "BinaryValue.ofLong($valueExpr)"
+            "Float", "kotlin.Float" -> "BinaryValue.ofFloat($valueExpr)"
+            "Double", "kotlin.Double" -> "BinaryValue.ofDouble($valueExpr)"
+            "Boolean", "kotlin.Boolean" -> "BinaryValue.ofBoolean($valueExpr)"
+            "BinaryValue", "com.nexustools.knode.codecs.BinaryValue" -> valueExpr
             else -> {
                 val typeHead = baseType.substringBefore('<').trim()
                 val genericArgs = extractGenericTypeArguments(baseType)
@@ -252,14 +258,14 @@ internal object ServiceWorkerMessageCodegen {
                 ) {
                     val itemVar = "item$depth"
                     val itemEncode = buildEncodeExpr(genericArgs[0], itemVar, parsedFile, enums, messages, depth + 1)
-                    "PreferenceElement.ofArray($valueExpr.map { $itemVar -> $itemEncode })"
+                    "BinaryValue.ofArray($valueExpr.map { $itemVar -> $itemEncode })"
                 } else if (typeHead in setOf("Map", "MutableMap", "LinkedHashMap", "kotlin.collections.Map", "kotlin.collections.MutableMap") &&
                     genericArgs.size == 2
                 ) {
                     val kVar = "k$depth"
                     val vVar = "mv$depth"
                     val valEncode = buildEncodeExpr(genericArgs[1], vVar, parsedFile, enums, messages, depth + 1)
-                    "PreferenceElement.ofMap($valueExpr.entries.associate { ($kVar, $vVar) -> $kVar to $valEncode })"
+                    "BinaryValue.ofMap($valueExpr.entries.associate { ($kVar, $vVar) -> $kVar to $valEncode })"
                 } else {
                     val nestedMsg = resolveMessageClass(baseType, parsedFile, messages)
                     if (nestedMsg != null) {
@@ -272,7 +278,7 @@ internal object ServiceWorkerMessageCodegen {
                     } else {
                         val enumDecl = resolveEnumDecl(baseType, parsedFile, enums)
                         if (enumDecl != null) {
-                            "PreferenceElement.ofString($valueExpr.name)"
+                            "BinaryValue.ofString($valueExpr.name)"
                         } else {
                             throw IllegalArgumentException(
                                 "Unsupported property type '$baseType' in @ServiceWorkerMessage data class. " +
@@ -331,7 +337,7 @@ internal object ServiceWorkerMessageCodegen {
             "Float", "kotlin.Float" -> "($elemExpr)?.asFloat(${defaultFallbackExpr ?: "0f"}) ?: ${defaultFallbackExpr ?: "0f"}"
             "Double", "kotlin.Double" -> "($elemExpr)?.asDouble(${defaultFallbackExpr ?: "0.0"}) ?: ${defaultFallbackExpr ?: "0.0"}"
             "Boolean", "kotlin.Boolean" -> "($elemExpr)?.asBoolean(${defaultFallbackExpr ?: "false"}) ?: ${defaultFallbackExpr ?: "false"}"
-            "PreferenceElement", "com.nexustools.genericui.component.system.PreferenceElement" -> "($elemExpr) ?: PreferenceElement.Null"
+            "BinaryValue", "com.nexustools.knode.codecs.BinaryValue" -> "($elemExpr) ?: BinaryValue.Null"
             else -> {
                 val typeHead = baseType.substringBefore('<').trim()
                 val genericArgs = extractGenericTypeArguments(baseType)
@@ -358,7 +364,7 @@ internal object ServiceWorkerMessageCodegen {
                         } else {
                             "${nestedMsg.packageName}.${nestedMsg.simpleName}ServiceWorkerCodec"
                         }
-                        "$codecFqn.decode(($elemExpr) ?: PreferenceElement.Null)"
+                        "$codecFqn.decode(($elemExpr) ?: BinaryValue.Null)"
                     } else {
                         val enumDecl = resolveEnumDecl(baseType, parsedFile, enums)
                         if (enumDecl != null) {

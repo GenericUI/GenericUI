@@ -3,86 +3,66 @@ package com.nexustools.genericui.plugin
 import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
 import java.nio.file.Files
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class GenericUiSassCompileTaskBackendTagsTest {
+@JestSuite
+val genericUiSassCompileTaskBackendTagsSuite: JestSuiteNode = jestSuite("GenericUiSassCompileTaskBackendTagsTest") {
 
-    @Test
-    fun `GenericUiBackendStyleMask parses expressions canonicalizes and detects directives accurately`() {
-        assertEquals(GenericUiBackendStyleMask.MACOS, GenericUiBackendStyleMask.parseToken("macos"))
-        assertEquals(GenericUiBackendStyleMask.MACOS, GenericUiBackendStyleMask.parseToken("Darwin"))
-        assertEquals(GenericUiBackendStyleMask.SYSTEM, GenericUiBackendStyleMask.parseToken("system"))
-        assertEquals(GenericUiBackendStyleMask.DESKTOP, GenericUiBackendStyleMask.parseToken("desktop"))
-        assertEquals(GenericUiBackendStyleMask.MOBILE, GenericUiBackendStyleMask.parseToken("mobile"))
-        assertEquals(GenericUiBackendStyleMask.APPLE, GenericUiBackendStyleMask.parseToken("apple"))
-        assertEquals(GenericUiBackendStyleMask.WEB, GenericUiBackendStyleMask.parseToken("browser"))
-        assertNull(GenericUiBackendStyleMask.parseToken("media"))
+    it("GenericUiBackendStyleMask parses expressions canonicalizes and detects directives accurately") {
 
-        assertEquals(GenericUiBackendStyleMask.SYSTEM, GenericUiBackendStyleMask.parseExpression("not web"))
-        assertEquals(
-            GenericUiBackendStyleMask.WINDOWS or GenericUiBackendStyleMask.LINUX,
-            GenericUiBackendStyleMask.parseExpression("windows, linux")
-        )
-        assertEquals(
-            GenericUiBackendStyleMask.IOS_FAMILY,
-            GenericUiBackendStyleMask.parseExpression("apple and not macos")
-        )
-        assertEquals(
-            GenericUiBackendStyleMask.DESKTOP and GenericUiBackendStyleMask.MACOS.inv(),
-            GenericUiBackendStyleMask.parseExpression("not macos and desktop")
-        )
-        assertEquals(
-            GenericUiBackendStyleMask.DESKTOP or GenericUiBackendStyleMask.IOS_FAMILY,
-            GenericUiBackendStyleMask.parseExpression("desktop or mobile and not android")
-        )
-        assertEquals(
-            GenericUiBackendStyleMask.WINDOWS or GenericUiBackendStyleMask.MACOS,
-            GenericUiBackendStyleMask.parseExpression("(windows or macos) and not swing")
-        )
-        assertNull(GenericUiBackendStyleMask.parseExpression(""))
-        assertNull(GenericUiBackendStyleMask.parseExpression("windows, "))
-        assertNull(GenericUiBackendStyleMask.parseExpression("(windows"))
-        assertNull(GenericUiBackendStyleMask.parseExpression("unknown_platform"))
+        expect(GenericUiBackendStyleMask.parseToken("macos")).toEqual(GenericUiBackendStyleMask.MACOS)
+        expect(GenericUiBackendStyleMask.parseToken("Darwin")).toEqual(GenericUiBackendStyleMask.MACOS)
+        expect(GenericUiBackendStyleMask.parseToken("system")).toEqual(GenericUiBackendStyleMask.SYSTEM)
+        expect(GenericUiBackendStyleMask.parseToken("desktop")).toEqual(GenericUiBackendStyleMask.DESKTOP)
+        expect(GenericUiBackendStyleMask.parseToken("mobile")).toEqual(GenericUiBackendStyleMask.MOBILE)
+        expect(GenericUiBackendStyleMask.parseToken("apple")).toEqual(GenericUiBackendStyleMask.APPLE)
+        expect(GenericUiBackendStyleMask.parseToken("browser")).toEqual(GenericUiBackendStyleMask.WEB)
+        expect(GenericUiBackendStyleMask.parseToken("media")).toBeNull()
 
-        assertEquals(GenericUiBackendStyleMask.MACOS, GenericUiBackendStyleMask.parseDirectiveHeader("@macos"))
-        assertEquals(GenericUiBackendStyleMask.WEB, GenericUiBackendStyleMask.parseDirectiveHeader("@web"))
-        assertEquals(GenericUiBackendStyleMask.SYSTEM, GenericUiBackendStyleMask.parseDirectiveHeader("@backend(not web)"))
-        assertEquals(
-            GenericUiBackendStyleMask.IOS_FAMILY,
-            GenericUiBackendStyleMask.parseDirectiveHeader("@platform(apple and not macos)")
-        )
-        assertEquals(
-            GenericUiBackendStyleMask.NATIVE_DESKTOP,
-            GenericUiBackendStyleMask.parseDirectiveHeader("@target(desktop and not swing)")
-        )
-        assertNull(GenericUiBackendStyleMask.parseDirectiveHeader("@media (min-width: 768px)"))
-        assertNull(GenericUiBackendStyleMask.parseDirectiveHeader("@keyframes pulse"))
-        assertNull(GenericUiBackendStyleMask.parseDirectiveHeader("@-webkit-keyframes pulse"))
-        assertNull(GenericUiBackendStyleMask.parseDirectiveHeader("@supports (display: grid)"))
-        assertNull(GenericUiBackendStyleMask.parseDirectiveHeader("@font-face"))
-        assertNull(GenericUiBackendStyleMask.parseDirectiveHeader("@layer base"))
-        assertNull(GenericUiBackendStyleMask.parseDirectiveHeader("@container (min-width: 400px)"))
-        assertNull(GenericUiBackendStyleMask.parseDirectiveHeader("@property --x"))
+        expect(GenericUiBackendStyleMask.parseExpression("not web")).toEqual(GenericUiBackendStyleMask.SYSTEM)
+        expect(GenericUiBackendStyleMask.parseExpression("windows, linux")).toEqual(GenericUiBackendStyleMask.WINDOWS or GenericUiBackendStyleMask.LINUX)
+        expect(GenericUiBackendStyleMask.parseExpression("apple and not macos")).toEqual(GenericUiBackendStyleMask.IOS_FAMILY)
+        expect(GenericUiBackendStyleMask.parseExpression("not macos and desktop")).toEqual(GenericUiBackendStyleMask.DESKTOP and GenericUiBackendStyleMask.MACOS.inv())
+        expect(GenericUiBackendStyleMask.parseExpression("desktop or mobile and not android")).toEqual(GenericUiBackendStyleMask.DESKTOP or GenericUiBackendStyleMask.IOS_FAMILY)
+        expect(GenericUiBackendStyleMask.parseExpression("(windows or macos) and not swing")).toEqual(GenericUiBackendStyleMask.WINDOWS or GenericUiBackendStyleMask.MACOS)
+        expect(GenericUiBackendStyleMask.parseExpression("")).toBeNull()
+        expect(GenericUiBackendStyleMask.parseExpression("windows, ")).toBeNull()
+        expect(GenericUiBackendStyleMask.parseExpression("(windows")).toBeNull()
+        expect(GenericUiBackendStyleMask.parseExpression("unknown_platform")).toBeNull()
+
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@macos")).toEqual(GenericUiBackendStyleMask.MACOS)
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@web")).toEqual(GenericUiBackendStyleMask.WEB)
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@backend(not web)")).toEqual(GenericUiBackendStyleMask.SYSTEM)
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@platform(apple and not macos)")).toEqual(GenericUiBackendStyleMask.IOS_FAMILY)
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@target(desktop and not swing)")).toEqual(GenericUiBackendStyleMask.NATIVE_DESKTOP)
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@media (min-width: 768px)")).toBeNull()
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@keyframes pulse")).toBeNull()
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@-webkit-keyframes pulse")).toBeNull()
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@supports (display: grid)")).toBeNull()
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@font-face")).toBeNull()
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@layer base")).toBeNull()
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@container (min-width: 400px)")).toBeNull()
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader("@property --x")).toBeNull()
 
         val winLinux = GenericUiBackendStyleMask.WINDOWS or GenericUiBackendStyleMask.LINUX
-        assertEquals("@backend(windows, gtk, kde)", GenericUiBackendStyleMask.formatCanonicalDirective(winLinux))
-        assertEquals(winLinux, GenericUiBackendStyleMask.parseDirectiveHeader(GenericUiBackendStyleMask.formatCanonicalDirective(winLinux)))
-        assertEquals("@macos", GenericUiBackendStyleMask.formatCanonicalDirective(GenericUiBackendStyleMask.MACOS))
-        assertEquals("BackendStyleMask.ALL", GenericUiBackendStyleMask.formatKotlinExpr(GenericUiBackendStyleMask.ALL))
-        assertEquals("BackendStyleMask.MACOS", GenericUiBackendStyleMask.formatKotlinExpr(GenericUiBackendStyleMask.MACOS))
-        assertEquals("BackendStyleMask.DESKTOP", GenericUiBackendStyleMask.formatKotlinExpr(GenericUiBackendStyleMask.DESKTOP))
-        assertEquals("0x00D", GenericUiBackendStyleMask.formatKotlinExpr(winLinux))
+        expect(GenericUiBackendStyleMask.formatCanonicalDirective(winLinux)).toEqual("@backend(windows, gtk, kde)")
+        expect(GenericUiBackendStyleMask.parseDirectiveHeader(GenericUiBackendStyleMask.formatCanonicalDirective(winLinux))).toEqual(winLinux)
+        expect(GenericUiBackendStyleMask.formatCanonicalDirective(GenericUiBackendStyleMask.MACOS)).toEqual("@macos")
+        expect(GenericUiBackendStyleMask.formatKotlinExpr(GenericUiBackendStyleMask.ALL)).toEqual("BackendStyleMask.ALL")
+        expect(GenericUiBackendStyleMask.formatKotlinExpr(GenericUiBackendStyleMask.MACOS)).toEqual("BackendStyleMask.MACOS")
+        expect(GenericUiBackendStyleMask.formatKotlinExpr(GenericUiBackendStyleMask.DESKTOP)).toEqual("BackendStyleMask.DESKTOP")
+        expect(GenericUiBackendStyleMask.formatKotlinExpr(winLinux)).toEqual("0x00D")
 
-        assertFalse(GenericUiBackendStyleMask.containsGenericUiBackendDirective("/* @macos { .a { color: red; } } */\n.b { content: \"@web {}\"; }\n@media (min-width: 600px) { .c { color: blue; } }"))
-        assertTrue(GenericUiBackendStyleMask.containsGenericUiBackendDirective("@media (min-width: 600px) {\n  @macos { .c { color: blue; } }\n}"))
+        expect(GenericUiBackendStyleMask.containsGenericUiBackendDirective("/* @macos { .a { color: red; } } */\n.b { content: \"@web {}\"; }\n@media (min-width: 600px) { .c { color: blue; } }")).toBe(false)
+        expect(GenericUiBackendStyleMask.containsGenericUiBackendDirective("@media (min-width: 600px) {\n  @macos { .c { color: blue; } }\n}")).toBe(true)
+
     }
 
-    @Test
-    fun `compileGenericUiSass strips non-web directives unwraps web directives and emits backendMask in Kotlin`() {
+
+    it("compileGenericUiSass strips non-web directives unwraps web directives and emits backendMask in Kotlin") {
+
         val workRoot = Files.createTempDirectory("genericui_backend_tags_test_").toFile()
         try {
             val project = ProjectBuilder.builder().withName("backend-tags-app").withProjectDir(workRoot).build()
@@ -278,45 +258,42 @@ class GenericUiSassCompileTaskBackendTagsTest {
                 "web bundle.css" to webBundleCss,
                 "web genericui-theme.css" to webThemeCss
             )) {
-                assertFalse(
-                    GenericUiBackendStyleMask.containsGenericUiBackendDirective(css),
-                    "Expected zero GenericUI @ directives in $label, got:\n$css"
-                )
+                expect(GenericUiBackendStyleMask.containsGenericUiBackendDirective(css)).toBe(false)
             }
 
             // Web CSS drops all non-web rules & keyframes and unwraps @web/@browser rules
-            assertTrue(webStyleCss.contains(".shared-box"))
-            assertTrue(webStyleCss.contains(".web-only"))
-            assertTrue(webStyleCss.contains(".browser-only"))
-            assertTrue(webStyleCss.contains("@keyframes webFade"))
-            assertTrue(webStyleCss.contains("padding: 16px;"))
-            assertFalse(webStyleCss.contains(".mac-only"))
-            assertFalse(webStyleCss.contains("macPulse"))
-            assertFalse(webStyleCss.contains(".system-only"))
-            assertFalse(webStyleCss.contains(".desktop-only"))
-            assertFalse(webStyleCss.contains(".mobile-only"))
-            assertFalse(webStyleCss.contains(".apple-only"))
-            assertFalse(webStyleCss.contains(".win-linux-only"))
-            assertFalse(webStyleCss.contains(".ios-family-only"))
-            assertFalse(webStyleCss.contains(".not-web-only"))
-            assertFalse(webStyleCss.contains(".wide-mac"))
-            assertFalse(webStyleCss.contains(".contradictory-never-emitted"))
-            assertFalse(webStyleCss.contains("padding: 12px;"))
+            expect(webStyleCss.contains(".shared-box")).toBe(true)
+            expect(webStyleCss.contains(".web-only")).toBe(true)
+            expect(webStyleCss.contains(".browser-only")).toBe(true)
+            expect(webStyleCss.contains("@keyframes webFade")).toBe(true)
+            expect(webStyleCss.contains("padding: 16px;")).toBe(true)
+            expect(webStyleCss.contains(".mac-only")).toBe(false)
+            expect(webStyleCss.contains("macPulse")).toBe(false)
+            expect(webStyleCss.contains(".system-only")).toBe(false)
+            expect(webStyleCss.contains(".desktop-only")).toBe(false)
+            expect(webStyleCss.contains(".mobile-only")).toBe(false)
+            expect(webStyleCss.contains(".apple-only")).toBe(false)
+            expect(webStyleCss.contains(".win-linux-only")).toBe(false)
+            expect(webStyleCss.contains(".ios-family-only")).toBe(false)
+            expect(webStyleCss.contains(".not-web-only")).toBe(false)
+            expect(webStyleCss.contains(".wide-mac")).toBe(false)
+            expect(webStyleCss.contains(".contradictory-never-emitted")).toBe(false)
+            expect(webStyleCss.contains("padding: 12px;")).toBe(false)
 
-            assertTrue(webNestedAppCss.contains(".nested-web"))
-            assertFalse(webNestedAppCss.contains(".nested-mac"))
-            assertTrue(webRootAppCss.contains(".nested-web"))
-            assertFalse(webRootAppCss.contains(".nested-mac"))
-            assertTrue(webBundleCss.contains(".web-only"))
-            assertTrue(webBundleCss.contains(".nested-web"))
-            assertFalse(webBundleCss.contains(".mac-only"))
-            assertFalse(webBundleCss.contains(".nested-mac"))
+            expect(webNestedAppCss.contains(".nested-web")).toBe(true)
+            expect(webNestedAppCss.contains(".nested-mac")).toBe(false)
+            expect(webRootAppCss.contains(".nested-web")).toBe(true)
+            expect(webRootAppCss.contains(".nested-mac")).toBe(false)
+            expect(webBundleCss.contains(".web-only")).toBe(true)
+            expect(webBundleCss.contains(".nested-web")).toBe(true)
+            expect(webBundleCss.contains(".mac-only")).toBe(false)
+            expect(webBundleCss.contains(".nested-mac")).toBe(false)
 
-            assertTrue(webThemeCss.contains(".theme-shared"))
-            assertTrue(webThemeCss.contains(".theme-web"))
-            assertTrue(webThemeCss.contains("[data-bs-theme=\"dark\"] .theme-web"))
-            assertFalse(webThemeCss.contains(".theme-mac"))
-            assertFalse(webThemeCss.contains(".theme-desktop"))
+            expect(webThemeCss.contains(".theme-shared")).toBe(true)
+            expect(webThemeCss.contains(".theme-web")).toBe(true)
+            expect(webThemeCss.contains("[data-bs-theme=\"dark\"] .theme-web")).toBe(true)
+            expect(webThemeCss.contains(".theme-mac")).toBe(false)
+            expect(webThemeCss.contains(".theme-desktop")).toBe(false)
 
             // Native Kotlin precompiled stylesheets drop @web-only rules and emit exact backendMask
             val ktDir = sassTask.kotlinOutputDirectory.get().asFile
@@ -324,55 +301,51 @@ class GenericUiSassCompileTaskBackendTagsTest {
             val appKt = File(ktDir, "com/example/tags/styles/AppPrecompiledStyleSheet.kt").readText(Charsets.UTF_8)
             val themeKt = File(ktDir, "com/example/tags/styles/GenericUiGeneratedThemeStyleSheet.kt").readText(Charsets.UTF_8)
 
-            assertFalse(styleKt.contains(".web-only"), "Web-only rules must not be emitted into BlinkStyleSheet:\n$styleKt")
-            assertFalse(styleKt.contains(".browser-only"))
-            assertFalse(styleKt.contains("webFade"))
-            assertFalse(styleKt.contains(".contradictory-never-emitted"))
-            assertFalse(styleKt.contains("padding: 16px") || styleKt.contains("CssLength(16.0f, CssUnit.PX)"))
+            expect(styleKt.contains(".web-only")).toBe(false)
+            expect(styleKt.contains(".browser-only")).toBe(false)
+            expect(styleKt.contains("webFade")).toBe(false)
+            expect(styleKt.contains(".contradictory-never-emitted")).toBe(false)
+            expect(styleKt.contains("padding: 16px") || styleKt.contains("CssLength(16.0f, CssUnit.PX)")).toBe(false)
 
-            assertTrue(styleKt.contains("macPulse"), "System @keyframes inside @macos must be retained")
-            assertTrue(styleKt.contains("selector = \".mac-only\"") && styleKt.contains("backendMask = BackendStyleMask.MACOS"))
-            assertTrue(styleKt.contains("selector = \".system-only\"") && styleKt.contains("backendMask = BackendStyleMask.SYSTEM"))
-            assertTrue(styleKt.contains("selector = \".desktop-only\"") && styleKt.contains("backendMask = BackendStyleMask.DESKTOP"))
-            assertTrue(styleKt.contains("selector = \".mobile-only\"") && styleKt.contains("backendMask = BackendStyleMask.MOBILE"))
-            assertTrue(styleKt.contains("selector = \".apple-only\"") && styleKt.contains("backendMask = BackendStyleMask.APPLE"))
-            assertTrue(styleKt.contains("selector = \".ios-family-only\"") && styleKt.contains("backendMask = BackendStyleMask.IOS_FAMILY"))
-            assertTrue(styleKt.contains("selector = \".win-linux-only\"") && styleKt.contains("backendMask = 0x00D"))
-            assertTrue(styleKt.contains("selector = \".not-web-only\"") && styleKt.contains("backendMask = BackendStyleMask.SYSTEM"))
+            expect(styleKt.contains("macPulse")).toBe(true)
+            expect(styleKt.contains("selector = \".mac-only\"") && styleKt.contains("backendMask = BackendStyleMask.MACOS")).toBe(true)
+            expect(styleKt.contains("selector = \".system-only\"") && styleKt.contains("backendMask = BackendStyleMask.SYSTEM")).toBe(true)
+            expect(styleKt.contains("selector = \".desktop-only\"") && styleKt.contains("backendMask = BackendStyleMask.DESKTOP")).toBe(true)
+            expect(styleKt.contains("selector = \".mobile-only\"") && styleKt.contains("backendMask = BackendStyleMask.MOBILE")).toBe(true)
+            expect(styleKt.contains("selector = \".apple-only\"") && styleKt.contains("backendMask = BackendStyleMask.APPLE")).toBe(true)
+            expect(styleKt.contains("selector = \".ios-family-only\"") && styleKt.contains("backendMask = BackendStyleMask.IOS_FAMILY")).toBe(true)
+            expect(styleKt.contains("selector = \".win-linux-only\"") && styleKt.contains("backendMask = 0x00D")).toBe(true)
+            expect(styleKt.contains("selector = \".not-web-only\"") && styleKt.contains("backendMask = BackendStyleMask.SYSTEM")).toBe(true)
 
             // Nested @media + @macos preserves both mediaMinWidthPx and backendMask
             val wideMacBlock = styleKt.substringAfter("selector = \".wide-mac\",").substringBefore("pseudoClass =")
-            assertTrue(
-                wideMacBlock.contains("mediaMinWidthPx = 768") && wideMacBlock.contains("backendMask = BackendStyleMask.MACOS"),
-                "Expected nested @media + @macos to emit both mediaMinWidthPx and backendMask:\n$wideMacBlock"
-            )
+            expect(wideMacBlock.contains("mediaMinWidthPx = 768") && wideMacBlock.contains("backendMask = BackendStyleMask.MACOS")).toBe(true)
 
             // Untagged .shared-box rule should not emit an explicit backendMask (uses default BackendStyleMask.ALL)
             val sharedBlock = styleKt.substringAfter("selector = \".shared-box\",").substringBefore("pseudoClass =")
-            assertFalse(sharedBlock.contains("backendMask ="), "Untagged rule should use default BackendStyleMask.ALL:\n$sharedBlock")
+            expect(sharedBlock.contains("backendMask =")).toBe(false)
 
-            assertTrue(appKt.contains("selector = \".nested-mac\"") && appKt.contains("backendMask = BackendStyleMask.MACOS"))
-            assertFalse(appKt.contains(".nested-web"))
+            expect(appKt.contains("selector = \".nested-mac\"") && appKt.contains("backendMask = BackendStyleMask.MACOS")).toBe(true)
+            expect(appKt.contains(".nested-web")).toBe(false)
 
-            assertTrue(themeKt.contains("selector = \".theme-shared\""))
-            assertTrue(themeKt.contains("selector = \".theme-mac\"") && themeKt.contains("backendMask = BackendStyleMask.MACOS"))
-            assertTrue(themeKt.contains("selector = \".theme-desktop\"") && themeKt.contains("backendMask = BackendStyleMask.DESKTOP"))
+            expect(themeKt.contains("selector = \".theme-shared\"")).toBe(true)
+            expect(themeKt.contains("selector = \".theme-mac\"") && themeKt.contains("backendMask = BackendStyleMask.MACOS")).toBe(true)
+            expect(themeKt.contains("selector = \".theme-desktop\"") && themeKt.contains("backendMask = BackendStyleMask.DESKTOP")).toBe(true)
             val darkThemeMacBlock = themeKt
                 .substringAfter("selector = \"[data-bs-theme=\\\"dark\\\"] .theme-mac\",")
                 .substringBefore("pseudoClass =")
-            assertTrue(
-                themeKt.contains("selector = \"[data-bs-theme=\\\"dark\\\"] .theme-mac\"") &&
-                    darkThemeMacBlock.contains("backendMask = BackendStyleMask.MACOS"),
-                "Expected dark override for @macos theme rule with BackendStyleMask.MACOS in Kotlin:\n$themeKt"
-            )
-            assertFalse(themeKt.contains(".theme-web"), "Web-only theme rules must not appear in GenericUiGeneratedThemeStyleSheet.kt")
+            expect(themeKt.contains("selector = \"[data-bs-theme=\\\"dark\\\"] .theme-mac\"") &&
+                    darkThemeMacBlock.contains("backendMask = BackendStyleMask.MACOS")).toBe(true)
+            expect(themeKt.contains(".theme-web")).toBe(false)
         } finally {
             workRoot.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `packageGenericUiWebDistribution strips backend directives from theme and staged css assets`() {
+
+    it("packageGenericUiWebDistribution strips backend directives from theme and staged css assets") {
+
         val workRoot = Files.createTempDirectory("genericui_web_dist_tags_test_").toFile()
         try {
             val project = ProjectBuilder.builder().withName("web-dist-tags").withProjectDir(workRoot).build()
@@ -449,22 +422,23 @@ class GenericUiSassCompileTaskBackendTagsTest {
 
             val webOut = webTask.outputDirectory.get().asFile
             val distThemeCss = File(webOut, "gui/genericui-theme.css").readText(Charsets.UTF_8)
-            assertFalse(GenericUiBackendStyleMask.containsGenericUiBackendDirective(distThemeCss))
-            assertTrue(distThemeCss.contains(".web-theme-rule"))
-            assertTrue(distThemeCss.contains("[data-bs-theme=\"dark\"] .web-theme-rule"))
-            assertFalse(distThemeCss.contains(".mac-theme-rule"))
+            expect(GenericUiBackendStyleMask.containsGenericUiBackendDirective(distThemeCss)).toBe(false)
+            expect(distThemeCss.contains(".web-theme-rule")).toBe(true)
+            expect(distThemeCss.contains("[data-bs-theme=\"dark\"] .web-theme-rule")).toBe(true)
+            expect(distThemeCss.contains(".mac-theme-rule")).toBe(false)
 
             val distStyleCss = File(webOut, "app/styles/style.css").readText(Charsets.UTF_8)
-            assertFalse(GenericUiBackendStyleMask.containsGenericUiBackendDirective(distStyleCss))
-            assertTrue(distStyleCss.contains(".browser-only"))
-            assertFalse(distStyleCss.contains(".native-only"))
+            expect(GenericUiBackendStyleMask.containsGenericUiBackendDirective(distStyleCss)).toBe(false)
+            expect(distStyleCss.contains(".browser-only")).toBe(true)
+            expect(distStyleCss.contains(".native-only")).toBe(false)
 
             val distExtraCss = File(webOut, "app/extra.css").readText(Charsets.UTF_8)
-            assertFalse(GenericUiBackendStyleMask.containsGenericUiBackendDirective(distExtraCss))
-            assertTrue(distExtraCss.contains(".extra-web"))
-            assertFalse(distExtraCss.contains(".extra-mac"))
+            expect(GenericUiBackendStyleMask.containsGenericUiBackendDirective(distExtraCss)).toBe(false)
+            expect(distExtraCss.contains(".extra-web")).toBe(true)
+            expect(distExtraCss.contains(".extra-mac")).toBe(false)
         } finally {
             workRoot.deleteRecursively()
         }
+
     }
 }

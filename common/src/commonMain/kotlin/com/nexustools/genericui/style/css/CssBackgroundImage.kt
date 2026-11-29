@@ -39,22 +39,6 @@ data class CssBackgroundImage(
         return null
     }
 
-    override fun toCssString(): String {
-        if (isNone) return "none"
-        if (layers.isNotEmpty()) {
-            return layers.joinToString(", ") { it.toCssString() }
-        }
-        gradient?.let { return it.toCssString() }
-        if (!urlOrPath.isNullOrBlank()) {
-            val trimmed = urlOrPath.trim()
-            return if (trimmed.startsWith("url(", ignoreCase = true)) trimmed else "url('$trimmed')"
-        }
-        if (resourceId != null) {
-            return "url('${ResourceResolver.getUrl(resourceId)}')"
-        }
-        return "none"
-    }
-
     companion object {
         val NONE = CssBackgroundImage(isNone = true)
 

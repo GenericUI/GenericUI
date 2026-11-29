@@ -3,6 +3,7 @@ package com.nexustools.genericui.plugin.spi
 import com.nexustools.genericui.plugin.GenericUiAndroidIntentFilterSpec
 import com.nexustools.genericui.plugin.GenericUiDiscoveredFragment
 import com.nexustools.genericui.plugin.GenericUiVariantScope
+import com.nexustools.knode.gradle.spi.KNodeExtensionBuildContext
 import org.gradle.api.GradleException
 import java.io.File
 
@@ -49,6 +50,13 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
     override val extensionModulePath: String = SERVICE_WORKER_MODULE_PATH
 
     override val dslModulePath: String? = null
+
+    override fun requiredBuiltinModules(context: KNodeExtensionBuildContext): List<String> =
+        if (isEnabled(context)) {
+            listOf("fs", "path", "http", "https", "net", "tls", "crypto", "zlib", "url")
+        } else {
+            emptyList()
+        }
 
     override val annotationScanSpecs: List<ExtensionAnnotationScanSpec> = listOf(
         ExtensionAnnotationScanSpec(
@@ -554,7 +562,11 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
         }
         val classRegex = Regex("""class\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]*>)?(?:\s*(?:(?:public|internal|private|protected)\s+)?constructor)?(?:\s*\([^)]*\))?\s*(?::\s*([^\r\n{]+))?""")
         for (f in files) {
-            val text = runCatching { f.readText(Charsets.UTF_8) }.getOrNull() ?: continue
+            val text = try {
+                f.readText(Charsets.UTF_8)
+            } catch (_: Throwable) {
+                null
+            } ?: continue
             val pkg = Regex("""(?m)^\s*package\s+([A-Za-z0-9_.]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
             for (m in classRegex.findAll(text)) {
                 val name = m.groupValues[1]
@@ -606,7 +618,11 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
         val queue = ArrayDeque(directSupers)
         while (queue.isNotEmpty()) {
             val candidate = queue.removeFirst()
-            if (candidate == "ServiceWorker" || candidate == "com.nexustools.genericui.ext.serviceworker.ServiceWorker") {
+            if (candidate == "ServiceWorker" ||
+                candidate == "com.nexustools.genericui.ext.serviceworker.ServiceWorker" ||
+                candidate == "DaemonGuiServiceWorker" ||
+                candidate == "com.nexustools.genericui.ext.daemongui.DaemonGuiServiceWorker"
+            ) {
                 return
             }
             if (visited.add(candidate)) {

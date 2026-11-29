@@ -1,313 +1,359 @@
 package com.nexustools.genericui.style.css
 
-import com.nexustools.genericui.style.transition.CssTransform2D
+import com.nexustools.genericui.enums.css.CssUnit
 
 /**
- * Strongly-typed W3C CSS `transform` representation supporting signed percentage/pixel
- * translations (`translate`, `translateX`, `translateY`), uniform and non-uniform scaling
- * (`scale`, `scaleX`, `scaleY`), and rotation (`rotate`).
+ * Strongly-typed, operation-order-preserving W3C CSS `transform` representation
+ * (`translate`, `scale`, `rotate`, `skew`, `matrix`) retaining exact [CssLength] units.
  */
 data class CssTransform(
-    val translateX: Float = 0f,
-    val translateXIsPercent: Boolean = false,
-    val translateY: Float = 0f,
-    val translateYIsPercent: Boolean = false,
-    val scaleX: Float = 1f,
-    val scaleY: Float = 1f,
-    val rotateDeg: Float = 0f,
-    val skewXDeg: Float = 0f,
-    val skewYDeg: Float = 0f,
-    val hasMatrix: Boolean = false,
-    val matrixA: Float = 1f,
-    val matrixB: Float = 0f,
-    val matrixC: Float = 0f,
-    val matrixD: Float = 1f,
-    val matrixE: Float = 0f,
-    val matrixF: Float = 0f
-) {
+    val operations: List<CssTransformOp> = emptyList()
+) : CssValue {
+
     val isIdentity: Boolean
-        get() = translateX == 0f && translateY == 0f &&
-            scaleX == 1f && scaleY == 1f &&
-            rotateDeg == 0f && skewXDeg == 0f && skewYDeg == 0f && !hasMatrix
+        get() = operations.isEmpty()
 
     /**
-     * Resolves `(dx, dy)` in pixels against the element's own laid-out [widthPx] and [heightPx].
+     * Composes all [operations] in W3C left-to-right order into a 2D [AffineMatrix2D]
+     * using [refWidthPx] / [refHeightPx] as percentage reference bases for `translateX` / `translateY`.
      */
-    fun resolveTranslationPx(widthPx: Int, heightPx: Int): Pair<Float, Float> {
-        val dx = (if (translateXIsPercent) (translateX / 100f) * widthPx else translateX) +
-            if (hasMatrix) matrixE else 0f
-        val dy = (if (translateYIsPercent) (translateY / 100f) * heightPx else translateY) +
-            if (hasMatrix) matrixF else 0f
-        return dx to dy
+    fun toAffineMatrix2D(
+        refWidthPx: Float = 0f,
+        refHeightPx: Float = 0f,
+        ctx: CssResolveContext = CssResolveContext()
+    ): AffineMatrix2D {
+        if (operations.isEmpty()) return AffineMatrix2D.IDENTITY
+        val xCtx = ctx.copy(referenceBasisPx = refWidthPx)
+        val yCtx = ctx.copy(referenceBasisPx = refHeightPx)
+        var acc = AffineMatrix2D.IDENTITY
+        for (op in operations) {
+            val m = when (op) {
+                is CssTransformOp.Translate -> {
+                    val dx = op.x.resolvePx(xCtx) ?: 0f
+                    val dy = op.y.resolvePx(yCtx) ?: 0f
+                    AffineMatrix2D.translate(dx, dy)
+                }
+                is CssTransformOp.Scale -> AffineMatrix2D.scale(op.x, op.y)
+                is CssTransformOp.Rotate -> AffineMatrix2D.rotateRad(op.angle.resolveRadians() ?: 0f)
+                is CssTransformOp.Skew -> {
+                    val rx = op.x.resolveRadians() ?: 0f
+                    val ry = op.y.resolveRadians() ?: 0f
+                    AffineMatrix2D.skewRad(rx, ry)
+                }
+                is CssTransformOp.Matrix -> AffineMatrix2D(op.a, op.b, op.c, op.d, op.e, op.f)
+            }
+            acc = acc * m
+        }
+        return acc
     }
 
     /**
-     * Interpolates linearly toward [target] at normalized progress [progress] (`0f..1f`), preserving
-     * non-zero axis percentage units cleanly when interpolating from or to `0`.
+     * Resolves total `(tx, ty)` translation in pixels for a box of size `[widthPx] x [heightPx]`.
      */
-    fun interpolateTo(target: CssTransform, progress: Float): CssTransform {
-        val t = progress.coerceIn(0f, 1f)
-        val xIsPercent = when {
-            translateX == 0f && target.translateX != 0f -> target.translateXIsPercent
-            target.translateX == 0f && translateX != 0f -> translateXIsPercent
-            t < 0.5f -> translateXIsPercent
-            else -> target.translateXIsPercent
-        }
-        val yIsPercent = when {
-            translateY == 0f && target.translateY != 0f -> target.translateYIsPercent
-            target.translateY == 0f && translateY != 0f -> translateYIsPercent
-            t < 0.5f -> translateYIsPercent
-            else -> target.translateYIsPercent
-        }
-        return CssTransform(
-            translateX = lerp(translateX, target.translateX, t),
-            translateXIsPercent = xIsPercent,
-            translateY = lerp(translateY, target.translateY, t),
-            translateYIsPercent = yIsPercent,
-            scaleX = lerp(scaleX, target.scaleX, t),
-            scaleY = lerp(scaleY, target.scaleY, t),
-            rotateDeg = lerp(rotateDeg, target.rotateDeg, t),
-            skewXDeg = lerp(skewXDeg, target.skewXDeg, t),
-            skewYDeg = lerp(skewYDeg, target.skewYDeg, t),
-            hasMatrix = hasMatrix || target.hasMatrix,
-            matrixA = lerp(matrixA, target.matrixA, t),
-            matrixB = lerp(matrixB, target.matrixB, t),
-            matrixC = lerp(matrixC, target.matrixC, t),
-            matrixD = lerp(matrixD, target.matrixD, t),
-            matrixE = lerp(matrixE, target.matrixE, t),
-            matrixF = lerp(matrixF, target.matrixF, t)
-        )
+    fun resolveTranslationPx(
+        widthPx: Int,
+        heightPx: Int,
+        ctx: CssResolveContext = CssResolveContext()
+    ): Pair<Float, Float> {
+        val m = toAffineMatrix2D(widthPx.toFloat(), heightPx.toFloat(), ctx)
+        return m.tx to m.ty
     }
 
-    fun toTransform2D(): CssTransform2D = CssTransform2D(
-        translateX = translateX,
-        translateXIsPercent = translateXIsPercent,
-        translateY = translateY,
-        translateYIsPercent = translateYIsPercent,
-        scaleX = scaleX,
-        scaleY = scaleY,
-        rotateDeg = rotateDeg,
-        skewXDeg = skewXDeg,
-        skewYDeg = skewYDeg,
-        hasMatrix = hasMatrix,
-        matrixA = matrixA,
-        matrixB = matrixB,
-        matrixC = matrixC,
-        matrixD = matrixD,
-        matrixE = matrixE,
-        matrixF = matrixF
-    )
-
-    fun toCssString(): String {
-        val parts = mutableListOf<String>()
-        if (translateX != 0f || translateY != 0f || translateXIsPercent || translateYIsPercent) {
-            val xUnit = if (translateXIsPercent) "%" else "px"
-            val yUnit = if (translateYIsPercent) "%" else "px"
-            parts.add("translate(${formatFloat(translateX)}$xUnit, ${formatFloat(translateY)}$yUnit)")
-        }
-        if (scaleX != 1f || scaleY != 1f) {
-            if (scaleX == scaleY) {
-                parts.add("scale(${formatFloat(scaleX)})")
-            } else {
-                parts.add("scale(${formatFloat(scaleX)}, ${formatFloat(scaleY)})")
+    /**
+     * Computes combined `(scaleX, scaleY)` factors from [operations].
+     */
+    fun resolveScale(): Pair<Float, Float> {
+        var sx = 1f
+        var sy = 1f
+        for (op in operations) {
+            when (op) {
+                is CssTransformOp.Scale -> {
+                    sx *= op.x
+                    sy *= op.y
+                }
+                is CssTransformOp.Matrix -> {
+                    sx *= op.a
+                    sy *= op.d
+                }
+                else -> Unit
             }
         }
-        if (rotateDeg != 0f) {
-            parts.add("rotate(${formatFloat(rotateDeg)}deg)")
+        return sx to sy
+    }
+
+    /**
+     * Interpolates toward [target] at normalized progress [progress] (`0f..1f`), preserving units
+     * when operation chains match and falling back to matrix interpolation otherwise.
+     */
+    fun interpolateTo(
+        target: CssTransform,
+        progress: Float,
+        refWidthPx: Float = 0f,
+        refHeightPx: Float = 0f,
+        ctx: CssResolveContext = CssResolveContext()
+    ): CssTransform {
+        val t = progress.coerceIn(0f, 1f)
+        if (t <= 0f) return this
+        if (t >= 1f) return target
+
+        if (operations.isEmpty() || target.operations.isEmpty()) {
+            val fromOps = if (operations.isEmpty()) target.operations.map(::identityForOp) else operations
+            val toOps = if (target.operations.isEmpty()) operations.map(::identityForOp) else target.operations
+            return interpolateMatchingOps(fromOps, toOps, t, refWidthPx, refHeightPx, ctx)
+                ?: interpolateMatrices(target, t, refWidthPx, refHeightPx, ctx)
         }
-        if (skewXDeg != 0f || skewYDeg != 0f) {
-            parts.add("skew(${formatFloat(skewXDeg)}deg, ${formatFloat(skewYDeg)}deg)")
+
+        return interpolateMatchingOps(operations, target.operations, t, refWidthPx, refHeightPx, ctx)
+            ?: interpolateMatrices(target, t, refWidthPx, refHeightPx, ctx)
+    }
+
+    private fun identityForOp(op: CssTransformOp): CssTransformOp = when (op) {
+        is CssTransformOp.Translate -> CssTransformOp.Translate(
+            CssLength(0f, op.x.unit),
+            CssLength(0f, op.y.unit)
+        )
+        is CssTransformOp.Scale -> CssTransformOp.Scale(1f, 1f)
+        is CssTransformOp.Rotate -> CssTransformOp.Rotate(CssLength(0f, op.angle.unit))
+        is CssTransformOp.Skew -> CssTransformOp.Skew(
+            CssLength(0f, op.x.unit),
+            CssLength(0f, op.y.unit)
+        )
+        is CssTransformOp.Matrix -> CssTransformOp.Matrix(1f, 0f, 0f, 1f, 0f, 0f)
+    }
+
+    private fun interpolateMatchingOps(
+        fromOps: List<CssTransformOp>,
+        toOps: List<CssTransformOp>,
+        t: Float,
+        refWidthPx: Float,
+        refHeightPx: Float,
+        ctx: CssResolveContext
+    ): CssTransform? {
+        if (fromOps.size != toOps.size) return null
+        val out = ArrayList<CssTransformOp>(fromOps.size)
+        for (i in fromOps.indices) {
+            val a = fromOps[i]
+            val b = toOps[i]
+            val interpolated = when {
+                a is CssTransformOp.Translate && b is CssTransformOp.Translate -> {
+                    val ix = interpolateLength(a.x, b.x, t, refWidthPx, ctx) ?: return null
+                    val iy = interpolateLength(a.y, b.y, t, refHeightPx, ctx) ?: return null
+                    CssTransformOp.Translate(ix, iy)
+                }
+                a is CssTransformOp.Scale && b is CssTransformOp.Scale ->
+                    CssTransformOp.Scale(lerp(a.x, b.x, t), lerp(a.y, b.y, t))
+                a is CssTransformOp.Rotate && b is CssTransformOp.Rotate -> {
+                    val da = a.angle.resolveDegrees() ?: return null
+                    val db = b.angle.resolveDegrees() ?: return null
+                    if (a.angle.unit == b.angle.unit && a.angle.calc == null && b.angle.calc == null) {
+                        CssTransformOp.Rotate(CssLength(lerp(a.angle.value, b.angle.value, t), a.angle.unit))
+                    } else {
+                        CssTransformOp.Rotate(CssLength.deg(lerp(da, db, t)))
+                    }
+                }
+                a is CssTransformOp.Skew && b is CssTransformOp.Skew -> {
+                    val ax = a.x.resolveDegrees() ?: return null
+                    val bx = b.x.resolveDegrees() ?: return null
+                    val ay = a.y.resolveDegrees() ?: return null
+                    val by = b.y.resolveDegrees() ?: return null
+                    CssTransformOp.Skew(CssLength.deg(lerp(ax, bx, t)), CssLength.deg(lerp(ay, by, t)))
+                }
+                a is CssTransformOp.Matrix && b is CssTransformOp.Matrix ->
+                    CssTransformOp.Matrix(
+                        lerp(a.a, b.a, t),
+                        lerp(a.b, b.b, t),
+                        lerp(a.c, b.c, t),
+                        lerp(a.d, b.d, t),
+                        lerp(a.e, b.e, t),
+                        lerp(a.f, b.f, t)
+                    )
+                else -> return null
+            }
+            out.add(interpolated)
         }
-        if (hasMatrix) {
-            parts.add(
-                "matrix(${formatFloat(matrixA)}, ${formatFloat(matrixB)}, " +
-                    "${formatFloat(matrixC)}, ${formatFloat(matrixD)}, " +
-                    "${formatFloat(matrixE)}, ${formatFloat(matrixF)})"
+        return CssTransform(out)
+    }
+
+    private fun interpolateLength(
+        a: CssLength,
+        b: CssLength,
+        t: Float,
+        refPx: Float,
+        ctx: CssResolveContext
+    ): CssLength? {
+        if (a.calc == null && b.calc == null) {
+            if (a.unit == b.unit) {
+                return CssLength(lerp(a.value, b.value, t), a.unit)
+            }
+            if (a.value == 0f) return CssLength(lerp(0f, b.value, t), b.unit)
+            if (b.value == 0f) return CssLength(lerp(a.value, 0f, t), a.unit)
+        }
+        val resolvedCtx = ctx.copy(referenceBasisPx = refPx)
+        val ap = a.resolvePx(resolvedCtx) ?: return null
+        val bp = b.resolvePx(resolvedCtx) ?: return null
+        return CssLength.px(lerp(ap, bp, t))
+    }
+
+    private fun interpolateMatrices(
+        target: CssTransform,
+        t: Float,
+        refWidthPx: Float,
+        refHeightPx: Float,
+        ctx: CssResolveContext
+    ): CssTransform {
+        val m1 = toAffineMatrix2D(refWidthPx, refHeightPx, ctx)
+        val m2 = target.toAffineMatrix2D(refWidthPx, refHeightPx, ctx)
+        return CssTransform(
+            listOf(
+                CssTransformOp.Matrix(
+                    a = lerp(m1.a, m2.a, t),
+                    b = lerp(m1.b, m2.b, t),
+                    c = lerp(m1.c, m2.c, t),
+                    d = lerp(m1.d, m2.d, t),
+                    e = lerp(m1.tx, m2.tx, t),
+                    f = lerp(m1.ty, m2.ty, t)
+                )
             )
-        }
-        return if (parts.isEmpty()) "none" else parts.joinToString(" ")
+        )
     }
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
-    private fun formatFloat(v: Float): String {
-        val asInt = v.toInt()
-        return if (v == asInt.toFloat()) asInt.toString() else v.toString()
-    }
-
     companion object {
-        val IDENTITY = CssTransform()
+        val IDENTITY = CssTransform(emptyList())
 
-        private val TRANSFORM_FN_REGEX = Regex("""([a-zA-Z0-9_-]+)\(([^)]*)\)""")
-        private const val RAD_TO_DEG = 57.29578f
+        fun of(vararg ops: CssTransformOp): CssTransform =
+            if (ops.isEmpty()) IDENTITY else CssTransform(ops.toList())
 
-        fun fromTransform2D(transform: CssTransform2D): CssTransform = CssTransform(
-            translateX = transform.translateX,
-            translateXIsPercent = transform.translateXIsPercent,
-            translateY = transform.translateY,
-            translateYIsPercent = transform.translateYIsPercent,
-            scaleX = transform.scaleX,
-            scaleY = transform.scaleY,
-            rotateDeg = transform.rotateDeg,
-            skewXDeg = transform.skewXDeg,
-            skewYDeg = transform.skewYDeg,
-            hasMatrix = transform.hasMatrix,
-            matrixA = transform.matrixA,
-            matrixB = transform.matrixB,
-            matrixC = transform.matrixC,
-            matrixD = transform.matrixD,
-            matrixE = transform.matrixE,
-            matrixF = transform.matrixF
-        )
+        fun translate(x: CssLength, y: CssLength = CssLength.ZERO): CssTransform =
+            CssTransform(listOf(CssTransformOp.Translate(x, y)))
+
+        fun scale(x: Float, y: Float = x): CssTransform =
+            CssTransform(listOf(CssTransformOp.Scale(x, y)))
+
+        fun rotate(angle: CssLength): CssTransform =
+            CssTransform(listOf(CssTransformOp.Rotate(angle)))
+
+        fun skew(x: CssLength, y: CssLength = CssLength.ZERO): CssTransform =
+            CssTransform(listOf(CssTransformOp.Skew(x, y)))
+
+        fun matrix(a: Float, b: Float, c: Float, d: Float, e: Float, f: Float): CssTransform =
+            CssTransform(listOf(CssTransformOp.Matrix(a, b, c, d, e, f)))
 
         /**
-         * Parses a CSS `transform` value such as `"translate(0, -50%)"`, `"skew(10deg, 5deg)"`,
-         * `"matrix(1, 0, 0, 1, 10, 20)"`, or `"none"`, returning `null` if blank or invalid.
+         * Parses a CSS `transform` declaration preserving exact operation order and [CssLength] units,
+         * or returns `null` if blank or invalid.
          */
-        fun parse(raw: String): CssTransform? {
+        fun parse(raw: String?): CssTransform? {
+            if (raw.isNullOrBlank()) return null
             val cleaned = raw.replace("!important", "", ignoreCase = true).trim()
             if (cleaned.isEmpty()) return null
             if (cleaned.equals("none", ignoreCase = true)) return IDENTITY
 
-            var tx = 0f
-            var txPct = false
-            var ty = 0f
-            var tyPct = false
-            var sx = 1f
-            var sy = 1f
-            var rot = 0f
-            var skX = 0f
-            var skY = 0f
-            var hasMat = false
-            var mA = 1f
-            var mB = 0f
-            var mC = 0f
-            var mD = 1f
-            var mE = 0f
-            var mF = 0f
-            var recognizedCount = 0
-
-            for (match in TRANSFORM_FN_REGEX.findAll(cleaned)) {
-                val fnName = match.groupValues[1].lowercase()
-                val args = match.groupValues[2].split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val ops = ArrayList<CssTransformOp>(4)
+            var idx = 0
+            while (idx < cleaned.length) {
+                while (idx < cleaned.length && cleaned[idx].isWhitespace()) idx++
+                if (idx >= cleaned.length) break
+                val nameStart = idx
+                while (idx < cleaned.length && (cleaned[idx].isLetterOrDigit() || cleaned[idx] == '-' || cleaned[idx] == '_')) {
+                    idx++
+                }
+                if (idx == nameStart) return null
+                val fnName = cleaned.substring(nameStart, idx).lowercase()
+                while (idx < cleaned.length && cleaned[idx].isWhitespace()) idx++
+                if (idx >= cleaned.length || cleaned[idx] != '(') return null
+                idx++ // '('
+                val argStart = idx
+                var depth = 1
+                while (idx < cleaned.length && depth > 0) {
+                    when (cleaned[idx]) {
+                        '(' -> depth++
+                        ')' -> depth--
+                    }
+                    idx++
+                }
+                if (depth != 0) return null
+                val rawArgs = cleaned.substring(argStart, idx - 1)
+                val args = splitTopLevelCommas(rawArgs)
                 when (fnName) {
                     "translate", "translate3d" -> {
-                        val first = args.getOrNull(0)?.let(::parseOffset) ?: return null
-                        tx = first.first
-                        txPct = first.second
-                        if (args.size >= 2) {
-                            val second = parseOffset(args[1]) ?: return null
-                            ty = second.first
-                            tyPct = second.second
-                        }
-                        recognizedCount++
+                        val x = args.getOrNull(0)?.let { CssLength.parse(it) } ?: return null
+                        val y = if (args.size >= 2) (CssLength.parse(args[1]) ?: return null) else CssLength.ZERO
+                        ops.add(CssTransformOp.Translate(x, y))
                     }
                     "translatex" -> {
-                        val first = args.getOrNull(0)?.let(::parseOffset) ?: return null
-                        tx = first.first
-                        txPct = first.second
-                        recognizedCount++
+                        val x = args.getOrNull(0)?.let { CssLength.parse(it) } ?: return null
+                        ops.add(CssTransformOp.Translate(x, CssLength.ZERO))
                     }
                     "translatey" -> {
-                        val first = args.getOrNull(0)?.let(::parseOffset) ?: return null
-                        ty = first.first
-                        tyPct = first.second
-                        recognizedCount++
+                        val y = args.getOrNull(0)?.let { CssLength.parse(it) } ?: return null
+                        ops.add(CssTransformOp.Translate(CssLength.ZERO, y))
                     }
                     "scale", "scale3d" -> {
-                        val firstVal = args.getOrNull(0)?.toFloatOrNull() ?: return null
-                        val secondVal = if (args.size >= 2) (args[1].toFloatOrNull() ?: return null) else firstVal
-                        sx = firstVal
-                        sy = secondVal
-                        recognizedCount++
+                        val sx = args.getOrNull(0)?.toFloatOrNull() ?: return null
+                        val sy = if (args.size >= 2) (args[1].toFloatOrNull() ?: return null) else sx
+                        ops.add(CssTransformOp.Scale(sx, sy))
                     }
                     "scalex" -> {
-                        sx = args.getOrNull(0)?.toFloatOrNull() ?: return null
-                        recognizedCount++
+                        val sx = args.getOrNull(0)?.toFloatOrNull() ?: return null
+                        ops.add(CssTransformOp.Scale(sx, 1f))
                     }
                     "scaley" -> {
-                        sy = args.getOrNull(0)?.toFloatOrNull() ?: return null
-                        recognizedCount++
+                        val sy = args.getOrNull(0)?.toFloatOrNull() ?: return null
+                        ops.add(CssTransformOp.Scale(1f, sy))
                     }
                     "rotate", "rotatez" -> {
-                        val rawAngle = args.getOrNull(0) ?: return null
-                        rot = parseAngleDeg(rawAngle) ?: return null
-                        recognizedCount++
+                        val angle = args.getOrNull(0)?.let { CssLength.parseAngle(it) } ?: return null
+                        ops.add(CssTransformOp.Rotate(angle))
                     }
                     "skew" -> {
-                        skX = args.getOrNull(0)?.let(::parseAngleDeg) ?: return null
-                        if (args.size >= 2) {
-                            skY = parseAngleDeg(args[1]) ?: return null
-                        }
-                        recognizedCount++
+                        val x = args.getOrNull(0)?.let { CssLength.parseAngle(it) } ?: return null
+                        val y = if (args.size >= 2) (CssLength.parseAngle(args[1]) ?: return null) else CssLength.deg(0f)
+                        ops.add(CssTransformOp.Skew(x, y))
                     }
                     "skewx" -> {
-                        skX = args.getOrNull(0)?.let(::parseAngleDeg) ?: return null
-                        recognizedCount++
+                        val x = args.getOrNull(0)?.let { CssLength.parseAngle(it) } ?: return null
+                        ops.add(CssTransformOp.Skew(x, CssLength.deg(0f)))
                     }
                     "skewy" -> {
-                        skY = args.getOrNull(0)?.let(::parseAngleDeg) ?: return null
-                        recognizedCount++
+                        val y = args.getOrNull(0)?.let { CssLength.parseAngle(it) } ?: return null
+                        ops.add(CssTransformOp.Skew(CssLength.deg(0f), y))
                     }
                     "matrix" -> {
                         if (args.size < 6) return null
-                        mA = args[0].toFloatOrNull() ?: return null
-                        mB = args[1].toFloatOrNull() ?: return null
-                        mC = args[2].toFloatOrNull() ?: return null
-                        mD = args[3].toFloatOrNull() ?: return null
-                        mE = args[4].toFloatOrNull() ?: return null
-                        mF = args[5].toFloatOrNull() ?: return null
-                        hasMat = true
-                        recognizedCount++
+                        val a = args[0].toFloatOrNull() ?: return null
+                        val b = args[1].toFloatOrNull() ?: return null
+                        val c = args[2].toFloatOrNull() ?: return null
+                        val d = args[3].toFloatOrNull() ?: return null
+                        val e = args[4].toFloatOrNull() ?: return null
+                        val f = args[5].toFloatOrNull() ?: return null
+                        ops.add(CssTransformOp.Matrix(a, b, c, d, e, f))
+                    }
+                    else -> return null
+                }
+            }
+            return if (ops.isEmpty()) null else CssTransform(ops)
+        }
+
+        private fun splitTopLevelCommas(raw: String): List<String> {
+            val out = mutableListOf<String>()
+            var depth = 0
+            var start = 0
+            for (i in raw.indices) {
+                when (raw[i]) {
+                    '(' -> depth++
+                    ')' -> if (depth > 0) depth--
+                    ',' -> if (depth == 0) {
+                        val part = raw.substring(start, i).trim()
+                        if (part.isNotEmpty()) out.add(part)
+                        start = i + 1
                     }
                 }
             }
-
-            if (recognizedCount == 0) return null
-            return CssTransform(
-                translateX = tx,
-                translateXIsPercent = txPct,
-                translateY = ty,
-                translateYIsPercent = tyPct,
-                scaleX = sx,
-                scaleY = sy,
-                rotateDeg = rot,
-                skewXDeg = skX,
-                skewYDeg = skY,
-                hasMatrix = hasMat,
-                matrixA = mA,
-                matrixB = mB,
-                matrixC = mC,
-                matrixD = mD,
-                matrixE = mE,
-                matrixF = mF
-            )
-        }
-
-        private fun parseAngleDeg(raw: String): Float? {
-            val rawAngle = raw.trim().lowercase()
-            return when {
-                rawAngle.endsWith("deg") -> rawAngle.removeSuffix("deg").trim().toFloatOrNull()
-                rawAngle.endsWith("rad") ->
-                    rawAngle.removeSuffix("rad").trim().toFloatOrNull()?.let { it * RAD_TO_DEG }
-                rawAngle.endsWith("turn") ->
-                    rawAngle.removeSuffix("turn").trim().toFloatOrNull()?.let { it * 360f }
-                rawAngle.endsWith("grad") ->
-                    rawAngle.removeSuffix("grad").trim().toFloatOrNull()?.let { it * 0.9f }
-                else -> rawAngle.toFloatOrNull()
-            }
-        }
-
-        private fun parseOffset(token: String): Pair<Float, Boolean>? {
-            val t = token.trim().lowercase()
-            if (t.isEmpty()) return null
-            return when {
-                t.endsWith("%") -> (t.removeSuffix("%").trim().toFloatOrNull() ?: return null) to true
-                t.endsWith("px") -> (t.removeSuffix("px").trim().toFloatOrNull() ?: return null) to false
-                t.endsWith("rem") -> ((t.removeSuffix("rem").trim().toFloatOrNull() ?: return null) * 16f) to false
-                t.endsWith("em") -> ((t.removeSuffix("em").trim().toFloatOrNull() ?: return null) * 16f) to false
-                else -> (t.toFloatOrNull() ?: return null) to false
-            }
+            val tail = raw.substring(start).trim()
+            if (tail.isNotEmpty()) out.add(tail)
+            return out
         }
     }
 }

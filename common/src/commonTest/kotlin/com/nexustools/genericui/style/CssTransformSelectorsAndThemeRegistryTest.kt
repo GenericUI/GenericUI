@@ -5,68 +5,72 @@ import com.nexustools.genericui.component.layout.Container
 import com.nexustools.genericui.component.layout.styled.StyledContainer
 import com.nexustools.genericui.component.shell.Application
 import com.nexustools.genericui.component.surface.styled.StyledComponent
+import com.nexustools.genericui.enums.css.CssAnimationDirection
+import com.nexustools.genericui.enums.css.CssAnimationFillMode
 import com.nexustools.genericui.enums.css.CssCursor
+import com.nexustools.genericui.enums.css.CssUnit
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CompiledStyleRule
 import com.nexustools.genericui.style.css.ComponentStyle
+import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.CssProperty
 import com.nexustools.genericui.style.css.CssRule
 import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.css.CssTransform
+import com.nexustools.genericui.style.css.CssTransformOp
 import com.nexustools.genericui.style.css.PrecompiledStyleSheet
 import com.nexustools.genericui.style.theme.ThemeStyleSheetRegistry
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class CssTransformSelectorsAndThemeRegistryTest {
+@JestSuite
+val cssTransformSelectorsAndThemeRegistrySuite: JestSuiteNode = jestSuite("CssTransformSelectorsAndThemeRegistryTest") {
+    afterEach {
 
-    @AfterTest
-    fun tearDown() {
         ThemeStyleSheetRegistry.clear()
         Application.current = null
+
     }
 
-    @Test
-    fun testCssTransformParsingPercentAndPxAndComponentStyleSetter() {
+
+    it("testCssTransformParsingPercentAndPxAndComponentStyleSetter") {
+
         val tCenter = CssTransform.parse("translate(-50%, -50%)")
-        assertNotNull(tCenter)
-        assertEquals(-50f, tCenter.translateX)
-        assertTrue(tCenter.translateXIsPercent)
-        assertEquals(-50f, tCenter.translateY)
-        assertTrue(tCenter.translateYIsPercent)
-        assertEquals(-60f to -20f, tCenter.resolveTranslationPx(120, 40))
+        expect(tCenter).toBeNotNull(); if (tCenter == null) throw AssertionError("Expected tCenter to be non-null")
+        val centerOp = tCenter.operations.single() as CssTransformOp.Translate
+        expect(centerOp.x).toEqual(CssLength(-50f, CssUnit.PERCENT))
+        expect(centerOp.y).toEqual(CssLength(-50f, CssUnit.PERCENT))
+        expect(tCenter.resolveTranslationPx(120, 40)).toEqual(-60f to -20f)
 
         val tVerticalHalf = CssTransform.parse("translate(0, 50%) scale(1.2)")
-        assertNotNull(tVerticalHalf)
-        assertEquals(0f, tVerticalHalf.translateX)
-        assertEquals(50f, tVerticalHalf.translateY)
-        assertTrue(tVerticalHalf.translateYIsPercent)
-        assertEquals(1.2f, tVerticalHalf.scaleX)
-        assertEquals(1.2f, tVerticalHalf.scaleY)
-        assertEquals(0f to 15f, tVerticalHalf.resolveTranslationPx(200, 30))
+        expect(tVerticalHalf).toBeNotNull(); if (tVerticalHalf == null) throw AssertionError("Expected tVerticalHalf to be non-null")
+        val translateOp = tVerticalHalf.operations[0] as CssTransformOp.Translate
+        expect(translateOp.x.value).toEqual(0f)
+        expect(translateOp.y).toEqual(CssLength(50f, CssUnit.PERCENT))
+        expect(tVerticalHalf.resolveScale()).toEqual(1.2f to 1.2f)
+        expect(tVerticalHalf.resolveTranslationPx(200, 30)).toEqual(0f to 15f)
 
         val tPx = CssTransform.parse("translateX(14px) translateY(-6px)")
-        assertNotNull(tPx)
-        assertEquals(14f to -6f, tPx.resolveTranslationPx(100, 100))
+        expect(tPx).toBeNotNull(); if (tPx == null) throw AssertionError("Expected tPx to be non-null")
+        expect(tPx.resolveTranslationPx(100, 100)).toEqual(14f to -6f)
 
-        assertEquals(CssTransform.IDENTITY, CssTransform.parse("none"))
-        assertNull(CssTransform.parse("   "))
-        assertNull(CssTransform.parse("not-a-transform"))
+        expect(CssTransform.parse("none")).toEqual(CssTransform.IDENTITY)
+        expect(CssTransform.parse("   ")).toBeNull()
+        expect(CssTransform.parse("not-a-transform")).toBeNull()
 
         val style = ComponentStyle()
-        style.setTransform(tCenter, important = true)
-        assertTrue(style.isImportant(CssProperty.TRANSFORM))
+        style.transform = tCenter
+        style.markImportant(CssProperty.TRANSFORM)
+        expect(style.isImportant(CssProperty.TRANSFORM)).toBe(true)
         val computed = style.toComputedStyle()
-        assertEquals(tCenter, computed.transformSpec)
+        expect(computed.transform).toEqual(tCenter)
+
     }
 
-    @Test
-    fun testNotPseudoChainingAndDisabledLiveIncrementalRestyle() {
+
+    it("testNotPseudoChainingAndDisabledLiveIncrementalRestyle") {
+
         val sheet = CssStyleSheet.parse(
             """
             .overlay-bar:not(.hidden) { opacity: 1; pointer-events: auto; cursor: pointer; }
@@ -80,7 +84,7 @@ class CssTransformSelectorsAndThemeRegistryTest {
         )
 
         val ruleNotHidden = sheet.rules.first { it.selector == ".overlay-bar:not(.hidden)" }
-        assertEquals(CssRule.computeSpecificity(".overlay-bar.active"), ruleNotHidden.specificity)
+        expect(ruleNotHidden.specificity).toEqual(CssRule.computeSpecificity(".overlay-bar.active"))
 
         val bar = StyledContainer("overlay-bar").apply { addClass("overlay-bar") }
         val badge = StyledComponent("badge").apply { addClass("badge") }
@@ -99,56 +103,57 @@ class CssTransformSelectorsAndThemeRegistryTest {
 
         sheet.applyToTree(root)
 
-        assertEquals(1.0f, bar.opacity)
-        assertTrue(bar.computedStyle?.pointerEventsEnabled == true)
-        assertEquals(CssCursor.POINTER, bar.computedStyle?.customCursor)
-        assertEquals(RgbaColor(255, 102, 0, 255), badge.computedStyle?.backgroundColor)
-        assertEquals(0.95f, btn.opacity)
-        assertEquals(1.0f, panelItem.opacity)
+        expect(bar.computedStyle?.opacity).toEqual(1.0f)
+        expect(bar.computedStyle?.pointerEventsEnabled == true).toBe(true)
+        expect(bar.computedStyle?.cursor).toEqual(CssCursor.POINTER)
+        expect(badge.computedStyle?.backgroundColor).toEqual(RgbaColor(255, 102, 0, 255))
+        expect(btn.computedStyle?.opacity).toEqual(0.95f)
+        expect(panelItem.computedStyle?.opacity).toEqual(1.0f)
 
         // Toggle .hidden at runtime -> immediate incremental restyle without manual tree restyle
         bar.addClass("hidden")
-        assertEquals(0.0f, bar.opacity)
-        assertEquals(false, bar.computedStyle?.pointerEventsEnabled)
-        assertEquals(CssCursor.NONE, bar.computedStyle?.customCursor)
+        expect(bar.computedStyle?.opacity).toEqual(0.0f)
+        expect(bar.computedStyle?.pointerEventsEnabled).toEqual(false)
+        expect(bar.computedStyle?.cursor).toEqual(CssCursor.NONE)
 
         bar.removeClass("hidden")
-        assertEquals(1.0f, bar.opacity)
-        assertEquals(true, bar.computedStyle?.pointerEventsEnabled)
-        assertEquals(CssCursor.POINTER, bar.computedStyle?.customCursor)
+        expect(bar.computedStyle?.opacity).toEqual(1.0f)
+        expect(bar.computedStyle?.pointerEventsEnabled).toEqual(true)
+        expect(bar.computedStyle?.cursor).toEqual(CssCursor.POINTER)
 
-        assertTrue(bar.toggleClass("hidden"))
-        assertEquals(0.0f, bar.opacity)
-        assertFalse(bar.toggleClass("hidden"))
-        assertEquals(1.0f, bar.opacity)
+        expect(bar.toggleClass("hidden")).toBe(true)
+        expect(bar.computedStyle?.opacity).toEqual(0.0f)
+        expect(bar.toggleClass("hidden")).toBe(false)
+        expect(bar.computedStyle?.opacity).toEqual(1.0f)
 
         // Chained :not(.muted):not(.hidden)
         badge.addClass("hidden")
-        assertNull(badge.computedStyle?.backgroundColor)
+        expect(badge.computedStyle?.backgroundColor).toBeNull()
         badge.removeClass("hidden")
-        assertEquals(RgbaColor(255, 102, 0, 255), badge.computedStyle?.backgroundColor)
+        expect(badge.computedStyle?.backgroundColor).toEqual(RgbaColor(255, 102, 0, 255))
         badge.addClass("muted")
-        assertEquals(RgbaColor(102, 102, 102, 255), badge.computedStyle?.backgroundColor)
+        expect(badge.computedStyle?.backgroundColor).toEqual(RgbaColor(102, 102, 102, 255))
 
         // :disabled & :not(:disabled) & ancestor:disabled
         btn.isEnabled = false
-        assertEquals(0.4f, btn.opacity)
-        assertEquals(false, btn.pointerEventsEnabled)
-        assertEquals(false, btn.resolveEffectiveStyle().pointerEventsEnabled)
+        expect(btn.computedStyle?.opacity).toEqual(0.4f)
+        expect(btn.resolveEffectiveStyle().pointerEventsEnabled).toEqual(false)
         btn.isEnabled = true
-        assertEquals(0.95f, btn.opacity)
-        assertEquals(true, btn.pointerEventsEnabled)
+        expect(btn.computedStyle?.opacity).toEqual(0.95f)
+        expect(btn.resolveEffectiveStyle().pointerEventsEnabled).toEqual(true)
 
         panel.isEnabled = false
-        assertEquals(0.35f, panelItem.opacity)
+        expect(panelItem.computedStyle?.opacity).toEqual(0.35f)
         panel.isEnabled = true
-        assertEquals(1.0f, panelItem.opacity)
+        expect(panelItem.computedStyle?.opacity).toEqual(1.0f)
+
     }
 
-    @Test
-    fun testThemeStyleSheetRegistryIsEmptyByDefaultAndCascadesDeterministically() {
+
+    it("testThemeStyleSheetRegistryIsEmptyByDefaultAndCascadesDeterministically") {
+
         // GenericUI :common contains ZERO bundled theme.scss sheets by default
-        assertTrue(ThemeStyleSheetRegistry.getCompiledThemeStyleSheets().isEmpty())
+        expect(ThemeStyleSheetRegistry.getCompiledThemeStyleSheets().isEmpty()).toBe(true)
 
         val coreStyle = CssStyleSheet.parse(".token-box { opacity: 0.2; z-index: 1; }")
         val coreTheme = CssStyleSheet.parse(".token-box { opacity: 0.3; z-index: 2; }")
@@ -179,26 +184,25 @@ class CssTransformSelectorsAndThemeRegistryTest {
         ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet("ext:media:style", extStyle)
         ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet("common:style", coreStyle)
 
-        assertEquals(
-            listOf(coreStyle, coreTheme, extStyle, extTheme, appTheme),
-            ThemeStyleSheetRegistry.getCompiledThemeStyleSheets()
-        )
+        expect(ThemeStyleSheetRegistry.getCompiledThemeStyleSheets()).toEqual(listOf(coreStyle, coreTheme, extStyle, extTheme, appTheme))
 
         val leaf = StyledComponent("token-box").apply { addClass("token-box") }
         val app = object : Application(initialContent = Container().apply { addChild(leaf) }) {}
         app.addStyleSheet(appStylePrecompiled)
         app.applyActiveStyleSheetsToRootContent()
-        assertEquals(6, leaf.computedStyle?.zIndex)
-        assertEquals(0.7f, leaf.opacity)
+        expect(leaf.computedStyle?.zIndex).toEqual(6)
+        expect(leaf.computedStyle?.opacity).toEqual(0.7f)
 
         // Runtime sheet overrides app:theme
         app.addStyleSheet(runtimeSheet)
-        assertEquals(7, leaf.computedStyle?.zIndex)
-        assertEquals(0.85f, leaf.opacity)
+        expect(leaf.computedStyle?.zIndex).toEqual(7)
+        expect(leaf.computedStyle?.opacity).toEqual(0.85f)
+
     }
 
-    @Test
-    fun testCssKeyframesAndAnimationSpecsParseCleanly() {
+
+    it("testCssKeyframesAndAnimationSpecsParseCleanly") {
+
         val css = CssStyleSheet.parse(
             """
             @keyframes fadeSlide {
@@ -221,29 +225,30 @@ class CssTransformSelectorsAndThemeRegistryTest {
         )
 
         val frames = css.keyframes["fadeSlide"]
-        assertNotNull(frames)
-        assertEquals("0", frames["from"]?.get("opacity"))
-        assertEquals("translate(0, 50%)", frames["from"]?.get("transform"))
-        assertEquals("0.5", frames["50%"]?.get("opacity"))
-        assertEquals("1", frames["to"]?.get("opacity"))
+        expect(frames).toBeNotNull(); if (frames == null) throw AssertionError("Expected frames to be non-null")
+        expect(frames["from"]?.get("opacity")).toEqual("0")
+        expect(frames["from"]?.get("transform")).toEqual("translate(0, 50%)")
+        expect(frames["50%"]?.get("opacity")).toEqual("0.5")
+        expect(frames["to"]?.get("opacity")).toEqual("1")
 
         val targetStyle = css.resolveStyleForClasses(setOf("anim-target"))
         val specs = targetStyle.resolveEffectiveAnimations()
-        assertEquals(1, specs.size)
-        assertEquals("fadeSlide", specs[0].name)
-        assertEquals(300f, specs[0].durationMs)
-        assertEquals(50f, specs[0].delayMs)
-        assertEquals(2f, specs[0].iterationCount)
-        assertEquals("alternate", specs[0].direction)
-        assertEquals("forwards", specs[0].fillMode)
+        expect(specs.size).toEqual(1)
+        expect(specs[0].name).toEqual("fadeSlide")
+        expect(specs[0].durationMs).toEqual(300f)
+        expect(specs[0].delayMs).toEqual(50f)
+        expect(specs[0].iterationCount).toEqual(com.nexustools.genericui.style.css.CssIterationCount.Finite(2f))
+        expect(specs[0].direction).toEqual(CssAnimationDirection.ALTERNATE)
+        expect(specs[0].fillMode).toEqual(CssAnimationFillMode.FORWARDS)
 
         val longhandStyle = css.resolveStyleForClasses(setOf("anim-longhand"))
         val lhSpecs = longhandStyle.resolveEffectiveAnimations()
-        assertEquals(1, lhSpecs.size)
-        assertEquals("fadeSlide", lhSpecs[0].name)
-        assertEquals(400f, lhSpecs[0].durationMs)
-        assertTrue(lhSpecs[0].isInfinite)
-        assertTrue(lhSpecs[0].isPaused)
-        assertEquals("both", lhSpecs[0].fillMode)
+        expect(lhSpecs.size).toEqual(1)
+        expect(lhSpecs[0].name).toEqual("fadeSlide")
+        expect(lhSpecs[0].durationMs).toEqual(400f)
+        expect(lhSpecs[0].isInfinite).toBe(true)
+        expect(lhSpecs[0].isPaused).toBe(true)
+        expect(lhSpecs[0].fillMode).toEqual(CssAnimationFillMode.BOTH)
+
     }
 }

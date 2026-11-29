@@ -226,11 +226,17 @@ object FragmentLaunchCoordinator {
     /** Closes any tracked secondary fragment/dialog windows and clears coordinator state between unit tests. */
     fun resetForTests(clearPlatformLauncher: Boolean = false) {
         for ((_, dw) in openDialogWindows.toList()) {
-            runCatching { dw.close() }
+            try {
+                dw.close()
+            } catch (_: Throwable) {
+            }
         }
         openDialogWindows.clear()
         for ((_, w) in openFragmentWindows.toList()) {
-            runCatching { w.close() }
+            try {
+                w.close()
+            } catch (_: Throwable) {
+            }
         }
         openFragmentWindows.clear()
         if (clearPlatformLauncher) {

@@ -63,8 +63,8 @@ open class CollapsiblePanelLayout(
 
     override fun onMount() {
         host.addClass("collapse")
-        host.setDisplay(DisplayMode.FLEX)
-        host.setFlexDirection(FlexDirection.COLUMN)
+        host.bootstrap.display = DisplayMode.FLEX
+        host.bootstrap.flexDirection = FlexDirection.COLUMN
 
         headerButton.text = title
         headerButton.isVisible = title.isNotEmpty()

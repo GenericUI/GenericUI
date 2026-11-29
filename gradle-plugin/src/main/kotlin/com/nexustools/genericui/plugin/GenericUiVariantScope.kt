@@ -24,6 +24,7 @@ enum class GenericUiVariantScope(
     GTK("gtk", 6, isConcreteBackend = true),
     KDE("kde", 6, isConcreteBackend = true),
     SWING("swing", 6, isConcreteBackend = true),
+    CURSES("curses", 6, isConcreteBackend = true),
     ANDROID("android", 6, isConcreteBackend = true),
     IOS("ios", 6, isConcreteBackend = true),
     IPADOS("ipados", 6, isConcreteBackend = true),
@@ -40,6 +41,7 @@ enum class GenericUiVariantScope(
             GTK,
             KDE,
             SWING,
+            CURSES,
             ANDROID,
             IOS,
             IPADOS,
@@ -73,6 +75,7 @@ enum class GenericUiVariantScope(
                 "gtk", "gtkmain" -> GTK
                 "kde", "kdemain" -> KDE
                 "swing", "swingmain" -> SWING
+                "curses", "cursesmain", "terminal", "tui" -> CURSES
                 "android", "androidmain" -> ANDROID
                 "ios", "iosmain" -> IOS
                 "ipad", "ipados", "ipadmain", "ipadosmain" -> IPADOS
@@ -106,6 +109,7 @@ enum class GenericUiVariantScope(
             GTK -> listOf(COMMON, SYSTEM_COMMON, DESKTOP_COMMON, NATIVE_DESKTOP_COMMON, LINUX_COMMON, GTK)
             KDE -> listOf(COMMON, SYSTEM_COMMON, DESKTOP_COMMON, NATIVE_DESKTOP_COMMON, LINUX_COMMON, KDE)
             SWING -> listOf(COMMON, SYSTEM_COMMON, JVM_COMMON, DESKTOP_COMMON, SWING)
+            CURSES -> listOf(COMMON, SYSTEM_COMMON, CURSES)
             ANDROID -> listOf(COMMON, SYSTEM_COMMON, JVM_COMMON, MOBILE_COMMON, ANDROID)
             IOS -> listOf(COMMON, SYSTEM_COMMON, APPLE_COMMON, MOBILE_COMMON, IOS_COMMON, IOS)
             IPADOS -> listOf(COMMON, SYSTEM_COMMON, APPLE_COMMON, MOBILE_COMMON, IOS_COMMON, IPADOS)

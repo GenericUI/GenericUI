@@ -83,9 +83,12 @@ open class GenericUiAndroidLauncherIconConfig {
         private fun decodeOptional(raw: String): String? {
             if (raw == "null" || raw.isEmpty()) return null
             if (!raw.startsWith("b64:")) return raw
-            return runCatching {
+            return try {
                 String(decoder.decode(raw.removePrefix("b64:")), Charsets.UTF_8)
-            }.getOrNull()?.takeIf { it.isNotEmpty() }
+                    .takeIf { it.isNotEmpty() }
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 }

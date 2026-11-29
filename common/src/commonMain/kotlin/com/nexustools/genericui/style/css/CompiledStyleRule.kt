@@ -17,20 +17,13 @@ data class CompiledStyleRule(
     val mediaMaxWidthPx: Int? = null,
     val backendMask: Int = BackendStyleMask.ALL
 ) {
-    fun toCssRule(): CssRule {
-        val mergedDecls = linkedMapOf<String, String>()
-        mergedDecls.putAll(declarations)
-        for ((prop, pair) in style.toCssPropertyMap()) {
-            val (value, isImp) = pair
-            mergedDecls[prop] = if (isImp) "$value !important" else value
-        }
-        return CssRule(
-            selector = selector,
-            declarations = mergedDecls,
-            mediaMinWidthPx = mediaMinWidthPx,
-            mediaMaxWidthPx = mediaMaxWidthPx,
-            specificity = specificity,
-            backendMask = backendMask
-        )
-    }
+    fun toCssRule(): CssRule = CssRule(
+        selector = selector,
+        declarations = declarations,
+        specificity = specificity,
+        mediaMinWidthPx = mediaMinWidthPx,
+        mediaMaxWidthPx = mediaMaxWidthPx,
+        backendMask = backendMask,
+        compiledStyle = style
+    )
 }

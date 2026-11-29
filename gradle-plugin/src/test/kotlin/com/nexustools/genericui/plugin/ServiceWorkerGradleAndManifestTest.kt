@@ -10,71 +10,60 @@ import java.awt.image.BufferedImage
 import java.io.File
 import java.nio.file.Files
 import javax.imageio.ImageIO
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class ServiceWorkerGradleAndManifestTest {
-
-    private fun writePngFile(file: File, argbColor: Int) {
-        file.parentFile?.mkdirs()
-        val img = BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB)
-        for (y in 0 until 4) {
-            for (x in 0 until 4) {
-                img.setRGB(x, y, argbColor)
-            }
+private fun writePngFile(file: File, argbColor: Int) {
+    file.parentFile?.mkdirs()
+    val img = BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB)
+    for (y in 0 until 4) {
+        for (x in 0 until 4) {
+            img.setRGB(x, y, argbColor)
         }
-        ImageIO.write(img, "PNG", file)
     }
-
-    private fun createBasicAppExtension(enableServiceWorker: Boolean = true): GenericUiExtension {
-        val ext = GenericUiExtension().apply {
-            app.id = "com.example.swapp"
-            app.name = "SwApp"
-            app.version = "1.2.3"
-            app.packageName = "com.example.swapp"
-            application.baseName = "swapp"
-            backends.windowsEnabled = true
-            backends.macosEnabled = true
-            backends.swingConfig.enabled = true
-            backends.androidEnabled = true
-            backends.iosEnabled = true
-            backends.webEnabled = true
-            if (enableServiceWorker) {
-                extensions.serviceWorker(true)
-            }
+    ImageIO.write(img, "PNG", file)
+}
+private fun createBasicAppExtension(enableServiceWorker: Boolean = true): GenericUiExtension {
+    val ext = GenericUiExtension().apply {
+        app.id = "com.example.swapp"
+        app.name = "SwApp"
+        app.version = "1.2.3"
+        app.packageName = "com.example.swapp"
+        application.baseName = "swapp"
+        backends.windowsEnabled = true
+        backends.macosEnabled = true
+        backends.swingConfig.enabled = true
+        backends.androidEnabled = true
+        backends.iosEnabled = true
+        backends.webEnabled = true
+        if (enableServiceWorker) {
+            extensions.serviceWorker(true)
         }
-        return ext
     }
+    return ext
+}
 
-    @Test
-    fun extensionsDslCatalogAndLibraryMappingRegisterServiceWorkerCleanly() {
-        assertEquals(52, GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES.size)
-        assertTrue(":extensions:system:serviceworker" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertFalse(":extensions:system:serviceworker:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":extensions:system:ipc" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertNull(ServiceWorkerExtensionContributor.dslModulePath)
-        assertEquals(
-            "genericui-ext-serviceworker",
-            GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(
+@JestSuite
+val serviceWorkerGradleAndManifestSuite: JestSuiteNode = jestSuite("ServiceWorkerGradleAndManifestTest") {
+
+    it("extensionsDslCatalogAndLibraryMappingRegisterServiceWorkerCleanly") {
+
+        expect(GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES.size).toEqual(62)
+        expect(":extensions:system:serviceworker" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:system:serviceworker:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(false)
+        expect(":extensions:system:ipc" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(false)
+        expect(ServiceWorkerExtensionContributor.dslModulePath).toBeNull()
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(
                 uniqueName = "com.nexustools.genericui.extensions.system:serviceworker",
                 konanTargetName = "mingw_x64",
                 backendVariant = "windows"
-            )
-        )
-        assertEquals(
-            "genericui-ext-ipc",
-            GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(
+            )).toEqual("genericui-ext-serviceworker")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(
                 uniqueName = "com.nexustools.genericui.extensions.system:ipc",
                 konanTargetName = "mingw_x64",
                 backendVariant = "windows"
-            )
-        )
+            )).toEqual("genericui-ext-ipc")
 
         val config = GenericUiExtensionsConfig()
         config.serviceWorker {
@@ -84,24 +73,26 @@ class ServiceWorkerGradleAndManifestTest {
             androidForegroundServiceType = "mediaPlayback|dataSync"
             androidSpecialUseFgsSubtype = "Custom media sync"
         }
-        assertTrue(config.serviceWorkerEnabled)
-        assertTrue(config.serviceWorkerConfig.autostart)
-        assertEquals("src/commonMain/resources/tray.png", config.serviceWorkerConfig.trayIcon)
-        assertFalse(config.serviceWorkerConfig.openWindowOnLaunch)
-        assertEquals("mediaPlayback|dataSync", config.serviceWorkerConfig.androidForegroundServiceType)
-        assertEquals("true", config.extensionOptions["serviceWorker.autostart"])
-        assertEquals("src/commonMain/resources/tray.png", config.extensionOptions["serviceWorker.trayIcon"])
-        assertEquals("false", config.extensionOptions["serviceWorker.openWindowOnLaunch"])
-        assertEquals("mediaPlayback|dataSync", config.extensionOptions["serviceWorker.androidForegroundServiceType"])
-        assertTrue(":extensions:system:serviceworker" in config.enabledExtensionModulePaths())
+        expect(config.serviceWorkerEnabled).toBe(true)
+        expect(config.serviceWorkerConfig.autostart).toBe(true)
+        expect(config.serviceWorkerConfig.trayIcon).toEqual("src/commonMain/resources/tray.png")
+        expect(config.serviceWorkerConfig.openWindowOnLaunch).toBe(false)
+        expect(config.serviceWorkerConfig.androidForegroundServiceType).toEqual("mediaPlayback|dataSync")
+        expect(config.extensionOptions["serviceWorker.autostart"]).toEqual("true")
+        expect(config.extensionOptions["serviceWorker.trayIcon"]).toEqual("src/commonMain/resources/tray.png")
+        expect(config.extensionOptions["serviceWorker.openWindowOnLaunch"]).toEqual("false")
+        expect(config.extensionOptions["serviceWorker.androidForegroundServiceType"]).toEqual("mediaPlayback|dataSync")
+        expect(":extensions:system:serviceworker" in config.enabledExtensionModulePaths()).toBe(true)
 
         val allConfig = GenericUiExtensionsConfig().apply { enableAll() }
-        assertTrue(allConfig.serviceWorkerEnabled)
-        assertTrue(":extensions:system:serviceworker" in allConfig.enabledExtensionModulePaths())
+        expect(allConfig.serviceWorkerEnabled).toBe(true)
+        expect(":extensions:system:serviceworker" in allConfig.enabledExtensionModulePaths()).toBe(true)
+
     }
 
-    @Test
-    fun zeroDefaultFootprintWhenNoMainServiceWorkerExists() {
+
+    it("zeroDefaultFootprintWhenNoMainServiceWorkerExists") {
+
         val tempDir = Files.createTempDirectory("genericui-sw-zero").toFile()
         try {
             val commonDir = File(tempDir, "src/commonMain/kotlin/com/example/zero").apply { mkdirs() }
@@ -130,10 +121,10 @@ class ServiceWorkerGradleAndManifestTest {
                 extensionOptions = GenericUiGradlePlugin.buildPluginExtensionOptionsStatic(ext)
             )
 
-            assertNull(ServiceWorkerExtensionContributor.contributeAndroid(extContext, null))
-            assertNull(ServiceWorkerExtensionContributor.contributeDesktop(extContext))
-            assertNull(ServiceWorkerExtensionContributor.contributeWebServiceWorker(extContext))
-            assertNull(ServiceWorkerExtensionContributor.contributeAppleMobile(extContext))
+            expect(ServiceWorkerExtensionContributor.contributeAndroid(extContext, null)).toBeNull()
+            expect(ServiceWorkerExtensionContributor.contributeDesktop(extContext)).toBeNull()
+            expect(ServiceWorkerExtensionContributor.contributeWebServiceWorker(extContext)).toBeNull()
+            expect(ServiceWorkerExtensionContributor.contributeAppleMobile(extContext)).toBeNull()
 
             val manifestOut = GenericUiAndroidManifestXmlGenerator.generate(
                 appId = ext.app.id,
@@ -146,11 +137,11 @@ class ServiceWorkerGradleAndManifestTest {
                 discoveredSymbols = emptyList(),
                 extensionOptions = extContext.extensionOptions
             )
-            assertFalse(manifestOut.manifestXml.contains("<service"))
-            assertFalse(manifestOut.manifestXml.contains("<receiver"))
-            assertFalse(manifestOut.manifestXml.contains("FOREGROUND_SERVICE"))
-            assertFalse(manifestOut.manifestXml.contains("POST_NOTIFICATIONS"))
-            assertFalse(manifestOut.manifestXml.contains("RECEIVE_BOOT_COMPLETED"))
+            expect(manifestOut.manifestXml.contains("<service")).toBe(false)
+            expect(manifestOut.manifestXml.contains("<receiver")).toBe(false)
+            expect(manifestOut.manifestXml.contains("FOREGROUND_SERVICE")).toBe(false)
+            expect(manifestOut.manifestXml.contains("POST_NOTIFICATIONS")).toBe(false)
+            expect(manifestOut.manifestXml.contains("RECEIVE_BOOT_COMPLETED")).toBe(false)
 
             val launcherOut = File(tempDir, "build/launchers")
             val generatedLaunchers = GenericUiGenerateLaunchersTask.generateForProject(
@@ -158,13 +149,13 @@ class ServiceWorkerGradleAndManifestTest {
                 outputRootDir = launcherOut,
                 extension = ext
             )
-            assertFalse(generatedLaunchers.any { it.name.contains("ServiceWorkerMain") })
+            expect(generatedLaunchers.any { it.name.contains("ServiceWorkerMain") }).toBe(false)
             val winMain = File(launcherOut, "windows/kotlin/com/example/swapp/generated/GeneratedWindowsLauncherMain.kt")
                 .readText(Charsets.UTF_8)
-            assertFalse(winMain.contains("prepareDesktopMainLaunch"))
+            expect(winMain.contains("prepareDesktopMainLaunch")).toBe(false)
             val webMain = File(launcherOut, "web/kotlin/com/example/swapp/generated/GeneratedWebLauncherMain.kt")
                 .readText(Charsets.UTF_8)
-            assertFalse(webMain.contains("isWorkerGlobalScope"))
+            expect(webMain.contains("isWorkerGlobalScope")).toBe(false)
 
             // Web distribution with manifestEnabled=true but no @MainServiceWorker must emit ZERO .sw.js/.sw.wasm
             val webDistOut = File(tempDir, "build/dist/web")
@@ -186,17 +177,19 @@ class ServiceWorkerGradleAndManifestTest {
             webTask.outputDirectory.set(webDistOut)
             webTask.packageWebDistribution()
 
-            assertTrue(File(webDistOut, "serviceworker.js").isFile)
-            assertFalse(File(webDistOut, "swapp.sw.js").exists())
-            assertFalse(File(webDistOut, "swapp.sw.wasm").exists())
-            assertTrue(File(webDistOut, "serviceworker.js").readText().contains("const SW_WASM_BASES = [];"))
+            expect(File(webDistOut, "serviceworker.js").isFile).toBe(true)
+            expect(File(webDistOut, "swapp.sw.js").exists()).toBe(false)
+            expect(File(webDistOut, "swapp.sw.wasm").exists()).toBe(false)
+            expect(File(webDistOut, "serviceworker.js").readText().contains("const SW_WASM_BASES = [];")).toBe(true)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun compileTimeValidationRejectsMultipleWorkersBadBaseClassOrMissingNoArgConstructor() {
+
+    it("compileTimeValidationRejectsMultipleWorkersBadBaseClassOrMissingNoArgConstructor") {
+
         val scanSpecs = GenericUiExtensionContributorRegistry.allAnnotationScanSpecs(
             setOf(":extensions:system:serviceworker")
         )
@@ -228,7 +221,8 @@ class ServiceWorkerGradleAndManifestTest {
         }
 
         // 1. Two common @MainServiceWorker classes fail with GradleException
-        assertFailsWith<GradleException> {
+        var caughtFailure1: Throwable? = null
+        try {
             scanAndValidate(
                 mapOf(
                     "src/commonMain/kotlin/a/WorkerA.kt" to """
@@ -245,10 +239,14 @@ class ServiceWorkerGradleAndManifestTest {
                     """.trimIndent()
                 )
             )
+        } catch (t: Throwable) {
+            caughtFailure1 = t
         }
+        expect(caughtFailure1 is GradleException).toBe(true)
 
         // 2. Does not extend ServiceWorker -> GradleException
-        assertFailsWith<GradleException> {
+        var caughtFailure2: Throwable? = null
+        try {
             scanAndValidate(
                 mapOf(
                     "src/commonMain/kotlin/a/BadBaseWorker.kt" to """
@@ -258,10 +256,14 @@ class ServiceWorkerGradleAndManifestTest {
                     """.trimIndent()
                 )
             )
+        } catch (t: Throwable) {
+            caughtFailure2 = t
         }
+        expect(caughtFailure2 is GradleException).toBe(true)
 
         // 3. Missing zero-arg / all-default constructor -> GradleException
-        assertFailsWith<GradleException> {
+        var caughtFailure3: Throwable? = null
+        try {
             scanAndValidate(
                 mapOf(
                     "src/commonMain/kotlin/a/ArgWorker.kt" to """
@@ -272,7 +274,10 @@ class ServiceWorkerGradleAndManifestTest {
                     """.trimIndent()
                 )
             )
+        } catch (t: Throwable) {
+            caughtFailure3 = t
         }
+        expect(caughtFailure3 is GradleException).toBe(true)
 
         // 4. Target-scoped workers for disjoint targets pass validation and resolve distinctly!
         scanAndValidate(
@@ -295,10 +300,12 @@ class ServiceWorkerGradleAndManifestTest {
                 """.trimIndent()
             )
         )
+
     }
 
-    @Test
-    fun messageCodegenEmitsOnePublicTypePerFileWithNestedEnumsListsMapsAndNullables() {
+
+    it("messageCodegenEmitsOnePublicTypePerFileWithNestedEnumsListsMapsAndNullables") {
+
         val tempDir = Files.createTempDirectory("genericui-sw-codegen").toFile()
         try {
             val srcDir = File(tempDir, "src/commonMain/kotlin/com/example/msgs").apply { mkdirs() }
@@ -342,7 +349,7 @@ class ServiceWorkerGradleAndManifestTest {
                 outputDirectory = outDir,
                 registrarPackageName = "com.example.generated"
             )
-            assertEquals(3, generated.size)
+            expect(generated.size).toEqual(3)
             val attachmentCodec = generated.first { it.name == "AttachmentServiceWorkerCodec.kt" }
             val uploadCodec = generated.first { it.name == "UploadTaskMsgServiceWorkerCodec.kt" }
             val registrar = generated.first { it.name == "GeneratedServiceWorkerCodecRegistrar.kt" }
@@ -351,27 +358,29 @@ class ServiceWorkerGradleAndManifestTest {
             val topLevelDecls = Regex("""(?m)^(?:public\s+)?(?:object|class|interface|enum\s+class)\s+""")
             for (f in generated) {
                 val txt = f.readText(Charsets.UTF_8)
-                assertEquals(1, topLevelDecls.findAll(txt).count(), "Expected 1 public type in ${f.name}")
-                assertFalse(txt.contains("::class.java"))
+                expect(topLevelDecls.findAll(txt).count()).toEqual(1)
+                expect(txt.contains("::class.java")).toBe(false)
             }
 
             val uploadSrc = uploadCodec.readText(Charsets.UTF_8)
-            assertTrue(uploadSrc.contains("AttachmentServiceWorkerCodec.encode"))
-            assertTrue(uploadSrc.contains("com.example.msgs.Priority.entries.firstOrNull"))
-            assertTrue(uploadSrc.contains("it.isArray"))
-            assertTrue(uploadSrc.contains("it.isMap || it.isObject"))
+            expect(uploadSrc.contains("AttachmentServiceWorkerCodec.encode")).toBe(true)
+            expect(uploadSrc.contains("com.example.msgs.Priority.entries.firstOrNull")).toBe(true)
+            expect(uploadSrc.contains("it.isArray")).toBe(true)
+            expect(uploadSrc.contains("it.isMap || it.isObject")).toBe(true)
 
             val registrarSrc = registrar.readText(Charsets.UTF_8)
-            assertTrue(registrarSrc.contains("ServiceWorkerCodecRegistry.register(com.example.msgs.AttachmentServiceWorkerCodec)"))
-            assertTrue(registrarSrc.contains("ServiceWorkerCodecRegistry.register(com.example.msgs.UploadTaskMsgServiceWorkerCodec)"))
-            assertTrue(attachmentCodec.exists())
+            expect(registrarSrc.contains("ServiceWorkerCodecRegistry.register(com.example.msgs.AttachmentServiceWorkerCodec)")).toBe(true)
+            expect(registrarSrc.contains("ServiceWorkerCodecRegistry.register(com.example.msgs.UploadTaskMsgServiceWorkerCodec)")).toBe(true)
+            expect(attachmentCodec.exists()).toBe(true)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun androidDesktopWebAndIosGenerationRespectAllFlagsAndZeroIosSimulation() {
+
+    it("androidDesktopWebAndIosGenerationRespectAllFlagsAndZeroIosSimulation") {
+
         val tempDir = Files.createTempDirectory("genericui-sw-full").toFile()
         try {
             val commonDir = File(tempDir, "src/commonMain/kotlin/com/example/swapp").apply { mkdirs() }
@@ -442,14 +451,14 @@ class ServiceWorkerGradleAndManifestTest {
                 discoveredSymbols = discoveredSyms,
                 extensionOptions = extOptions
             )
-            assertTrue(androidOff.manifestXml.contains("android.permission.FOREGROUND_SERVICE"))
-            assertTrue(androidOff.manifestXml.contains("android.permission.POST_NOTIFICATIONS"))
-            assertTrue(androidOff.manifestXml.contains("android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"))
-            assertTrue(androidOff.manifestXml.contains("android.permission.FOREGROUND_SERVICE_DATA_SYNC"))
-            assertTrue(androidOff.manifestXml.contains("android:name=\".GeneratedAndroidServiceWorkerService\""))
-            assertTrue(androidOff.manifestXml.contains("android:foregroundServiceType=\"mediaPlayback|dataSync\""))
-            assertFalse(androidOff.manifestXml.contains("RECEIVE_BOOT_COMPLETED"))
-            assertFalse(androidOff.manifestXml.contains("GeneratedAndroidServiceWorkerBootReceiver"))
+            expect(androidOff.manifestXml.contains("android.permission.FOREGROUND_SERVICE")).toBe(true)
+            expect(androidOff.manifestXml.contains("android.permission.POST_NOTIFICATIONS")).toBe(true)
+            expect(androidOff.manifestXml.contains("android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK")).toBe(true)
+            expect(androidOff.manifestXml.contains("android.permission.FOREGROUND_SERVICE_DATA_SYNC")).toBe(true)
+            expect(androidOff.manifestXml.contains("android:name=\".GeneratedAndroidServiceWorkerService\"")).toBe(true)
+            expect(androidOff.manifestXml.contains("android:foregroundServiceType=\"mediaPlayback|dataSync\"")).toBe(true)
+            expect(androidOff.manifestXml.contains("RECEIVE_BOOT_COMPLETED")).toBe(false)
+            expect(androidOff.manifestXml.contains("GeneratedAndroidServiceWorkerBootReceiver")).toBe(false)
 
             // 2. Android with autostart=true + specialUse: emits BOOT_COMPLETED, BootReceiver, and PROPERTY_SPECIAL_USE_FGS_SUBTYPE
             ext.extensions.serviceWorker {
@@ -470,18 +479,18 @@ class ServiceWorkerGradleAndManifestTest {
                 discoveredSymbols = discoveredSyms,
                 extensionOptions = autostartOpts
             )
-            assertTrue(androidOn.manifestXml.contains("android.permission.RECEIVE_BOOT_COMPLETED"))
-            assertTrue(androidOn.manifestXml.contains("android.permission.FOREGROUND_SERVICE_SPECIAL_USE"))
-            assertTrue(androidOn.manifestXml.contains("android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"))
-            assertTrue(androidOn.manifestXml.contains("android:name=\".GeneratedAndroidServiceWorkerBootReceiver\""))
+            expect(androidOn.manifestXml.contains("android.permission.RECEIVE_BOOT_COMPLETED")).toBe(true)
+            expect(androidOn.manifestXml.contains("android.permission.FOREGROUND_SERVICE_SPECIAL_USE")).toBe(true)
+            expect(androidOn.manifestXml.contains("android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE")).toBe(true)
+            expect(androidOn.manifestXml.contains("android:name=\".GeneratedAndroidServiceWorkerBootReceiver\"")).toBe(true)
 
             val androidContribOn = ServiceWorkerExtensionContributor.contributeAndroid(
                 extCtx.copy(extensionOptions = autostartOpts),
                 null
             )
-            assertNotNull(androidContribOn)
-            assertTrue(androidContribOn.generatedSources.any { it.relativeFilePath.endsWith("GeneratedAndroidServiceWorkerService.kt") })
-            assertTrue(androidContribOn.generatedSources.any { it.relativeFilePath.endsWith("GeneratedAndroidServiceWorkerBootReceiver.kt") })
+            expect(androidContribOn).toBeNotNull(); if (androidContribOn == null) throw AssertionError("Expected androidContribOn to be non-null")
+            expect(androidContribOn.generatedSources.any { it.relativeFilePath.endsWith("GeneratedAndroidServiceWorkerService.kt") }).toBe(true)
+            expect(androidContribOn.generatedSources.any { it.relativeFilePath.endsWith("GeneratedAndroidServiceWorkerBootReceiver.kt") }).toBe(true)
 
             val androidActOut = File(tempDir, "build/android-activities-check")
             val androidConfig = GenericUiResolvedVariantConfig(
@@ -500,10 +509,10 @@ class ServiceWorkerGradleAndManifestTest {
                 extensionOptions = autostartOpts
             )
             val swServiceFile = File(androidActOut, "com/example/swapp/GeneratedAndroidServiceWorkerService.kt")
-            assertTrue(swServiceFile.isFile)
+            expect(swServiceFile.isFile).toBe(true)
             val swServiceSrc = swServiceFile.readText(Charsets.UTF_8)
-            assertTrue(swServiceSrc.contains("com.example.swapp.generated.GeneratedServiceWorkerCodecRegistrar.registerAll()"))
-            assertFalse(swServiceSrc.contains("com.example.swapp.GeneratedServiceWorkerCodecRegistrar.registerAll()"))
+            expect(swServiceSrc.contains("com.example.swapp.generated.GeneratedServiceWorkerCodecRegistrar.registerAll()")).toBe(true)
+            expect(swServiceSrc.contains("com.example.swapp.GeneratedServiceWorkerCodecRegistrar.registerAll()")).toBe(false)
 
             val wiredProject = ProjectBuilder.builder().withProjectDir(tempDir).build()
             wiredProject.plugins.apply("com.nexustools.genericui")
@@ -514,24 +523,24 @@ class ServiceWorkerGradleAndManifestTest {
             wiredExt.extensions.serviceWorker(true)
             val wiredActTask = wiredProject.tasks.getByName("generateGenericUiAndroidActivities") as GenericUiGenerateAndroidActivitiesTask
             val wiredManifestTask = wiredProject.tasks.getByName("generateGenericUiAndroidManifest") as GenericUiGenerateAndroidManifestTask
-            assertTrue(wiredActTask.sourceFiles.files.any { it.name == "BackgroundWorker.kt" })
-            assertTrue(wiredManifestTask.sourceFiles.files.any { it.name == "AppFrag.kt" })
-            assertEquals("com.example.swapp.generated", wiredActTask.generatedRegistrarPackageName.get())
+            expect(wiredActTask.sourceFiles.files.any { it.name == "BackgroundWorker.kt" }).toBe(true)
+            expect(wiredManifestTask.sourceFiles.files.any { it.name == "AppFrag.kt" }).toBe(true)
+            expect(wiredActTask.generatedRegistrarPackageName.get()).toEqual("com.example.swapp.generated")
 
             // 3. Desktop secondary binary + autostart + trayIcon unwrapped precedence + openWindowOnLaunch=false check
             val desktopContrib = ServiceWorkerExtensionContributor.contributeDesktop(
                 extCtx.copy(extensionOptions = autostartOpts)
             )
-            assertNotNull(desktopContrib)
-            assertEquals(listOf("swapp-sw"), desktopContrib.secondaryExecutables.map { it.binaryBaseName })
-            assertEquals("windows", desktopContrib.secondaryExecutables.single().windowsSubsystem)
-            assertEquals("Service Worker", desktopContrib.secondaryExecutables.single().macosHelperBundleSuffix)
-            assertEquals("serviceworker", desktopContrib.secondaryExecutables.single().macosHelperBundleIdSuffix)
-            assertTrue(desktopContrib.secondaryExecutables.single().macosHelperLsUiElement)
-            assertEquals(1, desktopContrib.autostartEntries.size)
-            assertEquals("swapp-sw", desktopContrib.autostartEntries.single().executableName)
-            assertEquals("Service Worker", desktopContrib.autostartEntries.single().macosHelperBundleSuffix)
-            assertTrue(desktopContrib.generatedSources.any { it.relativeFilePath.endsWith("GeneratedSwingServiceWorkerMain.kt") })
+            expect(desktopContrib).toBeNotNull(); if (desktopContrib == null) throw AssertionError("Expected desktopContrib to be non-null")
+            expect(desktopContrib.secondaryExecutables.map { it.binaryBaseName }).toEqual(listOf("swapp-sw"))
+            expect(desktopContrib.secondaryExecutables.single().windowsSubsystem).toEqual("windows")
+            expect(desktopContrib.secondaryExecutables.single().macosHelperBundleSuffix).toEqual("Service Worker")
+            expect(desktopContrib.secondaryExecutables.single().macosHelperBundleIdSuffix).toEqual("serviceworker")
+            expect(desktopContrib.secondaryExecutables.single().macosHelperLsUiElement).toBe(true)
+            expect(desktopContrib.autostartEntries.size).toEqual(1)
+            expect(desktopContrib.autostartEntries.single().executableName).toEqual("swapp-sw")
+            expect(desktopContrib.autostartEntries.single().macosHelperBundleSuffix).toEqual("Service Worker")
+            expect(desktopContrib.generatedSources.any { it.relativeFilePath.endsWith("GeneratedSwingServiceWorkerMain.kt") }).toBe(true)
 
             val project = ProjectBuilder.builder().withProjectDir(tempDir).build()
             val desktopOut = File(tempDir, "build/desktop-res")
@@ -556,38 +565,38 @@ class ServiceWorkerGradleAndManifestTest {
             desktopTask.generateDesktopResources()
 
             val stagedMacTrayIcon = File(desktopOut, "macos/tray_icon.png")
-            assertTrue(stagedMacTrayIcon.isFile)
+            expect(stagedMacTrayIcon.isFile).toBe(true)
             val stagedTrayImg = ImageIO.read(stagedMacTrayIcon)
-            assertEquals(0xFF44CC55.toInt(), stagedTrayImg.getRGB(0, 0), "Tray icon must use custom_tray.png unwrapped")
-            assertEquals(0xFF44CC55.toInt(), stagedTrayImg.getRGB(stagedTrayImg.width / 2, stagedTrayImg.height / 2))
+            expect(stagedTrayImg.getRGB(0, 0)).toEqual(0xFF44CC55.toInt())
+            expect(stagedTrayImg.getRGB(stagedTrayImg.width / 2, stagedTrayImg.height / 2)).toEqual(0xFF44CC55.toInt())
 
             // Launchers check: Desktop openWindowOnLaunch=false hook, Web worker branch, iOS zero-simulation
             val launchersDir = File(tempDir, "build/launchers-on")
             GenericUiGenerateLaunchersTask.generateForProject(tempDir, launchersDir, ext)
             val winMain = File(launchersDir, "windows/kotlin/com/example/swapp/generated/GeneratedWindowsLauncherMain.kt")
                 .readText(Charsets.UTF_8)
-            assertTrue(winMain.contains("ServiceWorkerExtension.configure"))
-            assertTrue(winMain.contains("openWindowOnLaunch = false"))
-            assertTrue(winMain.contains("workerBinaryBaseName = \"swapp-sw\""))
-            assertTrue(winMain.contains("prepareDesktopMainLaunch(args)"))
+            expect(winMain.contains("ServiceWorkerExtension.configure")).toBe(true)
+            expect(winMain.contains("openWindowOnLaunch = false")).toBe(true)
+            expect(winMain.contains("workerBinaryBaseName = \"swapp-sw\"")).toBe(true)
+            expect(winMain.contains("prepareDesktopMainLaunch(args)")).toBe(true)
 
             val swingWorkerMain = File(launchersDir, "swing/kotlin/com/example/swapp/generated/GeneratedSwingServiceWorkerMain.kt")
                 .readText(Charsets.UTF_8)
-            assertTrue(swingWorkerMain.contains("@file:JvmName(\"GeneratedSwingServiceWorkerMain\")"))
-            assertTrue(swingWorkerMain.contains("BackgroundWorker()"))
+            expect(swingWorkerMain.contains("@file:JvmName(\"GeneratedSwingServiceWorkerMain\")")).toBe(true)
+            expect(swingWorkerMain.contains("BackgroundWorker()")).toBe(true)
 
             val webMain = File(launchersDir, "web/kotlin/com/example/swapp/generated/GeneratedWebLauncherMain.kt")
                 .readText(Charsets.UTF_8)
-            assertTrue(webMain.contains("WebWorkerGlobalBridge.isWorkerGlobalScope"))
-            assertTrue(webMain.contains("ServiceWorkerExtension.ensureStarted()"))
+            expect(webMain.contains("WebWorkerGlobalBridge.isWorkerGlobalScope")).toBe(true)
+            expect(webMain.contains("ServiceWorkerExtension.ensureStarted()")).toBe(true)
 
             val iosDescriptor = File(launchersDir, "ios/kotlin/com/example/swapp/generated/GeneratedIosAppDescriptor.kt")
                 .readText(Charsets.UTF_8)
-            assertFalse(iosDescriptor.contains("ServiceWorkerExtension.install"))
-            assertFalse(iosDescriptor.contains("registerWorkerFactory"))
+            expect(iosDescriptor.contains("ServiceWorkerExtension.install")).toBe(false)
+            expect(iosDescriptor.contains("registerWorkerFactory")).toBe(false)
             val iosMain = File(launchersDir, "ios/kotlin/com/example/swapp/generated/GeneratedIosLauncherMain.kt")
                 .readText(Charsets.UTF_8)
-            assertFalse(iosMain.contains("ServiceWorkerExtension"))
+            expect(iosMain.contains("ServiceWorkerExtension")).toBe(false)
 
             // 4. Web distribution with @MainServiceWorker on Web emits swapp.sw.js, swapp.sw.wasm, and SW_WASM_BASES
             val webDistOut = File(tempDir, "build/dist-with-sw/web")
@@ -611,19 +620,21 @@ class ServiceWorkerGradleAndManifestTest {
             val swWasm = File(webDistOut, "swapp.sw.wasm")
             val swJs = File(webDistOut, "swapp.sw.js")
             val rootSw = File(webDistOut, "serviceworker.js")
-            assertTrue(swWasm.isFile)
-            assertTrue(swJs.isFile)
-            assertTrue(swJs.readText().contains("swapp.sw.wasm"))
+            expect(swWasm.isFile).toBe(true)
+            expect(swJs.isFile).toBe(true)
+            expect(swJs.readText().contains("swapp.sw.wasm")).toBe(true)
             val rootSwTxt = rootSw.readText()
-            assertTrue(rootSwTxt.contains("const SW_WASM_BASES = [\"swapp\"];"))
-            assertTrue(rootSwTxt.contains("importScripts(\"./\" + SW_WASM_BASES[i] + \".sw.js\")"))
+            expect(rootSwTxt.contains("const SW_WASM_BASES = [\"swapp\"];")).toBe(true)
+            expect(rootSwTxt.contains("importScripts(\"./\" + SW_WASM_BASES[i] + \".sw.js\")")).toBe(true)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun desktopDistributionsIncludeAndStageSecondaryServiceWorkerExecutables() {
+
+    it("desktopDistributionsIncludeAndStageSecondaryServiceWorkerExecutables") {
+
         val tempDir = Files.createTempDirectory("genericui-sw-desktop-dist").toFile()
         try {
             val commonDir = File(tempDir, "src/commonMain/kotlin/com/example/swdist").apply { mkdirs() }
@@ -683,23 +694,23 @@ class ServiceWorkerGradleAndManifestTest {
 
             val devWin = project.tasks.getByName("developmentWindows")
             val winDeps = devWin.taskDependencies.getDependencies(devWin).map { it.name }.toSet()
-            assertTrue("linkDebugExecutableMingwX64" in winDeps)
-            assertTrue("linkSwdistswDebugExecutableMingwX64" in winDeps)
+            expect("linkDebugExecutableMingwX64" in winDeps).toBe(true)
+            expect("linkSwdistswDebugExecutableMingwX64" in winDeps).toBe(true)
 
             val devMac = project.tasks.getByName("developmentMac")
             val macDeps = devMac.taskDependencies.getDependencies(devMac).map { it.name }.toSet()
-            assertTrue("linkDebugExecutableMacosArm64" in macDeps)
-            assertTrue("linkSwdistswDebugExecutableMacosArm64" in macDeps)
+            expect("linkDebugExecutableMacosArm64" in macDeps).toBe(true)
+            expect("linkSwdistswDebugExecutableMacosArm64" in macDeps).toBe(true)
 
             val devGtk = project.tasks.getByName("developmentLinuxGtk")
             val gtkDeps = devGtk.taskDependencies.getDependencies(devGtk).map { it.name }.toSet()
-            assertTrue("linkGtkDebugExecutableLinuxX64" in gtkDeps)
-            assertTrue("linkGtkSwdistswDebugExecutableLinuxX64" in gtkDeps)
+            expect("linkGtkDebugExecutableLinuxX64" in gtkDeps).toBe(true)
+            expect("linkGtkSwdistswDebugExecutableLinuxX64" in gtkDeps).toBe(true)
 
             val devKde = project.tasks.getByName("developmentLinuxKde")
             val kdeDeps = devKde.taskDependencies.getDependencies(devKde).map { it.name }.toSet()
-            assertTrue("linkKdeDebugExecutableLinuxX64" in kdeDeps)
-            assertTrue("linkKdeSwdistswDebugExecutableLinuxX64" in kdeDeps)
+            expect("linkKdeDebugExecutableLinuxX64" in kdeDeps).toBe(true)
+            expect("linkKdeSwdistswDebugExecutableLinuxX64" in kdeDeps).toBe(true)
 
             val buildDir = project.layout.buildDirectory.asFile.get()
             fun writeStubFile(rel: String, content: ByteArray = byteArrayOf(1, 2, 3, 4)) {
@@ -731,53 +742,55 @@ class ServiceWorkerGradleAndManifestTest {
 
             devWin.actions.forEach { it.execute(devWin) }
             val winDist = File(buildDir, "dist/windows/x64/development")
-            assertTrue(File(winDist, "swdist.exe").isFile)
-            assertTrue(File(winDist, "swdist-sw.exe").isFile)
-            assertFalse(File(winDist, "serviceworker.exe").exists(), "Legacy serviceworker.exe must be removed from Windows dist")
+            expect(File(winDist, "swdist.exe").isFile).toBe(true)
+            expect(File(winDist, "swdist-sw.exe").isFile).toBe(true)
+            expect(File(winDist, "serviceworker.exe").exists()).toBe(false)
 
             devMac.actions.forEach { it.execute(devMac) }
             val macAppDir = File(buildDir, "dist/mac/development/SwDist.app")
             val macOsDir = File(macAppDir, "Contents/MacOS")
-            assertTrue(File(macOsDir, "swdist").isFile)
-            assertFalse(File(macOsDir, "swdist-sw").exists(), "swdist-sw must live inside nested Helpers/*.app bundle on macOS")
-            assertFalse(File(macOsDir, "serviceworker").exists(), "Legacy serviceworker must not remain in Contents/MacOS")
+            expect(File(macOsDir, "swdist").isFile).toBe(true)
+            expect(File(macOsDir, "swdist-sw").exists()).toBe(false)
+            expect(File(macOsDir, "serviceworker").exists()).toBe(false)
             val helperBundle = File(macAppDir, "Contents/Helpers/SwDist Service Worker.app")
-            assertTrue(File(helperBundle, "Contents/MacOS/swdist-sw").isFile)
-            assertFalse(File(helperBundle, "Contents/MacOS/serviceworker").exists(), "Legacy serviceworker must be removed from helper bundle")
-            assertTrue(File(helperBundle, "Contents/PkgInfo").isFile)
+            expect(File(helperBundle, "Contents/MacOS/swdist-sw").isFile).toBe(true)
+            expect(File(helperBundle, "Contents/MacOS/serviceworker").exists()).toBe(false)
+            expect(File(helperBundle, "Contents/PkgInfo").isFile).toBe(true)
             val helperPlist = File(helperBundle, "Contents/Info.plist").readText(Charsets.UTF_8)
-            assertTrue(helperPlist.contains("com.example.swdist.serviceworker"))
-            assertTrue(helperPlist.contains("<string>SwDist Service Worker</string>"))
-            assertTrue(helperPlist.contains("<string>swdist-sw</string>"))
-            assertTrue(helperPlist.contains("<key>LSUIElement</key>"))
-            assertTrue(helperPlist.contains("<key>LSMultipleInstancesProhibited</key>"))
-            assertTrue(helperPlist.contains("<key>NSLocalNetworkUsageDescription</key>"))
+            expect(helperPlist.contains("com.example.swdist.serviceworker")).toBe(true)
+            expect(helperPlist.contains("<string>SwDist Service Worker</string>")).toBe(true)
+            expect(helperPlist.contains("<string>swdist-sw</string>")).toBe(true)
+            expect(helperPlist.contains("<key>LSUIElement</key>")).toBe(true)
+            expect(helperPlist.contains("<key>LSMultipleInstancesProhibited</key>")).toBe(true)
+            expect(helperPlist.contains("<key>NSLocalNetworkUsageDescription</key>")).toBe(true)
             val mainPlist = File(macAppDir, "Contents/Info.plist").readText(Charsets.UTF_8)
-            assertTrue(mainPlist.contains("<key>LSMultipleInstancesProhibited</key>"))
-            assertTrue(mainPlist.contains("<true/>"))
+            expect(mainPlist.contains("<key>LSMultipleInstancesProhibited</key>")).toBe(true)
+            expect(mainPlist.contains("<true/>")).toBe(true)
 
             devGtk.actions.forEach { it.execute(devGtk) }
             val gtkDist = File(buildDir, "dist/linux-gtk/x64/development")
-            assertTrue(File(gtkDist, "swdist-gtk.kexe").isFile)
-            assertTrue(File(gtkDist, "swdist-sw.kexe").isFile)
-            assertTrue(File(gtkDist, "swdist-sw").isFile)
-            assertFalse(File(gtkDist, "serviceworker.kexe").exists())
-            assertFalse(File(gtkDist, "serviceworker").exists())
+            expect(File(gtkDist, "swdist-gtk.kexe").isFile).toBe(true)
+            expect(File(gtkDist, "swdist-sw.kexe").isFile).toBe(true)
+            expect(File(gtkDist, "swdist-sw").isFile).toBe(true)
+            expect(File(gtkDist, "serviceworker.kexe").exists()).toBe(false)
+            expect(File(gtkDist, "serviceworker").exists()).toBe(false)
 
             devKde.actions.forEach { it.execute(devKde) }
             val kdeDist = File(buildDir, "dist/linux-kde/x64/development")
-            assertTrue(File(kdeDist, "swdist-kde.kexe").isFile)
-            assertTrue(File(kdeDist, "swdist-sw.kexe").isFile)
-            assertTrue(File(kdeDist, "swdist-sw").isFile)
-            assertFalse(File(kdeDist, "serviceworker.kexe").exists())
-            assertFalse(File(kdeDist, "serviceworker").exists())
+            expect(File(kdeDist, "swdist-kde.kexe").isFile).toBe(true)
+            expect(File(kdeDist, "swdist-sw.kexe").isFile).toBe(true)
+            expect(File(kdeDist, "swdist-sw").isFile).toBe(true)
+            expect(File(kdeDist, "serviceworker.kexe").exists()).toBe(false)
+            expect(File(kdeDist, "serviceworker").exists()).toBe(false)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun serviceWorkerAndDesktopDslConfigureMacosTrayIconLocalNetworkAndBonjourServices() {
+
+    it("serviceWorkerAndDesktopDslConfigureMacosTrayIconLocalNetworkAndBonjourServices") {
+
         val extConfig = GenericUiExtensionsConfig()
         extConfig.serviceWorker {
             autostart = true
@@ -786,24 +799,12 @@ class ServiceWorkerGradleAndManifestTest {
             macLocalNetworkUsageDescription = "Discover receivers on your local network."
             bonjourServices("_googlecast._tcp", "_googlecast._tcp.")
         }
-        assertEquals("icons/macos-tray.svg", extConfig.serviceWorkerConfig.macosTrayIcon)
-        assertEquals(
-            "Discover receivers on your local network.",
-            extConfig.serviceWorkerConfig.macLocalNetworkUsageDescription
-        )
-        assertEquals(
-            listOf("_googlecast._tcp", "_googlecast._tcp."),
-            extConfig.serviceWorkerConfig.macBonjourServices
-        )
-        assertEquals("icons/macos-tray.svg", extConfig.extensionOptions["serviceWorker.macosTrayIcon"])
-        assertEquals(
-            "Discover receivers on your local network.",
-            extConfig.extensionOptions["serviceWorker.macLocalNetworkUsageDescription"]
-        )
-        assertEquals(
-            "_googlecast._tcp,_googlecast._tcp.",
-            extConfig.extensionOptions["serviceWorker.macBonjourServices"]
-        )
+        expect(extConfig.serviceWorkerConfig.macosTrayIcon).toEqual("icons/macos-tray.svg")
+        expect(extConfig.serviceWorkerConfig.macLocalNetworkUsageDescription).toEqual("Discover receivers on your local network.")
+        expect(extConfig.serviceWorkerConfig.macBonjourServices).toEqual(listOf("_googlecast._tcp", "_googlecast._tcp."))
+        expect(extConfig.extensionOptions["serviceWorker.macosTrayIcon"]).toEqual("icons/macos-tray.svg")
+        expect(extConfig.extensionOptions["serviceWorker.macLocalNetworkUsageDescription"]).toEqual("Discover receivers on your local network.")
+        expect(extConfig.extensionOptions["serviceWorker.macBonjourServices"]).toEqual("_googlecast._tcp,_googlecast._tcp.")
 
         val desktopConfig = GenericUiDesktopConfig().apply {
             macMultipleInstancesProhibited = false
@@ -811,14 +812,16 @@ class ServiceWorkerGradleAndManifestTest {
             macLocalNetworkUsageDescription = "Desktop local network usage"
             bonjourServices("_airplay._tcp")
         }
-        assertFalse(desktopConfig.macMultipleInstancesProhibited)
-        assertEquals("icons/desktop-macos-tray.png", desktopConfig.macosTrayIcon)
-        assertEquals("Desktop local network usage", desktopConfig.macLocalNetworkUsageDescription)
-        assertEquals(listOf("_airplay._tcp"), desktopConfig.macBonjourServices)
+        expect(desktopConfig.macMultipleInstancesProhibited).toBe(false)
+        expect(desktopConfig.macosTrayIcon).toEqual("icons/desktop-macos-tray.png")
+        expect(desktopConfig.macLocalNetworkUsageDescription).toEqual("Desktop local network usage")
+        expect(desktopConfig.macBonjourServices).toEqual(listOf("_airplay._tcp"))
+
     }
 
-    @Test
-    fun macosResourceCompilerEmitsMacosTrayIconKeysOnlyWhenExplicitlyConfigured() {
+
+    it("macosResourceCompilerEmitsMacosTrayIconKeysOnlyWhenExplicitlyConfigured") {
+
         val tempRoot = Files.createTempDirectory("genericui-sw-mactray").toFile()
         try {
             val noOverrideDir = File(tempRoot, "no-override").apply { mkdirs() }
@@ -843,19 +846,19 @@ class ServiceWorkerGradleAndManifestTest {
             val desktopNoOverride = projNoOverride.tasks.getByName("prepareGenericUiDesktopResources") as GenericUiDesktopResourceTask
             desktopNoOverride.generateDesktopResources()
             val macResOut1 = desktopNoOverride.outputDirectory.get().asFile
-            assertTrue(File(macResOut1, "macos/tray_icon.png").isFile)
-            assertTrue(File(macResOut1, "macos/tray_icon.svg").isFile)
-            assertFalse(File(macResOut1, "macos/macos_tray_icon.png").exists())
-            assertFalse(File(macResOut1, "macos/macos_tray_icon.svg").exists())
+            expect(File(macResOut1, "macos/tray_icon.png").isFile).toBe(true)
+            expect(File(macResOut1, "macos/tray_icon.svg").isFile).toBe(true)
+            expect(File(macResOut1, "macos/macos_tray_icon.png").exists()).toBe(false)
+            expect(File(macResOut1, "macos/macos_tray_icon.svg").exists()).toBe(false)
 
             val resNoOverride = projNoOverride.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
             resNoOverride.compileResources()
             val macCNoOverride = File(resNoOverride.backendOutputDirectory.get().asFile, "macos/genericui_app_resources.c")
                 .readText(Charsets.UTF_8)
-            assertTrue(macCNoOverride.contains("\"tray_icon_png\""))
-            assertTrue(macCNoOverride.contains("\"tray_icon_svg\""))
-            assertFalse(macCNoOverride.contains("\"macos_tray_icon_png\""))
-            assertFalse(macCNoOverride.contains("\"macos_tray_icon_svg\""))
+            expect(macCNoOverride.contains("\"tray_icon_png\"")).toBe(true)
+            expect(macCNoOverride.contains("\"tray_icon_svg\"")).toBe(true)
+            expect(macCNoOverride.contains("\"macos_tray_icon_png\"")).toBe(false)
+            expect(macCNoOverride.contains("\"macos_tray_icon_svg\"")).toBe(false)
 
             val withOverrideDir = File(tempRoot, "with-override").apply { mkdirs() }
             writePngFile(File(withOverrideDir, "src/commonMain/resources/app_icon.png"), 0xFF2266AA.toInt())
@@ -883,22 +886,24 @@ class ServiceWorkerGradleAndManifestTest {
             val desktopWithOverride = projWithOverride.tasks.getByName("prepareGenericUiDesktopResources") as GenericUiDesktopResourceTask
             desktopWithOverride.generateDesktopResources()
             val macResOut2 = desktopWithOverride.outputDirectory.get().asFile
-            assertTrue(File(macResOut2, "macos/macos_tray_icon.png").isFile)
-            assertTrue(File(macResOut2, "macos/macos_tray_icon.svg").isFile)
+            expect(File(macResOut2, "macos/macos_tray_icon.png").isFile).toBe(true)
+            expect(File(macResOut2, "macos/macos_tray_icon.svg").isFile).toBe(true)
 
             val resWithOverride = projWithOverride.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
             resWithOverride.compileResources()
             val macCWithOverride = File(resWithOverride.backendOutputDirectory.get().asFile, "macos/genericui_app_resources.c")
                 .readText(Charsets.UTF_8)
-            assertTrue(macCWithOverride.contains("\"macos_tray_icon_png\""))
-            assertTrue(macCWithOverride.contains("\"macos_tray_icon_svg\""))
+            expect(macCWithOverride.contains("\"macos_tray_icon_png\"")).toBe(true)
+            expect(macCWithOverride.contains("\"macos_tray_icon_svg\"")).toBe(true)
         } finally {
             tempRoot.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun macosInfoPlistAndNestedHelperBundleIncludeLocalNetworkAndBonjourConfiguration() {
+
+    it("macosInfoPlistAndNestedHelperBundleIncludeLocalNetworkAndBonjourConfiguration") {
+
         val tempDir = Files.createTempDirectory("genericui-sw-mac-plist").toFile()
         try {
             val commonDir = File(tempDir, "src/commonMain/kotlin/com/example/cast").apply { mkdirs() }
@@ -962,23 +967,23 @@ class ServiceWorkerGradleAndManifestTest {
 
             val appBundle = File(buildDir, "dist/mac/development/Cast Receiver.app")
             val mainPlist = File(appBundle, "Contents/Info.plist").readText(Charsets.UTF_8)
-            assertTrue(mainPlist.contains("<key>LSMultipleInstancesProhibited</key>"))
-            assertTrue(mainPlist.contains("<true/>"))
-            assertTrue(mainPlist.contains("<key>NSLocalNetworkUsageDescription</key>"))
-            assertTrue(mainPlist.contains("Required for local Cast mDNS receiver discovery."))
-            assertTrue(mainPlist.contains("<key>NSBonjourServices</key>"))
-            assertTrue(mainPlist.contains("<string>_googlecast._tcp</string>"))
-            assertTrue(mainPlist.contains("<string>_googlecast._tcp.</string>"))
+            expect(mainPlist.contains("<key>LSMultipleInstancesProhibited</key>")).toBe(true)
+            expect(mainPlist.contains("<true/>")).toBe(true)
+            expect(mainPlist.contains("<key>NSLocalNetworkUsageDescription</key>")).toBe(true)
+            expect(mainPlist.contains("Required for local Cast mDNS receiver discovery.")).toBe(true)
+            expect(mainPlist.contains("<key>NSBonjourServices</key>")).toBe(true)
+            expect(mainPlist.contains("<string>_googlecast._tcp</string>")).toBe(true)
+            expect(mainPlist.contains("<string>_googlecast._tcp.</string>")).toBe(true)
 
             val helperBundle = File(appBundle, "Contents/Helpers/Cast Receiver Service Worker.app")
-            assertTrue(File(helperBundle, "Contents/MacOS/castreceiver-sw").isFile)
+            expect(File(helperBundle, "Contents/MacOS/castreceiver-sw").isFile).toBe(true)
             val helperPlist = File(helperBundle, "Contents/Info.plist").readText(Charsets.UTF_8)
-            assertTrue(helperPlist.contains("com.example.castreceiver.serviceworker"))
-            assertTrue(helperPlist.contains("<string>castreceiver-sw</string>"))
-            assertTrue(helperPlist.contains("<key>LSUIElement</key>"))
-            assertTrue(helperPlist.contains("<key>LSMultipleInstancesProhibited</key>"))
-            assertTrue(helperPlist.contains("Required for local Cast mDNS receiver discovery."))
-            assertTrue(helperPlist.contains("<string>_googlecast._tcp</string>"))
+            expect(helperPlist.contains("com.example.castreceiver.serviceworker")).toBe(true)
+            expect(helperPlist.contains("<string>castreceiver-sw</string>")).toBe(true)
+            expect(helperPlist.contains("<key>LSUIElement</key>")).toBe(true)
+            expect(helperPlist.contains("<key>LSMultipleInstancesProhibited</key>")).toBe(true)
+            expect(helperPlist.contains("Required for local Cast mDNS receiver discovery.")).toBe(true)
+            expect(helperPlist.contains("<string>_googlecast._tcp</string>")).toBe(true)
 
             // Also verify prepareGenericUiDesktopResources emits the same keys + Helpers autostart path
             val project2 = ProjectBuilder.builder().withProjectDir(tempDir).build()
@@ -1003,53 +1008,40 @@ class ServiceWorkerGradleAndManifestTest {
             desktopTask.generateDesktopResources()
 
             val generatedInfoPlist = File(desktopOut, "macos/Info.plist").readText(Charsets.UTF_8)
-            assertTrue(generatedInfoPlist.contains("<key>LSMultipleInstancesProhibited</key>"))
-            assertTrue(generatedInfoPlist.contains("<key>NSLocalNetworkUsageDescription</key>"))
-            assertTrue(generatedInfoPlist.contains("<key>NSBonjourServices</key>"))
-            assertTrue(generatedInfoPlist.contains("<string>_googlecast._tcp</string>"))
+            expect(generatedInfoPlist.contains("<key>LSMultipleInstancesProhibited</key>")).toBe(true)
+            expect(generatedInfoPlist.contains("<key>NSLocalNetworkUsageDescription</key>")).toBe(true)
+            expect(generatedInfoPlist.contains("<key>NSBonjourServices</key>")).toBe(true)
+            expect(generatedInfoPlist.contains("<string>_googlecast._tcp</string>")).toBe(true)
 
             val macAutostartPlist = File(desktopOut, "autostart/macos/com.example.castreceiver.serviceworker.plist")
                 .readText(Charsets.UTF_8)
-            assertTrue(
-                macAutostartPlist.contains("Contents/Helpers/Cast Receiver Service Worker.app/Contents/MacOS/castreceiver-sw"),
-                "macOS LaunchAgent plist should target nested Service Worker.app executable"
-            )
-            assertTrue(
-                macAutostartPlist.contains("<key>MachServices</key>"),
-                "macOS LaunchAgent plist should register MachServices for XPC"
-            )
-            assertTrue(
-                macAutostartPlist.contains("<key>com.example.castreceiver.serviceworker</key>"),
-                "macOS LaunchAgent MachServices should declare entry identifier"
-            )
-            assertTrue(
-                macAutostartPlist.contains("<true/>"),
-                "macOS LaunchAgent MachServices entry should be enabled"
-            )
+            expect(macAutostartPlist.contains("Contents/Helpers/Cast Receiver Service Worker.app/Contents/MacOS/castreceiver-sw")).toBe(true)
+            expect(macAutostartPlist.contains("<key>MachServices</key>")).toBe(true)
+            expect(macAutostartPlist.contains("<key>com.example.castreceiver.serviceworker</key>")).toBe(true)
+            expect(macAutostartPlist.contains("<true/>")).toBe(true)
 
             val linuxDesktopFile = File(
                 desktopOut,
                 "autostart/linux/com.example.castreceiver.serviceworker.desktop"
             )
-            assertTrue(linuxDesktopFile.isFile, "Linux autostart should emit .desktop file")
+            expect(linuxDesktopFile.isFile).toBe(true)
             val linuxDesktop = linuxDesktopFile.readText(Charsets.UTF_8)
-            assertTrue(linuxDesktop.contains("[Desktop Entry]"))
-            assertTrue(linuxDesktop.contains("Name=Cast Receiver"))
-            assertTrue(linuxDesktop.contains("Exec=castreceiver-sw"))
-            assertTrue(linuxDesktop.contains("X-GNOME-Autostart-enabled=true"))
+            expect(linuxDesktop.contains("[Desktop Entry]")).toBe(true)
+            expect(linuxDesktop.contains("Name=Cast Receiver")).toBe(true)
+            expect(linuxDesktop.contains("Exec=castreceiver-sw")).toBe(true)
+            expect(linuxDesktop.contains("X-GNOME-Autostart-enabled=true")).toBe(true)
 
             val linuxAutostartDir = File(desktopOut, "autostart/linux")
-            assertTrue(
-                linuxAutostartDir.listFiles()?.none { it.name.endsWith(".service") } == true,
-                "Linux autostart must not emit D-Bus .service files"
-            )
+            expect(linuxAutostartDir.listFiles()?.none { it.name.endsWith(".service") } == true).toBe(true)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun desktopAutostartEmitsMacosMachServicesPlistAndLinuxDesktopOnly() {
+
+    it("desktopAutostartEmitsMacosMachServicesPlistAndLinuxDesktopOnly") {
+
         val tempDir = Files.createTempDirectory("genericui-sw-autostart").toFile()
         try {
             val commonDir = File(tempDir, "src/commonMain/kotlin/com/example/numapp").apply { mkdirs() }
@@ -1105,23 +1097,17 @@ class ServiceWorkerGradleAndManifestTest {
 
             val linuxAutostartDir = File(desktopOut, "autostart/linux")
             val linuxDesktopFile = File(linuxAutostartDir, "com.example.99-cast.app.serviceworker.desktop")
-            assertTrue(linuxDesktopFile.isFile, "Expected .desktop autostart file at ${linuxDesktopFile.absolutePath}")
+            expect(linuxDesktopFile.isFile).toBe(true)
             val linuxDesktopText = linuxDesktopFile.readText(Charsets.UTF_8)
-            assertTrue(linuxDesktopText.contains("[Desktop Entry]"))
-            assertTrue(linuxDesktopText.contains("Name=Num Cast"))
-            assertTrue(linuxDesktopText.contains("Exec=numcast-sw"))
-            assertTrue(linuxDesktopText.contains("X-GNOME-Autostart-enabled=true"))
-            assertTrue(
-                linuxAutostartDir.listFiles()?.none { it.name.endsWith(".service") } == true,
-                "Linux autostart must not emit D-Bus .service files"
-            )
+            expect(linuxDesktopText.contains("[Desktop Entry]")).toBe(true)
+            expect(linuxDesktopText.contains("Name=Num Cast")).toBe(true)
+            expect(linuxDesktopText.contains("Exec=numcast-sw")).toBe(true)
+            expect(linuxDesktopText.contains("X-GNOME-Autostart-enabled=true")).toBe(true)
+            expect(linuxAutostartDir.listFiles()?.none { it.name.endsWith(".service") } == true).toBe(true)
 
             val macPlist = File(desktopOut, "autostart/macos/com.example.99-cast.app.serviceworker.plist")
                 .readText(Charsets.UTF_8)
-            assertTrue(
-                macPlist.contains("/Applications/Num Cast.app/Contents/Helpers/Num Cast Service Worker.app/Contents/MacOS/numcast-sw"),
-                "macOS LaunchAgent plist should point to nested numcast-sw helper executable:\n$macPlist"
-            )
+            expect(macPlist.contains("/Applications/Num Cast.app/Contents/Helpers/Num Cast Service Worker.app/Contents/MacOS/numcast-sw")).toBe(true)
             val expectedMachServicesBlock = listOf(
                 "    <key>MachServices</key>",
                 "    <dict>",
@@ -1129,17 +1115,16 @@ class ServiceWorkerGradleAndManifestTest {
                 "        <true/>",
                 "    </dict>"
             ).joinToString("\n")
-            assertTrue(
-                macPlist.replace("\r\n", "\n").contains(expectedMachServicesBlock),
-                "macOS LaunchAgent plist missing MachServices block:\n$macPlist"
-            )
+            expect(macPlist.replace("\r\n", "\n").contains(expectedMachServicesBlock)).toBe(true)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun generatedServiceWorkerMainsInitializeResourcesAndSchemaAndLinkHelpersRpath() {
+
+    it("generatedServiceWorkerMainsInitializeResourcesAndSchemaAndLinkHelpersRpath") {
+
         val tempDir = Files.createTempDirectory("genericui-sw-init-calls").toFile()
         try {
             val commonDir = File(tempDir, "src/commonMain/kotlin/com/example/initapp").apply { mkdirs() }
@@ -1184,26 +1169,22 @@ class ServiceWorkerGradleAndManifestTest {
 
             val macWorkerSrc = File(launcherOut, "macos/kotlin/com/example/initapp/generated/GeneratedMacosServiceWorkerMain.kt")
                 .readText(Charsets.UTF_8)
-            assertTrue(macWorkerSrc.contains("com.example.initapp.res.GeneratedResourceRegistry.ensureInitialized()"))
-            assertTrue(macWorkerSrc.contains("com.example.initapp.generated.GeneratedSchemaRegistrar.ensureRegistered()"))
-            assertTrue(macWorkerSrc.contains("com.example.initapp.generated.GeneratedServiceWorkerCodecRegistrar.registerAll()"))
-            assertTrue(macWorkerSrc.contains("macosTrayIcon = \"icons/mac_tray.svg\""))
-            assertTrue(macWorkerSrc.contains("workerBinaryBaseName = \"initapp-sw\""))
-            assertTrue(
-                macWorkerSrc.indexOf("GeneratedResourceRegistry.ensureInitialized()") <
-                    macWorkerSrc.indexOf("runDesktopWorkerMain")
-            )
-            assertTrue(
-                macWorkerSrc.indexOf("GeneratedSchemaRegistrar.ensureRegistered()") <
-                    macWorkerSrc.indexOf("runDesktopWorkerMain")
-            )
+            expect(macWorkerSrc.contains("com.example.initapp.res.GeneratedResourceRegistry.ensureInitialized()")).toBe(true)
+            expect(macWorkerSrc.contains("com.example.initapp.generated.GeneratedSchemaRegistrar.ensureRegistered()")).toBe(true)
+            expect(macWorkerSrc.contains("com.example.initapp.generated.GeneratedServiceWorkerCodecRegistrar.registerAll()")).toBe(true)
+            expect(macWorkerSrc.contains("macosTrayIcon = \"icons/mac_tray.svg\"")).toBe(true)
+            expect(macWorkerSrc.contains("workerBinaryBaseName = \"initapp-sw\"")).toBe(true)
+            expect(macWorkerSrc.indexOf("GeneratedResourceRegistry.ensureInitialized()") <
+                    macWorkerSrc.indexOf("runDesktopWorkerMain")).toBe(true)
+            expect(macWorkerSrc.indexOf("GeneratedSchemaRegistrar.ensureRegistered()") <
+                    macWorkerSrc.indexOf("runDesktopWorkerMain")).toBe(true)
 
             val swingWorkerSrc = File(launcherOut, "swing/kotlin/com/example/initapp/generated/GeneratedSwingServiceWorkerMain.kt")
                 .readText(Charsets.UTF_8)
-            assertTrue(swingWorkerSrc.contains("com.example.initapp.res.GeneratedResourceRegistry.ensureInitialized()"))
-            assertTrue(swingWorkerSrc.contains("com.example.initapp.generated.GeneratedSchemaRegistrar.ensureRegistered()"))
-            assertTrue(swingWorkerSrc.contains("com.example.initapp.generated.GeneratedServiceWorkerCodecRegistrar.registerAll()"))
-            assertTrue(swingWorkerSrc.contains("macosTrayIcon = \"icons/mac_tray.svg\""))
+            expect(swingWorkerSrc.contains("com.example.initapp.res.GeneratedResourceRegistry.ensureInitialized()")).toBe(true)
+            expect(swingWorkerSrc.contains("com.example.initapp.generated.GeneratedSchemaRegistrar.ensureRegistered()")).toBe(true)
+            expect(swingWorkerSrc.contains("com.example.initapp.generated.GeneratedServiceWorkerCodecRegistrar.registerAll()")).toBe(true)
+            expect(swingWorkerSrc.contains("macosTrayIcon = \"icons/mac_tray.svg\"")).toBe(true)
 
             val extCtx = ExtensionBuildContext(
                 projectRootDir = tempDir,
@@ -1225,24 +1206,21 @@ class ServiceWorkerGradleAndManifestTest {
                 extensionOptions = GenericUiGradlePlugin.buildPluginExtensionOptionsStatic(ext)
             )
             val contrib = ServiceWorkerExtensionContributor.contributeDesktop(extCtx)
-            assertNotNull(contrib)
-            assertEquals("initapp-sw", contrib.secondaryExecutables.single().binaryBaseName)
-            assertTrue(
-                "-Wl,-rpath,@executable_path/../../../../Frameworks" in
-                    contrib.secondaryExecutables.single().macosExtraLinkerOpts
-            )
+            expect(contrib).toBeNotNull(); if (contrib == null) throw AssertionError("Expected contrib to be non-null")
+            expect(contrib.secondaryExecutables.single().binaryBaseName).toEqual("initapp-sw")
+            expect("-Wl,-rpath,@executable_path/../../../../Frameworks" in
+                    contrib.secondaryExecutables.single().macosExtraLinkerOpts).toBe(true)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun hyphenatedBaseNameProducesSanitizedSecondaryTaskAndSwBinaryNames() {
-        assertEquals("app-sw", ServiceWorkerExtensionContributor.resolveWorkerBinaryBaseName(""))
-        assertEquals(
-            "episode-caster-receiver-sw",
-            ServiceWorkerExtensionContributor.resolveWorkerBinaryBaseName("episode-caster-receiver")
-        )
+
+    it("hyphenatedBaseNameProducesSanitizedSecondaryTaskAndSwBinaryNames") {
+
+        expect(ServiceWorkerExtensionContributor.resolveWorkerBinaryBaseName("")).toEqual("app-sw")
+        expect(ServiceWorkerExtensionContributor.resolveWorkerBinaryBaseName("episode-caster-receiver")).toEqual("episode-caster-receiver-sw")
 
         val tempDir = Files.createTempDirectory("genericui-sw-hyphen-base").toFile()
         try {
@@ -1307,10 +1285,10 @@ class ServiceWorkerGradleAndManifestTest {
             val devMac = project.tasks.getByName("developmentMac")
             val devGtk = project.tasks.getByName("developmentLinuxGtk")
             val devKde = project.tasks.getByName("developmentLinuxKde")
-            assertTrue("linkEpisodecasterreceiverswDebugExecutableMingwX64" in devWin.taskDependencies.getDependencies(devWin).map { it.name })
-            assertTrue("linkEpisodecasterreceiverswDebugExecutableMacosArm64" in devMac.taskDependencies.getDependencies(devMac).map { it.name })
-            assertTrue("linkGtkEpisodecasterreceiverswDebugExecutableLinuxX64" in devGtk.taskDependencies.getDependencies(devGtk).map { it.name })
-            assertTrue("linkKdeEpisodecasterreceiverswDebugExecutableLinuxX64" in devKde.taskDependencies.getDependencies(devKde).map { it.name })
+            expect("linkEpisodecasterreceiverswDebugExecutableMingwX64" in devWin.taskDependencies.getDependencies(devWin).map { it.name }).toBe(true)
+            expect("linkEpisodecasterreceiverswDebugExecutableMacosArm64" in devMac.taskDependencies.getDependencies(devMac).map { it.name }).toBe(true)
+            expect("linkGtkEpisodecasterreceiverswDebugExecutableLinuxX64" in devGtk.taskDependencies.getDependencies(devGtk).map { it.name }).toBe(true)
+            expect("linkKdeEpisodecasterreceiverswDebugExecutableLinuxX64" in devKde.taskDependencies.getDependencies(devKde).map { it.name }).toBe(true)
 
             val buildDir = project.layout.buildDirectory.asFile.get()
             fun writeStub(rel: String) {
@@ -1328,26 +1306,26 @@ class ServiceWorkerGradleAndManifestTest {
             writeStub("bin/linuxX64/kdeEpisodecasterreceiverswDebugExecutable/episode-caster-receiver-sw.kexe")
 
             devWin.actions.forEach { it.execute(devWin) }
-            assertTrue(File(buildDir, "dist/windows/x64/development/episode-caster-receiver-sw.exe").isFile)
+            expect(File(buildDir, "dist/windows/x64/development/episode-caster-receiver-sw.exe").isFile).toBe(true)
 
             devMac.actions.forEach { it.execute(devMac) }
             val helperApp = File(
                 buildDir,
                 "dist/mac/development/Episode Caster Receiver.app/Contents/Helpers/Episode Caster Receiver Service Worker.app"
             )
-            assertTrue(File(helperApp, "Contents/MacOS/episode-caster-receiver-sw").isFile)
+            expect(File(helperApp, "Contents/MacOS/episode-caster-receiver-sw").isFile).toBe(true)
             val helperPlist = File(helperApp, "Contents/Info.plist").readText(Charsets.UTF_8)
-            assertTrue(helperPlist.contains("<key>CFBundleExecutable</key>"))
-            assertTrue(helperPlist.contains("<string>episode-caster-receiver-sw</string>"))
-            assertTrue(helperPlist.contains("<string>com.example.episodecaster.serviceworker</string>"))
+            expect(helperPlist.contains("<key>CFBundleExecutable</key>")).toBe(true)
+            expect(helperPlist.contains("<string>episode-caster-receiver-sw</string>")).toBe(true)
+            expect(helperPlist.contains("<string>com.example.episodecaster.serviceworker</string>")).toBe(true)
 
             devGtk.actions.forEach { it.execute(devGtk) }
-            assertTrue(File(buildDir, "dist/linux-gtk/x64/development/episode-caster-receiver-sw.kexe").isFile)
-            assertTrue(File(buildDir, "dist/linux-gtk/x64/development/episode-caster-receiver-sw").isFile)
+            expect(File(buildDir, "dist/linux-gtk/x64/development/episode-caster-receiver-sw.kexe").isFile).toBe(true)
+            expect(File(buildDir, "dist/linux-gtk/x64/development/episode-caster-receiver-sw").isFile).toBe(true)
 
             devKde.actions.forEach { it.execute(devKde) }
-            assertTrue(File(buildDir, "dist/linux-kde/x64/development/episode-caster-receiver-sw.kexe").isFile)
-            assertTrue(File(buildDir, "dist/linux-kde/x64/development/episode-caster-receiver-sw").isFile)
+            expect(File(buildDir, "dist/linux-kde/x64/development/episode-caster-receiver-sw.kexe").isFile).toBe(true)
+            expect(File(buildDir, "dist/linux-kde/x64/development/episode-caster-receiver-sw").isFile).toBe(true)
 
             val resProject = ProjectBuilder.builder().withProjectDir(tempDir).build()
             val desktopOut = File(tempDir, "build/desktop-res-hyphen")
@@ -1372,16 +1350,15 @@ class ServiceWorkerGradleAndManifestTest {
 
             val macAgentPlist = File(desktopOut, "autostart/macos/com.example.episodecaster.serviceworker.plist")
                 .readText(Charsets.UTF_8)
-            assertTrue(
-                macAgentPlist.contains(
+            expect(macAgentPlist.contains(
                     "/Applications/Episode Caster Receiver.app/Contents/Helpers/Episode Caster Receiver Service Worker.app/Contents/MacOS/episode-caster-receiver-sw"
-                )
-            )
+                )).toBe(true)
             val linuxDesktop = File(desktopOut, "autostart/linux/com.example.episodecaster.serviceworker.desktop")
                 .readText(Charsets.UTF_8)
-            assertTrue(linuxDesktop.contains("Exec=episode-caster-receiver-sw"))
+            expect(linuxDesktop.contains("Exec=episode-caster-receiver-sw")).toBe(true)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 }

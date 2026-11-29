@@ -1,11 +1,12 @@
 package com.nexustools.genericui.apple
 
-import com.nexustools.genericui.io.Readable
-import com.nexustools.genericui.nativeimpl.io.MemoryReadableNativeImpl
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceResolverNativeImpl
 import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.knode.KNode
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.modules.stream.KNodeStream
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
@@ -63,21 +64,21 @@ class AppleResourceResolverNativeImpl(
         return Resources.activeTable.getDimenOrNull(resId)
     }
 
-    override suspend fun openResourceStream(resId: ResourceID): Readable? {
+    override suspend fun openResourceStream(resId: ResourceID): KNodeReadable? {
         return openReadable(resId)
     }
 
-    override suspend fun openReadable(resId: ResourceID): Readable? {
+    override suspend fun openReadable(resId: ResourceID): KNodeReadable? {
         if (isDisposed) return null
         findBundlePath(resId)?.let { path ->
-            return AppleFileReadableNativeImpl(path)
+            return KNode.fs.createReadStream(path)
         }
         val fontPath = Resources.activeTable.getFontPath(resId)
         if (!fontPath.isNullOrBlank() && NSFileManager.defaultManager.fileExistsAtPath(fontPath)) {
-            return AppleFileReadableNativeImpl(fontPath)
+            return KNode.fs.createReadStream(fontPath)
         }
         val bytes = resolveBytes(resId) ?: return null
-        return MemoryReadableNativeImpl(bytes)
+        return KNodeStream.readableFromBytes(bytes)
     }
 
     override fun dispose() {

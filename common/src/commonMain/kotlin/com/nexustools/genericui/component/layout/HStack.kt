@@ -25,35 +25,34 @@ open class HStack(gap: SpacingScale? = null) : Container("genericui:hstack", "d-
     var gap: SpacingScale? = gap
         set(value) {
             field = value
-            getBootstrap().gap = value
+            bootstrap.gap = value
         }
 
     var gapPx: Int = 8
         set(value) {
             field = value.coerceAtLeast(0)
-            getStyle().setGap(CssLength.px(field))
+            style.gap = CssLength.px(field)
+        }
+
+    var flexWrap: FlexWrap?
+        get() = bootstrap.flexWrap ?: style.flexWrap
+        set(value) {
+            bootstrap.flexWrap = value
+            style.flexWrap = value
         }
 
     init {
-        setDisplay(DisplayMode.FLEX)
-        setFlexDirection(FlexDirection.ROW)
+        bootstrap.display = DisplayMode.FLEX
+        bootstrap.flexDirection = FlexDirection.ROW
         addClass("flex-row")
-        getStyle().setDisplay(CssDisplay.FLEX)
-        getStyle().setFlexDirection(FlexDirection.ROW)
+        style.display = CssDisplay.FLEX
+        style.flexDirection = FlexDirection.ROW
         if (gap != null) {
-            getBootstrap().gap = gap
+            bootstrap.gap = gap
         } else {
-            getStyle().setGap(CssLength.px(gapPx))
+            style.gap = CssLength.px(gapPx)
         }
     }
-
-    override fun setFlexWrap(wrap: FlexWrap?) {
-        super.setFlexWrap(wrap)
-        getStyle().setFlexWrap(wrap)
-    }
-
-    override fun getFlexWrap(): FlexWrap? =
-        super.getFlexWrap() ?: getStyle().getFlexWrap()
 
     override fun addChild(child: AbstractComponent, index: Int) {
         if (child is Spacer && child !in childConstraints) {
@@ -80,50 +79,29 @@ open class HStack(gap: SpacingScale? = null) : Container("genericui:hstack", "d-
         super.addChild(child, index)
     }
 
-    /**
-     * Adds [child] with an explicit [StackConstraint].
-     */
     fun addChild(child: AbstractComponent, constraint: StackConstraint, index: Int = -1) {
         childConstraints[child] = constraint
         applyConstraintToChild(child, constraint)
         super.addChild(child, index)
     }
 
-    /**
-     * Adds [child] with an expanding [weight] along the horizontal axis.
-     */
     fun addChild(child: AbstractComponent, weight: Float, index: Int = -1) {
         addChild(child, StackConstraint.weight(weight), index)
     }
 
-    /**
-     * Assigns or updates the [StackConstraint] for [child].
-     */
     fun setChildConstraint(child: AbstractComponent, constraint: StackConstraint) {
         childConstraints[child] = constraint
         applyConstraintToChild(child, constraint)
     }
 
-    /**
-     * Assigns an expanding [weight] for [child] along the horizontal axis.
-     */
     fun setChildWeight(child: AbstractComponent, weight: Float) {
         setChildConstraint(child, StackConstraint.weight(weight))
     }
 
-    /**
-     * Returns the [StackConstraint] currently assigned to [child], if any.
-     */
     fun getChildConstraint(child: AbstractComponent): StackConstraint? = childConstraints[child]
 
-    /**
-     * Returns the expanding weight assigned to [child], if any.
-     */
     fun getChildWeight(child: AbstractComponent): Float? = childConstraints[child]?.weight
 
-    /**
-     * Clears any [StackConstraint] previously applied to [child].
-     */
     fun clearChildConstraint(child: AbstractComponent) {
         if (childConstraints.remove(child) != null) {
             resetChildConstraintStyles(child)
@@ -143,12 +121,11 @@ open class HStack(gap: SpacingScale? = null) : Container("genericui:hstack", "d-
     private fun applyConstraintToChild(child: AbstractComponent, constraint: StackConstraint) {
         val weight = constraint.weight
         val shrink = constraint.flexShrink ?: if ((weight ?: 0f) > 0f) 1f else 0f
-        val basis = constraint.flexBasis ?: if ((weight ?: 0f) > 0f) "0%" else "auto"
-        val parsedBasis = CssLength.parse(basis) ?: if ((weight ?: 0f) > 0f) CssLength.percent(0) else CssLength.AUTO
+        val parsedBasis = constraint.flexBasis ?: if ((weight ?: 0f) > 0f) CssLength.percent(0) else CssLength.AUTO
 
         if (weight != null) {
             val coercedWeight = weight.coerceAtLeast(0f)
-            child.getStyle().setFlex(coercedWeight, shrink, parsedBasis)
+            child.style.setFlex(coercedWeight, shrink, parsedBasis)
             child.setAttribute("data-stack-weight", formatFloat(coercedWeight))
             if (coercedWeight > 0f) {
                 child.addClass("flex-grow-1")
@@ -156,88 +133,86 @@ open class HStack(gap: SpacingScale? = null) : Container("genericui:hstack", "d-
                 child.removeClass("flex-grow-1")
             }
         } else {
-            child.getStyle().setFlexGrow(null)
+            child.style.flexGrow = null
             child.removeAttribute("data-stack-weight")
             child.removeClass("flex-grow-1")
         }
 
-        child.getStyle().setFlexShrink(shrink)
+        child.style.flexShrink = shrink
         if (shrink == 0f) {
             child.addClass("flex-shrink-0")
         } else {
             child.removeClass("flex-shrink-0")
         }
 
-        child.getStyle().setFlexBasis(parsedBasis)
+        child.style.flexBasis = parsedBasis
 
         val ratio = constraint.aspectRatio
         if (ratio != null && ratio > 0f) {
-            val cssRatio = parseAspectRatioObject(ratio)
-            child.aspectRatio = ratio
-            child.getStyle().setAspectRatio(cssRatio)
+            child.style.aspectRatio = parseAspectRatioObject(ratio)
             child.setAttribute("data-stack-aspect-ratio", formatFloat(ratio))
         } else {
-            child.getStyle().setAspectRatio(null)
+            child.style.aspectRatio = null
             child.removeAttribute("data-stack-aspect-ratio")
         }
 
         if (constraint.shrinkCrossAxis) {
             child.setAttribute("data-stack-shrink-cross", "true")
-            child.setAlignSelf(constraint.alignSelf ?: AlignSelf.STRETCH)
-            child.getStyle().setHeight(CssLength.ZERO)
-            child.getStyle().setMinHeight(CssLength.PERCENT_100)
-            child.getStyle().setMaxHeight(CssLength.PERCENT_100)
+            child.bootstrap.alignSelf = constraint.alignSelf ?: AlignSelf.STRETCH
+            child.style.height = CssLength.ZERO
+            child.style.minHeight = CssLength.PERCENT_100
+            child.style.maxHeight = CssLength.PERCENT_100
             if (constraint.widthPx == null && (weight ?: 0f) <= 0f) {
-                child.getStyle().setWidth(CssLength.AUTO)
+                child.style.width = CssLength.AUTO
             }
         } else {
             child.removeAttribute("data-stack-shrink-cross")
             if (constraint.fillCrossAxis) {
-                child.setAlignSelf(constraint.alignSelf ?: AlignSelf.STRETCH)
+                child.bootstrap.alignSelf = constraint.alignSelf ?: AlignSelf.STRETCH
                 if (constraint.heightPx == null && ratio == null) {
-                    child.getStyle().setHeight(CssLength.PERCENT_100)
+                    child.style.height = CssLength.PERCENT_100
                 }
             } else if (constraint.alignSelf != null) {
-                child.setAlignSelf(constraint.alignSelf)
+                child.bootstrap.alignSelf = constraint.alignSelf
             }
         }
 
         if (constraint.widthPx != null) {
-            child.widthPx = constraint.widthPx
+            child.style.width = CssLength.px(constraint.widthPx)
         } else if ((weight ?: 0f) > 0f) {
-            child.widthPx = null
+            child.style.width = null
         }
         if (constraint.heightPx != null && !constraint.shrinkCrossAxis) {
-            child.heightPx = constraint.heightPx
+            child.style.height = CssLength.px(constraint.heightPx)
         }
 
         if (constraint.minWidthPx != null) {
-            child.minWidthPx = constraint.minWidthPx
+            child.style.minWidth = CssLength.px(constraint.minWidthPx)
         } else if ((weight ?: 0f) > 0f) {
-            child.minWidthPx = 0
+            child.style.minWidth = CssLength.ZERO
         }
         if (constraint.minHeightPx != null && !constraint.shrinkCrossAxis) {
-            child.minHeightPx = constraint.minHeightPx
+            child.style.minHeight = CssLength.px(constraint.minHeightPx)
         }
         if (constraint.maxWidthPx != null) {
-            child.maxWidthPx = constraint.maxWidthPx
+            child.style.maxWidth = CssLength.px(constraint.maxWidthPx)
         }
         if (constraint.maxHeightPx != null && !constraint.shrinkCrossAxis) {
-            child.maxHeightPx = constraint.maxHeightPx
+            child.style.maxHeight = CssLength.px(constraint.maxHeightPx)
         }
     }
 
     private fun resetChildConstraintStyles(child: AbstractComponent) {
         val hadShrinkCross = child.getAttribute("data-stack-shrink-cross") == "true"
-        child.getStyle().setFlexGrow(null)
-        child.getStyle().setFlexShrink(null)
-        child.getStyle().setFlexBasis(null)
-        child.getStyle().setAspectRatio(null)
+        child.style.flexGrow = null
+        child.style.flexShrink = null
+        child.style.flexBasis = null
+        child.style.aspectRatio = null
         if (hadShrinkCross) {
-            child.getStyle().setHeight(null)
-            child.getStyle().setMinHeight(null)
-            child.getStyle().setMaxHeight(null)
-            child.getStyle().setWidth(null)
+            child.style.height = null
+            child.style.minHeight = null
+            child.style.maxHeight = null
+            child.style.width = null
         }
         child.removeAttribute("data-stack-weight")
         child.removeAttribute("data-stack-aspect-ratio")
@@ -255,13 +230,11 @@ open class HStack(gap: SpacingScale? = null) : Container("genericui:hstack", "d-
         }
     }
 
-    private fun parseAspectRatioObject(ratio: Float): CssAspectRatio {
-        return when {
-            abs(ratio - (16f / 9f)) < 0.01f -> CssAspectRatio.RATIO_16_9
-            abs(ratio - (4f / 3f)) < 0.01f -> CssAspectRatio.RATIO_4_3
-            abs(ratio - (21f / 9f)) < 0.01f -> CssAspectRatio.RATIO_21_9
-            abs(ratio - 1f) < 0.01f -> CssAspectRatio.RATIO_1_1
-            else -> CssAspectRatio(ratio, 1f)
-        }
+    private fun parseAspectRatioObject(ratio: Float): CssAspectRatio = when {
+        abs(ratio - (16f / 9f)) < 0.01f -> CssAspectRatio.RATIO_16_9
+        abs(ratio - (4f / 3f)) < 0.01f -> CssAspectRatio.RATIO_4_3
+        abs(ratio - (21f / 9f)) < 0.01f -> CssAspectRatio.RATIO_21_9
+        abs(ratio - 1f) < 0.01f -> CssAspectRatio.RATIO_1_1
+        else -> CssAspectRatio(ratio, 1f)
     }
 }

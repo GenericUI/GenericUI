@@ -146,13 +146,21 @@ object GenericUiFragmentScanner {
         for (relRoot in DEFAULT_SOURCE_ROOTS) {
             val candidate = File(projectDir, relRoot)
             if (candidate.exists() && candidate.isDirectory) {
-                val canonical = runCatching { candidate.canonicalFile }.getOrDefault(candidate)
+                val canonical = try {
+                    candidate.canonicalFile
+                } catch (_: Throwable) {
+                    candidate
+                }
                 dirs.putIfAbsent(canonical.path, canonical)
             }
         }
         for (extra in extraDirectories) {
             if (extra.exists() && extra.isDirectory) {
-                val canonical = runCatching { extra.canonicalFile }.getOrDefault(extra)
+                val canonical = try {
+                    extra.canonicalFile
+                } catch (_: Throwable) {
+                    extra
+                }
                 dirs.putIfAbsent(canonical.path, canonical)
             }
         }

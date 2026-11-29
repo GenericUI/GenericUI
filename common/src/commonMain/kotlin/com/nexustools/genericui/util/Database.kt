@@ -3,16 +3,16 @@ package com.nexustools.genericui.util
 import com.nexustools.genericui.core.Disposable
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.io.Readable
-import com.nexustools.genericui.io.StreamUtil
-import com.nexustools.genericui.io.Writable
 import com.nexustools.genericui.nativeimpl.system.DatabaseNativeImpl
 import com.nexustools.genericui.nativeimpl.system.DefaultDatabaseNativeImpl
 import com.nexustools.genericui.util.db.DatabaseFilter
 import com.nexustools.genericui.util.db.DatabaseQuery
 import com.nexustools.genericui.util.db.DatabaseRecord
 import com.nexustools.genericui.util.db.DatabaseTableSchema
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.buffer.KNodeBufferEncoding
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.io.KNodeWritable
 
 /**
  * Cross-platform 100% asynchronous, non-blocking structured & key-value [Database].
@@ -21,7 +21,7 @@ import com.nexustools.genericui.util.db.DatabaseTableSchema
  * [DatabaseRecord]) that requires **zero string query parsing**:
  * - **System Targets (`:windows`, `:macos`, `:gtk`, `:kde`, `:swing`, `:android`, `:ios`)**: Backed by a SQLite
  *   database file on disk (resolved inside [ConfigDirectory] by default, or at any custom [filePath] via
- *   [setFilePath] / [com.nexustools.genericui.io.IFileSystem.openDatabase]).
+ *   [setFilePath]).
  * - **Web (`:web`)**: Backed by browser `window.indexedDB` in a strictly isolated database namespace
  *   (`genericui_db_<databaseName>`) so it never collides with `ConfigDirectory` or `CacheDirectory`.
  */
@@ -139,10 +139,10 @@ class Database internal constructor(
     suspend fun deleteWhere(table: String, filter: DatabaseFilter): Int =
         nativeImpl.deleteWhere(DatabaseQuery(table = table, filter = filter))
 
-    suspend fun read(table: String, key: String): ByteBuffer? =
+    suspend fun read(table: String, key: String): KNodeBuffer? =
         nativeImpl.read(table, key)
 
-    suspend fun read(key: String): ByteBuffer? =
+    suspend fun read(key: String): KNodeBuffer? =
         nativeImpl.read(DEFAULT_TABLE, key)
 
     suspend fun readBytes(table: String, key: String): ByteArray? =
@@ -152,45 +152,56 @@ class Database internal constructor(
         read(DEFAULT_TABLE, key)?.toByteArray()
 
     suspend fun readText(table: String, key: String): String? =
-        read(table, key)?.toString("utf8")
+        read(table, key)?.toString(KNodeBufferEncoding.UTF8)
 
     suspend fun readText(key: String): String? =
-        read(DEFAULT_TABLE, key)?.toString("utf8")
+        read(DEFAULT_TABLE, key)?.toString(KNodeBufferEncoding.UTF8)
 
-    suspend fun write(table: String, key: String, buffer: ByteBuffer, append: Boolean = false): Boolean =
+    suspend fun write(table: String, key: String, buffer: KNodeBuffer, append: Boolean = false): Boolean =
         nativeImpl.write(table, key, buffer, append)
 
-    suspend fun write(key: String, buffer: ByteBuffer, append: Boolean = false): Boolean =
+    suspend fun write(key: String, buffer: KNodeBuffer, append: Boolean = false): Boolean =
         nativeImpl.write(DEFAULT_TABLE, key, buffer, append)
 
     suspend fun writeBytes(table: String, key: String, bytes: ByteArray, append: Boolean = false): Boolean =
-        write(table, key, ByteBuffer.wrap(bytes), append)
+        write(table, key, KNodeBuffer.wrap(bytes), append)
 
     suspend fun writeBytes(key: String, bytes: ByteArray, append: Boolean = false): Boolean =
-        write(DEFAULT_TABLE, key, ByteBuffer.wrap(bytes), append)
+        write(DEFAULT_TABLE, key, KNodeBuffer.wrap(bytes), append)
 
     suspend fun writeText(table: String, key: String, text: String, append: Boolean = false): Boolean =
-        write(table, key, ByteBuffer.fromString(text), append)
+        write(table, key, KNodeBuffer.from(text), append)
 
     suspend fun writeText(key: String, text: String, append: Boolean = false): Boolean =
-        write(DEFAULT_TABLE, key, ByteBuffer.fromString(text), append)
+        write(DEFAULT_TABLE, key, KNodeBuffer.from(text), append)
 
-    suspend fun write(table: String, key: String, readable: Readable, append: Boolean = false): Boolean {
+    suspend fun write(table: String, key: String, readable: KNodeReadable, append: Boolean = false): Boolean {
         val writable = openWritable(table, key, append)
-        StreamUtil.pipeline(readable, writable, closeBoth = true)
+        try {
+            readable.pipe(writable, endDestination = true).await()
+        } finally {
+            try {
+                readable.close().await()
+            } catch (_: Throwable) {
+            }
+            try {
+                writable.close().await()
+            } catch (_: Throwable) {
+            }
+        }
         return true
     }
 
-    suspend fun openReadable(table: String, key: String): Readable? =
+    suspend fun openReadable(table: String, key: String): KNodeReadable? =
         nativeImpl.openReadable(table, key)
 
-    suspend fun openReadable(key: String): Readable? =
+    suspend fun openReadable(key: String): KNodeReadable? =
         openReadable(DEFAULT_TABLE, key)
 
-    suspend fun openWritable(table: String, key: String, append: Boolean = false): Writable =
+    suspend fun openWritable(table: String, key: String, append: Boolean = false): KNodeWritable =
         nativeImpl.openWritable(table, key, append)
 
-    suspend fun openWritable(key: String, append: Boolean = false): Writable =
+    suspend fun openWritable(key: String, append: Boolean = false): KNodeWritable =
         openWritable(DEFAULT_TABLE, key, append)
 
     suspend fun exists(table: String, key: String): Boolean =

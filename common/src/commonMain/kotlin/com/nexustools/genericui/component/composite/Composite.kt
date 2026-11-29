@@ -297,9 +297,9 @@ abstract class Composite(
      */
     fun resolveVisualSpec(): StyledVisualSpec {
         val isDark = Application.current?.getResolvedTheme() != ThemeMode.LIGHT
-        val snapshot = getBootstrap().applyToSnapshot(BootstrapStyleSnapshot(componentPrefix = componentClassPrefix))
+        val snapshot = bootstrap.applyToSnapshot(BootstrapStyleSnapshot(componentPrefix = componentClassPrefix))
         return StyledVisualSpec.fromComponentAndComputed(
-            componentStyle = getStyle(),
+            componentStyle = style,
             computedStyle = resolveEffectiveStyle(),
             snapshot = snapshot,
             darkTheme = isDark

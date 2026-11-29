@@ -22,8 +22,8 @@ open class WizardStepperFragment(
 
     val stepContainer: FragmentContainer = FragmentContainer()
     val footerBar: HStack = HStack()
-    val backButton: Button = Button("Back").apply { setType(BootstrapType.SECONDARY) }
-    val nextButton: Button = Button("Next").apply { setType(BootstrapType.PRIMARY) }
+    val backButton: Button = Button("Back").apply { bootstrap.type = BootstrapType.SECONDARY }
+    val nextButton: Button = Button("Next").apply { bootstrap.type = BootstrapType.PRIMARY }
 
     override fun onCreate(savedState: FragmentBundle?) {
         super.onCreate(savedState)

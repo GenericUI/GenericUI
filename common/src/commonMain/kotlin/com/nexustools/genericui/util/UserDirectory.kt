@@ -3,26 +3,22 @@ package com.nexustools.genericui.util
 import com.nexustools.genericui.core.Disposable
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.io.FileSystemAvailability
-import com.nexustools.genericui.io.IFileSystem
-import com.nexustools.genericui.io.Readable
-import com.nexustools.genericui.io.StreamUtil
-import com.nexustools.genericui.io.Writable
 import com.nexustools.genericui.nativeimpl.system.DefaultUserDirectoryNativeImpl
 import com.nexustools.genericui.nativeimpl.system.UserDirectoryNativeImpl
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.buffer.KNodeBufferEncoding
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.io.KNodeWritable
 
 /**
  * Abstract base class for OS-specific user application directories ([ConfigDirectory] and [CacheDirectory])
- * implementing the shared 100% asynchronous [IFileSystem] contract.
+ * providing 100% asynchronous `KNode` stream and buffer operations.
  *
  * Automatically resolves its platform-specific [UserDirectoryNativeImpl] from the active [NativeFactory]
  * (or [factory] when explicitly provided), and transparently migrates any files written to the in-memory
  * fallback when [GenericUI.activeFactory] is initialized later in the application lifecycle.
  *
- * - [isAvailable] is always [FileSystemAvailability.Always] across all 8 backends (`:windows`, `:macos`, `:gtk`,
- *   `:kde`, `:swing`, `:android`, `:ios`, `:web`).
- * - System backends store files in the OS application config/cache directory and delegate async streams to [com.nexustools.genericui.io.FileSystem].
+ * - System backends store files in the OS application config/cache directory and delegate async streams to [com.nexustools.knode.KNode.fs].
  * - `:web` (`WebUserDirectoryNativeImpl`) stores files directly in browser `window.indexedDB` (`"config"` and `"cache"`
  *   stores) without using [Database].
  */
@@ -31,7 +27,7 @@ abstract class UserDirectory internal constructor(
     val subdirectory: String,
     protected val factory: NativeFactory?,
     private val nativeImplOverride: UserDirectoryNativeImpl?
-) : IFileSystem, Disposable {
+) : Disposable {
 
     constructor(
         appName: String = GenericUI.applicationName,
@@ -92,10 +88,7 @@ abstract class UserDirectory internal constructor(
     override val isDisposed: Boolean
         get() = backingNativeImpl?.isDisposed == true
 
-    override fun isAvailable(): FileSystemAvailability =
-        FileSystemAvailability.Always
-
-    override fun resolve(vararg segments: String): String {
+    fun resolve(vararg segments: String): String {
         val cleaned = mutableListOf<String>()
         val base = directoryPath.trimEnd('/', '\\')
         for (raw in segments) {
@@ -125,7 +118,7 @@ abstract class UserDirectory internal constructor(
         }
     }
 
-    override fun openDatabase(name: String, version: Int): Database {
+    fun openDatabase(name: String, version: Int = 1): Database {
         val dbFile = if (name.contains('.')) name else "$name.db"
         val resolvedDbPath = resolve(dbFile)
         val cleanDbName = "$fallbackScheme:$appName:${sanitizeFileName(dbFile)}"
@@ -137,32 +130,43 @@ abstract class UserDirectory internal constructor(
         )
     }
 
-    override suspend fun read(path: String): ByteBuffer? =
+    suspend fun read(path: String): KNodeBuffer? =
         nativeImpl.readAsync(relativeFileName(path))
 
-    override suspend fun write(path: String, buffer: ByteBuffer, append: Boolean): Boolean =
+    suspend fun write(path: String, buffer: KNodeBuffer, append: Boolean = false): Boolean =
         nativeImpl.writeAsync(relativeFileName(path), buffer, append)
 
-    override suspend fun write(path: String, bytes: ByteArray, append: Boolean): Boolean =
-        write(path, ByteBuffer.wrap(bytes), append)
+    suspend fun write(path: String, bytes: ByteArray, append: Boolean = false): Boolean =
+        write(path, KNodeBuffer.wrap(bytes), append)
 
-    override suspend fun write(path: String, readable: Readable, append: Boolean): Boolean {
+    suspend fun write(path: String, readable: KNodeReadable, append: Boolean = false): Boolean {
         val writable = openWritable(path, append)
-        StreamUtil.pipeline(readable, writable, closeBoth = true)
+        try {
+            readable.pipe(writable, endDestination = true).await()
+        } finally {
+            try {
+                readable.close().await()
+            } catch (_: Throwable) {
+            }
+            try {
+                writable.close().await()
+            } catch (_: Throwable) {
+            }
+        }
         return true
     }
 
-    override suspend fun openReadable(path: String): Readable? =
+    suspend fun openReadable(path: String): KNodeReadable? =
         nativeImpl.openReadableAsync(relativeFileName(path))
 
-    override suspend fun openWritable(path: String, append: Boolean): Writable =
+    suspend fun openWritable(path: String, append: Boolean = false): KNodeWritable =
         nativeImpl.openWritableAsync(relativeFileName(path), append)
 
     suspend fun readTextAsync(path: String): String? =
-        read(path)?.toString("utf8")
+        read(path)?.toString(KNodeBufferEncoding.UTF8)
 
     suspend fun writeTextAsync(path: String, text: String, append: Boolean = false): Boolean =
-        write(path, ByteBuffer.fromString(text), append)
+        write(path, KNodeBuffer.from(text), append)
 
     fun ensureExists(): Boolean = nativeImpl.ensureDirectoryExists()
 

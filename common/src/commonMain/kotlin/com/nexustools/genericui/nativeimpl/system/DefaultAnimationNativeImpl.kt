@@ -132,9 +132,15 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
         if (cancelled) {
             nativeCancel?.invoke()
         } else if (emitFinalValue) {
-            runCatching { settledEntry.onUpdate(1f) }
+            try {
+                settledEntry.onUpdate(1f)
+            } catch (_: Throwable) {
+            }
         }
-        runCatching { settledEntry.onComplete?.invoke(cancelled) }
+        try {
+            settledEntry.onComplete?.invoke(cancelled)
+        } catch (_: Throwable) {
+        }
         checkAndNotifyVBlankState()
         return settledEntry
     }
@@ -287,7 +293,10 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
         for (entry in snapshot.entriesToCancel) {
             entry.nativeCancel?.invoke()
             entry.nativeCancel = null
-            runCatching { entry.onComplete?.invoke(true) }
+            try {
+                entry.onComplete?.invoke(true)
+            } catch (_: Throwable) {
+            }
         }
         checkAndNotifyVBlankState()
     }

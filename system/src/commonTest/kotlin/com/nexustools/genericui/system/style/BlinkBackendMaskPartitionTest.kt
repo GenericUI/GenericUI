@@ -57,151 +57,151 @@ import com.nexustools.genericui.style.css.CompiledSelectorSegment
 import com.nexustools.genericui.style.css.CompiledStyleRule
 import com.nexustools.genericui.style.css.ComponentStyle
 import com.nexustools.genericui.style.css.CssCombinator
+import com.nexustools.genericui.style.css.CssCornerRadii
+import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.CssStyleSheet
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotSame
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class BlinkBackendMaskPartitionTest {
+private class FakeBackendFactory(
+    override val backendTarget: BackendTarget
+) : NativeFactory {
+    private fun unused(): Nothing = throw UnsupportedOperationException("Unused in test")
+    override fun createApplication(): ApplicationNativeImpl<*> = unused()
+    override fun createWindow(): WindowNativeImpl<*> = unused()
+    override fun createMenuBar(): MenuBarNativeImpl<*> = unused()
+    override fun createMenu(): MenuNativeImpl<*> = unused()
+    override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unused()
+    override fun createContextMenu(): ContextMenuNativeImpl<*> = unused()
+    override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unused()
+    override fun createDockArea(): DockAreaNativeImpl<*> = unused()
+    override fun createDockGroup(): DockGroupNativeImpl<*> = unused()
+    override fun createDockPanel(): DockPanelNativeImpl<*> = unused()
+    override fun createDockWindow(): DockWindowNativeImpl<*> = unused()
+    override fun createToolPalette(): ToolPaletteNativeImpl<*> = unused()
+    override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = unused()
+    override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unused()
+    override fun createBookContainer(): BookContainerNativeImpl<*> = unused()
+    override fun createScrollView(): ScrollViewNativeImpl<*> = unused()
+    override fun createDivider(): DividerNativeImpl<*> = unused()
+    override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unused()
+    override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unused()
+    override fun createImage(): ImageNativeImpl<*> = unused()
+    override fun createTable(): TableNativeImpl<*> = unused()
+    override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unused()
+    override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unused()
+    override fun createDropdown(): DropdownNativeImpl<*> = unused()
+    override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unused()
+    override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unused()
+    override fun createSelect(): SelectNativeImpl<*> = unused()
+    override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unused()
+    override fun createRangeSlider(): RangeSliderNativeImpl<*> = unused()
+    override fun createTab(closable: Boolean): TabNativeImpl<*> = unused()
+    override fun createTabContainer(): TabContainerNativeImpl<*> = unused()
+    override fun createNavbar(): NavbarNativeImpl<*> = unused()
+    override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unused()
+    override fun createProgressBar(): ProgressBarNativeImpl<*> = unused()
+    override fun createSpinner(): SpinnerNativeImpl<*> = unused()
+    override fun createPopover(): PopoverNativeImpl<*> = unused()
+    override fun createDialogWindow(): DialogWindowNativeImpl<*> = unused()
+    override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unused()
+    override fun createStandardDialogs(): StandardDialogsNativeImpl = unused()
+    override fun createLazyList(): LazyListNativeImpl<*> = unused()
+    override fun createLazyGrid(): LazyGridNativeImpl<*> = unused()
+    override fun createTreeView(): TreeViewNativeImpl<*> = unused()
+    override fun createPermissionManager(): PermissionManagerNativeImpl = unused()
+    override fun createSystemTray(): SystemTrayNativeImpl = unused()
+    override fun createNotificationManager(): NotificationManagerNativeImpl = unused()
+    override fun createNetworkMonitor(): NetworkMonitorNativeImpl = unused()
+}
 
-    private class FakeBackendFactory(
-        override val backendTarget: BackendTarget
-    ) : NativeFactory {
-        private fun unused(): Nothing = throw UnsupportedOperationException("Unused in test")
-        override fun createApplication(): ApplicationNativeImpl<*> = unused()
-        override fun createWindow(): WindowNativeImpl<*> = unused()
-        override fun createMenuBar(): MenuBarNativeImpl<*> = unused()
-        override fun createMenu(): MenuNativeImpl<*> = unused()
-        override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unused()
-        override fun createContextMenu(): ContextMenuNativeImpl<*> = unused()
-        override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unused()
-        override fun createDockArea(): DockAreaNativeImpl<*> = unused()
-        override fun createDockGroup(): DockGroupNativeImpl<*> = unused()
-        override fun createDockPanel(): DockPanelNativeImpl<*> = unused()
-        override fun createDockWindow(): DockWindowNativeImpl<*> = unused()
-        override fun createToolPalette(): ToolPaletteNativeImpl<*> = unused()
-        override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = unused()
-        override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unused()
-        override fun createBookContainer(): BookContainerNativeImpl<*> = unused()
-        override fun createScrollView(): ScrollViewNativeImpl<*> = unused()
-        override fun createDivider(): DividerNativeImpl<*> = unused()
-        override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unused()
-        override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unused()
-        override fun createImage(): ImageNativeImpl<*> = unused()
-        override fun createTable(): TableNativeImpl<*> = unused()
-        override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unused()
-        override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unused()
-        override fun createDropdown(): DropdownNativeImpl<*> = unused()
-        override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unused()
-        override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unused()
-        override fun createSelect(): SelectNativeImpl<*> = unused()
-        override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unused()
-        override fun createRangeSlider(): RangeSliderNativeImpl<*> = unused()
-        override fun createTab(closable: Boolean): TabNativeImpl<*> = unused()
-        override fun createTabContainer(): TabContainerNativeImpl<*> = unused()
-        override fun createNavbar(): NavbarNativeImpl<*> = unused()
-        override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unused()
-        override fun createProgressBar(): ProgressBarNativeImpl<*> = unused()
-        override fun createSpinner(): SpinnerNativeImpl<*> = unused()
-        override fun createPopover(): PopoverNativeImpl<*> = unused()
-        override fun createDialogWindow(): DialogWindowNativeImpl<*> = unused()
-        override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unused()
-        override fun createStandardDialogs(): StandardDialogsNativeImpl = unused()
-        override fun createLazyList(): LazyListNativeImpl<*> = unused()
-        override fun createLazyGrid(): LazyGridNativeImpl<*> = unused()
-        override fun createTreeView(): TreeViewNativeImpl<*> = unused()
-        override fun createPermissionManager(): PermissionManagerNativeImpl = unused()
-        override fun createSystemTray(): SystemTrayNativeImpl = unused()
-        override fun createNotificationManager(): NotificationManagerNativeImpl = unused()
-        override fun createNetworkMonitor(): NetworkMonitorNativeImpl = unused()
-        override fun supportsTcp(): Boolean = false
-        override fun supportsUdp(): Boolean = false
-    }
+@JestSuite
+val blinkBackendMaskPartitionSuite: JestSuiteNode = jestSuite("BlinkBackendMaskPartitionTest") {
+    beforeEach {
 
-    @BeforeTest
-    fun setUp() {
         GenericUI.resetForTests()
         BlinkStyleEngine.clear()
         BlinkStyleEngine.ensureInstalled()
+
     }
 
-    @AfterTest
-    fun tearDown() {
+    afterEach {
+
         BlinkStyleEngine.clear()
         GenericUI.resetForTests()
+
     }
 
-    @Test
-    fun testForBackendZeroAllocationWhenAllRulesMatchAllBackends() {
+
+    it("testForBackendZeroAllocationWhenAllRulesMatchAllBackends") {
+
         val compiled = listOf(
             CompiledStyleRule(
                 selector = "#main-id",
                 segments = CompiledSelectorSegment.parseChain("#main-id"),
-                style = ComponentStyle().apply { setOpacity(0.9f) }
+                style = ComponentStyle().apply { opacity = 0.9f }
             ),
             CompiledStyleRule(
                 selector = ".shared-card",
                 segments = CompiledSelectorSegment.parseChain(".shared-card"),
-                style = ComponentStyle().apply { setBorderRadiusPx(8f) }
+                style = ComponentStyle().apply { borderRadius = CssCornerRadii.px(8f) }
             )
         )
         val bucketMap = BlinkRuleBucketMap.fromCompiledStyleRules(compiled)
-        assertFalse(bucketMap.hasBackendSpecificRules)
-        assertSame(bucketMap, bucketMap.forBackend(null))
+        expect(bucketMap.hasBackendSpecificRules).toBe(false)
+        expect(bucketMap.forBackend(null) === bucketMap).toBe(true)
         for (target in BackendTarget.entries) {
-            assertSame(bucketMap, bucketMap.forBackend(target))
+            expect(bucketMap.forBackend(target) === bucketMap).toBe(true)
         }
+
     }
 
-    @Test
-    fun testForBackendExcludesForeignBackendRulesAcrossBucketsInvalidationAndBreakpoints() {
+
+    it("testForBackendExcludesForeignBackendRulesAcrossBucketsInvalidationAndBreakpoints") {
+
         val rules = listOf(
             CompiledStyleRule(
                 selector = "#mac-header",
                 segments = CompiledSelectorSegment.parseChain("#mac-header"),
-                style = ComponentStyle().apply { setHeightPx(38) },
+                style = ComponentStyle().apply { height = CssLength.px(38) },
                 backendMask = BackendStyleMask.MACOS
             ),
             CompiledStyleRule(
                 selector = "#win-header",
                 segments = CompiledSelectorSegment.parseChain("#win-header"),
-                style = ComponentStyle().apply { setHeightPx(32) },
+                style = ComponentStyle().apply { height = CssLength.px(32) },
                 backendMask = BackendStyleMask.WINDOWS
             ),
             CompiledStyleRule(
                 selector = ".mac-pill",
                 segments = CompiledSelectorSegment.parseChain(".mac-pill"),
-                style = ComponentStyle().apply { setBorderRadiusPx(12f) },
+                style = ComponentStyle().apply { borderRadius = CssCornerRadii.px(12f) },
                 backendMask = BackendStyleMask.MACOS
             ),
             CompiledStyleRule(
                 selector = ".win-pill",
                 segments = CompiledSelectorSegment.parseChain(".win-pill"),
-                style = ComponentStyle().apply { setBorderRadiusPx(4f) },
+                style = ComponentStyle().apply { borderRadius = CssCornerRadii.px(4f) },
                 mediaMinWidthPx = 960,
                 backendMask = BackendStyleMask.WINDOWS
             ),
             CompiledStyleRule(
                 selector = "button",
                 segments = CompiledSelectorSegment.parseChain("button"),
-                style = ComponentStyle().apply { setOpacity(0.95f) },
+                style = ComponentStyle().apply { opacity = 0.95f },
                 backendMask = BackendStyleMask.IOS
             ),
             CompiledStyleRule(
                 selector = "div",
                 segments = CompiledSelectorSegment.parseChain("div"),
-                style = ComponentStyle().apply { setOpacity(0.85f) },
+                style = ComponentStyle().apply { opacity = 0.85f },
                 backendMask = BackendStyleMask.WINDOWS
             ),
             CompiledStyleRule(
                 selector = "*",
                 segments = CompiledSelectorSegment.parseChain("*"),
-                style = ComponentStyle().apply { setOpacity(0.75f) },
+                style = ComponentStyle().apply { opacity = 0.75f },
                 backendMask = BackendStyleMask.WEB
             ),
             CompiledStyleRule(
@@ -210,7 +210,7 @@ class BlinkBackendMaskPartitionTest {
                     CompiledSelectorSegment(classes = setOf("win-anc"), combinatorToNext = CssCombinator.DESCENDANT),
                     CompiledSelectorSegment(classes = setOf("shared-leaf"))
                 ),
-                style = ComponentStyle().apply { setOpacity(0.5f) },
+                style = ComponentStyle().apply { opacity = 0.5f },
                 backendMask = BackendStyleMask.WINDOWS
             ),
             CompiledStyleRule(
@@ -219,35 +219,35 @@ class BlinkBackendMaskPartitionTest {
                     CompiledSelectorSegment(classes = setOf("mac-anc"), combinatorToNext = CssCombinator.DESCENDANT),
                     CompiledSelectorSegment(classes = setOf("shared-leaf"))
                 ),
-                style = ComponentStyle().apply { setOpacity(0.6f) },
+                style = ComponentStyle().apply { opacity = 0.6f },
                 mediaMaxWidthPx = 720,
                 backendMask = BackendStyleMask.MACOS
             )
         )
 
         val fullMap = BlinkRuleBucketMap.fromCompiledStyleRules(rules)
-        assertTrue(fullMap.hasBackendSpecificRules)
-        assertSame(fullMap, fullMap.forBackend(null))
+        expect(fullMap.hasBackendSpecificRules).toBe(true)
+        expect(fullMap.forBackend(null) === fullMap).toBe(true)
 
         val macMap = fullMap.forBackend(BackendTarget.MacOS)
-        assertNotSame(fullMap, macMap)
-        assertSame(macMap, fullMap.forBackend(BackendTarget.MacOS))
-        assertSame(macMap, macMap.forBackend(BackendTarget.MacOS))
+        expect(macMap !== fullMap).toBe(true)
+        expect(fullMap.forBackend(BackendTarget.MacOS) === macMap).toBe(true)
+        expect(macMap.forBackend(BackendTarget.MacOS) === macMap).toBe(true)
 
         // ID, class, tag, universal buckets exclude foreign-backend rules
-        assertTrue("mac-header" in macMap.idBuckets)
-        assertFalse("win-header" in macMap.idBuckets)
-        assertTrue("mac-pill" in macMap.classBuckets)
-        assertFalse("win-pill" in macMap.classBuckets)
-        assertFalse("button" in macMap.tagBuckets)
-        assertFalse("div" in macMap.tagBuckets)
-        assertEquals(0, macMap.universalBucket.size)
+        expect("mac-header" in macMap.idBuckets).toBe(true)
+        expect("win-header" in macMap.idBuckets).toBe(false)
+        expect("mac-pill" in macMap.classBuckets).toBe(true)
+        expect("win-pill" in macMap.classBuckets).toBe(false)
+        expect("button" in macMap.tagBuckets).toBe(false)
+        expect("div" in macMap.tagBuckets).toBe(false)
+        expect(macMap.universalBucket.size).toEqual(0)
 
         // Subject & ancestor class tracking excludes foreign-backend rules
-        assertTrue("mac-pill" in macMap.referencedSubjectClasses)
-        assertFalse("win-pill" in macMap.referencedSubjectClasses)
-        assertTrue("mac-anc" in macMap.referencedAncestorClasses)
-        assertFalse("win-anc" in macMap.referencedAncestorClasses)
+        expect("mac-pill" in macMap.referencedSubjectClasses).toBe(true)
+        expect("win-pill" in macMap.referencedSubjectClasses).toBe(false)
+        expect("mac-anc" in macMap.referencedAncestorClasses).toBe(true)
+        expect("win-anc" in macMap.referencedAncestorClasses).toBe(false)
 
         // Descendant invalidation excludes foreign-backend rules
         val macOutClasses = linkedSetOf<String>()
@@ -262,8 +262,8 @@ class BlinkBackendMaskPartitionTest {
             outSubjectIds = macOutIds,
             outSubjectTags = macOutTags
         )
-        assertEquals(CssStyleSheet.DESCENDANT_INVALIDATION_NONE, winAncInvalidationOnMac)
-        assertTrue(macOutClasses.isEmpty())
+        expect(winAncInvalidationOnMac).toEqual(CssStyleSheet.DESCENDANT_INVALIDATION_NONE)
+        expect(macOutClasses.isEmpty()).toBe(true)
 
         val winMap = fullMap.forBackend(BackendTarget.Windows)
         val winOutClasses = linkedSetOf<String>()
@@ -276,70 +276,72 @@ class BlinkBackendMaskPartitionTest {
             outSubjectIds = linkedSetOf(),
             outSubjectTags = linkedSetOf()
         )
-        assertEquals(CssStyleSheet.DESCENDANT_INVALIDATION_TARGETED, winAncInvalidationOnWin)
-        assertTrue("shared-leaf" in winOutClasses)
+        expect(winAncInvalidationOnWin).toEqual(CssStyleSheet.DESCENDANT_INVALIDATION_TARGETED)
+        expect("shared-leaf" in winOutClasses).toBe(true)
 
         // Media breakpoints exclude foreign-backend rules
-        assertEquals(listOf(720), macMap.mediaBreakpoints.toList())
-        assertEquals(listOf(960), winMap.mediaBreakpoints.toList())
-        assertEquals(macMap.resolveMediaQueryBucket(900), macMap.resolveMediaQueryBucket(1100))
+        expect(macMap.mediaBreakpoints.toList()).toEqual(listOf(720))
+        expect(winMap.mediaBreakpoints.toList()).toEqual(listOf(960))
+        expect(macMap.resolveMediaQueryBucket(1100)).toEqual(macMap.resolveMediaQueryBucket(900))
 
         // Unmatched backend reuses BlinkRuleBucketMap.EMPTY
-        assertSame(BlinkRuleBucketMap.EMPTY, fullMap.forBackend(BackendTarget.Android))
+        expect(fullMap.forBackend(BackendTarget.Android) === BlinkRuleBucketMap.EMPTY).toBe(true)
 
         // Direct targetBackend prefiltering on fromCompiledStyleRules
         val iosDirect = BlinkRuleBucketMap.fromCompiledStyleRules(rules, targetBackend = BackendTarget.IOS)
-        assertTrue("button" in iosDirect.tagBuckets)
-        assertFalse("mac-header" in iosDirect.idBuckets)
-        assertFalse("win-pill" in iosDirect.classBuckets)
+        expect("button" in iosDirect.tagBuckets).toBe(true)
+        expect("mac-header" in iosDirect.idBuckets).toBe(false)
+        expect("win-pill" in iosDirect.classBuckets).toBe(false)
 
         // Round-trip backendMask via BlinkCompiledRule <-> CompiledStyleRule
         val macRule = macMap.allRules.first { it.selector == "#mac-header" }
-        assertTrue(macRule.matchesBackend(BackendTarget.MacOS))
-        assertFalse(macRule.matchesBackend(BackendTarget.Windows))
-        assertEquals(BackendStyleMask.MACOS, macRule.toCompiledStyleRule().backendMask)
+        expect(macRule.matchesBackend(BackendTarget.MacOS)).toBe(true)
+        expect(macRule.matchesBackend(BackendTarget.Windows)).toBe(false)
+        expect(macRule.toCompiledStyleRule().backendMask).toEqual(BackendStyleMask.MACOS)
+
     }
 
-    @Test
-    fun testBlinkStyleEngineResolvesDistinctStylesAcrossBackendsAndComposedSheets() {
+
+    it("testBlinkStyleEngineResolvesDistinctStylesAcrossBackendsAndComposedSheets") {
+
         try {
             val baseRules = listOf(
                 CompiledStyleRule(
                     selector = ".titlebar",
                     style = ComponentStyle().apply {
-                        setHeightPx(38)
-                        setBackgroundColorHex("#112233")
+                        height = CssLength.px(38)
+                        backgroundColor = RgbaColor.fromHex("#112233")
                     },
                     backendMask = BackendStyleMask.MACOS
                 ),
                 CompiledStyleRule(
                     selector = ".titlebar",
                     style = ComponentStyle().apply {
-                        setHeightPx(32)
-                        setBackgroundColorHex("#223344")
+                        height = CssLength.px(32)
+                        backgroundColor = RgbaColor.fromHex("#223344")
                     },
                     backendMask = BackendStyleMask.WINDOWS
                 ),
                 CompiledStyleRule(
                     selector = ".titlebar",
                     style = ComponentStyle().apply {
-                        setHeightPx(44)
-                        setBackgroundColorHex("#334455")
+                        height = CssLength.px(44)
+                        backgroundColor = RgbaColor.fromHex("#334455")
                     },
                     backendMask = BackendStyleMask.IOS
                 ),
                 CompiledStyleRule(
                     selector = ".titlebar",
                     style = ComponentStyle().apply {
-                        setHeightPx(48)
-                        setBackgroundColorHex("#445566")
+                        height = CssLength.px(48)
+                        backgroundColor = RgbaColor.fromHex("#445566")
                     },
                     backendMask = BackendStyleMask.WEB
                 ),
                 CompiledStyleRule(
                     selector = ".btn",
                     style = ComponentStyle().apply {
-                        setBorderRadiusPx(6f)
+                        borderRadius = CssCornerRadii.px(6f)
                     },
                     backendMask = BackendStyleMask.ALL
                 )
@@ -347,22 +349,22 @@ class BlinkBackendMaskPartitionTest {
             val overrideRules = listOf(
                 CompiledStyleRule(
                     selector = ".btn",
-                    style = ComponentStyle().apply { setBorderRadiusPx(12f) },
+                    style = ComponentStyle().apply { borderRadius = CssCornerRadii.px(12f) },
                     backendMask = BackendStyleMask.MACOS
                 ),
                 CompiledStyleRule(
                     selector = ".btn",
-                    style = ComponentStyle().apply { setBorderRadiusPx(2f) },
+                    style = ComponentStyle().apply { borderRadius = CssCornerRadii.px(2f) },
                     backendMask = BackendStyleMask.WINDOWS
                 ),
                 CompiledStyleRule(
                     selector = ".btn",
-                    style = ComponentStyle().apply { setBorderRadiusPx(20f) },
+                    style = ComponentStyle().apply { borderRadius = CssCornerRadii.px(20f) },
                     backendMask = BackendStyleMask.IOS
                 ),
                 CompiledStyleRule(
                     selector = ".btn",
-                    style = ComponentStyle().apply { setBorderRadiusPx(8f) },
+                    style = ComponentStyle().apply { borderRadius = CssCornerRadii.px(8f) },
                     backendMask = BackendStyleMask.WEB
                 )
             )
@@ -387,16 +389,16 @@ class BlinkBackendMaskPartitionTest {
 
             data class ExpectedBackendStyle(
                 val target: BackendTarget,
-                val height: String,
+                val heightPx: Float,
                 val bg: RgbaColor,
                 val btnRadius: Float
             )
 
             val cases = listOf(
-                ExpectedBackendStyle(BackendTarget.MacOS, "38px", RgbaColor(0x11, 0x22, 0x33, 255), 12f),
-                ExpectedBackendStyle(BackendTarget.Windows, "32px", RgbaColor(0x22, 0x33, 0x44, 255), 2f),
-                ExpectedBackendStyle(BackendTarget.IOS, "44px", RgbaColor(0x33, 0x44, 0x55, 255), 20f),
-                ExpectedBackendStyle(BackendTarget.Web, "48px", RgbaColor(0x44, 0x55, 0x66, 255), 8f)
+                ExpectedBackendStyle(BackendTarget.MacOS, 38f, RgbaColor(0x11, 0x22, 0x33, 255), 12f),
+                ExpectedBackendStyle(BackendTarget.Windows, 32f, RgbaColor(0x22, 0x33, 0x44, 255), 2f),
+                ExpectedBackendStyle(BackendTarget.IOS, 44f, RgbaColor(0x33, 0x44, 0x55, 255), 20f),
+                ExpectedBackendStyle(BackendTarget.Web, 48f, RgbaColor(0x44, 0x55, 0x66, 255), 8f)
             )
 
             // Verify both composedRuleSetCache path (combinedSheet.applyToTree) and resolveTree path without clearing caches between switches
@@ -407,21 +409,22 @@ class BlinkBackendMaskPartitionTest {
             for (case in cases) {
                 GenericUI.activeFactory = FakeBackendFactory(case.target)
                 combinedSheet.applyToTree(sharedTitlebar)
-                assertEquals(case.height, sharedTitlebar.computedStyle?.height, "Height mismatch for ${case.target}")
-                assertEquals(case.bg, sharedTitlebar.computedStyle?.backgroundColor, "Bg mismatch for ${case.target}")
-                assertEquals(case.btnRadius, sharedBtn.computedStyle?.borderRadiusPx, "Radius mismatch for ${case.target}")
+                expect(sharedTitlebar.computedStyle?.height?.resolvePx()).toEqual(case.heightPx)
+                expect(sharedTitlebar.computedStyle?.backgroundColor).toEqual(case.bg)
+                expect(sharedBtn.computedStyle?.borderRadius?.topLeft?.resolvePx()).toEqual(case.btnRadius)
 
                 val treeTitlebar = StyledContainer("titlebar").apply { addClass("titlebar") }
                 val treeBtn = StyledComponent("btn").apply { addClass("btn") }
                 treeTitlebar.addChild(treeBtn)
                 BlinkStyleEngine.resolveTree(treeTitlebar)
-                assertEquals(case.height, treeTitlebar.computedStyle?.height, "resolveTree height mismatch for ${case.target}")
-                assertEquals(case.bg, treeTitlebar.computedStyle?.backgroundColor, "resolveTree bg mismatch for ${case.target}")
-                assertEquals(case.btnRadius, treeBtn.computedStyle?.borderRadiusPx, "resolveTree radius mismatch for ${case.target}")
+                expect(treeTitlebar.computedStyle?.height?.resolvePx()).toEqual(case.heightPx)
+                expect(treeTitlebar.computedStyle?.backgroundColor).toEqual(case.bg)
+                expect(treeBtn.computedStyle?.borderRadius?.topLeft?.resolvePx()).toEqual(case.btnRadius)
             }
         } finally {
             BlinkStyleEngine.clear()
             GenericUI.resetForTests()
         }
+
     }
 }

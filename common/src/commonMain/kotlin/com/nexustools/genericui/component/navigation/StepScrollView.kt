@@ -21,7 +21,7 @@ open class StepScrollView(
 
     val upButton: Button = Button("▲", BootstrapType.SECONDARY, BootstrapSize.SM).apply {
         addClass("selectitemup")
-        textAlignment = TextAlignment.CENTER
+        bootstrap.textAlignment = TextAlignment.CENTER
     }
 
     val viewport: Container = Container("div", "viewport w-100")
@@ -30,7 +30,7 @@ open class StepScrollView(
 
     val downButton: Button = Button("▼", BootstrapType.SECONDARY, BootstrapSize.SM).apply {
         addClass("selectitemdown")
-        textAlignment = TextAlignment.CENTER
+        bootstrap.textAlignment = TextAlignment.CENTER
     }
 
     var currentTopOffsetPx: Int = 0
@@ -39,7 +39,7 @@ open class StepScrollView(
     var viewportHeightPx: Int = 240
         set(value) {
             field = value.coerceAtLeast(1)
-            viewport.heightPx = field
+            viewport.style.height = com.nexustools.genericui.style.css.CssLength.px(field)
         }
 
     var contentHeightPx: Int = 240
@@ -152,7 +152,7 @@ open class StepScrollView(
 
     private fun applyTopOffset(offsetPx: Int) {
         currentTopOffsetPx = offsetPx
-        contentTable.topOffset = "${offsetPx}px"
+        contentTable.style.top = com.nexustools.genericui.style.css.CssLength.px(offsetPx)
         updateButtonStates()
         onScrollOffsetChanged?.invoke(offsetPx)
     }

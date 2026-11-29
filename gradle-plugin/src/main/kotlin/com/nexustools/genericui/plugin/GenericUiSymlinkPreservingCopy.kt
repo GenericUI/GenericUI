@@ -1,5 +1,6 @@
 package com.nexustools.genericui.plugin
 
+import com.nexustools.knode.gradle.KNodeSymlinkPreservingCopy
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileSystemException
@@ -22,19 +23,7 @@ internal object GenericUiSymlinkPreservingCopy {
     }
 
     fun deletePathNoFollow(path: Path) {
-        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS) && !Files.isSymbolicLink(path)) {
-            return
-        }
-        if (Files.isSymbolicLink(path) || !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
-            Files.deleteIfExists(path)
-            return
-        }
-        Files.newDirectoryStream(path).use { stream ->
-            for (child in stream) {
-                deletePathNoFollow(child)
-            }
-        }
-        Files.deleteIfExists(path)
+        KNodeSymlinkPreservingCopy.deletePathNoFollow(path)
     }
 
     fun createOrUpdateSymlinkOrFallback(
@@ -123,7 +112,11 @@ internal object GenericUiSymlinkPreservingCopy {
 
             // External symlink pointing outside sourceRootNorm (e.g. Homebrew Cellar links):
             // materialize a single canonical binary and symlink sibling aliases to it.
-            val realTarget = runCatching { srcPath.toRealPath() }.getOrNull() ?: return
+            val realTarget = try {
+                srcPath.toRealPath()
+            } catch (_: Throwable) {
+                return
+            }
             val siblingMatches = findMatchingExternalAliases(src.parentFile, realTarget, entryFilter)
             val canonicalName = selectCanonicalAliasName(
                 candidates = if (src.name in siblingMatches) siblingMatches else siblingMatches + src.name,
@@ -224,12 +217,14 @@ internal object GenericUiSymlinkPreservingCopy {
                 onEntry(path)
             }
             if (isRealDir) {
-                runCatching {
+                try {
                     Files.newDirectoryStream(path).use { stream ->
                         for (child in stream) {
                             visit(child)
                         }
                     }
+                } catch (_: Throwable) {
+                    // Ignore unreadable directory entries while walking symlinks.
                 }
             }
             if (bottomUp) {
@@ -266,7 +261,11 @@ internal object GenericUiSymlinkPreservingCopy {
         dst: File,
         setExecutableOnBinaries: Boolean
     ) {
-        val real = runCatching { srcOrReal.toRealPath() }.getOrNull() ?: return
+        val real = try {
+            srcOrReal.toRealPath()
+        } catch (_: Throwable) {
+            return
+        }
         if (Files.isRegularFile(real)) {
             copyRegularFileNoFollowDst(real.toFile(), dst, setExecutableOnBinaries)
         }
@@ -284,7 +283,11 @@ internal object GenericUiSymlinkPreservingCopy {
             for (sibling in stream) {
                 val sibFile = sibling.toFile()
                 if (!entryFilter(sibFile)) continue
-                val sibReal = runCatching { sibling.toRealPath() }.getOrNull()
+                val sibReal = try {
+                    sibling.toRealPath()
+                } catch (_: Throwable) {
+                    null
+                }
                 if (sibReal == realTarget) {
                     result.add(sibFile.name)
                 }

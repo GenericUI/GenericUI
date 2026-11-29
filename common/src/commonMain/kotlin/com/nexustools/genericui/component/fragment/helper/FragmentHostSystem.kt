@@ -109,23 +109,23 @@ class FragmentHostSystem(
         if (!rootContainer.hasClass("fragment-host")) {
             rootContainer.addClass("fragment-host")
         }
-        rootContainer.getStyle().apply {
-            setDisplay(com.nexustools.genericui.enums.css.CssDisplay.FLEX)
-            setFlexDirection(com.nexustools.genericui.enums.bootstrap.FlexDirection.COLUMN)
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setMinHeight(com.nexustools.genericui.style.css.CssLength.ZERO)
-            setFlexGrow(1f)
-            setOverflow(com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN)
+        rootContainer.style.update {
+            display = com.nexustools.genericui.enums.css.CssDisplay.FLEX
+            flexDirection = com.nexustools.genericui.enums.bootstrap.FlexDirection.COLUMN
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            minHeight = com.nexustools.genericui.style.css.CssLength.ZERO
+            flexGrow = 1f
+            overflow = com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN
         }
 
-        stageContainer.getStyle().apply {
-            setPosition(com.nexustools.genericui.enums.css.CssPosition.RELATIVE)
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setMinHeight(com.nexustools.genericui.style.css.CssLength.ZERO)
-            setFlexGrow(1f)
-            setOverflow(com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN)
+        stageContainer.style.update {
+            position = com.nexustools.genericui.enums.css.CssPosition.RELATIVE
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            minHeight = com.nexustools.genericui.style.css.CssLength.ZERO
+            flexGrow = 1f
+            overflow = com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN
         }
 
         loaderContainer.addChild(loaderSpinner)

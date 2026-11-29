@@ -1,16 +1,27 @@
 package com.nexustools.genericui.core
 
+import com.nexustools.genericui.enums.bootstrap.OverflowBehavior
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.style.transition.ContainerAnimationFrameState
 
 /**
  * Abstract container native implementation (`AbstractContainerNativeImpl<W>`) supporting child widget attachment,
- * insertion, removal, clearing, and window-manager-style pre-rendered buffer / hardware layer caching during animations.
+ * insertion, removal, clearing, universal overflow/scroll policy & scroll position hooks, and
+ * window-manager-style pre-rendered buffer / hardware layer caching during animations.
  */
 interface AbstractContainerNativeImpl<out W> : NativeImpl<W> {
     fun addChildNative(childImpl: NativeImpl<*>, index: Int = -1)
     fun removeChildNative(childImpl: NativeImpl<*>)
     fun clearChildrenNative()
+
+    // Universal Container Scroll & Overflow Contract
+    fun syncOverflowPolicy(overflowX: OverflowBehavior, overflowY: OverflowBehavior) {}
+    fun setScrollPosition(x: Int, y: Int, smooth: Boolean = false) {}
+    fun getScrollX(): Int = 0
+    fun getScrollY(): Int = 0
+    fun getScrollWidth(): Int = 0
+    fun getScrollHeight(): Int = 0
+    fun setOnScroll(listener: ((scrollX: Int, scrollY: Int) -> Unit)?) {}
 
     /**
      * Enables or disables native hardware layer rasterization caching (`will-change` on Web,

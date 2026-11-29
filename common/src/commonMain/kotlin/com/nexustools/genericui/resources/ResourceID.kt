@@ -2,11 +2,11 @@ package com.nexustools.genericui.resources
 
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.ImageDecodeOptions
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.io.Readable
 import com.nexustools.genericui.res.DrawableResource
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.PrecompiledStyleSheet
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.io.KNodeReadable
 
 /**
  * Typed Android-like resource handle (`R.drawable.ic_brush`, `R.string.app_name`, `RC.drawable.ic_move`, etc.)
@@ -149,16 +149,16 @@ data class ResourceID(
     fun getBytes(): ByteArray? =
         ResourceResolver.getBytes(this)
 
-    /** Resolves this [ResourceID] to a [ByteBuffer] via [ResourceResolver.getBuffer]. */
-    fun getBuffer(): ByteBuffer? =
+    /** Resolves this [ResourceID] to a [KNodeBuffer] via [ResourceResolver.getBuffer]. */
+    fun getBuffer(): KNodeBuffer? =
         ResourceResolver.getBuffer(this)
 
-    /** Asynchronously opens a non-blocking [Readable] stream for this [ResourceID] via [ResourceResolver.openReadable]. */
-    suspend fun openReadable(): Readable? =
+    /** Asynchronously opens a non-blocking [KNodeReadable] stream for this [ResourceID] via [ResourceResolver.openReadable]. */
+    suspend fun openReadable(): KNodeReadable? =
         ResourceResolver.openReadable(this)
 
-    /** Asynchronously opens a non-blocking [Readable] stream for this [ResourceID] via [ResourceResolver.openReadable]. */
-    suspend fun openStream(): Readable? =
+    /** Asynchronously opens a non-blocking [KNodeReadable] stream for this [ResourceID] via [ResourceResolver.openReadable]. */
+    suspend fun openStream(): KNodeReadable? =
         ResourceResolver.openReadable(this)
 
     /** Decodes this [ResourceID] into an [ImageBuffer] via [ResourceResolver.getImageBuffer]. */

@@ -13,7 +13,6 @@ import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.core.AbstractContainer
 import com.nexustools.genericui.enums.document.PrintPageOrientation
 import com.nexustools.genericui.enums.document.PrintPageSize
-import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.style.css.CssAspectRatio
 import com.nexustools.genericui.style.css.CssEdgeLengths
 import com.nexustools.genericui.style.css.CssLength
@@ -68,17 +67,6 @@ open class BookPage(
             applyPageMetrics()
         }
 
-    override var backgroundImageUrl: String?
-        get() = super.backgroundImageUrl
-        set(value) {
-            super.backgroundImageUrl = value
-            if (!value.isNullOrBlank()) {
-                setAttribute("data-bg-image", value)
-            } else {
-                removeAttribute("data-bg-image")
-            }
-        }
-
     val widthMm: Float
         get() = pageSize.widthMm(orientation)
 
@@ -112,18 +100,16 @@ open class BookPage(
         val wPx = pageWidthPx
         val hPx = pageHeightPx
         val padPx = (marginMm * (96f / 25.4f)).toInt()
-        widthPx = wPx
-        heightPx = hPx
-        setPreferredSize(Size(wPx, hPx))
         setAttribute("data-page-size", pageSize.cssSize)
         setAttribute("data-page-orientation", orientation.cssOrientation)
         setAttribute("data-page-width-mm", wMm.toString())
         setAttribute("data-page-height-mm", hMm.toString())
-        getStyle().apply {
-            setWidth(CssLength.px(wPx))
-            setMinHeight(CssLength.px(hPx))
-            setAspectRatio(CssAspectRatio(wMm, hMm))
-            setPadding(CssEdgeLengths.px(padPx))
+        style.update {
+            width = CssLength.px(wPx)
+            height = CssLength.px(hPx)
+            minHeight = CssLength.px(hPx)
+            aspectRatio = CssAspectRatio(wMm, hMm)
+            padding = CssEdgeLengths.px(padPx)
         }
     }
 

@@ -58,6 +58,7 @@ class GenericUiManageTargetsDialog(
             projectDir = projectDir,
             updatedBackends = checkboxPanel.getSelectedBackends(),
             updatedExtensions = checkboxPanel.getSelectedExtensions(),
+            updatedExtraKNodeExtensions = checkboxPanel.getSelectedExtraKNodeExtensions(),
             swingUseLwjglGL = checkboxPanel.swingLwjglGlCheckbox.isSelected,
             swingUseVulkan = checkboxPanel.swingVulkanCheckbox.isSelected,
             compileSass = checkboxPanel.compileSassCheckbox.isSelected,

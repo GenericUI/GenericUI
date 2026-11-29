@@ -361,7 +361,11 @@ object GenericUiAndroidSvgConverter {
             return fromCache
         }
 
-        val isOffline = runCatching { project?.gradle?.startParameter?.isOffline == true }.getOrDefault(false)
+        val isOffline = try {
+            project?.gradle?.startParameter?.isOffline == true
+        } catch (_: Throwable) {
+            false
+        }
         if (allowNetworkDownload && !isOffline) {
             val dlDir = File(cacheDir ?: File(resolvedGradleHome, "caches/genericui-svg2vector"), version)
             val downloaded = tryDownloadFromGoogleAndMavenCentral(version, dlDir, logger)
@@ -373,12 +377,14 @@ object GenericUiAndroidSvgConverter {
         return emptyList()
     }
 
-    internal fun tryResolveViaDetachedConfiguration(project: Project, version: String): List<File> = runCatching {
+    internal fun tryResolveViaDetachedConfiguration(project: Project, version: String): List<File> = try {
         val dep = project.dependencies.create("com.android.tools:sdk-common:$version")
         val cfg = project.configurations.detachedConfiguration(dep)
         cfg.isTransitive = true
         cfg.resolve().filter { it.isFile && it.extension.equals("jar", ignoreCase = true) }
-    }.getOrElse { emptyList() }
+    } catch (_: Throwable) {
+        emptyList()
+    }
 
     private fun runOfficialSvg2Vector(
         svgText: String,
@@ -422,7 +428,11 @@ object GenericUiAndroidSvgConverter {
             )
             return GenericUiBuiltinSvgToVectorConverter.convert(svgText, sourceName)
         } finally {
-            runCatching { tempFile.delete() }
+            try {
+                tempFile.delete()
+            } catch (_: Throwable) {
+                // Ignore temp file cleanup failures.
+            }
         }
 
         val svg2VecWarnings = rawErrorMessage
@@ -602,14 +612,15 @@ object GenericUiAndroidSvgConverter {
     ): URLClassLoader? {
         val sortedPaths = jars.map { it.canonicalPath }.sorted()
         val key = "$version|${sortedPaths.joinToString(";")}"
-        return runCatching {
+        return try {
             classLoaderCache.computeIfAbsent(key) {
                 val urls = sortedPaths.map { File(it).toURI().toURL() }.toTypedArray()
                 URLClassLoader(urls, ClassLoader.getPlatformClassLoader())
             }
-        }.onFailure { err ->
+        } catch (err: Throwable) {
             logger?.warn("GenericUI: Failed to initialize isolated Svg2Vector URLClassLoader: ${err.message}")
-        }.getOrNull()
+            null
+        }
     }
 
     private fun resolveFromLocalCaches(gradleUserHomeDir: File, sdkCommonVersion: String): List<File> {
@@ -740,7 +751,11 @@ object GenericUiAndroidSvgConverter {
             if (ok) {
                 downloaded.add(outFile)
             } else {
-                runCatching { outFile.delete() }
+                try {
+                    outFile.delete()
+                } catch (_: Throwable) {
+                    // Ignore temp download cleanup errors.
+                }
                 if (fileName.startsWith("sdk-common-")) {
                     logger?.info("GenericUI: Could not download $fileName from $repoBase.")
                     return emptyList()
@@ -750,66 +765,74 @@ object GenericUiAndroidSvgConverter {
         return downloaded
     }
 
-    private fun downloadUrlToFile(urlStr: String, target: File): Boolean = runCatching {
+    private fun downloadUrlToFile(urlStr: String, target: File): Boolean = try {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.connectTimeout = 3000
         conn.readTimeout = 5000
         conn.instanceFollowRedirects = true
         if (conn.responseCode !in 200..299) {
             conn.disconnect()
-            return false
-        }
-        val tmp = File(target.parentFile, "${target.name}.tmp")
-        conn.inputStream.use { input ->
-            tmp.outputStream().use { output ->
-                input.copyTo(output)
+            false
+        } else {
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            conn.inputStream.use { input ->
+                tmp.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            conn.disconnect()
+            if (tmp.isFile && tmp.length() > 0L) {
+                tmp.renameTo(target)
+                true
+            } else {
+                false
             }
         }
-        conn.disconnect()
-        if (tmp.isFile && tmp.length() > 0L) {
-            tmp.renameTo(target)
-            true
-        } else {
-            false
-        }
-    }.getOrDefault(false)
+    } catch (_: Throwable) {
+        false
+    }
 
-    private fun readCachedResult(file: File): GenericUiSvgConversionResult? = runCatching {
+    private fun readCachedResult(file: File): GenericUiSvgConversionResult? = try {
         val text = file.readText(Charsets.UTF_8)
         val marker = "\n---XML---\n"
         val idx = text.indexOf(marker)
-        if (idx < 0) return null
-        val headerLines = text.substring(0, idx).lines()
-        val xmlBody = text.substring(idx + marker.length).takeIf { it.isNotBlank() }
+        if (idx < 0) {
+            null
+        } else {
+            val headerLines = text.substring(0, idx).lines()
+            val xmlBody = text.substring(idx + marker.length).takeIf { it.isNotBlank() }
 
-        var usedOfficial = false
-        var fellBack = false
-        var warningsCount = 0
-        val warnings = mutableListOf<String>()
-        var readingWarnings = false
-        for (line in headerLines) {
-            when {
-                line.startsWith("usedOfficial=") -> usedOfficial = line.removePrefix("usedOfficial=").toBoolean()
-                line.startsWith("fellBack=") -> fellBack = line.removePrefix("fellBack=").toBoolean()
-                line.startsWith("warningsCount=") -> {
-                    warningsCount = line.removePrefix("warningsCount=").toIntOrNull() ?: 0
-                    readingWarnings = warningsCount > 0
-                }
-                readingWarnings && warnings.size < warningsCount -> {
-                    warnings.add(line.replace("\\n", "\n").replace("\\r", "\r"))
+            var usedOfficial = false
+            var fellBack = false
+            var warningsCount = 0
+            val warnings = mutableListOf<String>()
+            var readingWarnings = false
+            for (line in headerLines) {
+                when {
+                    line.startsWith("usedOfficial=") -> usedOfficial = line.removePrefix("usedOfficial=").toBoolean()
+                    line.startsWith("fellBack=") -> fellBack = line.removePrefix("fellBack=").toBoolean()
+                    line.startsWith("warningsCount=") -> {
+                        warningsCount = line.removePrefix("warningsCount=").toIntOrNull() ?: 0
+                        readingWarnings = warningsCount > 0
+                    }
+                    readingWarnings && warnings.size < warningsCount -> {
+                        warnings.add(line.replace("\\n", "\n").replace("\\r", "\r"))
+                    }
                 }
             }
+            GenericUiSvgConversionResult(
+                vectorXml = xmlBody,
+                warnings = warnings,
+                usedOfficialTool = usedOfficial,
+                fellBackToRaster = fellBack
+            )
         }
-        GenericUiSvgConversionResult(
-            vectorXml = xmlBody,
-            warnings = warnings,
-            usedOfficialTool = usedOfficial,
-            fellBackToRaster = fellBack
-        )
-    }.getOrNull()
+    } catch (_: Throwable) {
+        null
+    }
 
     private fun writeCachedResult(file: File, result: GenericUiSvgConversionResult) {
-        runCatching {
+        try {
             file.parentFile?.mkdirs()
             val content = buildString {
                 appendLine("usedOfficial=${result.usedOfficialTool}")
@@ -824,17 +847,25 @@ object GenericUiAndroidSvgConverter {
                 }
             }
             file.writeText(content, Charsets.UTF_8)
+        } catch (_: Throwable) {
+            // Ignore cache write failures.
         }
     }
 
-    private fun parseXmlDocument(xml: String, namespaceAware: Boolean): Document? = runCatching {
+    private fun parseXmlDocument(xml: String, namespaceAware: Boolean): Document? = try {
         val dbf = GenericUiBuiltinSvgToVectorConverter.createSecureDocumentBuilderFactory(namespaceAware = namespaceAware)
         dbf.newDocumentBuilder().parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
-    }.getOrNull()
+    } catch (_: Throwable) {
+        null
+    }
 
     private fun serializeDocument(doc: Document): String {
         val tf = TransformerFactory.newInstance()
-        runCatching { tf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+        try {
+            tf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        } catch (_: Throwable) {
+            // Optional Transformer security feature.
+        }
         val transformer = tf.newTransformer()
         transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8")
         transformer.setOutputProperty(OutputKeys.INDENT, "yes")

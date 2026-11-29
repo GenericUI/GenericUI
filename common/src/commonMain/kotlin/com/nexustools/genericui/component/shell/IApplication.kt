@@ -62,6 +62,10 @@ interface IApplication : Disposable {
         get() = backendTarget.isSystem
     val isDesktop: Boolean
         get() = backendTarget.isDesktop
+    val isTerminal: Boolean
+        get() = backendTarget.isTerminal
+    val isDesktopOrTerminal: Boolean
+        get() = backendTarget.isDesktopOrTerminal
     val isNativeDesktop: Boolean
         get() = backendTarget.isNativeDesktop
     val isLinux: Boolean

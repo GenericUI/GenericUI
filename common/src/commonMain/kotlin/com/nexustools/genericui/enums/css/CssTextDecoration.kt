@@ -11,8 +11,6 @@ enum class CssTextDecoration(val cssValue: String) : CssValue {
     OVERLINE("overline"),
     LINE_THROUGH("line-through");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssTextDecoration? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

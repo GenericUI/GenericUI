@@ -12,18 +12,6 @@ data class CssAspectRatio(
     val numericRatio: Float?
         get() = if (isAuto || heightRatio == 0f) null else widthRatio / heightRatio
 
-    override fun toCssString(): String {
-        if (isAuto) return "auto"
-        val wStr = formatNumber(widthRatio)
-        val hStr = formatNumber(heightRatio)
-        return "$wStr / $hStr"
-    }
-
-    private fun formatNumber(v: Float): String {
-        val intPart = v.toInt()
-        return if (v == intPart.toFloat()) intPart.toString() else v.toString()
-    }
-
     companion object {
         val AUTO = CssAspectRatio(1f, 1f, isAuto = true)
         val RATIO_1_1 = of(1f, 1f)

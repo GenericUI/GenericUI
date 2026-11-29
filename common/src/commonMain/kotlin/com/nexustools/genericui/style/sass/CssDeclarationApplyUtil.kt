@@ -11,10 +11,14 @@ import com.nexustools.genericui.enums.bootstrap.TextAlignment
 import com.nexustools.genericui.enums.bootstrap.TextOverflow
 import com.nexustools.genericui.enums.bootstrap.TextTransform
 import com.nexustools.genericui.enums.css.CssAlignContent
+import com.nexustools.genericui.enums.css.CssAnimationDirection
+import com.nexustools.genericui.enums.css.CssAnimationFillMode
+import com.nexustools.genericui.enums.css.CssAnimationPlayState
 import com.nexustools.genericui.enums.css.CssBackgroundAttachment
 import com.nexustools.genericui.enums.css.CssBackgroundClip
 import com.nexustools.genericui.enums.css.CssBackgroundOrigin
 import com.nexustools.genericui.enums.css.CssBackgroundRepeat
+import com.nexustools.genericui.enums.css.CssBorderCollapse
 import com.nexustools.genericui.enums.css.CssBorderStyle
 import com.nexustools.genericui.enums.css.CssBoxSizing
 import com.nexustools.genericui.enums.css.CssClear
@@ -22,6 +26,10 @@ import com.nexustools.genericui.enums.css.CssCursor
 import com.nexustools.genericui.enums.css.CssDisplay
 import com.nexustools.genericui.enums.css.CssFloat
 import com.nexustools.genericui.enums.css.CssFontStyle
+import com.nexustools.genericui.enums.css.CssGridAutoFlow
+import com.nexustools.genericui.enums.css.CssJustifyItems
+import com.nexustools.genericui.enums.css.CssJustifySelf
+import com.nexustools.genericui.enums.css.CssListStyleType
 import com.nexustools.genericui.enums.css.CssPointerEvents
 import com.nexustools.genericui.enums.css.CssPosition
 import com.nexustools.genericui.enums.css.CssTextDecoration
@@ -33,22 +41,33 @@ import com.nexustools.genericui.enums.css.CssWordBreak
 import com.nexustools.genericui.enums.ui.ObjectFit
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComponentStyle
+import com.nexustools.genericui.style.css.CssAnimationSpec
 import com.nexustools.genericui.style.css.CssAspectRatio
 import com.nexustools.genericui.style.css.CssBackgroundImage
 import com.nexustools.genericui.style.css.CssBackgroundPosition
 import com.nexustools.genericui.style.css.CssBackgroundSize
+import com.nexustools.genericui.style.css.CssContentValue
 import com.nexustools.genericui.style.css.CssCornerRadii
 import com.nexustools.genericui.style.css.CssCustomCursor
+import com.nexustools.genericui.style.css.CssCustomPropertyValue
 import com.nexustools.genericui.style.css.CssEdgeLengths
 import com.nexustools.genericui.style.css.CssFilter
 import com.nexustools.genericui.style.css.CssFontFamily
+import com.nexustools.genericui.style.css.CssGridArea
+import com.nexustools.genericui.style.css.CssGridLine
+import com.nexustools.genericui.style.css.CssGridPlacement
+import com.nexustools.genericui.style.css.CssGridTemplateAreas
+import com.nexustools.genericui.style.css.CssGridTrackList
+import com.nexustools.genericui.style.css.CssIterationCount
 import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.CssProperty
 import com.nexustools.genericui.style.css.CssShadowList
 import com.nexustools.genericui.style.css.CssStyleSheet
+import com.nexustools.genericui.style.css.CssTransform
+import com.nexustools.genericui.style.css.CssTransitionProperty
 import com.nexustools.genericui.style.gradient.Gradient.Gradient
-import com.nexustools.genericui.style.transition.CssTransform2D
-import com.nexustools.genericui.style.transition.CssTransitionController
+import com.nexustools.genericui.style.transition.CssTimingFunction
+import com.nexustools.genericui.style.transition.CssTransitionSpec
 
 /**
  * Internal helper that parses CSS declarations into strongly-typed [ComponentStyle] properties
@@ -72,6 +91,16 @@ internal object CssDeclarationApplyUtil {
         return style
     }
 
+    private inline fun ComponentStyle.setProp(
+        cssProp: CssProperty,
+        important: Boolean,
+        setter: () -> Unit
+    ) {
+        if (!important && isImportant(cssProp)) return
+        setter()
+        if (important) markImportant(cssProp, true)
+    }
+
     fun applyDeclaration(
         style: ComponentStyle,
         propertyName: String,
@@ -87,302 +116,568 @@ internal object CssDeclarationApplyUtil {
         if (cleanVal.isEmpty()) return
         val isImp = important || hasBangImportant
 
-        when {
-            propName.startsWith("--") -> {
-                style.setCustomProperty(propName, cleanVal)
-                if (propName == "--bs-aspect-ratio") {
-                    val pct = cleanVal.removeSuffix("%").trim().toFloatOrNull()
-                    if (pct != null && pct > 0f) {
-                        style.setAspectRatio(CssAspectRatio.of(100f, pct), isImp)
+        if (propName.startsWith("--")) {
+            style.setCustomProperty(propName, CssCustomPropertyValue.parse(cleanVal, isDarkTheme))
+            if (propName == "--bs-aspect-ratio") {
+                val pct = cleanVal.removeSuffix("%").trim().toFloatOrNull()
+                if (pct != null && pct > 0f) {
+                    style.setProp(CssProperty.ASPECT_RATIO, isImp) {
+                        style.aspectRatio = CssAspectRatio.of(100f, pct)
                     }
                 }
-                return
             }
+            return
         }
 
         when (propName) {
-            "background-color" -> resolveColor(cleanVal, isDarkTheme)?.let { style.setBackgroundColor(it, isImp) }
+            "background-color" -> resolveColor(cleanVal, isDarkTheme)?.let {
+                style.setProp(CssProperty.BACKGROUND_COLOR, isImp) { style.backgroundColor = it }
+            }
             "background" -> {
                 val grad = Gradient.fromCss(cleanVal)
                 if (grad != null) {
-                    style.setBackgroundImage(CssBackgroundImage.fromGradient(grad), isImp)
+                    style.setProp(CssProperty.BACKGROUND_IMAGE, isImp) {
+                        style.backgroundImage = CssBackgroundImage.fromGradient(grad)
+                    }
                 }
                 val color = CssStyleSheet.extractColorFromBackgroundShorthand(cleanVal, isDarkTheme)
                     ?: resolveColor(cleanVal, isDarkTheme)
                 if (color != null) {
-                    style.setBackgroundColor(color, isImp)
+                    style.setProp(CssProperty.BACKGROUND_COLOR, isImp) { style.backgroundColor = color }
                 } else if (grad == null) {
-                    CssBackgroundImage.parse(cleanVal)?.let { style.setBackgroundImage(it, isImp) }
+                    CssBackgroundImage.parse(cleanVal)?.let {
+                        style.setProp(CssProperty.BACKGROUND_IMAGE, isImp) { style.backgroundImage = it }
+                    }
                 }
             }
-            "background-image" -> CssBackgroundImage.parse(cleanVal)?.let { style.setBackgroundImage(it, isImp) }
-            "background-size" -> CssBackgroundSize.parse(cleanVal)?.let { style.setBackgroundSize(it, isImp) }
-            "background-position" -> CssBackgroundPosition.parse(cleanVal)?.let { style.setBackgroundPosition(it, isImp) }
-            "background-repeat" -> CssBackgroundRepeat.fromCss(cleanVal)?.let { style.setBackgroundRepeat(it, isImp) }
-            "background-attachment" -> CssBackgroundAttachment.fromCss(cleanVal)?.let { style.setBackgroundAttachment(it, isImp) }
-            "background-clip", "-webkit-background-clip" -> CssBackgroundClip.fromCss(cleanVal)?.let { style.setBackgroundClip(it, isImp) }
-            "background-origin" -> CssBackgroundOrigin.fromCss(cleanVal)?.let { style.setBackgroundOrigin(it, isImp) }
-            "color" -> resolveColor(cleanVal, isDarkTheme)?.let { style.setTextColor(it, isImp) }
-            "accent-color" -> resolveColor(cleanVal, isDarkTheme)?.let { style.setAccentColor(it, isImp) }
-            "opacity" -> cleanVal.toFloatOrNull()?.let { style.setOpacity(it, isImp) }
-            "display" -> CssDisplay.fromCss(cleanVal)?.let { style.setDisplay(it, isImp) }
-            "visibility" -> CssVisibility.fromCss(cleanVal)?.let { style.setVisibility(it, isImp) }
-            "position" -> CssPosition.fromCss(cleanVal)?.let { style.setPosition(it, isImp) }
+            "background-image" -> CssBackgroundImage.parse(cleanVal)?.let {
+                style.setProp(CssProperty.BACKGROUND_IMAGE, isImp) { style.backgroundImage = it }
+            }
+            "background-size" -> CssBackgroundSize.parse(cleanVal)?.let {
+                style.setProp(CssProperty.BACKGROUND_SIZE, isImp) { style.backgroundSize = it }
+            }
+            "background-position" -> CssBackgroundPosition.parse(cleanVal)?.let {
+                style.setProp(CssProperty.BACKGROUND_POSITION, isImp) { style.backgroundPosition = it }
+            }
+            "background-repeat" -> CssBackgroundRepeat.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.BACKGROUND_REPEAT, isImp) { style.backgroundRepeat = it }
+            }
+            "background-attachment" -> CssBackgroundAttachment.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.BACKGROUND_ATTACHMENT, isImp) { style.backgroundAttachment = it }
+            }
+            "background-clip", "-webkit-background-clip" -> CssBackgroundClip.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.BACKGROUND_CLIP, isImp) { style.backgroundClip = it }
+            }
+            "background-origin" -> CssBackgroundOrigin.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.BACKGROUND_ORIGIN, isImp) { style.backgroundOrigin = it }
+            }
+            "color" -> resolveColor(cleanVal, isDarkTheme)?.let {
+                style.setProp(CssProperty.COLOR, isImp) { style.color = it }
+            }
+            "accent-color" -> resolveColor(cleanVal, isDarkTheme)?.let {
+                style.setProp(CssProperty.ACCENT_COLOR, isImp) { style.accentColor = it }
+            }
+            "opacity" -> cleanVal.toFloatOrNull()?.let {
+                style.setProp(CssProperty.OPACITY, isImp) { style.opacity = it }
+            }
+            "display" -> CssDisplay.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.DISPLAY, isImp) { style.display = it }
+            }
+            "visibility" -> CssVisibility.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.VISIBILITY, isImp) { style.visibility = it }
+            }
+            "position" -> CssPosition.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.POSITION, isImp) { style.position = it }
+            }
             "inset" -> CssEdgeLengths.parse(cleanVal)?.let {
-                style.setTop(it.top, isImp)
-                style.setRight(it.right, isImp)
-                style.setBottom(it.bottom, isImp)
-                style.setLeft(it.left, isImp)
+                style.setProp(CssProperty.TOP, isImp) { style.top = it.top }
+                style.setProp(CssProperty.RIGHT, isImp) { style.right = it.right }
+                style.setProp(CssProperty.BOTTOM, isImp) { style.bottom = it.bottom }
+                style.setProp(CssProperty.LEFT, isImp) { style.left = it.left }
             }
-            "top" -> CssLength.parse(cleanVal)?.let { style.setTop(it, isImp) }
-            "right" -> CssLength.parse(cleanVal)?.let { style.setRight(it, isImp) }
-            "bottom" -> CssLength.parse(cleanVal)?.let { style.setBottom(it, isImp) }
-            "left" -> CssLength.parse(cleanVal)?.let { style.setLeft(it, isImp) }
-            "width" -> CssLength.parse(cleanVal)?.let { style.setWidth(it, isImp) }
-            "height" -> CssLength.parse(cleanVal)?.let { style.setHeight(it, isImp) }
-            "min-width" -> CssLength.parse(cleanVal)?.let { style.setMinWidth(it, isImp) }
-            "min-height" -> CssLength.parse(cleanVal)?.let { style.setMinHeight(it, isImp) }
-            "max-width" -> CssLength.parse(cleanVal)?.let { style.setMaxWidth(it, isImp) }
-            "max-height" -> CssLength.parse(cleanVal)?.let { style.setMaxHeight(it, isImp) }
-            "margin" -> {
-                CssEdgeLengths.parse(cleanVal)?.let {
-                    style.setMargin(it, isImp)
-                    style.setMarginTop(it.top, isImp)
-                    style.setMarginRight(it.right, isImp)
-                    style.setMarginBottom(it.bottom, isImp)
-                    style.setMarginLeft(it.left, isImp)
-                }
+            "top" -> CssLength.parse(cleanVal)?.let { style.setProp(CssProperty.TOP, isImp) { style.top = it } }
+            "right" -> CssLength.parse(cleanVal)?.let { style.setProp(CssProperty.RIGHT, isImp) { style.right = it } }
+            "bottom" -> CssLength.parse(cleanVal)?.let { style.setProp(CssProperty.BOTTOM, isImp) { style.bottom = it } }
+            "left" -> CssLength.parse(cleanVal)?.let { style.setProp(CssProperty.LEFT, isImp) { style.left = it } }
+            "width" -> CssLength.parse(cleanVal)?.let { style.setProp(CssProperty.WIDTH, isImp) { style.width = it } }
+            "height" -> CssLength.parse(cleanVal)?.let { style.setProp(CssProperty.HEIGHT, isImp) { style.height = it } }
+            "min-width" -> CssLength.parse(cleanVal)?.let { style.setProp(CssProperty.MIN_WIDTH, isImp) { style.minWidth = it } }
+            "min-height" -> CssLength.parse(cleanVal)?.let { style.setProp(CssProperty.MIN_HEIGHT, isImp) { style.minHeight = it } }
+            "max-width" -> CssLength.parse(cleanVal)?.let { style.setProp(CssProperty.MAX_WIDTH, isImp) { style.maxWidth = it } }
+            "max-height" -> CssLength.parse(cleanVal)?.let { style.setProp(CssProperty.MAX_HEIGHT, isImp) { style.maxHeight = it } }
+            "margin" -> CssEdgeLengths.parse(cleanVal)?.let {
+                style.setProp(CssProperty.MARGIN, isImp) { style.margin = it }
+                style.setProp(CssProperty.MARGIN_TOP, isImp) { style.marginTop = it.top }
+                style.setProp(CssProperty.MARGIN_RIGHT, isImp) { style.marginRight = it.right }
+                style.setProp(CssProperty.MARGIN_BOTTOM, isImp) { style.marginBottom = it.bottom }
+                style.setProp(CssProperty.MARGIN_LEFT, isImp) { style.marginLeft = it.left }
             }
-            "margin-top", "margin-block-start" -> CssLength.parse(cleanVal)?.let { style.setMarginTop(it, isImp) }
-            "margin-right", "margin-inline-end" -> CssLength.parse(cleanVal)?.let { style.setMarginRight(it, isImp) }
-            "margin-bottom", "margin-block-end" -> CssLength.parse(cleanVal)?.let { style.setMarginBottom(it, isImp) }
-            "margin-left", "margin-inline-start" -> CssLength.parse(cleanVal)?.let { style.setMarginLeft(it, isImp) }
+            "margin-top", "margin-block-start" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.MARGIN_TOP, isImp) { style.marginTop = it }
+            }
+            "margin-right", "margin-inline-end" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.MARGIN_RIGHT, isImp) { style.marginRight = it }
+            }
+            "margin-bottom", "margin-block-end" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.MARGIN_BOTTOM, isImp) { style.marginBottom = it }
+            }
+            "margin-left", "margin-inline-start" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.MARGIN_LEFT, isImp) { style.marginLeft = it }
+            }
             "margin-inline" -> CssLength.parse(cleanVal)?.let {
-                style.setMarginLeft(it, isImp)
-                style.setMarginRight(it, isImp)
+                style.setProp(CssProperty.MARGIN_LEFT, isImp) { style.marginLeft = it }
+                style.setProp(CssProperty.MARGIN_RIGHT, isImp) { style.marginRight = it }
             }
             "margin-block" -> CssLength.parse(cleanVal)?.let {
-                style.setMarginTop(it, isImp)
-                style.setMarginBottom(it, isImp)
+                style.setProp(CssProperty.MARGIN_TOP, isImp) { style.marginTop = it }
+                style.setProp(CssProperty.MARGIN_BOTTOM, isImp) { style.marginBottom = it }
             }
-            "padding" -> {
-                CssEdgeLengths.parse(cleanVal)?.let {
-                    style.setPadding(it, isImp)
-                    style.setPaddingTop(it.top, isImp)
-                    style.setPaddingRight(it.right, isImp)
-                    style.setPaddingBottom(it.bottom, isImp)
-                    style.setPaddingLeft(it.left, isImp)
-                }
+            "padding" -> CssEdgeLengths.parse(cleanVal)?.let {
+                style.setProp(CssProperty.PADDING, isImp) { style.padding = it }
+                style.setProp(CssProperty.PADDING_TOP, isImp) { style.paddingTop = it.top }
+                style.setProp(CssProperty.PADDING_RIGHT, isImp) { style.paddingRight = it.right }
+                style.setProp(CssProperty.PADDING_BOTTOM, isImp) { style.paddingBottom = it.bottom }
+                style.setProp(CssProperty.PADDING_LEFT, isImp) { style.paddingLeft = it.left }
             }
-            "padding-top", "padding-block-start" -> CssLength.parse(cleanVal)?.let { style.setPaddingTop(it, isImp) }
-            "padding-right", "padding-inline-end" -> CssLength.parse(cleanVal)?.let { style.setPaddingRight(it, isImp) }
-            "padding-bottom", "padding-block-end" -> CssLength.parse(cleanVal)?.let { style.setPaddingBottom(it, isImp) }
-            "padding-left", "padding-inline-start" -> CssLength.parse(cleanVal)?.let { style.setPaddingLeft(it, isImp) }
+            "padding-top", "padding-block-start" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.PADDING_TOP, isImp) { style.paddingTop = it }
+            }
+            "padding-right", "padding-inline-end" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.PADDING_RIGHT, isImp) { style.paddingRight = it }
+            }
+            "padding-bottom", "padding-block-end" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.PADDING_BOTTOM, isImp) { style.paddingBottom = it }
+            }
+            "padding-left", "padding-inline-start" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.PADDING_LEFT, isImp) { style.paddingLeft = it }
+            }
             "padding-inline" -> CssLength.parse(cleanVal)?.let {
-                style.setPaddingLeft(it, isImp)
-                style.setPaddingRight(it, isImp)
+                style.setProp(CssProperty.PADDING_LEFT, isImp) { style.paddingLeft = it }
+                style.setProp(CssProperty.PADDING_RIGHT, isImp) { style.paddingRight = it }
             }
             "padding-block" -> CssLength.parse(cleanVal)?.let {
-                style.setPaddingTop(it, isImp)
-                style.setPaddingBottom(it, isImp)
+                style.setProp(CssProperty.PADDING_TOP, isImp) { style.paddingTop = it }
+                style.setProp(CssProperty.PADDING_BOTTOM, isImp) { style.paddingBottom = it }
             }
-            "box-sizing" -> CssBoxSizing.fromCss(cleanVal)?.let { style.setBoxSizing(it, isImp) }
-            "float" -> CssFloat.fromCss(cleanVal)?.let { style.setFloatSide(it, isImp) }
-            "clear" -> CssClear.fromCss(cleanVal)?.let { style.setClearSide(it, isImp) }
-            "border-width" -> CssEdgeLengths.parse(cleanVal)?.let { style.setBorderWidth(it, isImp) }
+            "box-sizing" -> CssBoxSizing.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.BOX_SIZING, isImp) { style.boxSizing = it }
+            }
+            "float" -> CssFloat.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.FLOAT, isImp) { style.floatSide = it }
+            }
+            "clear" -> CssClear.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.CLEAR, isImp) { style.clearSide = it }
+            }
+            "border-width" -> CssEdgeLengths.parse(cleanVal)?.let {
+                style.setProp(CssProperty.BORDER_WIDTH, isImp) { style.borderWidth = it }
+                style.setProp(CssProperty.BORDER_TOP_WIDTH, isImp) { style.borderTopWidth = it.top }
+                style.setProp(CssProperty.BORDER_RIGHT_WIDTH, isImp) { style.borderRightWidth = it.right }
+                style.setProp(CssProperty.BORDER_BOTTOM_WIDTH, isImp) { style.borderBottomWidth = it.bottom }
+                style.setProp(CssProperty.BORDER_LEFT_WIDTH, isImp) { style.borderLeftWidth = it.left }
+            }
             "border-top-width" -> CssLength.parse(cleanVal)?.let { w ->
-                val cur = style.getBorderWidth() ?: CssEdgeLengths.ZERO
-                style.setBorderWidth(cur.copy(top = w), isImp)
+                val cur = style.borderWidth ?: CssEdgeLengths.ZERO
+                style.setProp(CssProperty.BORDER_WIDTH, isImp) { style.borderWidth = cur.copy(top = w) }
+                style.setProp(CssProperty.BORDER_TOP_WIDTH, isImp) { style.borderTopWidth = w }
             }
             "border-right-width" -> CssLength.parse(cleanVal)?.let { w ->
-                val cur = style.getBorderWidth() ?: CssEdgeLengths.ZERO
-                style.setBorderWidth(cur.copy(right = w), isImp)
+                val cur = style.borderWidth ?: CssEdgeLengths.ZERO
+                style.setProp(CssProperty.BORDER_WIDTH, isImp) { style.borderWidth = cur.copy(right = w) }
+                style.setProp(CssProperty.BORDER_RIGHT_WIDTH, isImp) { style.borderRightWidth = w }
             }
             "border-bottom-width" -> CssLength.parse(cleanVal)?.let { w ->
-                val cur = style.getBorderWidth() ?: CssEdgeLengths.ZERO
-                style.setBorderWidth(cur.copy(bottom = w), isImp)
+                val cur = style.borderWidth ?: CssEdgeLengths.ZERO
+                style.setProp(CssProperty.BORDER_WIDTH, isImp) { style.borderWidth = cur.copy(bottom = w) }
+                style.setProp(CssProperty.BORDER_BOTTOM_WIDTH, isImp) { style.borderBottomWidth = w }
             }
             "border-left-width" -> CssLength.parse(cleanVal)?.let { w ->
-                val cur = style.getBorderWidth() ?: CssEdgeLengths.ZERO
-                style.setBorderWidth(cur.copy(left = w), isImp)
+                val cur = style.borderWidth ?: CssEdgeLengths.ZERO
+                style.setProp(CssProperty.BORDER_WIDTH, isImp) { style.borderWidth = cur.copy(left = w) }
+                style.setProp(CssProperty.BORDER_LEFT_WIDTH, isImp) { style.borderLeftWidth = w }
             }
-            "border-style" -> CssBorderStyle.fromCss(cleanVal)?.let { style.setBorderStyle(it, isImp) }
-            "border-top-style" -> CssBorderStyle.fromCss(cleanVal)?.let { style.setBorderTopStyle(it, isImp) }
-            "border-right-style" -> CssBorderStyle.fromCss(cleanVal)?.let { style.setBorderRightStyle(it, isImp) }
-            "border-bottom-style" -> CssBorderStyle.fromCss(cleanVal)?.let { style.setBorderBottomStyle(it, isImp) }
-            "border-left-style" -> CssBorderStyle.fromCss(cleanVal)?.let { style.setBorderLeftStyle(it, isImp) }
-            "border-color" -> resolveColor(cleanVal, isDarkTheme)?.let { style.setBorderColor(it, isImp) }
-            "border-top-color" -> resolveColor(cleanVal, isDarkTheme)?.let { style.setBorderTopColor(it, isImp) }
-            "border-right-color" -> resolveColor(cleanVal, isDarkTheme)?.let { style.setBorderRightColor(it, isImp) }
-            "border-bottom-color" -> resolveColor(cleanVal, isDarkTheme)?.let { style.setBorderBottomColor(it, isImp) }
-            "border-left-color" -> resolveColor(cleanVal, isDarkTheme)?.let { style.setBorderLeftColor(it, isImp) }
-            "border-collapse" -> style.setBorderCollapse(cleanVal, isImp)
-            "border-spacing" -> CssLength.parse(cleanVal)?.let { style.setBorderSpacing(it, isImp) }
+            "border-style" -> CssBorderStyle.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.BORDER_STYLE, isImp) { style.borderStyle = it }
+            }
+            "border-top-style" -> CssBorderStyle.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.BORDER_TOP_STYLE, isImp) { style.borderTopStyle = it }
+            }
+            "border-right-style" -> CssBorderStyle.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.BORDER_RIGHT_STYLE, isImp) { style.borderRightStyle = it }
+            }
+            "border-bottom-style" -> CssBorderStyle.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.BORDER_BOTTOM_STYLE, isImp) { style.borderBottomStyle = it }
+            }
+            "border-left-style" -> CssBorderStyle.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.BORDER_LEFT_STYLE, isImp) { style.borderLeftStyle = it }
+            }
+            "border-color" -> resolveColor(cleanVal, isDarkTheme)?.let {
+                style.setProp(CssProperty.BORDER_COLOR, isImp) { style.borderColor = it }
+            }
+            "border-top-color" -> resolveColor(cleanVal, isDarkTheme)?.let {
+                style.setProp(CssProperty.BORDER_TOP_COLOR, isImp) { style.borderTopColor = it }
+            }
+            "border-right-color" -> resolveColor(cleanVal, isDarkTheme)?.let {
+                style.setProp(CssProperty.BORDER_RIGHT_COLOR, isImp) { style.borderRightColor = it }
+            }
+            "border-bottom-color" -> resolveColor(cleanVal, isDarkTheme)?.let {
+                style.setProp(CssProperty.BORDER_BOTTOM_COLOR, isImp) { style.borderBottomColor = it }
+            }
+            "border-left-color" -> resolveColor(cleanVal, isDarkTheme)?.let {
+                style.setProp(CssProperty.BORDER_LEFT_COLOR, isImp) { style.borderLeftColor = it }
+            }
+            "border-collapse" -> CssBorderCollapse.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.BORDER_COLLAPSE, isImp) { style.borderCollapse = it }
+            }
+            "border-spacing" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.BORDER_SPACING, isImp) { style.borderSpacing = it }
+            }
             "border" -> parseBorderShorthand(style, cleanVal, isImp, isDarkTheme, side = null)
             "border-top" -> parseBorderShorthand(style, cleanVal, isImp, isDarkTheme, side = "top")
             "border-right" -> parseBorderShorthand(style, cleanVal, isImp, isDarkTheme, side = "right")
             "border-bottom" -> parseBorderShorthand(style, cleanVal, isImp, isDarkTheme, side = "bottom")
             "border-left" -> parseBorderShorthand(style, cleanVal, isImp, isDarkTheme, side = "left")
-            "border-radius" -> CssCornerRadii.parse(cleanVal)?.let { style.setBorderRadius(it, isImp) }
+            "border-radius" -> CssCornerRadii.parse(cleanVal)?.let {
+                style.setProp(CssProperty.BORDER_RADIUS, isImp) { style.borderRadius = it }
+            }
             "border-top-left-radius" -> CssLength.parse(cleanVal)?.let { r ->
-                val cur = style.getBorderRadius() ?: CssCornerRadii.ZERO
-                style.setBorderRadius(cur.copy(topLeft = r), isImp)
+                val cur = style.borderRadius ?: CssCornerRadii.ZERO
+                style.setProp(CssProperty.BORDER_RADIUS, isImp) { style.borderRadius = cur.copy(topLeft = r) }
             }
             "border-top-right-radius" -> CssLength.parse(cleanVal)?.let { r ->
-                val cur = style.getBorderRadius() ?: CssCornerRadii.ZERO
-                style.setBorderRadius(cur.copy(topRight = r), isImp)
+                val cur = style.borderRadius ?: CssCornerRadii.ZERO
+                style.setProp(CssProperty.BORDER_RADIUS, isImp) { style.borderRadius = cur.copy(topRight = r) }
             }
             "border-bottom-right-radius" -> CssLength.parse(cleanVal)?.let { r ->
-                val cur = style.getBorderRadius() ?: CssCornerRadii.ZERO
-                style.setBorderRadius(cur.copy(bottomRight = r), isImp)
+                val cur = style.borderRadius ?: CssCornerRadii.ZERO
+                style.setProp(CssProperty.BORDER_RADIUS, isImp) { style.borderRadius = cur.copy(bottomRight = r) }
             }
             "border-bottom-left-radius" -> CssLength.parse(cleanVal)?.let { r ->
-                val cur = style.getBorderRadius() ?: CssCornerRadii.ZERO
-                style.setBorderRadius(cur.copy(bottomLeft = r), isImp)
+                val cur = style.borderRadius ?: CssCornerRadii.ZERO
+                style.setProp(CssProperty.BORDER_RADIUS, isImp) { style.borderRadius = cur.copy(bottomLeft = r) }
             }
             "outline" -> parseOutlineShorthand(style, cleanVal, isImp, isDarkTheme)
             "outline-width" -> CssLength.parse(cleanVal)?.let {
-                style.setOutlineWidth(it, isImp)
-                style.setFocusRingWidthPx(it.resolvePx(), isImp)
+                style.setProp(CssProperty.OUTLINE_WIDTH, isImp) {
+                    style.outlineWidth = it
+                    style.focusRingWidth = it
+                }
             }
-            "outline-style" -> CssBorderStyle.fromCss(cleanVal)?.let { style.setOutlineStyle(it, isImp) }
+            "outline-style" -> CssBorderStyle.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.OUTLINE_STYLE, isImp) { style.outlineStyle = it }
+            }
             "outline-color" -> resolveColor(cleanVal, isDarkTheme)?.let {
-                style.setOutlineColor(it, isImp)
-                style.setFocusRingColor(it, isImp)
+                style.setProp(CssProperty.OUTLINE_COLOR, isImp) {
+                    style.outlineColor = it
+                    style.focusRingColor = it
+                }
             }
-            "outline-offset" -> CssLength.parse(cleanVal)?.let { style.setOutlineOffset(it, isImp) }
-            "box-shadow", "-webkit-box-shadow" -> CssShadowList.parse(cleanVal)?.let { style.setBoxShadow(it, isImp) }
-            "text-shadow" -> CssShadowList.parse(cleanVal)?.let { style.setTextShadow(it, isImp) }
-            "font-family" -> CssFontFamily.parse(cleanVal)?.let { style.setFontFamily(it, isImp) }
-            "font-size" -> CssLength.parse(cleanVal)?.let { style.setFontSize(it, isImp) }
+            "outline-offset" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.OUTLINE_OFFSET, isImp) { style.outlineOffset = it }
+            }
+            "focus-ring-width" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.OUTLINE_WIDTH, isImp) { style.focusRingWidth = it }
+            }
+            "focus-ring-color" -> resolveColor(cleanVal, isDarkTheme)?.let {
+                style.setProp(CssProperty.OUTLINE_COLOR, isImp) { style.focusRingColor = it }
+            }
+            "box-shadow", "-webkit-box-shadow" -> CssShadowList.parse(cleanVal)?.let {
+                style.setProp(CssProperty.BOX_SHADOW, isImp) { style.boxShadow = it }
+            }
+            "text-shadow" -> CssShadowList.parse(cleanVal)?.let {
+                style.setProp(CssProperty.TEXT_SHADOW, isImp) { style.textShadow = it }
+            }
+            "font-family" -> CssFontFamily.parse(cleanVal)?.let {
+                style.setProp(CssProperty.FONT_FAMILY, isImp) { style.fontFamily = it }
+            }
+            "font-size" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.FONT_SIZE, isImp) { style.fontSize = it }
+            }
             "font-weight" -> parseFontWeight(style, cleanVal, isImp)
-            "font-style" -> CssFontStyle.fromCss(cleanVal)?.let { style.setFontStyle(it, isImp) }
-            "line-height" -> CssLength.parseLineHeight(cleanVal)?.let { style.setLineHeight(it, isImp) }
-            "letter-spacing" -> CssLength.parse(cleanVal)?.let { style.setLetterSpacing(it, isImp) }
+            "font-style" -> CssFontStyle.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.FONT_STYLE, isImp) { style.fontStyle = it }
+            }
+            "line-height" -> CssLength.parseLineHeight(cleanVal)?.let {
+                style.setProp(CssProperty.LINE_HEIGHT, isImp) { style.lineHeight = it }
+            }
+            "letter-spacing" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.LETTER_SPACING, isImp) { style.letterSpacing = it }
+            }
             "text-align" -> parseTextAlign(style, cleanVal, isImp)
-            "text-decoration" -> CssTextDecoration.fromCss(cleanVal)?.let { style.setTextDecoration(it, isImp) }
+            "text-decoration" -> CssTextDecoration.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.TEXT_DECORATION, isImp) { style.textDecoration = it }
+            }
             "text-transform" -> parseTextTransform(style, cleanVal, isImp)
             "text-overflow" -> parseTextOverflow(style, cleanVal, isImp)
-            "white-space" -> CssWhiteSpace.fromCss(cleanVal)?.let { style.setWhiteSpace(it, isImp) }
-            "word-break" -> CssWordBreak.fromCss(cleanVal)?.let { style.setWordBreak(it, isImp) }
-            "vertical-align" -> CssVerticalAlign.fromCss(cleanVal)?.let { style.setVerticalAlign(it, isImp) }
+            "white-space" -> CssWhiteSpace.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.WHITE_SPACE, isImp) { style.whiteSpace = it }
+            }
+            "word-break" -> CssWordBreak.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.WORD_BREAK, isImp) { style.wordBreak = it }
+            }
+            "vertical-align" -> CssVerticalAlign.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.VERTICAL_ALIGN, isImp) { style.verticalAlign = it }
+            }
             "flex-direction" -> parseFlexDirection(style, cleanVal, isImp)
             "flex-wrap" -> parseFlexWrap(style, cleanVal, isImp)
             "justify-content" -> parseJustifyContent(style, cleanVal, isImp)
             "align-items" -> parseAlignItems(style, cleanVal, isImp)
             "align-self" -> parseAlignSelf(style, cleanVal, isImp)
-            "align-content" -> CssAlignContent.fromCss(cleanVal)?.let { style.setAlignContent(it, isImp) }
+            "align-content" -> CssAlignContent.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.ALIGN_CONTENT, isImp) { style.alignContent = it }
+            }
             "flex" -> parseFlexShorthand(style, cleanVal, isImp)
-            "flex-grow" -> cleanVal.toFloatOrNull()?.let { style.setFlexGrow(it, isImp) }
-            "flex-shrink" -> cleanVal.toFloatOrNull()?.let { style.setFlexShrink(it, isImp) }
-            "flex-basis" -> CssLength.parse(cleanVal)?.let { style.setFlexBasis(it, isImp) }
-            "order" -> cleanVal.toIntOrNull()?.let { style.setOrder(it, isImp) }
+            "flex-grow" -> cleanVal.toFloatOrNull()?.let {
+                style.setProp(CssProperty.FLEX_GROW, isImp) { style.flexGrow = it }
+            }
+            "flex-shrink" -> cleanVal.toFloatOrNull()?.let {
+                style.setProp(CssProperty.FLEX_SHRINK, isImp) { style.flexShrink = it }
+            }
+            "flex-basis" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.FLEX_BASIS, isImp) { style.flexBasis = it }
+            }
+            "order" -> cleanVal.toIntOrNull()?.let {
+                style.setProp(CssProperty.ORDER, isImp) { style.order = it }
+            }
             "gap", "grid-gap" -> {
                 val parts = splitTokensPreservingFunctions(cleanVal)
                 val first = CssLength.parse(parts.getOrNull(0))
                 val second = CssLength.parse(parts.getOrNull(1)) ?: first
                 if (first != null) {
-                    style.setGap(first, isImp)
-                    style.setRowGap(first, isImp)
+                    style.setProp(CssProperty.GAP, isImp) { style.gap = first }
+                    style.setProp(CssProperty.ROW_GAP, isImp) { style.rowGap = first }
                 }
                 if (second != null) {
-                    style.setColumnGap(second, isImp)
+                    style.setProp(CssProperty.COLUMN_GAP, isImp) { style.columnGap = second }
                 }
             }
-            "row-gap", "grid-row-gap" -> CssLength.parse(cleanVal)?.let { style.setRowGap(it, isImp) }
-            "column-gap", "grid-column-gap" -> CssLength.parse(cleanVal)?.let { style.setColumnGap(it, isImp) }
-            "text-indent" -> CssLength.parse(cleanVal)?.let { style.setTextIndent(it, isImp) }
-            "list-style-type" -> style.setListStyleType(cleanVal.lowercase(), isImp)
+            "row-gap", "grid-row-gap" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.ROW_GAP, isImp) { style.rowGap = it }
+            }
+            "column-gap", "grid-column-gap" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.COLUMN_GAP, isImp) { style.columnGap = it }
+            }
+            "text-indent" -> CssLength.parse(cleanVal)?.let {
+                style.setProp(CssProperty.TEXT_INDENT, isImp) { style.textIndent = it }
+            }
+            "list-style-type" -> CssListStyleType.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.LIST_STYLE_TYPE, isImp) { style.listStyleType = it }
+            }
             "list-style" -> {
                 val tokens = splitTokensPreservingFunctions(cleanVal)
-                val firstType = tokens.firstOrNull { t ->
-                    t.lowercase() in setOf(
-                        "none", "disc", "circle", "square", "decimal",
-                        "lower-alpha", "upper-alpha", "lower-roman", "upper-roman"
-                    )
+                val firstType = tokens.firstNotNullOfOrNull { CssListStyleType.fromCss(it) }
+                if (firstType != null) {
+                    style.setProp(CssProperty.LIST_STYLE_TYPE, isImp) { style.listStyleType = firstType }
                 }
-                if (firstType != null) style.setListStyleType(firstType.lowercase(), isImp)
             }
-            "content" -> style.setContent(parseCssContentString(cleanVal), isImp)
-            "grid-template-columns" -> style.setGridTemplateColumns(cleanVal, isImp)
-            "grid-template-rows" -> style.setGridTemplateRows(cleanVal, isImp)
-            "grid-template-areas" -> style.setGridTemplateAreas(cleanVal, isImp)
-            "grid-area" -> style.setGridArea(cleanVal, isImp)
-            "grid-column" -> style.setGridColumn(cleanVal, isImp)
-            "grid-column-start" -> style.setGridColumnStart(cleanVal, isImp)
-            "grid-column-end" -> style.setGridColumnEnd(cleanVal, isImp)
-            "grid-row" -> style.setGridRow(cleanVal, isImp)
-            "grid-row-start" -> style.setGridRowStart(cleanVal, isImp)
-            "grid-row-end" -> style.setGridRowEnd(cleanVal, isImp)
-            "grid-auto-flow" -> style.setGridAutoFlow(cleanVal, isImp)
-            "grid-auto-rows" -> style.setGridAutoRows(cleanVal, isImp)
-            "grid-auto-columns" -> style.setGridAutoColumns(cleanVal, isImp)
-            "justify-items" -> style.setJustifyItems(cleanVal, isImp)
-            "justify-self" -> style.setJustifySelf(cleanVal, isImp)
+            "content" -> CssContentValue.parse(cleanVal)?.let {
+                style.setProp(CssProperty.CONTENT, isImp) { style.content = it }
+            }
+            "grid-template-columns" -> CssGridTrackList.parse(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_TEMPLATE_COLUMNS, isImp) { style.gridTemplateColumns = it }
+            }
+            "grid-template-rows" -> CssGridTrackList.parse(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_TEMPLATE_ROWS, isImp) { style.gridTemplateRows = it }
+            }
+            "grid-template-areas" -> CssGridTemplateAreas.parse(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_TEMPLATE_AREAS, isImp) { style.gridTemplateAreas = it }
+            }
+            "grid-area" -> CssGridArea.parse(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_AREA, isImp) { style.gridArea = it }
+            }
+            "grid-column" -> CssGridPlacement.parse(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_COLUMN, isImp) { style.gridColumn = it }
+            }
+            "grid-column-start" -> CssGridLine.parse(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_COLUMN_START, isImp) { style.gridColumnStart = it }
+            }
+            "grid-column-end" -> CssGridLine.parse(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_COLUMN_END, isImp) { style.gridColumnEnd = it }
+            }
+            "grid-row" -> CssGridPlacement.parse(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_ROW, isImp) { style.gridRow = it }
+            }
+            "grid-row-start" -> CssGridLine.parse(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_ROW_START, isImp) { style.gridRowStart = it }
+            }
+            "grid-row-end" -> CssGridLine.parse(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_ROW_END, isImp) { style.gridRowEnd = it }
+            }
+            "grid-auto-flow" -> CssGridAutoFlow.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_AUTO_FLOW, isImp) { style.gridAutoFlow = it }
+            }
+            "grid-auto-rows" -> CssGridTrackList.parse(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_AUTO_ROWS, isImp) { style.gridAutoRows = it }
+            }
+            "grid-auto-columns" -> CssGridTrackList.parse(cleanVal)?.let {
+                style.setProp(CssProperty.GRID_AUTO_COLUMNS, isImp) { style.gridAutoColumns = it }
+            }
+            "justify-items" -> CssJustifyItems.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.JUSTIFY_ITEMS, isImp) { style.justifyItems = it }
+            }
+            "justify-self" -> CssJustifySelf.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.JUSTIFY_SELF, isImp) { style.justifySelf = it }
+            }
             "place-items" -> {
-                style.setPlaceItems(cleanVal, isImp)
                 val parts = splitTokensPreservingFunctions(cleanVal)
                 if (parts.isNotEmpty()) {
                     parseAlignItems(style, parts[0], isImp)
-                    style.setJustifyItems(parts.getOrElse(1) { parts[0] }, isImp)
+                    CssJustifyItems.fromCss(parts.getOrElse(1) { parts[0] })?.let {
+                        style.setProp(CssProperty.JUSTIFY_ITEMS, isImp) { style.justifyItems = it }
+                    }
                 }
             }
             "place-self" -> {
-                style.setPlaceSelf(cleanVal, isImp)
                 val parts = splitTokensPreservingFunctions(cleanVal)
                 if (parts.isNotEmpty()) {
                     parseAlignSelf(style, parts[0], isImp)
-                    style.setJustifySelf(parts.getOrElse(1) { parts[0] }, isImp)
+                    CssJustifySelf.fromCss(parts.getOrElse(1) { parts[0] })?.let {
+                        style.setProp(CssProperty.JUSTIFY_SELF, isImp) { style.justifySelf = it }
+                    }
                 }
             }
             "place-content" -> {
-                style.setPlaceContent(cleanVal, isImp)
                 val parts = splitTokensPreservingFunctions(cleanVal)
                 if (parts.isNotEmpty()) {
-                    CssAlignContent.fromCss(parts[0])?.let { style.setAlignContent(it, isImp) }
+                    CssAlignContent.fromCss(parts[0])?.let {
+                        style.setProp(CssProperty.ALIGN_CONTENT, isImp) { style.alignContent = it }
+                    }
                     parseJustifyContent(style, parts.getOrElse(1) { parts[0] }, isImp)
                 }
             }
-            "transition-property" -> style.setTransitionProperty(cleanVal, isImp)
-            "transition-duration" -> style.setTransitionDuration(cleanVal, isImp)
-            "transition-timing-function" -> style.setTransitionTimingFunction(cleanVal, isImp)
-            "transition-delay" -> style.setTransitionDelay(cleanVal, isImp)
-            "overflow" -> parseOverflow(cleanVal)?.let {
-                style.setOverflow(it, isImp)
-                style.setOverflowX(it, isImp)
-                style.setOverflowY(it, isImp)
-            }
-            "overflow-x" -> parseOverflow(cleanVal)?.let { style.setOverflowX(it, isImp) }
-            "overflow-y" -> parseOverflow(cleanVal)?.let { style.setOverflowY(it, isImp) }
-            "cursor" -> (CssCustomCursor.parse(cleanVal) ?: CssCursor.fromCss(cleanVal))?.let { style.setCursor(it, isImp) }
-            "pointer-events" -> CssPointerEvents.fromCss(cleanVal)?.let { style.setPointerEvents(it, isImp) }
-            "user-select", "-webkit-user-select" -> CssUserSelect.fromCss(cleanVal)?.let { style.setUserSelect(it, isImp) }
-            "object-fit" -> parseObjectFit(style, cleanVal, isImp)
-            "aspect-ratio" -> CssAspectRatio.parse(cleanVal)?.let { style.setAspectRatio(it, isImp) }
-            "--bs-aspect-ratio" -> {
-                val pct = cleanVal.removeSuffix("%").trim().toFloatOrNull()
-                if (pct != null && pct > 0f) {
-                    style.setAspectRatio(CssAspectRatio.of(100f, pct), isImp)
+            "transition-property" -> {
+                val parsed = CssTransitionSpec.splitTopLevelCommas(cleanVal)
+                    .mapNotNull { CssTransitionProperty.parse(it) }
+                if (parsed.isNotEmpty()) {
+                    style.setProp(CssProperty.TRANSITION_PROPERTY, isImp) { style.transitionProperties = parsed }
                 }
             }
-            "z-index" -> cleanVal.toIntOrNull()?.let { style.setZIndex(it, isImp) }
-            "transform" -> com.nexustools.genericui.style.css.CssTransform.parse(cleanVal)?.let { style.setTransform(it, isImp) }
-            "transform-origin" -> CssBackgroundPosition.parse(cleanVal)?.let { style.setTransformOrigin(it, isImp) }
-            "transition" -> {
-                val specs = com.nexustools.genericui.style.transition.CssTransitionSpec.parseList(cleanVal)
-                if (specs.isNotEmpty()) style.setTransitions(specs, isImp)
+            "transition-duration" -> {
+                val parsed = CssTransitionSpec.splitTopLevelCommas(cleanVal)
+                    .mapNotNull { CssLength.parseTime(it) }
+                if (parsed.isNotEmpty()) {
+                    style.setProp(CssProperty.TRANSITION_DURATION, isImp) { style.transitionDurations = parsed }
+                }
             }
-            "animation" -> style.setAnimation(cleanVal, isImp)
-            "animation-name" -> style.setAnimationName(cleanVal, isImp)
-            "animation-duration" -> style.setAnimationDuration(cleanVal, isImp)
-            "animation-timing-function" -> style.setAnimationTimingFunction(cleanVal, isImp)
-            "animation-delay" -> style.setAnimationDelay(cleanVal, isImp)
-            "animation-iteration-count" -> style.setAnimationIterationCount(cleanVal, isImp)
-            "animation-direction" -> style.setAnimationDirection(cleanVal, isImp)
-            "animation-fill-mode" -> style.setAnimationFillMode(cleanVal, isImp)
-            "animation-play-state" -> style.setAnimationPlayState(cleanVal, isImp)
-            "filter" -> CssFilter.parse(cleanVal)?.let { style.setFilter(it, isImp) }
-            "backdrop-filter", "-webkit-backdrop-filter" -> CssFilter.parse(cleanVal)?.let { style.setBackdropFilter(it, isImp) }
+            "transition-timing-function" -> {
+                val parsed = CssTransitionSpec.splitTopLevelCommas(cleanVal)
+                    .map { CssTimingFunction.parse(it) }
+                if (parsed.isNotEmpty()) {
+                    style.setProp(CssProperty.TRANSITION_TIMING_FUNCTION, isImp) { style.transitionTimingFunctions = parsed }
+                }
+            }
+            "transition-delay" -> {
+                val parsed = CssTransitionSpec.splitTopLevelCommas(cleanVal)
+                    .mapNotNull { CssLength.parseTime(it) }
+                if (parsed.isNotEmpty()) {
+                    style.setProp(CssProperty.TRANSITION_DELAY, isImp) { style.transitionDelays = parsed }
+                }
+            }
+            "overflow" -> OverflowBehavior.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.OVERFLOW, isImp) { style.overflow = it }
+                style.setProp(CssProperty.OVERFLOW_X, isImp) { style.overflowX = it }
+                style.setProp(CssProperty.OVERFLOW_Y, isImp) { style.overflowY = it }
+            }
+            "overflow-x" -> OverflowBehavior.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.OVERFLOW_X, isImp) { style.overflowX = it }
+            }
+            "overflow-y" -> OverflowBehavior.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.OVERFLOW_Y, isImp) { style.overflowY = it }
+            }
+            "cursor" -> (CssCustomCursor.parse(cleanVal) ?: CssCursor.fromCss(cleanVal))?.let {
+                style.setProp(CssProperty.CURSOR, isImp) { style.cursor = it }
+            }
+            "pointer-events" -> CssPointerEvents.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.POINTER_EVENTS, isImp) { style.pointerEvents = it }
+            }
+            "user-select", "-webkit-user-select" -> CssUserSelect.fromCss(cleanVal)?.let {
+                style.setProp(CssProperty.USER_SELECT, isImp) { style.userSelect = it }
+            }
+            "object-fit" -> parseObjectFit(style, cleanVal, isImp)
+            "aspect-ratio" -> CssAspectRatio.parse(cleanVal)?.let {
+                style.setProp(CssProperty.ASPECT_RATIO, isImp) { style.aspectRatio = it }
+            }
+            "z-index" -> cleanVal.toIntOrNull()?.let {
+                style.setProp(CssProperty.Z_INDEX, isImp) { style.zIndex = it }
+            }
+            "transform" -> CssTransform.parse(cleanVal)?.let {
+                style.setProp(CssProperty.TRANSFORM, isImp) { style.transform = it }
+            }
+            "transform-origin" -> CssBackgroundPosition.parse(cleanVal)?.let {
+                style.setProp(CssProperty.TRANSFORM_ORIGIN, isImp) { style.transformOrigin = it }
+            }
+            "transition" -> {
+                val specs = CssTransitionSpec.parseList(cleanVal)
+                if (specs.isNotEmpty()) {
+                    style.setProp(CssProperty.TRANSITION, isImp) { style.transitions = specs }
+                }
+            }
+            "animation" -> {
+                val specs = CssAnimationSpec.parseList(cleanVal)
+                if (specs.isNotEmpty() || cleanVal.equals("none", ignoreCase = true)) {
+                    style.setProp(CssProperty.ANIMATION, isImp) { style.animations = specs }
+                }
+            }
+            "animation-name" -> {
+                val names = CssAnimationSpec.splitCommaTokens(cleanVal)
+                if (names.isNotEmpty()) {
+                    style.setProp(CssProperty.ANIMATION_NAME, isImp) { style.animationNames = names }
+                }
+            }
+            "animation-duration" -> {
+                val durations = CssAnimationSpec.splitCommaTokens(cleanVal)
+                    .mapNotNull { CssLength.parseTime(it) }
+                if (durations.isNotEmpty()) {
+                    style.setProp(CssProperty.ANIMATION_DURATION, isImp) { style.animationDurations = durations }
+                }
+            }
+            "animation-timing-function" -> {
+                val timings = CssAnimationSpec.splitCommaTokens(cleanVal)
+                    .map { CssTimingFunction.parse(it) }
+                if (timings.isNotEmpty()) {
+                    style.setProp(CssProperty.ANIMATION_TIMING_FUNCTION, isImp) { style.animationTimingFunctions = timings }
+                }
+            }
+            "animation-delay" -> {
+                val delays = CssAnimationSpec.splitCommaTokens(cleanVal)
+                    .mapNotNull { CssLength.parseTime(it) }
+                if (delays.isNotEmpty()) {
+                    style.setProp(CssProperty.ANIMATION_DELAY, isImp) { style.animationDelays = delays }
+                }
+            }
+            "animation-iteration-count" -> {
+                val counts = CssAnimationSpec.splitCommaTokens(cleanVal)
+                    .mapNotNull { CssIterationCount.parse(it) }
+                if (counts.isNotEmpty()) {
+                    style.setProp(CssProperty.ANIMATION_ITERATION_COUNT, isImp) { style.animationIterationCounts = counts }
+                }
+            }
+            "animation-direction" -> {
+                val dirs = CssAnimationSpec.splitCommaTokens(cleanVal)
+                    .mapNotNull { CssAnimationDirection.fromCss(it) }
+                if (dirs.isNotEmpty()) {
+                    style.setProp(CssProperty.ANIMATION_DIRECTION, isImp) { style.animationDirections = dirs }
+                }
+            }
+            "animation-fill-mode" -> {
+                val fills = CssAnimationSpec.splitCommaTokens(cleanVal)
+                    .mapNotNull { CssAnimationFillMode.fromCss(it) }
+                if (fills.isNotEmpty()) {
+                    style.setProp(CssProperty.ANIMATION_FILL_MODE, isImp) { style.animationFillModes = fills }
+                }
+            }
+            "animation-play-state" -> {
+                val states = CssAnimationSpec.splitCommaTokens(cleanVal)
+                    .mapNotNull { CssAnimationPlayState.fromCss(it) }
+                if (states.isNotEmpty()) {
+                    style.setProp(CssProperty.ANIMATION_PLAY_STATE, isImp) { style.animationPlayStates = states }
+                }
+            }
+            "filter" -> CssFilter.parse(cleanVal)?.let {
+                style.setProp(CssProperty.FILTER, isImp) { style.filter = it }
+            }
+            "backdrop-filter", "-webkit-backdrop-filter" -> CssFilter.parse(cleanVal)?.let {
+                style.setProp(CssProperty.BACKDROP_FILTER, isImp) { style.backdropFilter = it }
+            }
         }
     }
 
@@ -400,24 +695,32 @@ internal object CssDeclarationApplyUtil {
         if (trimmed.equals("none", ignoreCase = true) || trimmed == "0") {
             when (side) {
                 "top" -> {
-                    val cur = style.getBorderWidth() ?: CssEdgeLengths.ZERO
-                    style.setBorderWidth(cur.copy(top = CssLength.ZERO), important)
+                    val cur = style.borderWidth ?: CssEdgeLengths.ZERO
+                    style.setProp(CssProperty.BORDER_WIDTH, important) { style.borderWidth = cur.copy(top = CssLength.ZERO) }
+                    style.setProp(CssProperty.BORDER_TOP_WIDTH, important) { style.borderTopWidth = CssLength.ZERO }
                 }
                 "right" -> {
-                    val cur = style.getBorderWidth() ?: CssEdgeLengths.ZERO
-                    style.setBorderWidth(cur.copy(right = CssLength.ZERO), important)
+                    val cur = style.borderWidth ?: CssEdgeLengths.ZERO
+                    style.setProp(CssProperty.BORDER_WIDTH, important) { style.borderWidth = cur.copy(right = CssLength.ZERO) }
+                    style.setProp(CssProperty.BORDER_RIGHT_WIDTH, important) { style.borderRightWidth = CssLength.ZERO }
                 }
                 "bottom" -> {
-                    val cur = style.getBorderWidth() ?: CssEdgeLengths.ZERO
-                    style.setBorderWidth(cur.copy(bottom = CssLength.ZERO), important)
+                    val cur = style.borderWidth ?: CssEdgeLengths.ZERO
+                    style.setProp(CssProperty.BORDER_WIDTH, important) { style.borderWidth = cur.copy(bottom = CssLength.ZERO) }
+                    style.setProp(CssProperty.BORDER_BOTTOM_WIDTH, important) { style.borderBottomWidth = CssLength.ZERO }
                 }
                 "left" -> {
-                    val cur = style.getBorderWidth() ?: CssEdgeLengths.ZERO
-                    style.setBorderWidth(cur.copy(left = CssLength.ZERO), important)
+                    val cur = style.borderWidth ?: CssEdgeLengths.ZERO
+                    style.setProp(CssProperty.BORDER_WIDTH, important) { style.borderWidth = cur.copy(left = CssLength.ZERO) }
+                    style.setProp(CssProperty.BORDER_LEFT_WIDTH, important) { style.borderLeftWidth = CssLength.ZERO }
                 }
                 else -> {
-                    style.setBorderStyle(CssBorderStyle.NONE, important)
-                    style.setBorderWidth(CssEdgeLengths.ZERO, important)
+                    style.setProp(CssProperty.BORDER_STYLE, important) { style.borderStyle = CssBorderStyle.NONE }
+                    style.setProp(CssProperty.BORDER_WIDTH, important) { style.borderWidth = CssEdgeLengths.ZERO }
+                    style.setProp(CssProperty.BORDER_TOP_WIDTH, important) { style.borderTopWidth = CssLength.ZERO }
+                    style.setProp(CssProperty.BORDER_RIGHT_WIDTH, important) { style.borderRightWidth = CssLength.ZERO }
+                    style.setProp(CssProperty.BORDER_BOTTOM_WIDTH, important) { style.borderBottomWidth = CssLength.ZERO }
+                    style.setProp(CssProperty.BORDER_LEFT_WIDTH, important) { style.borderLeftWidth = CssLength.ZERO }
                 }
             }
             return
@@ -448,67 +751,64 @@ internal object CssDeclarationApplyUtil {
         when (side) {
             "top" -> {
                 if (parsedWidth != null) {
-                    val cur = style.getBorderWidth() ?: CssEdgeLengths.ZERO
-                    style.setBorderWidth(cur.copy(top = parsedWidth), important)
+                    val cur = style.borderWidth ?: CssEdgeLengths.ZERO
+                    style.setProp(CssProperty.BORDER_WIDTH, important) { style.borderWidth = cur.copy(top = parsedWidth) }
+                    style.setProp(CssProperty.BORDER_TOP_WIDTH, important) { style.borderTopWidth = parsedWidth }
                 }
                 if (parsedStyle != null) {
-                    style.setBorderTopStyle(parsedStyle, important)
-                    if (style.getBorderStyle() == null) style.setBorderStyle(parsedStyle, important)
+                    style.setProp(CssProperty.BORDER_TOP_STYLE, important) { style.borderTopStyle = parsedStyle }
+                    if (style.borderStyle == null) style.setProp(CssProperty.BORDER_STYLE, important) { style.borderStyle = parsedStyle }
                 }
-                if (parsedColor != null) style.setBorderTopColor(parsedColor, important)
+                if (parsedColor != null) style.setProp(CssProperty.BORDER_TOP_COLOR, important) { style.borderTopColor = parsedColor }
             }
             "right" -> {
                 if (parsedWidth != null) {
-                    val cur = style.getBorderWidth() ?: CssEdgeLengths.ZERO
-                    style.setBorderWidth(cur.copy(right = parsedWidth), important)
+                    val cur = style.borderWidth ?: CssEdgeLengths.ZERO
+                    style.setProp(CssProperty.BORDER_WIDTH, important) { style.borderWidth = cur.copy(right = parsedWidth) }
+                    style.setProp(CssProperty.BORDER_RIGHT_WIDTH, important) { style.borderRightWidth = parsedWidth }
                 }
                 if (parsedStyle != null) {
-                    style.setBorderRightStyle(parsedStyle, important)
-                    if (style.getBorderStyle() == null) style.setBorderStyle(parsedStyle, important)
+                    style.setProp(CssProperty.BORDER_RIGHT_STYLE, important) { style.borderRightStyle = parsedStyle }
+                    if (style.borderStyle == null) style.setProp(CssProperty.BORDER_STYLE, important) { style.borderStyle = parsedStyle }
                 }
-                if (parsedColor != null) style.setBorderRightColor(parsedColor, important)
+                if (parsedColor != null) style.setProp(CssProperty.BORDER_RIGHT_COLOR, important) { style.borderRightColor = parsedColor }
             }
             "bottom" -> {
                 if (parsedWidth != null) {
-                    val cur = style.getBorderWidth() ?: CssEdgeLengths.ZERO
-                    style.setBorderWidth(cur.copy(bottom = parsedWidth), important)
+                    val cur = style.borderWidth ?: CssEdgeLengths.ZERO
+                    style.setProp(CssProperty.BORDER_WIDTH, important) { style.borderWidth = cur.copy(bottom = parsedWidth) }
+                    style.setProp(CssProperty.BORDER_BOTTOM_WIDTH, important) { style.borderBottomWidth = parsedWidth }
                 }
                 if (parsedStyle != null) {
-                    style.setBorderBottomStyle(parsedStyle, important)
-                    if (style.getBorderStyle() == null) style.setBorderStyle(parsedStyle, important)
+                    style.setProp(CssProperty.BORDER_BOTTOM_STYLE, important) { style.borderBottomStyle = parsedStyle }
+                    if (style.borderStyle == null) style.setProp(CssProperty.BORDER_STYLE, important) { style.borderStyle = parsedStyle }
                 }
-                if (parsedColor != null) style.setBorderBottomColor(parsedColor, important)
+                if (parsedColor != null) style.setProp(CssProperty.BORDER_BOTTOM_COLOR, important) { style.borderBottomColor = parsedColor }
             }
             "left" -> {
                 if (parsedWidth != null) {
-                    val cur = style.getBorderWidth() ?: CssEdgeLengths.ZERO
-                    style.setBorderWidth(cur.copy(left = parsedWidth), important)
+                    val cur = style.borderWidth ?: CssEdgeLengths.ZERO
+                    style.setProp(CssProperty.BORDER_WIDTH, important) { style.borderWidth = cur.copy(left = parsedWidth) }
+                    style.setProp(CssProperty.BORDER_LEFT_WIDTH, important) { style.borderLeftWidth = parsedWidth }
                 }
                 if (parsedStyle != null) {
-                    style.setBorderLeftStyle(parsedStyle, important)
-                    if (style.getBorderStyle() == null) style.setBorderStyle(parsedStyle, important)
+                    style.setProp(CssProperty.BORDER_LEFT_STYLE, important) { style.borderLeftStyle = parsedStyle }
+                    if (style.borderStyle == null) style.setProp(CssProperty.BORDER_STYLE, important) { style.borderStyle = parsedStyle }
                 }
-                if (parsedColor != null) style.setBorderLeftColor(parsedColor, important)
+                if (parsedColor != null) style.setProp(CssProperty.BORDER_LEFT_COLOR, important) { style.borderLeftColor = parsedColor }
             }
             else -> {
-                if (parsedWidth != null) style.setBorderWidth(CssEdgeLengths.all(parsedWidth), important)
-                if (parsedStyle != null) style.setBorderStyle(parsedStyle, important)
-                if (parsedColor != null) style.setBorderColor(parsedColor, important)
+                if (parsedWidth != null) {
+                    val allW = CssEdgeLengths.all(parsedWidth)
+                    style.setProp(CssProperty.BORDER_WIDTH, important) { style.borderWidth = allW }
+                    style.setProp(CssProperty.BORDER_TOP_WIDTH, important) { style.borderTopWidth = parsedWidth }
+                    style.setProp(CssProperty.BORDER_RIGHT_WIDTH, important) { style.borderRightWidth = parsedWidth }
+                    style.setProp(CssProperty.BORDER_BOTTOM_WIDTH, important) { style.borderBottomWidth = parsedWidth }
+                    style.setProp(CssProperty.BORDER_LEFT_WIDTH, important) { style.borderLeftWidth = parsedWidth }
+                }
+                if (parsedStyle != null) style.setProp(CssProperty.BORDER_STYLE, important) { style.borderStyle = parsedStyle }
+                if (parsedColor != null) style.setProp(CssProperty.BORDER_COLOR, important) { style.borderColor = parsedColor }
             }
-        }
-    }
-
-    private fun parseCssContentString(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.equals("none", ignoreCase = true) || trimmed.equals("normal", ignoreCase = true)) {
-            return ""
-        }
-        return if ((trimmed.startsWith("\"") && trimmed.endsWith("\"")) ||
-            (trimmed.startsWith("'") && trimmed.endsWith("'"))
-        ) {
-            if (trimmed.length >= 2) trimmed.substring(1, trimmed.length - 1) else ""
-        } else {
-            trimmed
         }
     }
 
@@ -520,47 +820,52 @@ internal object CssDeclarationApplyUtil {
     ) {
         val trimmed = raw.trim()
         if (trimmed.equals("none", ignoreCase = true) || trimmed == "0") {
-            style.setOutlineStyle(CssBorderStyle.NONE, important)
-            style.setOutlineWidth(CssLength.ZERO, important)
-            style.setFocusRingWidthPx(0f, important)
+            style.setProp(CssProperty.OUTLINE_STYLE, important) { style.outlineStyle = CssBorderStyle.NONE }
+            style.setProp(CssProperty.OUTLINE_WIDTH, important) {
+                style.outlineWidth = CssLength.ZERO
+                style.focusRingWidth = CssLength.ZERO
+            }
             return
         }
         val tokens = splitTokensPreservingFunctions(trimmed)
         for (tok in tokens) {
             val st = CssBorderStyle.fromCss(tok)
             if (st != null) {
-                style.setOutlineStyle(st, important)
+                style.setProp(CssProperty.OUTLINE_STYLE, important) { style.outlineStyle = st }
                 continue
             }
             val len = CssLength.parse(tok)
             if (len != null && tok.any { it.isDigit() }) {
-                style.setOutlineWidth(len, important)
-                style.setFocusRingWidthPx(len.resolvePx(), important)
+                style.setProp(CssProperty.OUTLINE_WIDTH, important) {
+                    style.outlineWidth = len
+                    style.focusRingWidth = len
+                }
                 continue
             }
             val col = resolveColor(tok, isDarkTheme)
             if (col != null) {
-                style.setOutlineColor(col, important)
-                style.setFocusRingColor(col, important)
+                style.setProp(CssProperty.OUTLINE_COLOR, important) {
+                    style.outlineColor = col
+                    style.focusRingColor = col
+                }
             }
         }
     }
 
     private fun parseFontWeight(style: ComponentStyle, raw: String, important: Boolean) {
         when (val lower = raw.trim().lowercase()) {
-            "normal" -> style.setFontWeight(FontWeight.NORMAL, important)
-            "bold" -> style.setFontWeight(FontWeight.BOLD, important)
-            "lighter" -> style.setFontWeight(FontWeight.LIGHT, important)
-            "bolder" -> style.setFontWeight(FontWeight.BOLDER, important)
+            "normal" -> style.setProp(CssProperty.FONT_WEIGHT, important) { style.fontWeight = FontWeight.NORMAL }
+            "bold" -> style.setProp(CssProperty.FONT_WEIGHT, important) { style.fontWeight = FontWeight.BOLD }
+            "lighter" -> style.setProp(CssProperty.FONT_WEIGHT, important) { style.fontWeight = FontWeight.LIGHT }
+            "bolder" -> style.setProp(CssProperty.FONT_WEIGHT, important) { style.fontWeight = FontWeight.BOLDER }
             else -> {
                 val num = lower.toIntOrNull()
                 if (num != null) {
                     val matched = FontWeight.entries.firstOrNull { it.numericWeight == num }
                     if (matched != null) {
-                        style.setFontWeight(matched, important)
+                        style.setProp(CssProperty.FONT_WEIGHT, important) { style.fontWeight = matched }
                     } else {
-                        style.fontWeightNumeric = num
-                        if (important) style.markImportant(CssProperty.FONT_WEIGHT, true)
+                        style.setProp(CssProperty.FONT_WEIGHT, important) { style.fontWeightNumeric = num }
                     }
                 }
             }
@@ -575,7 +880,7 @@ internal object CssDeclarationApplyUtil {
             "justify" -> TextAlignment.JUSTIFY
             else -> null
         }
-        if (align != null) style.setTextAlign(align, important)
+        if (align != null) style.setProp(CssProperty.TEXT_ALIGN, important) { style.textAlign = align }
     }
 
     private fun parseTextTransform(style: ComponentStyle, raw: String, important: Boolean) {
@@ -585,7 +890,7 @@ internal object CssDeclarationApplyUtil {
             "capitalize" -> TextTransform.CAPITALIZE
             else -> null
         }
-        if (tf != null) style.setTextTransform(tf, important)
+        if (tf != null) style.setProp(CssProperty.TEXT_TRANSFORM, important) { style.textTransform = tf }
     }
 
     private fun parseTextOverflow(style: ComponentStyle, raw: String, important: Boolean) {
@@ -594,7 +899,7 @@ internal object CssDeclarationApplyUtil {
             "clip" -> TextOverflow.WRAP
             else -> null
         }
-        if (to != null) style.setTextOverflow(to, important)
+        if (to != null) style.setProp(CssProperty.TEXT_OVERFLOW, important) { style.textOverflow = to }
     }
 
     private fun parseFlexDirection(style: ComponentStyle, raw: String, important: Boolean) {
@@ -605,7 +910,7 @@ internal object CssDeclarationApplyUtil {
             "column-reverse" -> FlexDirection.COLUMN_REVERSE
             else -> null
         }
-        if (dir != null) style.setFlexDirection(dir, important)
+        if (dir != null) style.setProp(CssProperty.FLEX_DIRECTION, important) { style.flexDirection = dir }
     }
 
     private fun parseFlexWrap(style: ComponentStyle, raw: String, important: Boolean) {
@@ -615,7 +920,7 @@ internal object CssDeclarationApplyUtil {
             "wrap-reverse" -> FlexWrap.WRAP_REVERSE
             else -> null
         }
-        if (wrap != null) style.setFlexWrap(wrap, important)
+        if (wrap != null) style.setProp(CssProperty.FLEX_WRAP, important) { style.flexWrap = wrap }
     }
 
     private fun parseJustifyContent(style: ComponentStyle, raw: String, important: Boolean) {
@@ -628,7 +933,7 @@ internal object CssDeclarationApplyUtil {
             "space-evenly", "evenly" -> JustifyContent.EVENLY
             else -> null
         }
-        if (jc != null) style.setJustifyContent(jc, important)
+        if (jc != null) style.setProp(CssProperty.JUSTIFY_CONTENT, important) { style.justifyContent = jc }
     }
 
     private fun parseAlignItems(style: ComponentStyle, raw: String, important: Boolean) {
@@ -640,7 +945,7 @@ internal object CssDeclarationApplyUtil {
             "stretch" -> AlignItems.STRETCH
             else -> null
         }
-        if (ai != null) style.setAlignItems(ai, important)
+        if (ai != null) style.setProp(CssProperty.ALIGN_ITEMS, important) { style.alignItems = ai }
     }
 
     private fun parseAlignSelf(style: ComponentStyle, raw: String, important: Boolean) {
@@ -653,28 +958,28 @@ internal object CssDeclarationApplyUtil {
             "stretch" -> AlignSelf.STRETCH
             else -> null
         }
-        if (asf != null) style.setAlignSelf(asf, important)
+        if (asf != null) style.setProp(CssProperty.ALIGN_SELF, important) { style.alignSelf = asf }
     }
 
     private fun parseFlexShorthand(style: ComponentStyle, raw: String, important: Boolean) {
         val cleaned = raw.trim()
         when (cleaned.lowercase()) {
             "none" -> {
-                style.setFlexGrow(0f, important)
-                style.setFlexShrink(0f, important)
-                style.setFlexBasis(CssLength.AUTO, important)
+                style.setProp(CssProperty.FLEX_GROW, important) { style.flexGrow = 0f }
+                style.setProp(CssProperty.FLEX_SHRINK, important) { style.flexShrink = 0f }
+                style.setProp(CssProperty.FLEX_BASIS, important) { style.flexBasis = CssLength.AUTO }
                 return
             }
             "auto" -> {
-                style.setFlexGrow(1f, important)
-                style.setFlexShrink(1f, important)
-                style.setFlexBasis(CssLength.AUTO, important)
+                style.setProp(CssProperty.FLEX_GROW, important) { style.flexGrow = 1f }
+                style.setProp(CssProperty.FLEX_SHRINK, important) { style.flexShrink = 1f }
+                style.setProp(CssProperty.FLEX_BASIS, important) { style.flexBasis = CssLength.AUTO }
                 return
             }
             "initial" -> {
-                style.setFlexGrow(0f, important)
-                style.setFlexShrink(1f, important)
-                style.setFlexBasis(CssLength.AUTO, important)
+                style.setProp(CssProperty.FLEX_GROW, important) { style.flexGrow = 0f }
+                style.setProp(CssProperty.FLEX_SHRINK, important) { style.flexShrink = 1f }
+                style.setProp(CssProperty.FLEX_BASIS, important) { style.flexBasis = CssLength.AUTO }
                 return
             }
         }
@@ -683,42 +988,34 @@ internal object CssDeclarationApplyUtil {
             1 -> {
                 val g = tokens[0].toFloatOrNull()
                 if (g != null) {
-                    style.setFlexGrow(g, important)
-                    style.setFlexShrink(1f, important)
-                    style.setFlexBasis(CssLength.percent(0f), important)
+                    style.setProp(CssProperty.FLEX_GROW, important) { style.flexGrow = g }
+                    style.setProp(CssProperty.FLEX_SHRINK, important) { style.flexShrink = 1f }
+                    style.setProp(CssProperty.FLEX_BASIS, important) { style.flexBasis = CssLength.percent(0f) }
                 } else {
                     CssLength.parse(tokens[0])?.let {
-                        style.setFlexGrow(1f, important)
-                        style.setFlexShrink(1f, important)
-                        style.setFlexBasis(it, important)
+                        style.setProp(CssProperty.FLEX_GROW, important) { style.flexGrow = 1f }
+                        style.setProp(CssProperty.FLEX_SHRINK, important) { style.flexShrink = 1f }
+                        style.setProp(CssProperty.FLEX_BASIS, important) { style.flexBasis = it }
                     }
                 }
             }
             2 -> {
-                tokens[0].toFloatOrNull()?.let { style.setFlexGrow(it, important) }
+                tokens[0].toFloatOrNull()?.let { style.setProp(CssProperty.FLEX_GROW, important) { style.flexGrow = it } }
                 val secondNum = tokens[1].toFloatOrNull()
                 if (secondNum != null && !tokens[1].endsWith("px") && !tokens[1].endsWith("%")) {
-                    style.setFlexShrink(secondNum, important)
-                    style.setFlexBasis(CssLength.percent(0f), important)
+                    style.setProp(CssProperty.FLEX_SHRINK, important) { style.flexShrink = secondNum }
+                    style.setProp(CssProperty.FLEX_BASIS, important) { style.flexBasis = CssLength.percent(0f) }
                 } else {
-                    style.setFlexShrink(1f, important)
-                    CssLength.parse(tokens[1])?.let { style.setFlexBasis(it, important) }
+                    style.setProp(CssProperty.FLEX_SHRINK, important) { style.flexShrink = 1f }
+                    CssLength.parse(tokens[1])?.let { style.setProp(CssProperty.FLEX_BASIS, important) { style.flexBasis = it } }
                 }
             }
             3 -> {
-                tokens[0].toFloatOrNull()?.let { style.setFlexGrow(it, important) }
-                tokens[1].toFloatOrNull()?.let { style.setFlexShrink(it, important) }
-                CssLength.parse(tokens[2])?.let { style.setFlexBasis(it, important) }
+                tokens[0].toFloatOrNull()?.let { style.setProp(CssProperty.FLEX_GROW, important) { style.flexGrow = it } }
+                tokens[1].toFloatOrNull()?.let { style.setProp(CssProperty.FLEX_SHRINK, important) { style.flexShrink = it } }
+                CssLength.parse(tokens[2])?.let { style.setProp(CssProperty.FLEX_BASIS, important) { style.flexBasis = it } }
             }
         }
-    }
-
-    private fun parseOverflow(raw: String): OverflowBehavior? = when (raw.trim().lowercase()) {
-        "auto" -> OverflowBehavior.AUTO
-        "hidden", "clip" -> OverflowBehavior.HIDDEN
-        "visible" -> OverflowBehavior.VISIBLE
-        "scroll" -> OverflowBehavior.SCROLL
-        else -> null
     }
 
     private fun parseObjectFit(style: ComponentStyle, raw: String, important: Boolean) {
@@ -730,7 +1027,7 @@ internal object CssDeclarationApplyUtil {
             "scale-down" -> ObjectFit.SCALE_DOWN
             else -> null
         }
-        if (fit != null) style.setObjectFit(fit, important)
+        if (fit != null) style.setProp(CssProperty.OBJECT_FIT, important) { style.objectFit = fit }
     }
 
     private fun splitTokensPreservingFunctions(input: String): List<String> {

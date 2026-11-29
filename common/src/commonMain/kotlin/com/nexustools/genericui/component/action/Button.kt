@@ -254,21 +254,21 @@ open class Button(
         get() = (!icon.isNullOrBlank() || image != null) && text.isBlank()
 
     override var type: BootstrapType?
-        get() = super.type
+        get() = bootstrap.type
         set(value) {
-            super.type = value
+            bootstrap.type = value
         }
 
     override var size: BootstrapSize?
-        get() = super.size
+        get() = bootstrap.size
         set(value) {
-            super.size = value
+            bootstrap.size = value
         }
 
     override var outline: Boolean
-        get() = super.outline
+        get() = bootstrap.outline
         set(value) {
-            super.outline = value
+            bootstrap.outline = value
         }
 
     override var isEnabled: Boolean

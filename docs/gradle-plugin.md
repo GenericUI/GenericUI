@@ -3,22 +3,22 @@
 > **Root Repository**: [**GenericUI (`../README.md`)**](../README.md) | **Master Docs Index**: [**`docs/README.md`**](./README.md)  
 > **Related Guides**: [SCSS & Backend Directives (`scss-and-styling.md`)](./scss-and-styling.md) · [iPadOS Backend (`ipados.md`)](./ipados.md) · [Shared Apple (`apple.md`)](./apple.md) · [Shared JVM (`jvm.md`)](./jvm.md) · [Fragments & Windows (`fragments-and-windows.md`)](./fragments-and-windows.md) · [Resources (`resources.md`)](./resources.md) · [Application & Theming (`application.md`)](./application.md) · [SourceSets (`sourcesets.md`)](./sourcesets.md) · [Platform Backends (`backends.md`)](./backends.md) · [Extensions (`extensions.md`)](./extensions.md)
 
-The `:gradle-plugin` module provides `id("com.nexustools.genericui")` (`GenericUiGradlePlugin`) and `id("com.nexustools.genericui.settings")` (`GenericUiSettingsPlugin`) to build complete 9-target multiplatform applications from a **single `src/commonMain` source set** with zero per-backend boilerplate.
+The `:gradle-plugin` module provides `id("com.nexustools.genericui")` (`GenericUiGradlePlugin`) and `id("com.nexustools.genericui.settings")` (`GenericUiSettingsPlugin`) to build complete **10-target** multiplatform applications from a **single `src/commonMain` source set** with zero per-backend boilerplate, extending [`lib/knode`](../lib/knode/ARCHITECTURE.md) (`KNodeGradlePlugin`).
 
 ---
 
 ## 1. What the Plugin Automates
 
 When `id("com.nexustools.genericui")` is applied:
-1. **Annotation-Driven Fragment, Application, Schema, & Worker Discovery**: Scans Kotlin sources (`GenericUiFragmentScanner`) for `@MainAppFragment`, `@AppFragment`, and `@AppApplication`, plus extension-registered annotations (`@SchemaData`, `@MainServiceWorker`, `@ServiceWorkerMessage`) via `GenericUiExtensionContributor.annotationScanSpecs`.
-2. **Target Specificity Resolution (`genericuiValidateApp`)**: Resolves the most specific `@MainAppFragment` for each enabled backend across all 7 [`AppTarget`](../common/src/commonMain/kotlin/com/nexustools/genericui/enums/system/AppTarget.kt) ranks (`6 → 5 → 4 → 3 → 2 → 1 → 0`), failing immediately on ties or missing targets, and invokes active `GenericUiExtensionContributor.validate(...)` checks.
-3. **Extension Codegen (`generateGenericUiSchemas`, `generateGenericUiServiceWorkerCodecs`)**: Emits reflection-free `<ClassName>SchemaDescriptor.kt` + `GeneratedSchemaRegistrar.kt` for `@SchemaData` classes (`extensions { schema() }`), validates `@MainServiceWorker` constraints (<= 1 per enabled backend, `ServiceWorker` inheritance, zero-arg/all-default constructor), and generates `<Msg>ServiceWorkerCodec.kt` + `GeneratedServiceWorkerCodecRegistrar.kt` for `@ServiceWorkerMessage` classes (`extensions { serviceWorker { ... } }`).
-4. **Generated Per-Backend Launchers & Descriptors (`generateGenericUiLaunchers`)**: Generates `GenericUiAppDescriptor` and launcher entry points (`WindowsLauncher`, `MacosLauncher`, `GtkLauncher`, `KdeLauncher`, `SwingLauncher`, `AndroidLauncher`, `IosLauncher`, `IpadosLauncher`, `WebLauncher`) plus `SecondaryDesktopExecutableContribution` targets (e.g., `serviceworker` binaries & `-gtk`/`-kde` variants staged via `GenericUiMultiplatformConfigurator.registerBuildTargetTasks`), wiring window geometry (`alwaysOnTop`, windowed `aspectRatio`), Apple icon wrapping flags (`appleIconExplicitlyProvided`), `ThemeConfig`, `addStyleSheet(...)`, contributor `providerInstallerCalls`, and system CLI `FragmentBundle` arguments.
+1. **Annotation-Driven Fragment, Application, Schema, & Worker Discovery**: Scans Kotlin sources (`GenericUiFragmentScanner`) for `@MainAppFragment`, `@AppFragment`, and `@AppApplication`, plus extension-registered annotations (`@SchemaData`, `@MainServiceWorker`, `@ServiceWorkerMessage`, `@BinarySerializable`) via `GenericUiExtensionContributor.annotationScanSpecs`.
+2. **Target Specificity Resolution (`genericuiValidateApp`)**: Resolves the most specific `@MainAppFragment` for each enabled backend across all 7 [`AppTarget`](../common/src/commonMain/kotlin/com/nexustools/genericui/enums/system/AppTarget.kt) ranks (`6 → 5 → 4 → 3 → 2 → 1 → 0`, including `CURSES`), failing immediately on ties or missing targets, and invokes active `GenericUiExtensionContributor.validate(...)` checks.
+3. **Extension & `knode` Codegen (`generateGenericUiSchemas`, `generateGenericUiServiceWorkerCodecs`, `generateGenericUiBinaryCodecs`)**: Emits reflection-free `<ClassName>SchemaDescriptor.kt` + `GeneratedSchemaRegistrar.kt` for `@SchemaData` classes (`extensions { schema() }`), validates `@MainServiceWorker` constraints (<= 1 per enabled backend, `ServiceWorker` inheritance, zero-arg/all-default constructor), generates `<Msg>ServiceWorkerCodec.kt` + `GeneratedServiceWorkerCodecRegistrar.kt` (`extensions { serviceWorker { ... } }`), and generates reflection-free binary codecs via `knode:extensions:binarycodecs`.
+4. **Generated Per-Backend Launchers & Descriptors (`generateGenericUiLaunchers`)**: Generates `GenericUiAppDescriptor` and launcher entry points (`WindowsLauncher`, `MacosLauncher`, `GtkLauncher`, `KdeLauncher`, `SwingLauncher`, `CursesLauncher`, `AndroidLauncher`, `IosLauncher`, `IpadosLauncher`, `WebLauncher`) plus `SecondaryDesktopExecutableContribution` targets (e.g., `serviceworker`, `${baseName}-gpu`, `${baseName}-wv`, and `-gtk`/`-kde` variants staged via `GenericUiMultiplatformConfigurator.registerBuildTargetTasks`), wiring window geometry (`alwaysOnTop`, windowed `aspectRatio`), Apple icon wrapping flags (`appleIconExplicitlyProvided`), `ThemeConfig`, `addStyleSheet(...)`, contributor `providerInstallerCalls`, and system CLI `FragmentBundle` arguments.
 5. **Android 1:1 Activities, Material XML, ServiceWorker Components, & Xcode iOS/iPadOS App Generation**:
    - **Android (`generateGenericUiAndroidActivities`, `generateGenericUiAndroidManifest`)**: Synthesizes `<FragmentName>Activity : GenericUiFragmentActivity()`, `AndroidActivityRegistry`, `@style/Theme.GenericUI.App` XMLs, SPI-contributed `<service>`/`<receiver>`/`BOOT_COMPLETED` components & Activity hooks (`AndroidExtensionContribution`), and `AndroidManifest.xml`.
    - **iOS & iPadOS (`generateGenericUiIosApp`, `generateGenericUiIpadosApp`)**: Generates dedicated Swift/UIKit Xcode projects (`build/genericui/iosApp` with `UIDeviceFamily = 1`, `build/genericui/ipadosApp` with `UIDeviceFamily = 2`) and composes `AppIcon` assets. When both `ios()` and `ipados()` are enabled, compiles disambiguated frameworks (`iosDebugFramework` / `ipadosDebugFramework`).
 6. **Three-Tier Resource & Stylesheet Compilation (`compileGenericUiResources`, `compileGenericUiSass`)**: Generates isolated scoped `R.kt` / `RC.kt` / `Resource.kt` / `GeneratedResourceRegistry.kt` declarations (`0x7f` consumer app IDs registered in `ResourceTable`), precompiles `.scss` stylesheets (`Resource.style.<name>`), and packages Tier 1 hierarchical blobs (`Web` + web-root `./serviceworker.js`, `Swing` JAR, Apple `.app`), Tier 2 flat blobs (`Android` `res/`, Apple `Assets.xcassets`), and Tier 3 prefix-free native binary/shared-library embeddings (`GenericUiNativeResourceEmbedder` on Windows `RT_RCDATA`, macOS Mach-O `__TEXT,__const` incl. unwrapped tray icons, and Linux GTK4/KDE ELF `.rodata`).
-7. **Consumer Native / JNI / CInterop Build (`nativebuild/`)**: Fetches source archives (`fetchGenericUiNativeSources`), compiles C/C++/CMake JNI shared libraries (`compileGenericUiJniLibraries`) for 16KB-aligned Android ABIs (with zero-NDK Konan LLVM + `target-sysroot-1-android_ndk` fallback) and JVM host test/Swing JAR `META-INF/native/` bundling, and configures Kotlin/Native `cinterops` and `nativeLibraries` links.
+7. **Consumer Native / JNI / CInterop Build (`nativebuild/`) & Pure-JVM Release Packaging (`packaging/`)**: Fetches source archives (`fetchGenericUiNativeSources`), compiles C/C++/CMake JNI shared libraries (`compileGenericUiJniLibraries`) for 16KB-aligned Android ABIs and JVM host test/Swing JAR bundling, configures Kotlin/Native `cinterops` and `nativeLibraries`, and registers pure-JVM release packaging tasks (`packageWindowsX64Msi`, `packageMacArm64Dmg`, `packageLinuxGtkX64Deb`, `packageLinuxGtkX64Rpm`, `packageLinuxGtkX64AppImage`, `packageLinuxGtkX64Flatpak`, `packageAll`, etc. — see [**`docs/packaging.md`**](./packaging.md)).
 
 ---
 
@@ -82,10 +82,18 @@ genericui {
         styleSheet = "styles/main.scss"
     }
 
-    // 4. Target Platform Backends (9 targets)
+    // 4. Target Platform Backends (10 targets)
     backends {
-        all() // Enables windows, macos, gtk, kde, swing, android, ios, ipados, and web (wasmJs + js)
+        all() // Enables windows, macos, gtk, kde, swing, curses, android, ios, ipados, and web (wasmJs + js)
         // Or: allExceptSwing(), allDesktop(), allDesktopExceptSwing(), allMobile()
+        curses {
+            enabled = true
+            enableJvm = true
+            enableLinuxX64 = true
+            enableLinuxArm64 = true
+            enableMacosArm64 = true
+            enableMingwX64 = true
+        }
         swing {
             enabled = true
             useLwjglGL = true
@@ -97,44 +105,78 @@ genericui {
         }
     }
 
-    // 5. First-Party Extension Modules (24 Extensions + 16 Companion :dsl + 4 Companion :alien Modules)
+    // 5. First-Party Extension Modules (28 Extensions + 17 :dsl + 4 :alien + 4 :remote Modules)
     extensions {
-        gpu()              // :extensions:graphics:gpu
+        gpu()              // :extensions:graphics:gpu (Vulkan primary + OpenGL ES fallback + compute)
+        gpuProcess {       // :extensions:graphics:gpuprocess -> gpu + knode:extensions:ipc
+            preferHardwareVulkan = true
+            allowAngleFallback = true
+            allowSoftwareFallback = true
+            maxCrashRestarts = 3
+        }
         imageProcessing()  // :extensions:graphics:imageprocessing -> gpu
-        svg()              // :extensions:graphics:svg (+ :dsl, + :alien when alien() active)
+        svg()              // :extensions:graphics:svg (+ :dsl, + :alien, + :remote)
         overlay()          // :extensions:ui:overlay (+ :dsl)
-        canvas2d()         // :extensions:graphics:canvas2d -> gpu + imageprocessing + overlay (+ :dsl, + :alien)
-        canvas3d()         // :extensions:graphics:canvas3d -> gpu + canvas2d + overlay (+ :dsl, + :alien)
+        canvas2d()         // :extensions:graphics:canvas2d -> gpu + imageprocessing + overlay (+ :dsl, :alien, :remote)
+        canvas3d()         // :extensions:graphics:canvas3d -> gpu + canvas2d + overlay (+ :dsl, :alien, :remote)
         threeJs()          // :extensions:graphics:threejs -> gpu + canvas3d (+ :dsl)
-        box2d()            // :extensions:physics:box2d -> canvas2d + canvas3d (+ :dsl)
-        box3d()            // :extensions:physics:box3d -> threejs + canvas3d (+ :dsl)
+        box2d {            // :extensions:physics:box2d -> canvas2d + canvas3d (+ :dsl)
+            enableVulkan = true
+            preferGpuProcess = false
+        }
+        box3d {            // :extensions:physics:box3d -> threejs + canvas3d (+ :dsl)
+            enableVulkan = true
+            preferGpuProcess = false
+        }
         gamepad()          // :extensions:game:gamepad (core API only)
         engine()           // :extensions:game:engine -> gamepad (+ :dsl)
         engine2d()         // :extensions:game:engine2d -> engine + canvas2d + box2d (+ :dsl)
         engine3d()         // :extensions:game:engine3d -> engine + canvas3d + threejs + box3d (+ :dsl)
-        media()            // :extensions:media:media -> overlay + schema (+ :dsl, + :alien)
+        media()            // :extensions:media:media -> overlay + schema (+ :dsl, :alien, :remote)
         mediaControls()    // :extensions:media:mediacontrols (core API only)
         schema()           // :extensions:data:schema (+ :dsl) — @SchemaData descriptor codegen
-        ipc()              // :extensions:system:ipc (Desktop + Android ONLY; never web/ios/ipados)
-        serviceWorker {    // :extensions:system:serviceworker (+ :ipc on Desktop/Android) — @MainServiceWorker + @ServiceWorkerMessage
+        ipc()              // knode:extensions:ipc (Desktop + Android ONLY; never web/ios/ipados)
+        serviceWorker {    // :extensions:system:serviceworker (+ knode:extensions:ipc on Desktop/Android)
             autostart = false
             trayIcon = null // Optional drawable path/name (unwrapped in Mach-O on macOS)
             openWindowOnLaunch = true
             androidForegroundServiceType = "specialUse"
             androidSpecialUseFgsSubtype = "GenericUI background ServiceWorker execution"
         }
-        webView {          // :extensions:ui:webview (+ :dsl + Desktop Alien/Media/SVG/IPC worker subprocess)
+        daemonGui {        // :extensions:system:daemongui -> serviceWorker + schema + remote
+            daemonId = "studio-daemon"
+            daemonDisplayName = "Studio Daemon"
+            coBundleDaemon = true
+            enableRemoteBridge = true
+            enableCursesAttach = true
+        }
+        webView {          // :extensions:ui:webview (+ :dsl + Desktop -wv subprocess)
             enableCanvas2D = true
             enableWebGL = true
             enableMedia = true
             enableSvg = true
             enableWebAudio = true
         }
+        webViewDevTools {  // :extensions:ui:webviewdevtools -> webView
+            defaultDockMode = "RIGHT"
+            enableInspectContextMenu = true
+        }
         alien()            // :extensions:ui:alien -> canvas2d (+ :dsl + active :alien companions)
-        codeEditor()       // :extensions:ui:codeeditor -> canvas2d (+ :dsl)
-        aiChat()           // :extensions:ui:aichat -> codeeditor -> canvas2d (+ :dsl)
+        wysiwyg()          // :extensions:ui:wysiwyg (+ :dsl) — pure GenericUI rich/styled editor
+        codeEditor()       // :extensions:ui:codeeditor -> wysiwyg (+ :dsl)
+        aiChat()           // :extensions:ui:aichat -> codeeditor -> wysiwyg (+ :dsl)
         pip()              // :extensions:ui:pip -> overlay (core API only)
-        dsl()              // :extensions:ui:dsl + 16 companion :dsl modules for enabled extensions
+        remote()           // :extensions:ui:remote (+ active :remote companions)
+        dsl()              // :extensions:ui:dsl + 17 companion :dsl modules for enabled extensions
+    }
+
+    // 5b. Pure-JVM Cross-Platform Release Packaging (zero external CLI packagers; see docs/packaging.md)
+    packaging {
+        outputDir = "build/release"
+        writeChecksums = true
+        windows { formats = listOf("msi", "zip"); archs = listOf("x64", "arm64") }
+        mac { formats = listOf("dmg"); archs = listOf("arm64") }
+        linux { formats = listOf("deb", "rpm", "appimage", "flatpak", "tar.gz"); toolkits = listOf("gtk", "kde") }
     }
 
     // 6. Hierarchical Variant Overrides (rank 0 -> 6)
@@ -270,6 +312,7 @@ Every variant block configures a [`GenericUiVariantConfig`](../gradle-plugin/src
 | **`gtk`** | `common` $\rightarrow$ `systemCommon` $\rightarrow$ `desktopCommon` $\rightarrow$ `nativeDesktopCommon` $\rightarrow$ `linuxCommon` $\rightarrow$ `gtk` |
 | **`kde`** | `common` $\rightarrow$ `systemCommon` $\rightarrow$ `desktopCommon` $\rightarrow$ `nativeDesktopCommon` $\rightarrow$ `linuxCommon` $\rightarrow$ `kde` |
 | **`swing`** | `common` $\rightarrow$ `systemCommon` $\rightarrow$ `jvmCommon` $\rightarrow$ `desktopCommon` $\rightarrow$ `swing` |
+| **`curses`** | `common` $\rightarrow$ `systemCommon` $\rightarrow$ `curses` |
 | **`android`** | `common` $\rightarrow$ `systemCommon` $\rightarrow$ `jvmCommon` $\rightarrow$ `mobileCommon` $\rightarrow$ `android` |
 | **`ios`** | `common` $\rightarrow$ `systemCommon` $\rightarrow$ `appleCommon` $\rightarrow$ `mobileCommon` $\rightarrow$ `iosCommon` $\rightarrow$ `ios` |
 | **`ipados`** | `common` $\rightarrow$ `systemCommon` $\rightarrow$ `appleCommon` $\rightarrow$ `mobileCommon` $\rightarrow$ `iosCommon` $\rightarrow$ `ipados` |
@@ -305,10 +348,10 @@ When **`appleIconExplicitlyProvided == false`**, GenericUI automatically wraps t
 | Task Name | Implementation Class | Description |
 | :--- | :--- | :--- |
 | `genericuiValidateApp` | `GenericUiValidateAppTask` | Validates `@MainAppFragment` and `@AppFragment` classes across all enabled targets, verifies `AppTarget` specificity, and runs `GenericUiExtensionContributor.validate(...)`. |
-| `generateGenericUiSchemas`<br/>`generateGenericUiServiceWorkerCodecs`<br/>`generateGenericUiBinaryCodecs` | `GenericUiGenerateSchemaSourcesTask`<br/>`GenericUiGenerateServiceWorkerCodecsTask`<br/>`GenericUiGenerateBinaryCodecsTask` | Generates `<ClassName>SchemaDescriptor.kt` + `GeneratedSchemaRegistrar.kt` (`@SchemaData`), validates `@MainServiceWorker` + emits `<Msg>ServiceWorkerCodec.kt` + `GeneratedServiceWorkerCodecRegistrar.kt` (`@ServiceWorkerMessage`), and generates reflection-free `BinaryJson` codecs (`@BinarySerializable`). |
+| `generateGenericUiSchemas`<br/>`generateGenericUiServiceWorkerCodecs`<br/>`generateGenericUiBinaryCodecs` | `GenericUiGenerateSchemaSourcesTask`<br/>`GenericUiGenerateServiceWorkerCodecsTask`<br/>`GenericUiGenerateBinaryCodecsTask` | Generates `<ClassName>SchemaDescriptor.kt` + `GeneratedSchemaRegistrar.kt` (`@SchemaData`), validates `@MainServiceWorker` + emits `<Msg>ServiceWorkerCodec.kt` + `GeneratedServiceWorkerCodecRegistrar.kt` (`@ServiceWorkerMessage`), and generates reflection-free `knode:extensions:binarycodecs` serializers (`@BinarySerializable`). |
 | `generateGenericUiLaunchers` | `GenericUiGenerateLaunchersTask` | Generates `GenericUiAppDescriptor`, backend launchers, SPI `generatedLauncherSources`, extension wiring, and visual test runners. |
 | `compileGenericUiResources` | `GenericUiResourceCompilerTask` | Generates isolated `R.kt`/`RC.kt`/`Resource.kt`/`GeneratedResourceRegistry.kt`, embeds prefix-free `nativeResourceKey` tables (`GenericUiNativeResourceEmbedder`), translates Tier 1/2/3 assets, compiles Android theme XMLs, and synthesizes Windows `.cur` cursors. |
-| `compileGenericUiSass` | `GenericUiSassCompileTask` | Compiles consumer `.scss`/`.sass` stylesheets and extracts raw upstream `theme.scss` templates from prebuilt `:common` and extension artifacts (`META-INF/genericui/themes/<scopeId>.scss` & `META-INF/genericui/module-resources/<scopeId>.json`, never pre-baked into library artifacts), substituting the consumer app's `genericui { theme { ... } }` SCSS variables (`$primary`, `$accent`, `$surface`, `rgba($accent, ...)`) to emit `.css` / `gui/genericui-theme.css` (Web, automatically stripping non-Web backend `@` blocks such as `@desktop`/`@mobile` and unwrapping `@web`/`@browser` blocks) and zero-parse Kotlin `PrecompiledStyleSheet` / `GenericUiGeneratedThemeStyleSheet` objects (carrying `BackendStyleMask` bitmasks across all 8 system targets) integrated solely into the consumer application. See [**`docs/scss-and-styling.md`**](./scss-and-styling.md). |
+| `compileGenericUiSass` | `GenericUiSassCompileTask` | Compiles consumer `.scss`/`.sass` stylesheets and extracts raw upstream `theme.scss` templates from prebuilt `:common` and extension artifacts (`META-INF/genericui/themes/<scopeId>.scss` & `META-INF/genericui/module-resources/<scopeId>.json`, never pre-baked into library artifacts), substituting the consumer app's `genericui { theme { ... } }` SCSS variables (`$primary`, `$accent`, `$surface`, `rgba($accent, ...)`) to emit `.css` / `gui/genericui-theme.css` (Web, automatically stripping non-Web backend `@` blocks such as `@desktop`/`@mobile` and unwrapping `@web`/`@browser` blocks) and zero-parse Kotlin `PrecompiledStyleSheet` / `GenericUiGeneratedThemeStyleSheet` objects (carrying `BackendStyleMask` bitmasks across all 9 system targets) integrated solely into the consumer application. See [**`docs/scss-and-styling.md`**](./scss-and-styling.md). |
 | `prepareGenericUiDesktopResources` | `GenericUiDesktopResourceTask` | Stages desktop icons/manifests and wraps non-explicit macOS app/Dock icons using `GenericUiAppleIconTileComposer` while preserving unwrapped Mach-O tray icons. |
 | `compileGenericUiWindowsResources` | `GenericUiCompileWindowsResourcesTask` | Generates Win32 `.rc`/headers, compiles `.res` via `windres`, and links into the Windows `.exe`. |
 | `generateGenericUiAndroidActivities`<br/>`generateGenericUiAndroidManifest` | `GenericUiGenerateAndroidActivitiesTask`<br/>`GenericUiGenerateAndroidManifestTask` | Generates 1:1 `<FragmentName>Activity` classes and `AndroidManifest.xml` (merging SPI `<service>`/`<receiver>`/`<provider>`/`<uses-permission>`/`Activity` hooks). |
@@ -317,7 +360,8 @@ When **`appleIconExplicitlyProvided == false`**, GenericUI automatically wraps t
 | `bundleGenericUiAngle`<br/>`bundleGenericUiVulkan`<br/>`bundleGenericUiVlc` | `AngleNativeBundleTask`<br/>`VulkanNativeBundleTask`<br/>`VlcNativeBundleTask` | Stages opt-in ANGLE, Vulkan/MoltenVK/Shaderc, and Desktop VLC native library artifacts when enabled. |
 | `buildGenericUiSharedLibsFor*` | `GenericUiBuildNativeSharedLibsTask`, `GenericUiKonanCompilerShim`, & `WindowsCoffObjectPartitioner` | Compiles core (`genericui`), native desktop backends (`genericui-{macos,windows,gtk,kde}`), `njs`, enabled extensions/DSL/Alien modules (`genericui-ext-*`), and `genericui-tests` as dynamic shared libraries (`PROGRAM` links only), partitioning MinGW COFF objects when exports exceed 65,535. |
 | `packageGenericUiWebDistribution`<br/>`packageGenericUiSwingDevelopmentJar` / `ProductionJar`<br/>`packageGenericUiAndroid*Apk` | `GenericUiWebDistributionTask`<br/>`GenericUiPackageSwingJarTask`<br/>`GenericUiPackageAndroidApkTask` | Packages Web Wasm/JS/theme/`loader.js`/web-root `./serviceworker.js` (+ SPI `WebSwPluginScript` / `${resolvedBase}.sw.js\|wasm`), Swing fat JARs (`META-INF/native/<os>-<arch>/` + `GeneratedSwingServiceWorkerMain` / `GeneratedSwingWebViewWorkerMain`), and 16KB-aligned Android APKs (`zipalign -f -P 16 4` + `src/androidMain/jniLibs`). |
-| `development*` / `production*`<br/>(`Windows`, `Mac`/`Macos`, `LinuxGtk`, `LinuxKde`, `Swing`, `Android`, `Ios`, `Ipados`, `Web`) | `GenericUiMultiplatformConfigurator` | Per-target lifecycle development & production tasks (including `SecondaryDesktopExecutableContribution` binaries and `-gtk`/`-kde` compilation variants via `registerBuildTargetTasks`). |
+| `development*` / `production*`<br/>(`Windows`, `Mac`/`Macos`, `LinuxGtk`, `LinuxKde`, `Swing`, `CursesJvm`, `CursesLinuxX64`, `CursesMacosArm64`, `CursesMingwX64`, `Android`, `Ios`, `Ipados`, `Web`) | `GenericUiMultiplatformConfigurator` | Per-target lifecycle development & production tasks (including `SecondaryDesktopExecutableContribution` binaries and `-gtk`/`-kde` compilation variants via `registerBuildTargetTasks`). |
+| `package*` (`packageWindowsX64Msi`, `packageMacArm64Dmg`, `packageLinuxGtkX64Deb`, `packageLinuxGtkX64Rpm`, `packageLinuxGtkX64AppImage`, `packageLinuxGtkX64Flatpak`, `packageAll`, `packageDevelopment*`) | `GenericUiPackageReleaseTask` | Pure-JVM release packager emitting `.msi`, `.dmg`, `.deb`, `.rpm`, `.AppImage`, `.flatpak`, `.tar.gz`, `.zip`, `SHA256SUMS.txt`, and `release-manifest.json` (see [**`docs/packaging.md`**](./packaging.md)). |
 | `printGenericUiConfig` | `GenericUiGradlePlugin` | Prints resolved backends, extensions, Maven coordinates, and pipeline config. |
 
 ---
@@ -339,14 +383,14 @@ On native desktop targets (`macosArm64`, `linuxX64`, `linuxArm64`, `mingwX64`), 
 
 ## 7. Extension Contributor SPI (`gradle-plugin/.../spi/`)
 
-First-party (`PipExtensionContributor`, `SchemaExtensionContributor`, `ServiceWorkerExtensionContributor`, `WebViewExtensionContributor`) and third-party Gradle extensions extend codegen, manifests, and packaging cleanly without modifying core `:gradle-plugin` tasks:
+First-party (`PipExtensionContributor`, `SchemaExtensionContributor`, `ServiceWorkerExtensionContributor`, `DaemonGuiExtensionContributor`, `GpuProcessExtensionContributor`, `RemoteExtensionContributor`, `WebViewExtensionContributor`, `WebViewDevToolsExtensionContributor`, `WysiwygExtensionContributor`, `Box2dExtensionContributor`, `Box3dExtensionContributor`) and third-party Gradle extensions extend codegen, manifests, and packaging cleanly without modifying core `:gradle-plugin` tasks:
 
 - **Discovery (`GenericUiExtensionContributorRegistry`)**: Loads built-in contributors, `java.util.ServiceLoader<GenericUiExtensionContributor>`, and JSON descriptors under `META-INF/genericui/extensions/*.json` (`custom(...)` / `option(...)`).
 - **Lifecycle & Hooks (`GenericUiExtensionContributor`)**:
   - `annotationScanSpecs` (`ExtensionAnnotationScanSpec`) & `validate(ExtensionBuildContext, List<GenericUiDiscoveredSymbol>)`: Declares annotations to scan (`@SchemaData`, `@MainServiceWorker`, `@ServiceWorkerMessage`, `@BinarySerializable`) and validates consumer code cleanly with `GradleException`.
-  - `providerInstallerCalls(...)` & `generatedLauncherSources(...)`: Registers extension hooks (`ApplicationLifecycleExtensionHook` on `GenericUiExtensionRegistry`) and extension runtime properties (such as `webview.desktop.workerBinaryBaseName`, `webview.swing.workerMainClass`, `webview.capability.*`) in generated launchers (on iOS/iPadOS, `ServiceWorkerExtensionContributor` emits only codec registration and does not instantiate `@MainServiceWorker`, keeping `ServiceWorkerExtension.isSupported == false` honestly without simulation).
+  - `providerInstallerCalls(...)` & `generatedLauncherSources(...)`: Registers extension hooks (`ApplicationLifecycleExtensionHook` on `GenericUiExtensionRegistry`) and extension runtime properties (such as `webview.desktop.workerBinaryBaseName`, `webview.swing.workerMainClass`, `webview.capability.*`, `gpuprocess.desktop.binaryBaseName`, `box2d.enableVulkan`, `box3d.enableVulkan`) in generated launchers (on iOS/iPadOS, `ServiceWorkerExtensionContributor` emits only codec registration and does not instantiate `@MainServiceWorker`, keeping `ServiceWorkerExtension.isSupported == false` honestly without simulation).
   - `contributeAndroid(...)` $\rightarrow$ `AndroidExtensionContribution`: Contributes Android `<service>`, `<receiver>` (`BOOT_COMPLETED`), `<provider>`, `<uses-permission>`, `<meta-data>`, and `GenericUiFragmentActivity` lifecycle hooks.
-  - `contributeDesktop(...)` $\rightarrow$ `DesktopExtensionContribution`: Contributes `SecondaryDesktopExecutableContribution` executables (staged as `serviceworker.exe` / `${baseName}-webview.exe`, macOS helpers, Linux binaries with `-gtk`/`-kde` compilation variants via `GenericUiMultiplatformConfigurator.registerBuildTargetTasks`, and Swing main classes `GeneratedSwingServiceWorkerMain` / `<genPkg>.GeneratedSwingWebViewWorkerMain`), `DesktopAutostartContribution`, and `macosInfoPlistEntries`.
+  - `contributeDesktop(...)` $\rightarrow$ `DesktopExtensionContribution`: Contributes `SecondaryDesktopExecutableContribution` executables (staged as `serviceworker.exe`, `${baseName}-gpu.exe`, `${baseName}-wv.exe`, macOS helpers, Linux binaries with `-gtk`/`-kde` compilation variants via `GenericUiMultiplatformConfigurator.registerBuildTargetTasks`, and Swing main classes `GeneratedSwingServiceWorkerMain` / `GeneratedSwingGpuProcessMain` / `GeneratedSwingWebViewWorkerMain`), `DesktopAutostartContribution`, and `macosInfoPlistEntries`.
   - `contributeAppleMobile(...)` $\rightarrow$ `AppleMobileExtensionContribution`: Contributes iOS/iPadOS `Info.plist` entries such as `UIBackgroundModes` (`audio` for `:extensions:ui:pip`).
   - `contributeWebServiceWorker(...)` $\rightarrow$ `WebServiceWorkerContribution`: Contributes `WebSwPluginScript` (`importScripts(...)` inside web-root `./serviceworker.js`), `WebWorkerBinarySpec` (`${resolvedBase}.sw.wasm` + `${resolvedBase}.sw.js`), and offline cache URLs staged by `GenericUiWebDistributionTask`.
   - `contributeThemeScss(...)`: Contributes raw uncompiled `src/commonMain/resources/styles/theme.scss` templates (alongside `META-INF/genericui/themes/<scopeId>.scss` & `META-INF/genericui/module-resources/<scopeId>.json` discovery for `:common` and extensions — never pre-compiled or baked into library `.jar`/`.klib` artifacts), extracted and compiled solely during the consumer app's `compileGenericUiSass` / `GenericUiWebDistributionTask` build against the consumer app's `genericui { theme { ... } }` light/dark SCSS palette variables into `GenericUiGeneratedThemeStyleSheet` (`:system`) and `gui/genericui-theme.css` (`:web`) integrated only into the consumer app.

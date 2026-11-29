@@ -12,8 +12,6 @@ enum class CssFloat(val cssValue: String) : CssValue {
     INLINE_START("inline-start"),
     INLINE_END("inline-end");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssFloat? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

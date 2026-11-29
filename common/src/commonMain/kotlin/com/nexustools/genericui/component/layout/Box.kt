@@ -9,6 +9,6 @@ import com.nexustools.genericui.enums.bootstrap.PositionMode
 open class Box : Container("genericui:box", "position-relative") {
     init {
         htmlTag = "genericui:box"
-        setPosition(PositionMode.RELATIVE)
+        bootstrap.position = PositionMode.RELATIVE
     }
 }

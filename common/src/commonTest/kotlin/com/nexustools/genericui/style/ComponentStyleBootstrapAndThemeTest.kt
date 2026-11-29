@@ -63,22 +63,20 @@ import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.sass.SassKotlinPrecompiler
 import com.nexustools.genericui.style.theme.SystemThemeDetector
 import com.nexustools.genericui.style.theme.ThemeConfig
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class ComponentStyleBootstrapAndThemeTest {
+@JestSuite
+val componentStyleBootstrapAndThemeSuite: JestSuiteNode = jestSuite("ComponentStyleBootstrapAndThemeTest") {
 
-    @Test
-    fun testComponentStyleTypedPropertiesNullClearingAndImportantFlags() {
+    it("testComponentStyleTypedPropertiesNullClearingAndImportantFlags") {
+
         val btn = Button("Styled Button")
-        val s = btn.getStyle()
+        val s = btn.style
 
-        s.setColor(RgbaColor.fromHex("#ff0000"), important = true)
+        s.color = RgbaColor.fromHex("#ff0000")
+        s.markImportant(CssProperty.COLOR)
         s.backgroundColor = RgbaColor.fromHex("#112233")
         s.accentColor = RgbaColor.fromHex("#0d6efd")
         s.width = CssLength.px(240f)
@@ -88,7 +86,8 @@ class ComponentStyleBootstrapAndThemeTest {
         s.borderWidth = CssEdgeLengths.px(2f)
         s.borderStyle = CssBorderStyle.SOLID
         s.borderColor = RgbaColor.fromHex("#445566")
-        s.setBorderRadius(CssCornerRadii.px(14f), important = true)
+        s.borderRadius = CssCornerRadii.px(14f)
+        s.markImportant(CssProperty.BORDER_RADIUS)
         s.display = CssDisplay.INLINE_FLEX
         s.visibility = CssVisibility.VISIBLE
         s.position = CssPosition.RELATIVE
@@ -108,57 +107,58 @@ class ComponentStyleBootstrapAndThemeTest {
         s.zIndex = 10
         s.opacity = 0.9f
 
-        assertTrue(s.isImportant(CssProperty.COLOR))
-        assertTrue(s.isImportant(CssProperty.BORDER_RADIUS))
-        assertFalse(s.isImportant(CssProperty.BACKGROUND_COLOR))
-        assertEquals(RgbaColor.fromHex("#ff0000"), s.getColor())
-        assertEquals(RgbaColor.fromHex("#112233"), s.getBackgroundColor())
-        assertEquals(RgbaColor.fromHex("#0d6efd"), s.getAccentColor())
-        assertEquals(240f, s.getWidth()?.value)
-        assertEquals(48f, s.getHeight()?.value)
-        assertEquals(14f, s.getBorderRadius()?.topLeft?.value)
-        assertEquals(CssBorderStyle.SOLID, s.getBorderStyle())
-        assertEquals(CssDisplay.INLINE_FLEX, s.getDisplay())
-        assertEquals(CssVisibility.VISIBLE, s.getVisibility())
-        assertEquals(CssPosition.RELATIVE, s.getPosition())
-        assertEquals(CssBoxSizing.BORDER_BOX, s.getBoxSizing())
-        assertEquals(FontWeight.BOLD, s.getFontWeight())
-        assertEquals(CssFontStyle.ITALIC, s.getFontStyle())
-        assertEquals(TextAlignment.CENTER, s.getTextAlign())
-        assertEquals(CssTextDecoration.UNDERLINE, s.getTextDecoration())
-        assertEquals(CssUserSelect.NONE, s.getUserSelect())
-        assertEquals(CssPointerEvents.AUTO, s.getPointerEvents())
-        assertEquals(CssCursor.POINTER, s.getCursor())
-        assertEquals(10, s.getZIndex())
-        assertEquals(0.9f, s.getOpacity())
+        expect(s.isImportant(CssProperty.COLOR)).toBe(true)
+        expect(s.isImportant(CssProperty.BORDER_RADIUS)).toBe(true)
+        expect(s.isImportant(CssProperty.BACKGROUND_COLOR)).toBe(false)
+        expect(s.color).toEqual(RgbaColor.fromHex("#ff0000"))
+        expect(s.backgroundColor).toEqual(RgbaColor.fromHex("#112233"))
+        expect(s.accentColor).toEqual(RgbaColor.fromHex("#0d6efd"))
+        expect(s.width?.value).toEqual(240f)
+        expect(s.height?.value).toEqual(48f)
+        expect(s.borderRadius?.topLeft?.value).toEqual(14f)
+        expect(s.borderStyle).toEqual(CssBorderStyle.SOLID)
+        expect(s.display).toEqual(CssDisplay.INLINE_FLEX)
+        expect(s.visibility).toEqual(CssVisibility.VISIBLE)
+        expect(s.position).toEqual(CssPosition.RELATIVE)
+        expect(s.boxSizing).toEqual(CssBoxSizing.BORDER_BOX)
+        expect(s.fontWeight).toEqual(FontWeight.BOLD)
+        expect(s.fontStyle).toEqual(CssFontStyle.ITALIC)
+        expect(s.textAlign).toEqual(TextAlignment.CENTER)
+        expect(s.textDecoration).toEqual(CssTextDecoration.UNDERLINE)
+        expect(s.userSelect).toEqual(CssUserSelect.NONE)
+        expect(s.pointerEvents).toEqual(CssPointerEvents.AUTO)
+        expect(s.cursor).toEqual(CssCursor.POINTER)
+        expect(s.zIndex).toEqual(10)
+        expect(s.opacity).toEqual(0.9f)
 
-        val propMap = s.toCssPropertyMap()
-        assertEquals(true, propMap["color"]?.second)
-        assertEquals(true, propMap["border-radius"]?.second)
-        assertEquals(false, propMap["background-color"]?.second)
+        expect(s.hasProperty(CssProperty.COLOR)).toBe(true)
+        expect(s.hasProperty(CssProperty.BORDER_RADIUS)).toBe(true)
+        expect(s.hasProperty(CssProperty.BACKGROUND_COLOR)).toBe(true)
 
         // Verify null clearing removes declarations and !important flags
-        s.setColor(null)
-        s.setBorderRadius(null)
-        s.setPadding(null)
-        s.setAccentColor(null)
-        assertNull(s.getColor())
-        assertFalse(s.isImportant(CssProperty.COLOR))
-        assertNull(s.getBorderRadius())
-        assertFalse(s.isImportant(CssProperty.BORDER_RADIUS))
-        assertNull(s.getPadding())
-        assertNull(s.getAccentColor())
+        s.color = null
+        s.borderRadius = null
+        s.padding = null
+        s.accentColor = null
+        expect(s.color).toBeNull()
+        expect(s.isImportant(CssProperty.COLOR)).toBe(false)
+        expect(s.borderRadius).toBeNull()
+        expect(s.isImportant(CssProperty.BORDER_RADIUS)).toBe(false)
+        expect(s.padding).toBeNull()
+        expect(s.accentColor).toBeNull()
+
     }
 
-    @Test
-    fun testComponentBootstrapAndStrictUserClassIsolation() {
+
+    it("testComponentBootstrapAndStrictUserClassIsolation") {
+
         val container = Container()
-        val b = container.getBootstrap()
+        val b = container.bootstrap
 
         // Default BootstrapType is NONE
-        assertEquals(BootstrapType.NONE, b.getType())
+        expect(b.type).toEqual(BootstrapType.NONE)
 
-        // Configure Bootstrap properties via getBootstrap()
+        // Configure Bootstrap properties via bootstrap
         b.display = DisplayMode.FLEX
         b.flexDirection = FlexDirection.COLUMN
         b.justifyContent = JustifyContent.BETWEEN
@@ -185,76 +185,78 @@ class ComponentStyleBootstrapAndThemeTest {
         b.visibility = BootstrapVisibility.VISIBLE
 
         // Strict isolation: Bootstrap enum classes MUST NOT appear in getClasses(), getClass(), or hasClass()
-        assertTrue(container.getClasses().isEmpty())
-        assertEquals("", container.getClass())
-        assertFalse(container.hasClass("d-flex"))
-        assertFalse(container.hasClass("p-3"))
-        assertFalse(container.hasClass("mt-auto"))
-        assertFalse(container.hasClass("bg-primary"))
-        assertFalse(container.hasClass("w-75"))
-        assertFalse(container.hasClass("container"))
+        expect(container.getClasses().isEmpty()).toBe(true)
+        expect(container.getClass()).toEqual("")
+        expect(container.hasClass("d-flex")).toBe(false)
+        expect(container.hasClass("p-3")).toBe(false)
+        expect(container.hasClass("mt-auto")).toBe(false)
+        expect(container.hasClass("bg-primary")).toBe(false)
+        expect(container.hasClass("w-75")).toBe(false)
+        expect(container.hasClass("container")).toBe(false)
 
         // User-added classes via addClass/removeClass/setClass work strictly on custom classes
         container.addClass("custom-panel featured-box")
-        assertEquals(setOf("custom-panel", "featured-box"), container.getClasses())
-        assertEquals("custom-panel featured-box", container.getClass())
-        assertTrue(container.hasClass("custom-panel"))
-        assertTrue(container.hasClass("featured-box"))
+        expect(container.getClasses()).toEqual(setOf("custom-panel", "featured-box"))
+        expect(container.getClass()).toEqual("custom-panel featured-box")
+        expect(container.hasClass("custom-panel")).toBe(true)
+        expect(container.hasClass("featured-box")).toBe(true)
 
         container.removeClass("featured-box")
-        assertEquals(setOf("custom-panel"), container.getClasses())
-        assertFalse(container.hasClass("featured-box"))
+        expect(container.getClasses()).toEqual(setOf("custom-panel"))
+        expect(container.hasClass("featured-box")).toBe(false)
 
         // Verify Bootstrap properties remain completely intact after user class manipulation
-        assertEquals(DisplayMode.FLEX, b.getDisplay())
-        assertEquals(SpacingScale.S3, b.getPadding())
-        assertEquals(SpacingScale.AUTO, b.getMarginTop())
-        assertEquals(BootstrapWidth.W_75, b.getWidth())
-        assertEquals(BootstrapHeight.H_100, b.getHeight())
-        assertEquals(BootstrapBorderWidth.BORDER_2, b.getBorderWidth())
-        assertEquals(BootstrapOpacity.OPACITY_75, b.getOpacity())
-        assertEquals(BootstrapFontSize.FS_4, b.getFontSize())
-        assertEquals(BootstrapLineHeight.LH_LG, b.getLineHeight())
-        assertEquals(BootstrapFlexGrow.GROW_1, b.getFlexGrow())
-        assertEquals(BootstrapFlexShrink.SHRINK_0, b.getFlexShrink())
-        assertEquals(BootstrapFloat.START, b.getFloatSide())
-        assertEquals(BootstrapUserSelect.NONE, b.getUserSelect())
-        assertEquals(BootstrapPointerEvents.AUTO, b.getPointerEvents())
-        assertEquals(BootstrapObjectFit.COVER, b.getObjectFit())
-        assertEquals(BootstrapAspectRatio.RATIO_16X9, b.getAspectRatio())
-        assertEquals(BootstrapVisibility.VISIBLE, b.getVisibility())
+        expect(b.display).toEqual(DisplayMode.FLEX)
+        expect(b.padding).toEqual(SpacingScale.S3)
+        expect(b.marginTop).toEqual(SpacingScale.AUTO)
+        expect(b.width).toEqual(BootstrapWidth.W_75)
+        expect(b.height).toEqual(BootstrapHeight.H_100)
+        expect(b.borderWidth).toEqual(BootstrapBorderWidth.BORDER_2)
+        expect(b.opacity).toEqual(BootstrapOpacity.OPACITY_75)
+        expect(b.fontSize).toEqual(BootstrapFontSize.FS_4)
+        expect(b.lineHeight).toEqual(BootstrapLineHeight.LH_LG)
+        expect(b.flexGrow).toEqual(BootstrapFlexGrow.GROW_1)
+        expect(b.flexShrink).toEqual(BootstrapFlexShrink.SHRINK_0)
+        expect(b.floatSide).toEqual(BootstrapFloat.START)
+        expect(b.userSelect).toEqual(BootstrapUserSelect.NONE)
+        expect(b.pointerEvents).toEqual(BootstrapPointerEvents.AUTO)
+        expect(b.objectFit).toEqual(BootstrapObjectFit.COVER)
+        expect(b.aspectRatio).toEqual(BootstrapAspectRatio.RATIO_16X9)
+        expect(b.visibility).toEqual(BootstrapVisibility.VISIBLE)
 
         val enumClasses = b.toEnumClassSet()
-        assertTrue("d-flex" in enumClasses)
-        assertTrue("p-3" in enumClasses)
-        assertTrue("mt-auto" in enumClasses)
-        assertTrue("bg-primary" in enumClasses)
-        assertTrue("w-75" in enumClasses)
-        assertTrue("h-100" in enumClasses)
-        assertTrue("border-2" in enumClasses)
-        assertTrue("opacity-75" in enumClasses)
-        assertTrue("fs-4" in enumClasses)
-        assertTrue("lh-lg" in enumClasses)
-        assertTrue("flex-grow-1" in enumClasses)
-        assertTrue("flex-shrink-0" in enumClasses)
-        assertTrue("float-start" in enumClasses)
-        assertTrue("user-select-none" in enumClasses)
-        assertTrue("pe-auto" in enumClasses)
-        assertTrue("object-fit-cover" in enumClasses)
-        assertTrue("ratio-16x9" in enumClasses)
-        assertTrue("visible" in enumClasses)
+        expect("d-flex" in enumClasses).toBe(true)
+        expect("p-3" in enumClasses).toBe(true)
+        expect("mt-auto" in enumClasses).toBe(true)
+        expect("bg-primary" in enumClasses).toBe(true)
+        expect("w-75" in enumClasses).toBe(true)
+        expect("h-100" in enumClasses).toBe(true)
+        expect("border-2" in enumClasses).toBe(true)
+        expect("opacity-75" in enumClasses).toBe(true)
+        expect("fs-4" in enumClasses).toBe(true)
+        expect("lh-lg" in enumClasses).toBe(true)
+        expect("flex-grow-1" in enumClasses).toBe(true)
+        expect("flex-shrink-0" in enumClasses).toBe(true)
+        expect("float-start" in enumClasses).toBe(true)
+        expect("user-select-none" in enumClasses).toBe(true)
+        expect("pe-auto" in enumClasses).toBe(true)
+        expect("object-fit-cover" in enumClasses).toBe(true)
+        expect("ratio-16x9" in enumClasses).toBe(true)
+        expect("visible" in enumClasses).toBe(true)
 
         // Verify null clearing on ComponentBootstrap
-        b.setPadding(null)
-        b.setWidth(null)
-        assertNull(b.getPadding())
-        assertNull(b.getWidth())
-        assertFalse("p-3" in b.toEnumClassSet())
-        assertFalse("w-75" in b.toEnumClassSet())
+        b.padding = null
+        b.width = null
+        expect(b.padding).toBeNull()
+        expect(b.width).toBeNull()
+        expect("p-3" in b.toEnumClassSet()).toBe(false)
+        expect("w-75" in b.toEnumClassSet()).toBe(false)
+
     }
 
-    @Test
-    fun testCustomCursorFromResourceImageBufferSvgAndCssStyleSheet() {
+
+    it("testCustomCursorFromResourceImageBufferSvgAndCssStyleSheet") {
+
         val cursorResId = ResourceID(0x7f010099, ResourceType.DRAWABLE, "brush_cursor", "drawable/brush_cursor.png")
         val resCursor = CssCustomCursor.fromResource(
             resourceId = cursorResId,
@@ -262,11 +264,10 @@ class ComponentStyleBootstrapAndThemeTest {
             hotspotY = 6,
             fallback = CssCursor.CROSSHAIR
         )
-        assertEquals(cursorResId, resCursor.resourceId)
-        assertEquals(4, resCursor.hotspotX)
-        assertEquals(6, resCursor.hotspotY)
-        assertEquals(CssCursor.CROSSHAIR, resCursor.fallback)
-        assertTrue(resCursor.toCssString().contains("4 6, crosshair"))
+        expect(resCursor.resourceId).toEqual(cursorResId)
+        expect(resCursor.hotspotX).toEqual(4)
+        expect(resCursor.hotspotY).toEqual(6)
+        expect(resCursor.fallback).toEqual(CssCursor.CROSSHAIR)
 
         val pixels = ImageBuffer(16, 16)
         val imgCursor = CssCustomCursor.fromImageBuffer(
@@ -275,9 +276,9 @@ class ComponentStyleBootstrapAndThemeTest {
             hotspotY = 8,
             fallback = CssCursor.POINTER
         )
-        assertNotNull(imgCursor.imageBuffer)
-        assertEquals(8, imgCursor.hotspotX)
-        assertEquals(8, imgCursor.hotspotY)
+        expect(imgCursor.imageBuffer).toBeNotNull()
+        expect(imgCursor.hotspotX).toEqual(8)
+        expect(imgCursor.hotspotY).toEqual(8)
 
         val svgCursor = CssCustomCursor.fromSvg(
             svgMarkup = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"><circle cx=\"12\" cy=\"12\" r=\"6\"/></svg>",
@@ -287,13 +288,13 @@ class ComponentStyleBootstrapAndThemeTest {
             hotspotY = 12,
             fallback = CssCursor.DEFAULT
         )
-        assertNotNull(svgCursor.svgMarkup)
-        assertTrue(svgCursor.toCssString().startsWith("url('data:image/svg+xml"))
+        expect(svgCursor.svgMarkup).toBeNotNull()
+        expect(svgCursor.resolveToImageBuffer()).toBeNotNull()
 
         val btn = Button("Paint")
-        btn.getStyle().setCursor(resCursor)
-        assertEquals(resCursor, btn.getStyle().getCursor())
-        assertEquals(resCursor, btn.resolveEffectiveStyle().customCursor)
+        btn.style.cursor = resCursor
+        expect(btn.style.cursor).toEqual(resCursor)
+        expect(btn.resolveEffectiveStyle().cursor).toEqual(resCursor)
 
         val sheet = CssStyleSheet.parse(
             """
@@ -304,15 +305,17 @@ class ComponentStyleBootstrapAndThemeTest {
             """.trimIndent()
         )
         val resolved = sheet.resolveStyleForClasses(setOf("canvas-viewport"))
-        val parsedCursor = assertIs<CssCustomCursor>(resolved.customCursor)
-        assertEquals(3, parsedCursor.hotspotX)
-        assertEquals(5, parsedCursor.hotspotY)
-        assertEquals(CssCursor.CROSSHAIR, parsedCursor.fallback)
-        assertEquals(RgbaColor.fromHex("#22c55e"), resolved.accentColor)
+        val parsedCursor = (resolved.cursor).also { expect(it is CssCustomCursor).toBe(true) } as CssCustomCursor
+        expect(parsedCursor.hotspotX).toEqual(3)
+        expect(parsedCursor.hotspotY).toEqual(5)
+        expect(parsedCursor.fallback).toEqual(CssCursor.CROSSHAIR)
+        expect(resolved.accentColor).toEqual(RgbaColor.fromHex("#22c55e"))
+
     }
 
-    @Test
-    fun testCompiledStyleRulePrecompilerAndResourceReferencesInScss() {
+
+    it("testCompiledStyleRulePrecompilerAndResourceReferencesInScss") {
+
         val primaryColorId = ResourceID(0x7f030010, ResourceType.COLOR, "brand_primary")
         val padDimenId = ResourceID(0x7f040010, ResourceType.DIMEN, "card_radius")
         Resources.activeTable.registerColor(primaryColorId, RgbaColor.fromHex("#3b82f6"))
@@ -329,10 +332,10 @@ class ComponentStyleBootstrapAndThemeTest {
             resourcePath = "styles/brand.scss"
         )
 
-        assertTrue(precompiled.compiledRules.isNotEmpty())
+        expect(precompiled.compiledRules.isNotEmpty()).toBe(true)
         val resolved = precompiled.styleSheet.resolveStyleForClasses(setOf("brand-card"))
-        assertEquals(RgbaColor.fromHex("#3b82f6"), resolved.backgroundColor)
-        assertEquals(16f, resolved.borderRadiusPx)
+        expect(resolved.backgroundColor).toEqual(RgbaColor.fromHex("#3b82f6"))
+        expect(resolved.borderRadius?.topLeft?.resolvePx()).toEqual(16f)
 
         // Direct CompiledStyleRule construction (used by build-time codegen)
         val compiledRule = CompiledStyleRule(
@@ -342,8 +345,9 @@ class ComponentStyleBootstrapAndThemeTest {
                 CompiledSelectorSegment(tagName = "button", classes = setOf("action-btn"))
             ),
             style = ComponentStyle().apply {
-                setBackgroundColor(RgbaColor.fromHex("#10b981"))
-                setBorderRadius(CssCornerRadii.px(12f), important = true)
+                backgroundColor = RgbaColor.fromHex("#10b981")
+                borderRadius = CssCornerRadii.px(12f)
+                markImportant(CssProperty.BORDER_RADIUS)
             }
         )
         val compiledSheet = CssStyleSheet.precompiledFromCompiledRules(listOf(compiledRule))
@@ -352,14 +356,16 @@ class ComponentStyleBootstrapAndThemeTest {
         parentBox.addChild(childBtn)
 
         val btnComputed = compiledSheet.resolveStyleForComponent(childBtn)
-        assertEquals(RgbaColor.fromHex("#10b981"), btnComputed.backgroundColor)
-        assertEquals(12f, btnComputed.borderRadiusPx)
+        expect(btnComputed.backgroundColor).toEqual(RgbaColor.fromHex("#10b981"))
+        expect(btnComputed.borderRadius?.topLeft?.resolvePx()).toEqual(12f)
+
     }
 
-    @Test
-    fun testApplicationStyleSheetsAndThemeModeAutoDarkLight() {
+
+    it("testApplicationStyleSheetsAndThemeModeAutoDarkLight") {
+
         val styleResId = ResourceID(0x7f0c0001, ResourceType.STYLE, "app_main", "styles/app_main.scss")
-        assertEquals(ResourceType.STYLE, styleResId.type)
+        expect(styleResId.type).toEqual(ResourceType.STYLE)
 
         val precompiled = SassKotlinPrecompiler.precompile(
             scssSource = """
@@ -377,16 +383,16 @@ class ComponentStyleBootstrapAndThemeTest {
         val app = Application(initialContent = root, title = "Styled App")
 
         // Default theme mode is AUTO
-        assertEquals(ThemeMode.AUTO, app.getThemeMode())
+        expect(app.getThemeMode()).toEqual(ThemeMode.AUTO)
 
         // Simulate OS theme detection for AUTO mode
         val previousProvider = SystemThemeDetector.backendDetector
         try {
             SystemThemeDetector.backendDetector = { ThemeMode.LIGHT }
-            assertEquals(ThemeMode.LIGHT, app.getResolvedTheme())
+            expect(app.getResolvedTheme()).toEqual(ThemeMode.LIGHT)
 
             SystemThemeDetector.backendDetector = { ThemeMode.DARK }
-            assertEquals(ThemeMode.DARK, app.getResolvedTheme())
+            expect(app.getResolvedTheme()).toEqual(ThemeMode.DARK)
 
             var observedResolvedTheme: ThemeMode? = null
             app.addThemeChangeListener { resolved ->
@@ -394,37 +400,39 @@ class ComponentStyleBootstrapAndThemeTest {
             }
 
             app.setThemeMode(ThemeMode.LIGHT)
-            assertEquals(ThemeMode.LIGHT, app.getThemeMode())
-            assertEquals(ThemeMode.LIGHT, app.getResolvedTheme())
-            assertEquals(ThemeMode.LIGHT, observedResolvedTheme)
+            expect(app.getThemeMode()).toEqual(ThemeMode.LIGHT)
+            expect(app.getResolvedTheme()).toEqual(ThemeMode.LIGHT)
+            expect(observedResolvedTheme).toEqual(ThemeMode.LIGHT)
 
             app.setThemeMode(ThemeMode.AUTO)
             SystemThemeDetector.notifySystemThemeChanged(ThemeMode.LIGHT)
-            assertEquals(ThemeMode.LIGHT, observedResolvedTheme)
+            expect(observedResolvedTheme).toEqual(ThemeMode.LIGHT)
         } finally {
             SystemThemeDetector.backendDetector = previousProvider
         }
 
         // Add and remove stylesheets by ResourceID and by path
         app.addStyleSheet(styleResId)
-        assertTrue(app.hasStyleSheet(styleResId))
-        assertTrue(app.hasStyleSheet("styles/app_main.scss"))
-        assertEquals(1, app.getStyleSheets().size)
-        assertEquals(RgbaColor.fromHex("#1e293b"), root.computedStyle?.backgroundColor)
-        assertEquals(8f, root.computedStyle?.borderRadiusPx)
+        expect(app.hasStyleSheet(styleResId)).toBe(true)
+        expect(app.hasStyleSheet("styles/app_main.scss")).toBe(true)
+        expect(app.getStyleSheets().size).toEqual(1)
+        expect(root.computedStyle?.backgroundColor).toEqual(RgbaColor.fromHex("#1e293b"))
+        expect(root.computedStyle?.borderRadius?.topLeft?.resolvePx()).toEqual(8f)
 
-        assertTrue(app.removeStyleSheet(styleResId))
-        assertFalse(app.hasStyleSheet(styleResId))
-        assertTrue(app.getStyleSheets().isEmpty())
+        expect(app.removeStyleSheet(styleResId)).toBe(true)
+        expect(app.hasStyleSheet(styleResId)).toBe(false)
+        expect(app.getStyleSheets().isEmpty()).toBe(true)
 
         app.addStyleSheet("styles/app_main.scss")
-        assertTrue(app.hasStyleSheet("styles/app_main.scss"))
-        assertTrue(app.removeStyleSheet(precompiled))
-        assertFalse(app.hasStyleSheet("styles/app_main.scss"))
+        expect(app.hasStyleSheet("styles/app_main.scss")).toBe(true)
+        expect(app.removeStyleSheet(precompiled)).toBe(true)
+        expect(app.hasStyleSheet("styles/app_main.scss")).toBe(false)
+
     }
 
-    @Test
-    fun testThemeConfigAndSystemComponentStyleFiltering() {
+
+    it("testThemeConfigAndSystemComponentStyleFiltering") {
+
         val customTheme = com.nexustools.genericui.style.theme.ThemeConfig(
             mode = ThemeMode.DARK,
             colors = com.nexustools.genericui.style.theme.ThemeColorSet(
@@ -440,63 +448,62 @@ class ComponentStyleBootstrapAndThemeTest {
             )
         )
 
-        assertEquals(RgbaColor.fromHex("#ff6600"), customTheme.resolveBootstrapColor(BootstrapType.PRIMARY, isDark = true))
-        assertEquals(RgbaColor.WHITE, customTheme.resolveBootstrapForeground(BootstrapType.PRIMARY, isDark = true))
-        assertEquals(RgbaColor.fromHex("#00b4d8"), customTheme.resolveBootstrapColor(BootstrapType.INFO, isDark = false))
-        assertEquals(RgbaColor.fromHex("#0f172a"), customTheme.resolveEffectiveColors(isDark = true).background)
-        assertEquals(RgbaColor.fromHex("#f8fafc"), customTheme.resolveEffectiveColors(isDark = false).background)
+        expect(customTheme.resolveBootstrapColor(BootstrapType.PRIMARY, isDark = true)).toEqual(RgbaColor.fromHex("#ff6600"))
+        expect(customTheme.resolveBootstrapForeground(BootstrapType.PRIMARY, isDark = true)).toEqual(RgbaColor.WHITE)
+        expect(customTheme.resolveBootstrapColor(BootstrapType.INFO, isDark = false)).toEqual(RgbaColor.fromHex("#00b4d8"))
+        expect(customTheme.resolveEffectiveColors(isDark = true).background).toEqual(RgbaColor.fromHex("#0f172a"))
+        expect(customTheme.resolveEffectiveColors(isDark = false).background).toEqual(RgbaColor.fromHex("#f8fafc"))
 
         val webCss = customTheme.generateWebBootstrapOverrideCss()
-        assertTrue(webCss.contains("--bs-primary: #ff6600"))
-        assertTrue(webCss.contains(".btn-primary"))
+        expect(webCss.contains("--bs-primary: #ff6600")).toBe(true)
+        expect(webCss.contains(".btn-primary")).toBe(true)
 
         val app = Application(initialContent = Container(), title = "Themed App")
         app.setThemeConfig(customTheme)
-        assertEquals(customTheme, app.getThemeConfig())
-        assertEquals(
-            RgbaColor.fromHex("#ff6600"),
-            com.nexustools.genericui.style.color.BootstrapColorPalette.resolveColor(BootstrapType.PRIMARY, darkMode = true, themeConfig = app.getThemeConfig())
-        )
+        expect(app.getThemeConfig()).toEqual(customTheme)
+        expect(com.nexustools.genericui.style.color.BootstrapColorPalette.resolveColor(BootstrapType.PRIMARY, darkMode = true, themeConfig = app.getThemeConfig())).toEqual(RgbaColor.fromHex("#ff6600"))
 
         // Verify system component style filtering (standard control vs text element vs StyledContainer)
         val fullStyle = ComponentStyle().apply {
-            setWidth(CssLength.px(200))
-            setPadding(CssEdgeLengths.px(8))
-            setBackgroundColor(RgbaColor.fromHex("#dc3545"))
-            setBorderRadius(CssCornerRadii.px(12))
-            setColor(RgbaColor.fromHex("#10b981"))
-            setFontSize(CssLength.px(20))
-            setFontWeight(FontWeight.BOLD)
+            width = CssLength.px(200)
+            padding = CssEdgeLengths.px(8)
+            backgroundColor = RgbaColor.fromHex("#dc3545")
+            borderRadius = CssCornerRadii.px(12)
+            color = RgbaColor.fromHex("#10b981")
+            fontSize = CssLength.px(20)
+            fontWeight = FontWeight.BOLD
         }
 
         // 1. Standard control (allowTypography = false, allowAestheticSkin = false): keeps layout, strips typography & skin
         val standardFiltered = fullStyle.copyFilteredForSystemComponent(allowTypography = false, allowAestheticSkin = false)
-        assertEquals(200f, standardFiltered.getWidth()?.value)
-        assertNotNull(standardFiltered.getPadding())
-        assertNull(standardFiltered.getBackgroundColor())
-        assertNull(standardFiltered.getBorderRadius())
-        assertNull(standardFiltered.getColor())
-        assertNull(standardFiltered.getFontSize())
-        assertNull(standardFiltered.getFontWeight())
+        expect(standardFiltered.width?.value).toEqual(200f)
+        expect(standardFiltered.padding).toBeNotNull()
+        expect(standardFiltered.backgroundColor).toBeNull()
+        expect(standardFiltered.borderRadius).toBeNull()
+        expect(standardFiltered.color).toBeNull()
+        expect(standardFiltered.fontSize).toBeNull()
+        expect(standardFiltered.fontWeight).toBeNull()
 
         // 2. Text / Typography element (allowTypography = true, allowAestheticSkin = false): keeps layout & typography, strips skin
         val textFiltered = fullStyle.copyFilteredForSystemComponent(allowTypography = true, allowAestheticSkin = false)
-        assertEquals(200f, textFiltered.getWidth()?.value)
-        assertEquals(RgbaColor.fromHex("#10b981"), textFiltered.getColor())
-        assertEquals(20f, textFiltered.getFontSize()?.value)
-        assertEquals(FontWeight.BOLD, textFiltered.getFontWeight())
-        assertNull(textFiltered.getBackgroundColor())
-        assertNull(textFiltered.getBorderRadius())
+        expect(textFiltered.width?.value).toEqual(200f)
+        expect(textFiltered.color).toEqual(RgbaColor.fromHex("#10b981"))
+        expect(textFiltered.fontSize?.value).toEqual(20f)
+        expect(textFiltered.fontWeight).toEqual(FontWeight.BOLD)
+        expect(textFiltered.backgroundColor).toBeNull()
+        expect(textFiltered.borderRadius).toBeNull()
 
         // 3. StyledContainer / StyledButton (allowTypography = true, allowAestheticSkin = true): keeps everything
         val styledFiltered = fullStyle.copyFilteredForSystemComponent(allowTypography = true, allowAestheticSkin = true)
-        assertEquals(RgbaColor.fromHex("#dc3545"), styledFiltered.getBackgroundColor())
-        assertEquals(12f, styledFiltered.getBorderRadius()?.topLeft?.value)
-        assertEquals(RgbaColor.fromHex("#10b981"), styledFiltered.getColor())
+        expect(styledFiltered.backgroundColor).toEqual(RgbaColor.fromHex("#dc3545"))
+        expect(styledFiltered.borderRadius?.topLeft?.value).toEqual(12f)
+        expect(styledFiltered.color).toEqual(RgbaColor.fromHex("#10b981"))
+
     }
 
-    @Test
-    fun testBadgeAndTranslucentForegroundContrastOnDarkAndOverlaySurfaces() {
+
+    it("testBadgeAndTranslucentForegroundContrastOnDarkAndOverlaySurfaces") {
+
         val prevApp = Application.current
         try {
             val darkHost = Container("overlay-host").apply {
@@ -507,59 +514,60 @@ class ComponentStyleBootstrapAndThemeTest {
             darkHost.addChild(directPlayPill)
             darkHost.addChild(fallbackPill)
 
-            assertTrue(directPlayPill.isOnDarkSurface())
-            assertTrue(fallbackPill.isOnDarkSurface())
+            expect(directPlayPill.isOnDarkSurface()).toBe(true)
+            expect(fallbackPill.isOnDarkSurface()).toBe(true)
 
             // Even with dark/translucent pill fills, resolved foreground achieves strong contrast and never stays low-contrast black
-            directPlayPill.getStyle().apply {
-                setBackgroundColor(RgbaColor(79, 140, 255, 72))
-                setColor(RgbaColor(33, 37, 41, 255))
+            directPlayPill.style.update {
+                backgroundColor = RgbaColor(79, 140, 255, 72)
+                color = RgbaColor(33, 37, 41, 255)
             }
             val resolvedDirectFg = directPlayPill.resolveEffectivePillForegroundColor(darkTheme = true)
             val compositedDirectBg = ThemeConfig.compositeOver(
                 RgbaColor(79, 140, 255, 72),
                 RgbaColor(14, 16, 22, 255)
             )
-            assertEquals(RgbaColor.WHITE, resolvedDirectFg)
-            assertTrue(ThemeConfig.contrastRatio(resolvedDirectFg, compositedDirectBg) >= 4.5)
+            expect(resolvedDirectFg).toEqual(RgbaColor.WHITE)
+            expect(ThemeConfig.contrastRatio(resolvedDirectFg, compositedDirectBg) >= 4.5).toBe(true)
 
             // No-type .badge fallback on dark surface uses dark surface fill and white foreground
             val fallbackBg = fallbackPill.resolveEffectivePillBackgroundColor(darkTheme = true)
             val fallbackFg = fallbackPill.resolveEffectivePillForegroundColor(darkTheme = true)
-            assertTrue(ThemeConfig.relativeLuminance(fallbackBg) < 138)
-            assertEquals(RgbaColor.WHITE, fallbackFg)
-            assertTrue(ThemeConfig.contrastRatio(fallbackFg, fallbackBg) >= 4.5)
+            expect(ThemeConfig.relativeLuminance(fallbackBg) < 138).toBe(true)
+            expect(fallbackFg).toEqual(RgbaColor.WHITE)
+            expect(ThemeConfig.contrastRatio(fallbackFg, fallbackBg) >= 4.5).toBe(true)
 
             // Translucent color compositing over dark backdrop vs light backdrop in ThemeConfig.autoContrastForeground
             val translucentBlue = RgbaColor(37, 99, 235, 90)
-            assertEquals(RgbaColor.WHITE, ThemeConfig.autoContrastForeground(translucentBlue, darkBackdrop = true))
-            assertEquals(RgbaColor(33, 37, 41), ThemeConfig.autoContrastForeground(translucentBlue, darkBackdrop = false))
+            expect(ThemeConfig.autoContrastForeground(translucentBlue, darkBackdrop = true)).toEqual(RgbaColor.WHITE)
+            expect(ThemeConfig.autoContrastForeground(translucentBlue, darkBackdrop = false)).toEqual(RgbaColor(33, 37, 41))
         } finally {
             Application.current = prevApp
         }
+
     }
 
-    @Test
-    fun testCssUnitNumberAndUnitlessLineHeightParsingAndResolution() {
-        assertEquals("", CssUnit.NUMBER.symbol)
-        assertNull(CssUnit.fromCss(""))
-        assertEquals(CssLength(1.5f, CssUnit.NUMBER), CssLength.number(1.5f))
-        assertEquals("1", CssLength(1f, CssUnit.NUMBER).toCssString())
-        assertEquals("1.38", CssLength(1.38f, CssUnit.NUMBER).toCssString())
-        assertEquals(30f, CssLength.number(1.5f).resolvePx(parentFontSizePx = 20f))
-        assertEquals(24f, CssLength.number(1.5f).resolvePx())
 
-        assertEquals(CssLength(1f, CssUnit.NUMBER), CssLength.parseLineHeight("1"))
-        assertEquals(CssLength(1.38f, CssUnit.NUMBER), CssLength.parseLineHeight(" 1.38 !important "))
-        assertEquals(CssLength(0f, CssUnit.NUMBER), CssLength.parseLineHeight("0"))
-        assertEquals(CssLength(18f, CssUnit.PX), CssLength.parseLineHeight("18px"))
-        assertEquals(CssLength(1.5f, CssUnit.EM), CssLength.parseLineHeight("1.5em"))
-        assertEquals(CssLength(120f, CssUnit.PERCENT), CssLength.parseLineHeight("120%"))
-        assertNull(CssLength.parseLineHeight(null))
-        assertNull(CssLength.parseLineHeight("  "))
+    it("testCssUnitNumberAndUnitlessLineHeightParsingAndResolution") {
+
+        expect(CssUnit.NUMBER.symbol).toEqual("")
+        expect(CssUnit.fromCss("")).toBeNull()
+        expect(CssLength.number(1.5f)).toEqual(CssLength(1.5f, CssUnit.NUMBER))
+        expect(CssLength.number(1.5f).resolvePx()).toEqual(1.5f)
+        expect(CssLength.number(1.5f).resolveLineHeightPx(com.nexustools.genericui.style.css.CssResolveContext(parentFontSizePx = 20f))).toEqual(30f)
+        expect(CssLength.number(1.5f).resolveLineHeightPx()).toEqual(24f)
+
+        expect(CssLength.parseLineHeight("1")).toEqual(CssLength(1f, CssUnit.NUMBER))
+        expect(CssLength.parseLineHeight(" 1.38 !important ")).toEqual(CssLength(1.38f, CssUnit.NUMBER))
+        expect(CssLength.parseLineHeight("0")).toEqual(CssLength(0f, CssUnit.NUMBER))
+        expect(CssLength.parseLineHeight("18px")).toEqual(CssLength(18f, CssUnit.PX))
+        expect(CssLength.parseLineHeight("1.5em")).toEqual(CssLength(1.5f, CssUnit.EM))
+        expect(CssLength.parseLineHeight("120%")).toEqual(CssLength(120f, CssUnit.PERCENT))
+        expect(CssLength.parseLineHeight(null)).toBeNull()
+        expect(CssLength.parseLineHeight("  ")).toBeNull()
 
         // CssLength.parse remains backward-compatible for non-line-height bare numeric strings
-        assertEquals(CssLength(12f, CssUnit.PX), CssLength.parse("12"))
+        expect(CssLength.parse("12")).toEqual(CssLength(12f, CssUnit.PX))
 
         val sheet = CssStyleSheet.parse(
             """
@@ -580,17 +588,18 @@ class ComponentStyleBootstrapAndThemeTest {
             addClass("fixed")
             applyStyleSheet(sheet)
         }
-        assertEquals(CssLength(1f, CssUnit.NUMBER), badgeContainer.computedStyle?.lineHeight)
-        assertEquals(12f, badgeContainer.computedStyle?.lineHeight?.resolvePx(parentFontSizePx = 12f))
-        assertEquals(CssLength(1.38f, CssUnit.NUMBER), titleContainer.computedStyle?.lineHeight)
-        assertEquals(27.6f, titleContainer.computedStyle?.lineHeight?.resolvePx(parentFontSizePx = 20f) ?: -1f, 0.001f)
-        assertEquals(CssLength(24f, CssUnit.PX), fixedContainer.computedStyle?.lineHeight)
+        expect(badgeContainer.computedStyle?.lineHeight).toEqual(CssLength(1f, CssUnit.NUMBER))
+        expect(badgeContainer.computedStyle?.lineHeight?.resolveLineHeightPx(com.nexustools.genericui.style.css.CssResolveContext(parentFontSizePx = 12f))).toEqual(12f)
+        expect(titleContainer.computedStyle?.lineHeight).toEqual(CssLength(1.38f, CssUnit.NUMBER))
+        expect(kotlin.math.abs((titleContainer.computedStyle?.lineHeight?.resolveLineHeightPx(com.nexustools.genericui.style.css.CssResolveContext(parentFontSizePx = 20f)) ?: -1f) - (27.6f)) <= (0.001f)).toBe(true)
+        expect(fixedContainer.computedStyle?.lineHeight).toEqual(CssLength(24f, CssUnit.PX))
 
         val precompiled = SassKotlinPrecompiler.precompile(
             scssSource = ".badge { line-height: 1; } .title { line-height: 1.38; }",
             name = "UnitlessTest"
         )
-        assertEquals(CssLength(1f, CssUnit.NUMBER), precompiled.compiledRules[0].style.getLineHeight())
-        assertEquals(CssLength(1.38f, CssUnit.NUMBER), precompiled.compiledRules[1].style.getLineHeight())
+        expect(precompiled.compiledRules[0].style.lineHeight).toEqual(CssLength(1f, CssUnit.NUMBER))
+        expect(precompiled.compiledRules[1].style.lineHeight).toEqual(CssLength(1.38f, CssUnit.NUMBER))
+
     }
 }

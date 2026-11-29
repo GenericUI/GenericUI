@@ -6,50 +6,49 @@ import com.nexustools.genericui.plugin.spi.SchemaExtensionContributor
 import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
 import java.nio.file.Files
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class SchemaCodegenAndSpiTest {
+@JestSuite
+val schemaCodegenAndSpiSuite: JestSuiteNode = jestSuite("SchemaCodegenAndSpiTest") {
 
-    @Test
-    fun testSchemaDslWiringMediaAutoDependencyAndSpiContributor() {
+    it("testSchemaDslWiringMediaAutoDependencyAndSpiContributor") {
+
         val extConfig = GenericUiExtensionsConfig()
-        assertFalse(extConfig.schemaEnabled)
-        assertTrue(":extensions:data:schema" !in extConfig.enabledExtensionModulePaths())
+        expect(extConfig.schemaEnabled).toBe(false)
+        expect(":extensions:data:schema" !in extConfig.enabledExtensionModulePaths()).toBe(true)
 
         extConfig.schema(true)
-        assertTrue(":extensions:data:schema" in extConfig.enabledExtensionModulePaths())
-        assertTrue(":extensions:data:schema:dsl" !in extConfig.enabledExtensionModulePaths())
+        expect(":extensions:data:schema" in extConfig.enabledExtensionModulePaths()).toBe(true)
+        expect(":extensions:data:schema:dsl" !in extConfig.enabledExtensionModulePaths()).toBe(true)
 
         extConfig.dsl(true)
-        assertTrue(":extensions:data:schema:dsl" in extConfig.enabledExtensionModulePaths())
+        expect(":extensions:data:schema:dsl" in extConfig.enabledExtensionModulePaths()).toBe(true)
 
         // Enabling media automatically activates schema + overlay
         val mediaOnly = GenericUiExtensionsConfig().apply {
             media(true)
         }
-        assertTrue(mediaOnly.schemaEnabled)
-        assertTrue(mediaOnly.overlayEnabled)
-        assertTrue(":extensions:data:schema" in mediaOnly.enabledExtensionModulePaths())
+        expect(mediaOnly.schemaEnabled).toBe(true)
+        expect(mediaOnly.overlayEnabled).toBe(true)
+        expect(":extensions:data:schema" in mediaOnly.enabledExtensionModulePaths()).toBe(true)
 
         // Verify SPI registry includes SchemaExtensionContributor and emits registrar call across backends
         val registryContributors = GenericUiExtensionContributorRegistry.allContributors(null)
-        assertTrue(registryContributors.any { it === SchemaExtensionContributor })
+        expect(registryContributors.any { it === SchemaExtensionContributor }).toBe(true)
 
         val swingCalls = extConfig.providerInstallerCallsForBackend(
             backendScope = GenericUiVariantScope.SWING,
             generatedPackageName = "com.example.studio.generated"
         )
-        assertTrue("com.example.studio.generated.GeneratedSchemaRegistrar.ensureRegistered()" in swingCalls)
+        expect("com.example.studio.generated.GeneratedSchemaRegistrar.ensureRegistered()" in swingCalls).toBe(true)
 
         val androidCalls = extConfig.providerInstallerCallsForBackend(
             backendScope = GenericUiVariantScope.ANDROID,
             generatedPackageName = "com.example.studio"
         )
-        assertTrue("com.example.studio.generated.GeneratedSchemaRegistrar.ensureRegistered()" in androidCalls)
+        expect("com.example.studio.generated.GeneratedSchemaRegistrar.ensureRegistered()" in androidCalls).toBe(true)
 
         // Generated launcher sources are intentionally empty because generateGenericUiSchemas writes to commonMain
         val ctx = ExtensionBuildContext(
@@ -62,11 +61,13 @@ class SchemaCodegenAndSpiTest {
             generatedPackageName = "com.example.studio.generated",
             enabledExtensionModulePaths = setOf(":extensions:data:schema")
         )
-        assertTrue(SchemaExtensionContributor.generatedLauncherSources(GenericUiVariantScope.SWING, ctx).isEmpty())
+        expect(SchemaExtensionContributor.generatedLauncherSources(GenericUiVariantScope.SWING, ctx).isEmpty()).toBe(true)
+
     }
 
-    @Test
-    fun testCompileTimeSchemaCodegenEmitsStrictOneTypePerFileAndRegistrar() {
+
+    it("testCompileTimeSchemaCodegenEmitsStrictOneTypePerFileAndRegistrar") {
+
         val tempRoot = Files.createTempDirectory("genericui_schema_codegen").toFile()
         try {
             val srcDir = File(tempRoot, "src/commonMain/kotlin/com/demo/model").apply { mkdirs() }
@@ -126,52 +127,54 @@ class SchemaCodegenAndSpiTest {
                 registrarPackageName = "com.demo.generated"
             )
 
-            assertEquals(3, generated.size)
+            expect(generated.size).toEqual(3)
             val audioFile = File(outDir, "com/demo/model/AudioConfigSchemaDescriptor.kt")
             val studioFile = File(outDir, "com/demo/model/StudioSettingsSchemaDescriptor.kt")
             val registrarFile = File(outDir, "com/demo/generated/GeneratedSchemaRegistrar.kt")
-            assertTrue(audioFile.isFile)
-            assertTrue(studioFile.isFile)
-            assertTrue(registrarFile.isFile)
+            expect(audioFile.isFile).toBe(true)
+            expect(studioFile.isFile).toBe(true)
+            expect(registrarFile.isFile).toBe(true)
 
             // Verify strict 1 public type per file in every generated file
             val topLevelTypeRegex = Regex("""(?m)^(?:object|class|interface|enum\s+class)\s+([A-Za-z_][A-Za-z0-9_]*)\b""")
             for (genFile in listOf(audioFile, studioFile, registrarFile)) {
                 val text = genFile.readText()
                 val declaredTypes = topLevelTypeRegex.findAll(text).map { it.groupValues[1] }.toList()
-                assertEquals(1, declaredTypes.size, "Expected exactly 1 public type in ${genFile.name}, got $declaredTypes")
-                assertEquals(genFile.nameWithoutExtension, declaredTypes.first())
+                expect(declaredTypes.size).toEqual(1)
+                expect(declaredTypes.first()).toEqual(genFile.nameWithoutExtension)
             }
 
             val studioText = studioFile.readText()
-            assertTrue("BooleanFieldSpec(" in studioText)
-            assertTrue("isLong = true" in studioText)
-            assertTrue("isFloat = true" in studioText)
-            assertTrue("legacyKeys = listOf(\"legacy_scale\")" in studioText)
-            assertTrue("SelectFieldSpec(" in studioText)
-            assertTrue("OrderedMultiSelectFieldSpec(" in studioText)
-            assertTrue("ColorFieldSpec(" in studioText)
-            assertTrue("SchemaGroupSpec(" in studioText)
-            assertTrue("SchemaCondition.IsTrue(\"enabled\")" in studioText)
-            assertTrue("SchemaCondition.Equals(\"quality\", \"HIGH\")" in studioText)
-            assertFalse("transientCacheKey" in studioText)
-            assertTrue("override fun toPreferenceElement(" in studioText)
-            assertTrue("override fun fromPreferenceElement(" in studioText)
-            assertTrue("override fun toJson(" in studioText)
-            assertTrue("override fun fromJson(" in studioText)
-            assertTrue("override fun saveTo(" in studioText)
-            assertTrue("override fun loadFrom(" in studioText)
+            expect("BooleanFieldSpec(" in studioText).toBe(true)
+            expect("isLong = true" in studioText).toBe(true)
+            expect("isFloat = true" in studioText).toBe(true)
+            expect("legacyKeys = listOf(\"legacy_scale\")" in studioText).toBe(true)
+            expect("SelectFieldSpec(" in studioText).toBe(true)
+            expect("OrderedMultiSelectFieldSpec(" in studioText).toBe(true)
+            expect("ColorFieldSpec(" in studioText).toBe(true)
+            expect("SchemaGroupSpec(" in studioText).toBe(true)
+            expect("SchemaCondition.IsTrue(\"enabled\")" in studioText).toBe(true)
+            expect("SchemaCondition.Equals(\"quality\", \"HIGH\")" in studioText).toBe(true)
+            expect("transientCacheKey" in studioText).toBe(false)
+            expect("override fun toBinaryValue(" in studioText).toBe(true)
+            expect("override fun fromBinaryValue(" in studioText).toBe(true)
+            expect("override fun toJson(" in studioText).toBe(true)
+            expect("override fun fromJson(" in studioText).toBe(true)
+            expect("override fun saveTo(" in studioText).toBe(true)
+            expect("override fun loadFrom(" in studioText).toBe(true)
 
             val registrarText = registrarFile.readText()
-            assertTrue("SchemaRegistry.register(com.demo.model.AudioConfigSchemaDescriptor, com.demo.model.AudioConfig::class)" in registrarText)
-            assertTrue("SchemaRegistry.register(com.demo.model.StudioSettingsSchemaDescriptor, com.demo.model.StudioSettings::class)" in registrarText)
+            expect("SchemaRegistry.register(com.demo.model.AudioConfigSchemaDescriptor, com.demo.model.AudioConfig::class)" in registrarText).toBe(true)
+            expect("SchemaRegistry.register(com.demo.model.StudioSettingsSchemaDescriptor, com.demo.model.StudioSettings::class)" in registrarText).toBe(true)
         } finally {
             tempRoot.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun testPluginRegistersGenerateGenericUiSchemasTask() {
+
+    it("testPluginRegistersGenerateGenericUiSchemasTask") {
+
         val project = ProjectBuilder.builder().build()
         project.plugins.apply(GenericUiGradlePlugin::class.java)
         val ext = project.extensions.getByType(GenericUiExtension::class.java)
@@ -179,7 +182,8 @@ class SchemaCodegenAndSpiTest {
             schema(true)
         }
         val task = project.tasks.findByName("generateGenericUiSchemas")
-        assertNotNull(task)
-        assertTrue(task is GenericUiGenerateSchemaSourcesTask)
+        expect(task).toBeNotNull(); if (task == null) throw AssertionError("Expected task to be non-null")
+        expect(task is GenericUiGenerateSchemaSourcesTask).toBe(true)
+
     }
 }

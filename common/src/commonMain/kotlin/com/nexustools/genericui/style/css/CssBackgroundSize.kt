@@ -11,13 +11,6 @@ data class CssBackgroundSize(
     val height: CssLength? = null
 ) : CssValue {
 
-    override fun toCssString(): String {
-        keyword?.let { return it.toCssString() }
-        val w = width?.toCssString() ?: "auto"
-        val h = height?.toCssString()
-        return if (h != null) "$w $h" else w
-    }
-
     companion object {
         val AUTO = CssBackgroundSize(keyword = CssBackgroundSizeKeyword.AUTO)
         val COVER = CssBackgroundSize(keyword = CssBackgroundSizeKeyword.COVER)

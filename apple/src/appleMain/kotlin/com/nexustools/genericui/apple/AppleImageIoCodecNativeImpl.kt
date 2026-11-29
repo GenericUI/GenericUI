@@ -14,8 +14,8 @@ import com.nexustools.genericui.image.ImageMetadata
 import com.nexustools.genericui.image.ImageSource
 import com.nexustools.genericui.image.PixelFormat
 import com.nexustools.genericui.nativeimpl.image.ImageCodecNativeImpl
-import com.nexustools.genericui.nativeimpl.net.HttpClientNativeImpl
 import com.nexustools.genericui.res.Resources
+import com.nexustools.knode.KNode
 import kotlinx.cinterop.COpaquePointerVar
 import kotlinx.cinterop.DoubleVar
 import kotlinx.cinterop.IntVar
@@ -125,12 +125,8 @@ import platform.posix.memcpy
 import kotlin.math.PI
 import kotlin.math.roundToInt
 
-class AppleImageIoCodecNativeImpl(
-    httpClient: HttpClientNativeImpl? = null
-) : ImageCodecNativeImpl {
+class AppleImageIoCodecNativeImpl : ImageCodecNativeImpl {
     private val lock = AppleReentrantLock()
-    private val ownsHttpClient = httpClient == null
-    private val effectiveHttpClient: HttpClientNativeImpl = httpClient ?: AppleHttpClientNativeImpl()
     private var disposedState = false
 
     override val codecBackendName: String = "AppleImageIO+CoreGraphics"
@@ -416,14 +412,8 @@ class AppleImageIoCodecNativeImpl(
     }
 
     override fun dispose() {
-        val shouldDisposeClient = lock.withLock {
-            if (disposedState) false else {
-                disposedState = true
-                ownsHttpClient
-            }
-        }
-        if (shouldDisposeClient) {
-            effectiveHttpClient.dispose()
+        lock.withLock {
+            disposedState = true
         }
     }
 
@@ -718,8 +708,17 @@ class AppleImageIoCodecNativeImpl(
         }
         if (uri.startsWith("http://", ignoreCase = true) || uri.startsWith("https://", ignoreCase = true)) {
             return runBlocking {
-                val resp = effectiveHttpClient.execute(AppleHttpRequestNativeImpl(uri))
-                if (resp.isSuccessful && resp.bodyBytes.isNotEmpty()) resp.bodyBytes else null
+                try {
+                    val response = KNode.fetch.fetch(uri).await()
+                    if (response.ok) {
+                        val bytes = response.bytes().await().toByteArray()
+                        if (bytes.isNotEmpty()) bytes else null
+                    } else {
+                        null
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
             }
         }
         val filePath = if (uri.startsWith("file://", ignoreCase = true)) {

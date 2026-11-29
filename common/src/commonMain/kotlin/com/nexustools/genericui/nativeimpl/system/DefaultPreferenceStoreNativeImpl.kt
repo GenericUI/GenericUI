@@ -1,8 +1,8 @@
 package com.nexustools.genericui.nativeimpl.system
 
 import com.nexustools.genericui.component.system.PreferenceChangeListener
-import com.nexustools.genericui.component.system.PreferenceElement
-import com.nexustools.genericui.util.BinaryJson
+import com.nexustools.knode.codecs.BinaryJson
+import com.nexustools.knode.codecs.BinaryValue
 
 /**
  * Cross-platform in-memory fallback implementation of [PreferenceStoreNativeImpl] that stores each
@@ -21,18 +21,18 @@ class DefaultPreferenceStoreNativeImpl(
     private val entries: LinkedHashMap<String, ByteArray> = sharedEntriesForApp(appName)
     private val listeners = mutableListOf<PreferenceChangeListener>()
 
-    override fun writeElement(key: String, element: PreferenceElement) {
-        if (element.isNull) {
+    override fun writeValue(key: String, value: BinaryValue) {
+        if (value.isNull) {
             remove(key)
             return
         }
-        entries[key] = BinaryJson.encodeElement(element)
-        notifyListeners(key, element.toPlainValue())
+        entries[key] = BinaryJson.encodeValue(value)
+        notifyListeners(key, value.toPlainValue())
     }
 
-    override fun readElement(key: String): PreferenceElement? {
+    override fun readValue(key: String): BinaryValue? {
         val bytes = entries[key] ?: return null
-        return BinaryJson.decodeElement(bytes)
+        return BinaryJson.decodeValueOrNull(bytes)
     }
 
     override fun contains(key: String): Boolean = entries.containsKey(key)

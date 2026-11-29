@@ -1,7 +1,9 @@
 package com.nexustools.genericui.core
 
 import com.nexustools.genericui.component.typography.Text
+import com.nexustools.genericui.enums.bootstrap.OverflowBehavior
 import com.nexustools.genericui.image.ImageBuffer
+import com.nexustools.genericui.style.css.ComputedStyle
 import com.nexustools.genericui.style.transition.ContainerRenderCache
 import com.nexustools.genericui.threading.PlatformReentrantLock
 import com.nexustools.genericui.threading.withLock
@@ -34,6 +36,74 @@ abstract class AbstractContainer(
     @Volatile
     private var childrenReconcileDirty: Boolean = true
     private var containerChildrenFocusableState: Boolean = true
+    private var onScrollListener: ((scrollX: Int, scrollY: Int) -> Unit)? = null
+
+    protected open val defaultOverflowBehavior: OverflowBehavior
+        get() = OverflowBehavior.HIDDEN
+
+    open val scrollX: Int
+        get() = typedNative<AbstractContainerNativeImpl<*>>()?.getScrollX() ?: 0
+
+    open val scrollY: Int
+        get() = typedNative<AbstractContainerNativeImpl<*>>()?.getScrollY() ?: 0
+
+    val scrollWidth: Int
+        get() = typedNative<AbstractContainerNativeImpl<*>>()?.getScrollWidth() ?: 0
+
+    val scrollHeight: Int
+        get() = typedNative<AbstractContainerNativeImpl<*>>()?.getScrollHeight() ?: 0
+
+    val canScrollHorizontally: Boolean
+        get() {
+            val (ox, _) = resolveEffectiveOverflowAxes()
+            if (ox != OverflowBehavior.AUTO && ox != OverflowBehavior.SCROLL) return false
+            return scrollWidth > bounds.width
+        }
+
+    val canScrollVertically: Boolean
+        get() {
+            val (_, oy) = resolveEffectiveOverflowAxes()
+            if (oy != OverflowBehavior.AUTO && oy != OverflowBehavior.SCROLL) return false
+            return scrollHeight > bounds.height
+        }
+
+    fun resolveEffectiveOverflowAxes(
+        defaultOverflow: OverflowBehavior = defaultOverflowBehavior
+    ): Pair<OverflowBehavior, OverflowBehavior> {
+        val effComputed = computedStyle
+        val rawX = style.overflowX
+            ?: style.overflow
+            ?: bootstrap.overflow
+            ?: effComputed?.overflowX
+            ?: effComputed?.overflow
+            ?: defaultOverflow
+        val rawY = style.overflowY
+            ?: style.overflow
+            ?: bootstrap.overflow
+            ?: effComputed?.overflowY
+            ?: effComputed?.overflow
+            ?: defaultOverflow
+        return (effComputed ?: ComputedStyle.EMPTY)
+            .copy(overflow = null, overflowX = rawX, overflowY = rawY)
+            .resolveEffectiveOverflowAxes(defaultOverflow)
+    }
+
+    open fun scrollTo(x: Int, y: Int, smooth: Boolean = false) {
+        typedNative<AbstractContainerNativeImpl<*>>()?.setScrollPosition(x, y, smooth)
+    }
+
+    fun setOnScroll(listener: ((scrollX: Int, scrollY: Int) -> Unit)?) {
+        onScrollListener = listener
+        runOnNativeUi { impl ->
+            (impl as? AbstractContainerNativeImpl<*>)?.setOnScroll(listener)
+        }
+    }
+
+    internal fun syncOverflowPolicyToNative(impl: AbstractContainerNativeImpl<*>? = typedNative()) {
+        val target = impl ?: return
+        val (ox, oy) = resolveEffectiveOverflowAxes()
+        target.syncOverflowPolicy(ox, oy)
+    }
 
     internal override fun isFocusableStateInternal(): Boolean =
         containerChildrenFocusableState && inheritedFocusableState
@@ -308,13 +378,27 @@ abstract class AbstractContainer(
     protected override fun onAttachNative(impl: NativeImpl<*>) {
         super.onAttachNative(impl)
         val containerImpl = impl as? AbstractContainerNativeImpl<*> ?: return
+        syncOverflowPolicyToNative(containerImpl)
+        onScrollListener?.let { containerImpl.setOnScroll(it) }
         reconcileVisibleChildrenNative(containerImpl)
     }
 
     override fun syncStateToNative() {
         super.syncStateToNative()
         val containerImpl = typedNative<AbstractContainerNativeImpl<*>>() ?: return
+        syncOverflowPolicyToNative(containerImpl)
+        containerImpl.setOnScroll(onScrollListener)
         reconcileVisibleChildrenNative(containerImpl)
+    }
+
+    internal override fun onComputedStyleChanged(previous: ComputedStyle?, current: ComputedStyle) {
+        super.onComputedStyleChanged(previous, current)
+        syncOverflowPolicyToNative()
+    }
+
+    internal override fun onAfterBootstrapChanged() {
+        super.onAfterBootstrapChanged()
+        syncOverflowPolicyToNative()
     }
 
     override var isVisible: Boolean

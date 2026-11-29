@@ -3,24 +3,102 @@ package com.nexustools.genericui.plugin
 import com.nexustools.genericui.plugin.nativebuild.GenericUiCompileJniTask
 import com.nexustools.genericui.plugin.nativebuild.GenericUiFetchNativeSourceArchiveTask
 import com.nexustools.genericui.plugin.nativebuild.GenericUiNativeBuildResolver
-import org.gradle.api.Plugin
+import com.nexustools.knode.gradle.KNodeExtension
+import com.nexustools.knode.gradle.KNodeGeneratedBootstrapTask
+import com.nexustools.knode.gradle.KNodeGradlePlugin
+import com.nexustools.knode.gradle.KNodeMultiplatformConfigurator
+import com.nexustools.knode.gradle.KNodeNativeSharedLibraryCatalog
 import org.gradle.api.Project
+import org.gradle.api.Task
+import org.gradle.api.tasks.TaskProvider
 import java.io.File
+import java.util.WeakHashMap
 
 /**
- * Gradle plugin (`id("com.nexustools.genericui")`) that configures GenericUI multiplatform targets,
- * optional LWJGL 3 OpenGL ES & Vulkan native dependencies for `:swing`, Google ANGLE (`libEGL.dll`,
- * `libGLESv2.dll`, `d3dcompiler_47.dll`) on Windows, `MoltenVK` on macOS/iOS, `shaderc` SPIR-V
- * compilation, SASS/CSS compilation, and first-party extension modules (`:extensions:aichat`,
- * `:extensions:threejs`, `:extensions:box2d`, `:extensions:box3d`).
+ * Gradle plugin (`id("com.nexustools.genericui")`) extending [KNodeGradlePlugin] to configure
+ * GenericUI multiplatform targets, embedded KNode modules/extensions, `knode:jest` testing,
+ * optional LWJGL 3 OpenGL ES & Vulkan native dependencies for `:swing`, Google ANGLE on Windows,
+ * `MoltenVK` on macOS/iOS, `shaderc` SPIR-V compilation, SASS/CSS compilation, and GenericUI
+ * extension modules.
  */
-class GenericUiGradlePlugin : Plugin<Project> {
+open class GenericUiGradlePlugin : KNodeGradlePlugin() {
+
+    private val afterEvaluateCallbacks = WeakHashMap<Project, () -> Unit>()
+
+    override fun createExtension(project: Project): KNodeExtension {
+        val existing = project.extensions.findByType(GenericUiExtension::class.java)
+            ?: project.extensions.create("genericui", GenericUiExtension::class.java)
+        return existing.knode
+    }
+
+    override fun createConfigurator(): KNodeMultiplatformConfigurator =
+        GenericUiMultiplatformConfigurator()
+
+    override fun createNativeSharedLibraryCatalog(): KNodeNativeSharedLibraryCatalog =
+        GenericUiNativeSharedLibraryCatalog()
+
+    override fun registerBootstrapTask(
+        project: Project,
+        extension: KNodeExtension,
+        generatedBootstrapRoot: File
+    ): TaskProvider<KNodeGeneratedBootstrapTask> =
+        super.registerBootstrapTask(project, extension, generatedBootstrapRoot)
+
+    override fun registerNativeSharedLibraryTasks(project: Project, extension: KNodeExtension) {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+        if (guiExt != null) {
+            GenericUiBuildNativeSharedLibsTask.configureProject(project, guiExt)
+        } else {
+            super.registerNativeSharedLibraryTasks(project, extension)
+        }
+    }
+
+    override fun wireJestTestingIntegration(project: Project, extension: KNodeExtension) {
+        super.wireJestTestingIntegration(project, extension)
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java) ?: return
+        if (!guiExt.testing.enabled) return
+        val kjestExt = project.extensions.findByName("kjest") ?: return
+        try {
+            val perTestMethod = kjestExt.javaClass.methods.firstOrNull {
+                it.name == "setPerTestTimeoutMs" && it.parameterCount == 1
+            }
+            perTestMethod?.invoke(kjestExt, guiExt.testing.perTestTimeoutMs)
+            val totalSecsMethod = kjestExt.javaClass.methods.firstOrNull {
+                it.name == "setTestTimeoutSeconds" && it.parameterCount == 1
+            }
+            totalSecsMethod?.invoke(kjestExt, guiExt.testing.testTimeoutSeconds)
+        } catch (_: Throwable) {
+            // Best-effort synchronization with optional com.nexustools.knode.jest extension properties.
+        }
+    }
+
+    override fun onAfterEvaluate(
+        project: Project,
+        extension: KNodeExtension,
+        generatedBootstrapRoot: File,
+        bootstrapTaskProvider: TaskProvider<KNodeGeneratedBootstrapTask>
+    ) {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+        if (guiExt != null) {
+            val isConsumerApp = !isGenericUiLibraryModule(project) && guiExt.application.createExecutableBinaries
+            guiExt.syncKNodeConfiguration(isConsumerApp = isConsumerApp)
+        }
+        com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry.syncBuiltinsToKNodeRegistry()
+        afterEvaluateCallbacks.remove(project)?.invoke()
+        super.onAfterEvaluate(project, extension, generatedBootstrapRoot, bootstrapTaskProvider)
+    }
 
     override fun apply(project: Project) {
-        val extension = project.extensions.create("genericui", GenericUiExtension::class.java)
+        super.apply(project)
+        val extension = project.extensions.getByType(GenericUiExtension::class.java)
         extension.onConfiguredCallback = {
             GenericUiMultiplatformConfigurator.configureMultiplatform(project, extension)
             GenericUiMultiplatformConfigurator.registerBuildTargetTasks(project, extension)
+            com.nexustools.genericui.plugin.packaging.tasks.GenericUiReleasePackagingConfigurator.configure(
+                project = project,
+                extension = extension,
+                packagingConfig = extension.packaging
+            )
         }
         project.tasks.withType(org.gradle.api.tasks.testing.AbstractTestTask::class.java).configureEach {
             val secs = extension.testing.testTimeoutSeconds.coerceAtLeast(10L)
@@ -470,7 +548,7 @@ class GenericUiGradlePlugin : Plugin<Project> {
             GenericUiGenerateBinaryCodecsTask::class.java
         ) {
             group = TASK_GROUP
-            description = "Scans @BinarySerializable data classes and generates reflection-free DataClassCodec implementations and GeneratedBinaryCodecRegistrar."
+            description = "Scans @BinarySerializable data classes and generates reflection-free BinaryCodec implementations and GeneratedBinaryCodecRegistrar."
             binaryCodecsEnabled.set(project.provider { extension.includeCommon })
             projectRootPath.set(project.projectDir.absolutePath)
             sourceDirectories.set(project.provider {
@@ -999,10 +1077,12 @@ class GenericUiGradlePlugin : Plugin<Project> {
             })
             task.includedBuildRootPaths.set(project.provider {
                 val roots = LinkedHashSet<String>()
-                runCatching {
+                try {
                     project.gradle.includedBuilds.forEach { ib ->
                         roots.add(ib.projectDir.absolutePath)
                     }
+                } catch (_: Throwable) {
+                    // Ignore composite builds without projectDir metadata.
                 }
                 listOfNotNull(
                     File(project.rootProject.projectDir, "lib/GenericUI"),
@@ -1185,10 +1265,12 @@ class GenericUiGradlePlugin : Plugin<Project> {
             })
             task.includedBuildRootPaths.set(project.provider {
                 val roots = LinkedHashSet<String>()
-                runCatching {
+                try {
                     project.gradle.includedBuilds.forEach { ib ->
                         roots.add(ib.projectDir.absolutePath)
                     }
+                } catch (_: Throwable) {
+                    // Ignore composite builds without projectDir metadata.
                 }
                 listOfNotNull(
                     File(project.rootProject.projectDir, "lib/GenericUI"),
@@ -1259,9 +1341,14 @@ class GenericUiGradlePlugin : Plugin<Project> {
             }
         }
 
-        project.afterEvaluate {
+        afterEvaluateCallbacks[project] = {
             GenericUiMultiplatformConfigurator.configureMultiplatform(project, extension)
             GenericUiMultiplatformConfigurator.registerBuildTargetTasks(project, extension)
+            com.nexustools.genericui.plugin.packaging.tasks.GenericUiReleasePackagingConfigurator.configure(
+                project = project,
+                extension = extension,
+                packagingConfig = extension.packaging
+            )
             GenericUiMultiplatformConfigurator.applySourceSetDependencies(project, extension)
             GenericUiNativeBuildResolver.configureKotlinNativeInteropsAndLinks(project, extension)
             GenericUiNativeBuildResolver.configureJniTaskWiring(
@@ -1365,7 +1452,7 @@ class GenericUiGradlePlugin : Plugin<Project> {
                             val cfg = project.configurations.findByName(cfgName)
                             if (cfg != null && cfg.isCanBeResolved) {
                                 for (artType in listOf("android-classes-jar", "jar")) {
-                                    runCatching {
+                                    try {
                                         dependsOn(
                                             cfg.incoming.artifactView {
                                                 lenient(true)
@@ -1374,6 +1461,8 @@ class GenericUiGradlePlugin : Plugin<Project> {
                                                 }
                                             }.files
                                         )
+                                    } catch (_: Throwable) {
+                                        // Ignore unavailable Android artifact views.
                                     }
                                 }
                             }
@@ -1385,14 +1474,18 @@ class GenericUiGradlePlugin : Plugin<Project> {
                                 subProj.tasks.findByName("bundleAndroidMainClassesToCompileJar")?.let { dependsOn(it) }
                                 subProj.tasks.findByName("compileAndroidMain")?.let { dependsOn(it) }
                             }
-                            runCatching {
+                            try {
                                 project.gradle.includedBuilds.forEach { ib ->
-                                    val relModDir = File(ib.projectDir, modPath.removePrefix(":").replace(':', '/'))
-                                    if (relModDir.isDirectory && File(relModDir, "build.gradle.kts").isFile) {
-                                        dependsOn(ib.task("$modPath:bundleAndroidMainClassesToRuntimeJar"))
-                                        dependsOn(ib.task("$modPath:bundleAndroidMainClassesToCompileJar"))
+                                    if (!ib.name.equals("knode", ignoreCase = true) && !ib.name.equals("NJS", ignoreCase = true)) {
+                                        val relModDir = File(ib.projectDir, modPath.removePrefix(":").replace(':', '/'))
+                                        if (relModDir.isDirectory && File(relModDir, "build.gradle.kts").isFile) {
+                                            dependsOn(ib.task("$modPath:bundleAndroidMainClassesToRuntimeJar"))
+                                            dependsOn(ib.task("$modPath:bundleAndroidMainClassesToCompileJar"))
+                                        }
                                     }
                                 }
+                            } catch (_: Throwable) {
+                                // Composite included build task lookup may not exist for pure library builds.
                             }
                         }
                     }
@@ -1444,7 +1537,7 @@ class GenericUiGradlePlugin : Plugin<Project> {
                         ).forEach { cfgName ->
                             val cfg = project.configurations.findByName(cfgName)
                             if (cfg != null && cfg.isCanBeResolved) {
-                                runCatching {
+                                try {
                                     dependsOn(
                                         cfg.incoming.artifactView {
                                             lenient(true)
@@ -1453,6 +1546,8 @@ class GenericUiGradlePlugin : Plugin<Project> {
                                             }
                                         }.files
                                     )
+                                } catch (_: Throwable) {
+                                    // Ignore unavailable Swing JAR artifact views.
                                 }
                             }
                         }
@@ -1465,34 +1560,43 @@ class GenericUiGradlePlugin : Plugin<Project> {
                                 subProj.tasks.findByName("compileKotlin")?.let { dependsOn(it) }
                                 subProj.tasks.findByName("jvmProcessResources")?.let { dependsOn(it) }
                             }
-                            runCatching {
+                            try {
                                 project.gradle.includedBuilds.forEach { ib ->
-                                    val relModDir = File(ib.projectDir, modPath.removePrefix(":").replace(':', '/'))
-                                    val buildScript = File(relModDir, "build.gradle.kts")
-                                    if (relModDir.isDirectory && buildScript.isFile) {
-                                        val scriptText = buildScript.readText()
-                                        if (scriptText.contains("kotlinJvm") || scriptText.contains("kotlin(\"jvm\")")) {
-                                            dependsOn(ib.task("$modPath:jar"))
-                                        } else {
-                                            dependsOn(ib.task("$modPath:jvmJar"))
+                                    if (!ib.name.equals("knode", ignoreCase = true) && !ib.name.equals("NJS", ignoreCase = true)) {
+                                        val relModDir = File(ib.projectDir, modPath.removePrefix(":").replace(':', '/'))
+                                        val buildScript = File(relModDir, "build.gradle.kts")
+                                        if (relModDir.isDirectory && buildScript.isFile) {
+                                            val scriptText = buildScript.readText()
+                                            if (scriptText.contains("kotlinJvm") || scriptText.contains("kotlin(\"jvm\")")) {
+                                                dependsOn(ib.task("$modPath:jar"))
+                                            } else {
+                                                dependsOn(ib.task("$modPath:jvmJar"))
+                                            }
                                         }
                                     }
                                 }
+                            } catch (_: Throwable) {
+                                // Composite included build task lookup may be unavailable during configuration.
                             }
                         }
                         if (":extensions:ui:webview" in swingModules) {
                             project.rootProject.findProject(":NJS:common")?.tasks?.findByName("jvmJar")?.let { dependsOn(it) }
                             project.rootProject.findProject(":NJS:jvm")?.tasks?.findByName("jvmJar")?.let { dependsOn(it) }
-                            runCatching {
+                            try {
                                 project.gradle.includedBuilds.forEach { ib ->
                                     val isNjsBuild = ib.name.equals("NJS", ignoreCase = true) ||
-                                        (File(ib.projectDir, "common/build.gradle.kts").isFile &&
+                                        (!ib.name.equals("knode", ignoreCase = true) &&
+                                            !ib.name.equals("GenericUI", ignoreCase = true) &&
+                                            File(ib.projectDir, "runtime").isDirectory &&
+                                            File(ib.projectDir, "common/build.gradle.kts").isFile &&
                                             File(ib.projectDir, "jvm/build.gradle.kts").isFile)
                                     if (isNjsBuild) {
                                         dependsOn(ib.task(":common:jvmJar"))
                                         dependsOn(ib.task(":jvm:jvmJar"))
                                     }
                                 }
+                            } catch (_: Throwable) {
+                                // Ignore missing NJS composite build tasks.
                             }
                         }
                     }
@@ -1845,7 +1949,7 @@ class GenericUiGradlePlugin : Plugin<Project> {
         val ktGeneratedDir = project.layout.buildDirectory.dir(generatedDirRelativePath)
         val kotlinExt = project.extensions.findByName("kotlin")
         if (kotlinExt != null) {
-            runCatching {
+            try {
                 val getSourceSets = kotlinExt.javaClass.methods.firstOrNull {
                     it.name == "getSourceSets" && it.parameterCount == 0
                 }
@@ -1858,6 +1962,8 @@ class GenericUiGradlePlugin : Plugin<Project> {
                     val kotlinSourceDirSet = getKotlin?.invoke(targetSourceSet) as? org.gradle.api.file.SourceDirectorySet
                     kotlinSourceDirSet?.srcDir(ktGeneratedDir)
                 }
+            } catch (_: Throwable) {
+                // Ignore projects whose Kotlin DSL lacks sourceSets.
             }
         }
         project.tasks.matching {
@@ -1946,7 +2052,7 @@ class GenericUiGradlePlugin : Plugin<Project> {
         val ktResDir = project.layout.buildDirectory.dir("generated/genericui/resources/kotlin/commonMain")
         val kotlinExt = project.extensions.findByName("kotlin")
         if (kotlinExt != null) {
-            runCatching {
+            try {
                 val getSourceSets = kotlinExt.javaClass.methods.firstOrNull {
                     it.name == "getSourceSets" && it.parameterCount == 0
                 }
@@ -1961,6 +2067,8 @@ class GenericUiGradlePlugin : Plugin<Project> {
                     val kotlinSourceDirSet = getKotlin?.invoke(targetSourceSet) as? org.gradle.api.file.SourceDirectorySet
                     kotlinSourceDirSet?.srcDir(ktResDir)
                 }
+            } catch (_: Throwable) {
+                // Ignore projects whose Kotlin DSL lacks sourceSets.
             }
         }
         project.tasks.matching {
@@ -2219,6 +2327,9 @@ class GenericUiGradlePlugin : Plugin<Project> {
             project.configurations.findByName(it) != null
         } ?: return
 
+        val jestCoreDep = "com.nexustools.knode.jest:core:${extension.knodeVersion}"
+        project.dependencies.add(commonTestConfig, jestCoreDep)
+
         resolveModuleDependency(project, ":tests", version)?.let { dep ->
             project.dependencies.add(commonTestConfig, dep)
         }
@@ -2435,7 +2546,7 @@ class GenericUiGradlePlugin : Plugin<Project> {
         val ktOutDir = project.layout.buildDirectory.dir(extension.styles.kotlinOutputDir)
         val kotlinExt = project.extensions.findByName("kotlin")
         if (kotlinExt != null) {
-            runCatching {
+            try {
                 val getSourceSets = kotlinExt.javaClass.methods.firstOrNull {
                     it.name == "getSourceSets" && it.parameterCount == 0
                 }
@@ -2452,6 +2563,8 @@ class GenericUiGradlePlugin : Plugin<Project> {
                     val kotlinSourceDirSet = getKotlin?.invoke(targetSourceSet) as? org.gradle.api.file.SourceDirectorySet
                     kotlinSourceDirSet?.srcDir(ktOutDir)
                 }
+            } catch (_: Throwable) {
+                // Ignore projects whose Kotlin DSL lacks sourceSets.
             }
         }
         project.tasks.matching {
@@ -2480,7 +2593,7 @@ class GenericUiGradlePlugin : Plugin<Project> {
         val webCssOutDir = project.layout.buildDirectory.dir(extension.styles.webCssOutputDir)
         val kotlinExt = project.extensions.findByName("kotlin")
         if (kotlinExt != null) {
-            runCatching {
+            try {
                 val getSourceSets = kotlinExt.javaClass.methods.firstOrNull {
                     it.name == "getSourceSets" && it.parameterCount == 0
                 }
@@ -2502,6 +2615,8 @@ class GenericUiGradlePlugin : Plugin<Project> {
                         resourcesDirSet?.srcDir(webCssOutDir)
                     }
                 }
+            } catch (_: Throwable) {
+                // Ignore projects whose Kotlin DSL lacks web sourceSets.
             }
         }
 
@@ -2687,6 +2802,16 @@ class GenericUiGradlePlugin : Plugin<Project> {
                     "swingMainImplementation",
                     "jvmMainImplementation"
                 )
+            ":curses" ->
+                allExisting(
+                    "cursesImplementation",
+                    "cursesMainImplementation",
+                    "jvmMainImplementation",
+                    "mingwX64MainImplementation",
+                    "macosArm64MainImplementation",
+                    "linuxX64MainImplementation",
+                    "linuxArm64MainImplementation"
+                )
             ":mobile", ":mobile:common", ":mobile:shared" ->
                 allExisting(
                     "mobileCommonImplementation",
@@ -2767,13 +2892,15 @@ class GenericUiGradlePlugin : Plugin<Project> {
         }
 
         internal fun findGenericUiIncludeDir(project: Project): File? {
-            runCatching {
+            try {
                 for (ib in project.gradle.includedBuilds) {
                     val candidate = ib.projectDir
                     if (File(candidate, "common/src/commonMain/kotlin").isDirectory) {
                         return candidate
                     }
                 }
+            } catch (_: Throwable) {
+                // Ignore composite builds without projectDir metadata.
             }
             val candidates = listOfNotNull(
                 File(project.rootProject.projectDir, "lib/GenericUI"),
@@ -2807,7 +2934,11 @@ class GenericUiGradlePlugin : Plugin<Project> {
 
         internal fun resolveUpstreamResourceClasspathFiles(project: Project): List<File> {
             val files = linkedSetOf<File>()
-            val ownBuildDir = runCatching { project.layout.buildDirectory.asFile.get().canonicalPath }.getOrNull()
+            val ownBuildDir = try {
+                project.layout.buildDirectory.asFile.get().canonicalPath
+            } catch (_: Throwable) {
+                null
+            }
             val candidateConfigNames = setOf(
                 "commonMainCompileKlibClasspath",
                 "commonMainCompileDependenciesMetadata",
@@ -2828,15 +2959,21 @@ class GenericUiGradlePlugin : Plugin<Project> {
                     cfg.name.endsWith("CompileClasspath") ||
                     cfg.name.endsWith("DependenciesMetadata")
                 if (!matches) continue
-                runCatching {
+                try {
                     cfg.incoming.artifactView { lenient(true) }.files.forEach { file ->
                         if (file.exists()) {
-                            val canon = runCatching { file.canonicalPath }.getOrNull()
+                            val canon = try {
+                                file.canonicalPath
+                            } catch (_: Throwable) {
+                                null
+                            }
                             if (ownBuildDir == null || canon == null || !canon.startsWith(ownBuildDir)) {
                                 files.add(file)
                             }
                         }
                     }
+                } catch (_: Throwable) {
+                    // Ignore unresolvable upstream resource configurations.
                 }
             }
             return files.toList()
@@ -3114,19 +3251,24 @@ class GenericUiGradlePlugin : Plugin<Project> {
             ":jvm",
             ":apple",
             ":desktop",
+            ":curses",
             ":mobile",
             ":web",
             ":extensions:graphics:gpu",
+            ":extensions:graphics:gpuprocess",
             ":extensions:graphics:imageprocessing",
             ":extensions:graphics:svg",
             ":extensions:graphics:svg:dsl",
             ":extensions:graphics:svg:alien",
+            ":extensions:graphics:svg:remote",
             ":extensions:graphics:canvas2d",
             ":extensions:graphics:canvas2d:dsl",
             ":extensions:graphics:canvas2d:alien",
+            ":extensions:graphics:canvas2d:remote",
             ":extensions:graphics:canvas3d",
             ":extensions:graphics:canvas3d:dsl",
             ":extensions:graphics:canvas3d:alien",
+            ":extensions:graphics:canvas3d:remote",
             ":extensions:graphics:threejs",
             ":extensions:graphics:threejs:dsl",
             ":extensions:physics:box2d",
@@ -3142,12 +3284,13 @@ class GenericUiGradlePlugin : Plugin<Project> {
             ":extensions:game:engine3d:dsl",
             ":extensions:media:media",
             ":extensions:media:media:dsl",
+            ":extensions:media:media:remote",
             ":extensions:media:media:alien",
             ":extensions:media:mediacontrols",
             ":extensions:data:schema",
             ":extensions:data:schema:dsl",
-            ":extensions:system:ipc",
             ":extensions:system:serviceworker",
+            ":extensions:system:daemongui",
             ":extensions:ui:dsl",
             ":extensions:ui:overlay",
             ":extensions:ui:overlay:dsl",
@@ -3155,11 +3298,15 @@ class GenericUiGradlePlugin : Plugin<Project> {
             ":extensions:ui:alien:dsl",
             ":extensions:ui:webview",
             ":extensions:ui:webview:dsl",
+            ":extensions:ui:webviewdevtools",
+            ":extensions:ui:wysiwyg",
+            ":extensions:ui:wysiwyg:dsl",
             ":extensions:ui:codeeditor",
             ":extensions:ui:codeeditor:dsl",
             ":extensions:ui:aichat",
             ":extensions:ui:aichat:dsl",
             ":extensions:ui:pip",
+            ":extensions:ui:remote",
             ":tests"
         )
     }

@@ -3,18 +3,10 @@ package com.nexustools.genericui.component.layout
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.enums.css.CssDisplay
 import com.nexustools.genericui.enums.css.CssPointerEvents
-import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.style.css.CssLength
 
 /**
  * Flexible or fixed-size layout spacing component (`<genericui:spacer>`).
- *
- * - When constructed with `widthPx <= 0 && heightPx <= 0` (e.g. `Spacer()` or `Spacer.fill()`), defaults to an
- *   expanding flexible spacer (`weight = 1f`, `flex: 1 1 0%`) that fills remaining space in an
- *   [HStack], [VStack], or [FlexBox].
- * - When constructed with a positive `widthPx` and/or `heightPx` (e.g. `Spacer(widthPx = 12)` or
- *   `Spacer.horizontal(12)`), acts as a non-shrinking fixed-size gap (`flex: 0 0 auto`,
- *   `width`/`min-width` and/or `height`/`min-height`).
  */
 open class Spacer(
     widthPx: Int = 0,
@@ -56,44 +48,40 @@ open class Spacer(
         setAttribute("spacerHeightPx", h.toString())
         setAttribute("spacerWeight", wt.toString())
         setAttribute("spacerFill", (wt > 0f).toString())
-        getStyle().setDisplay(CssDisplay.INLINE_BLOCK)
-        getStyle().setPointerEvents(CssPointerEvents.NONE)
-        if (w > 0 || h > 0) {
-            setPreferredSize(Size(w, h))
-        }
-        if (w > 0) {
-            widthPx = w
-            minWidthPx = w
-            getStyle().setWidth(CssLength.px(w))
-            getStyle().setMinWidth(CssLength.px(w))
-        } else {
-            widthPx = null
-            minWidthPx = null
-            getStyle().setWidth(null)
-            getStyle().setMinWidth(null)
-        }
-        if (h > 0) {
-            heightPx = h
-            minHeightPx = h
-            getStyle().setHeight(CssLength.px(h))
-            getStyle().setMinHeight(CssLength.px(h))
-        } else {
-            heightPx = null
-            minHeightPx = null
-            getStyle().setHeight(null)
-            getStyle().setMinHeight(null)
+        style.update {
+            display = CssDisplay.INLINE_BLOCK
+            pointerEvents = CssPointerEvents.NONE
+            if (w > 0) {
+                val wl = CssLength.px(w)
+                width = wl
+                minWidth = wl
+            } else {
+                width = null
+                minWidth = null
+            }
+            if (h > 0) {
+                val hl = CssLength.px(h)
+                height = hl
+                minHeight = hl
+            } else {
+                height = null
+                minHeight = null
+            }
+            if (wt > 0f) {
+                val basis = when {
+                    w > 0 -> CssLength.px(w)
+                    h > 0 -> CssLength.px(h)
+                    else -> CssLength.percent(0)
+                }
+                setFlex(wt, 1f, basis)
+            } else {
+                setFlex(0f, 0f, CssLength.AUTO)
+            }
         }
         if (wt > 0f) {
-            val basis = when {
-                w > 0 -> CssLength.px(w)
-                h > 0 -> CssLength.px(h)
-                else -> CssLength.percent(0)
-            }
-            getStyle().setFlex(wt, 1f, basis)
             addClass("flex-grow-1")
             removeClass("flex-shrink-0")
         } else {
-            getStyle().setFlex(0f, 0f, CssLength.AUTO)
             removeClass("flex-grow-1")
             addClass("flex-shrink-0")
         }

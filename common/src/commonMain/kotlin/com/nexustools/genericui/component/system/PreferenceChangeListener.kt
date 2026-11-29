@@ -12,7 +12,7 @@ fun interface PreferenceChangeListener {
      *
      * @param storeName Name of the application / [PreferenceStore].
      * @param key The changed preference key, or `null` when the entire store was cleared.
-     * @param newValue The updated value or [PreferenceElement], or `null` if the key was removed or cleared.
+     * @param newValue The updated value or [com.nexustools.knode.codecs.BinaryValue], or `null` if the key was removed or cleared.
      */
     fun onPreferenceChanged(storeName: String, key: String?, newValue: Any?)
 }

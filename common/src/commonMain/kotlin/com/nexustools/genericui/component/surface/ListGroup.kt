@@ -25,7 +25,7 @@ open class ListGroup(
             setClass(classPrefix)
         }
         if (type != BootstrapType.NONE) {
-            this.type = type
+            bootstrap.type = type
         }
     }
 

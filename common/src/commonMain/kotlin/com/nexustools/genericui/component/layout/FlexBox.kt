@@ -7,15 +7,14 @@ import com.nexustools.genericui.enums.css.CssDisplay
 open class FlexBox : Container("genericui:flexbox", "d-flex") {
     init {
         htmlTag = "genericui:flexbox"
-        setDisplay(DisplayMode.FLEX)
-        getStyle().setDisplay(CssDisplay.FLEX)
+        bootstrap.display = DisplayMode.FLEX
+        style.display = CssDisplay.FLEX
     }
 
-    override fun setFlexWrap(wrap: FlexWrap?) {
-        super.setFlexWrap(wrap)
-        getStyle().setFlexWrap(wrap)
-    }
-
-    override fun getFlexWrap(): FlexWrap? =
-        super.getFlexWrap() ?: getStyle().getFlexWrap()
+    var flexWrap: FlexWrap?
+        get() = bootstrap.flexWrap ?: style.flexWrap
+        set(value) {
+            bootstrap.flexWrap = value
+            style.flexWrap = value
+        }
 }

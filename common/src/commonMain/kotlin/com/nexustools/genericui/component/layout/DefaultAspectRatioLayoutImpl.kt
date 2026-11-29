@@ -27,7 +27,8 @@ open class DefaultAspectRatioLayoutImpl(
         layout.syncHostAspectRatioClassesAndStyles()
         val ratio = layout.effectiveAspectRatio
         if (ratio > 0f) {
-            val hostWidth = layout.host.widthPx?.takeIf { it > 0 } ?: viewportWidthDp.roundToInt()
+            val hostWidth = layout.host.style.width?.resolvePx()?.toInt()?.takeIf { it > 0 }
+                ?: viewportWidthDp.roundToInt()
             if (hostWidth > 0) {
                 layout.computedHeightPx = (hostWidth / ratio).roundToInt().coerceAtLeast(1)
             }

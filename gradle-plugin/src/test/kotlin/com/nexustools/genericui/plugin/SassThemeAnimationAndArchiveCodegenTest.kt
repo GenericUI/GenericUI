@@ -6,15 +6,15 @@ import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class SassThemeAnimationAndArchiveCodegenTest {
+@JestSuite
+val sassThemeAnimationAndArchiveCodegenSuite: JestSuiteNode = jestSuite("SassThemeAnimationAndArchiveCodegenTest") {
 
-    @Test
-    fun `sass compiler evaluates color functions math interpolation keyframes selectors transform cursor none and animations into CSS and Kotlin`() {
+    it("sass compiler evaluates color functions math interpolation keyframes selectors transform cursor none and animations into CSS and Kotlin") {
+
         val project = ProjectBuilder.builder().withName("sass-feature-app").build()
         val tempDir = project.projectDir
         val stylesDir = File(tempDir, "src/commonMain/resources/styles").apply { mkdirs() }
@@ -132,89 +132,76 @@ class SassThemeAnimationAndArchiveCodegenTest {
         sassTask.compileStyles()
 
         val cssFile = File(outDir, "style.css")
-        assertTrue(cssFile.isFile, "Expected style.css to be compiled")
+        expect(cssFile.isFile).toBe(true)
         val cssText = cssFile.readText(Charsets.UTF_8)
 
-        assertTrue(cssText.contains("padding: 16px;"), "Expected Sass multiplication `8px * 2` -> `16px`, got:\n$cssText")
-        assertTrue(cssText.contains("margin-left: 12px;"), "Expected Sass addition `(8px + 4px)` -> `12px`, got:\n$cssText")
-        assertTrue(cssText.contains("min-width: 60px;"), "Expected Sass division `120px / 2` -> `60px`, got:\n$cssText")
-        assertTrue(cssText.contains("max-width: 100px;"), "Expected Sass subtraction `120px - 20px` -> `100px`, got:\n$cssText")
-        assertTrue(cssText.contains("border-radius: 12px;"), "Expected @mixin/@include border-radius: 12px, got:\n$cssText")
-        assertTrue(cssText.contains("border-color: #102030;"), "Expected rgb(16, 32, 48) -> #102030, got:\n$cssText")
-        assertTrue(cssText.contains("aspect-ratio: 16 / 9;"), "CSS aspect-ratio slash shorthand must stay intact")
-        assertTrue(cssText.contains("width: calc(100% - 24px);"), "CSS calc() expression must stay intact")
-        assertTrue(cssText.contains(".overlay-root:not(.hidden)"), "Must preserve :not(.hidden) selector")
-        assertTrue(cssText.contains("genericui\\:composite > .seek-bar-track:disabled"), "Must preserve :disabled selector and genericui:composite")
-        assertTrue(cssText.contains("genericui\\:styled-slider .seek-bar-knob"), "Must preserve genericui:styled-slider tag")
-        assertTrue(cssText.contains("cursor: none;"), "Must preserve cursor: none")
-        assertTrue(cssText.contains("pointer-events: none;"), "Must preserve pointer-events: none")
-        assertTrue(cssText.contains("transform: translate(-50%, -50%);"), "Must preserve negative transform percentages")
-        assertTrue(cssText.contains("@keyframes fadeOverlayOut"), "Must preserve @keyframes fadeOverlayOut")
-        assertTrue(cssText.contains("@keyframes pulseAccent"), "Must preserve @keyframes pulseAccent")
-        assertTrue(cssText.contains("background-color: rgba(255, 85, 0, 0.45);"), "Expected rgba(\$accent, 0.45) inside @keyframes")
-        assertTrue(cssText.contains("background-color: #b33b00;"), "Expected darken(#ff5500, 15%) -> #b33b00, got:\n$cssText")
-        assertTrue(cssText.contains("color: #ff884d;"), "Expected lighten(#ff5500, 15%) -> #ff884d, got:\n$cssText")
-        assertTrue(cssText.contains("background-color: #92b1f5;"), "Expected mix(#2563eb, #ffffff, 50%) -> #92b1f5, got:\n$cssText")
+        expect(cssText.contains("padding: 16px;")).toBe(true)
+        expect(cssText.contains("margin-left: 12px;")).toBe(true)
+        expect(cssText.contains("min-width: 60px;")).toBe(true)
+        expect(cssText.contains("max-width: 100px;")).toBe(true)
+        expect(cssText.contains("border-radius: 12px;")).toBe(true)
+        expect(cssText.contains("border-color: #102030;")).toBe(true)
+        expect(cssText.contains("aspect-ratio: 16 / 9;")).toBe(true)
+        expect(cssText.contains("width: calc(100% - 24px);")).toBe(true)
+        expect(cssText.contains(".overlay-root:not(.hidden)")).toBe(true)
+        expect(cssText.contains("genericui\\:composite > .seek-bar-track:disabled")).toBe(true)
+        expect(cssText.contains("genericui\\:styled-slider .seek-bar-knob")).toBe(true)
+        expect(cssText.contains("cursor: none;")).toBe(true)
+        expect(cssText.contains("pointer-events: none;")).toBe(true)
+        expect(cssText.contains("transform: translate(-50%, -50%);")).toBe(true)
+        expect(cssText.contains("@keyframes fadeOverlayOut")).toBe(true)
+        expect(cssText.contains("@keyframes pulseAccent")).toBe(true)
+        expect(cssText.contains("background-color: rgba(255, 85, 0, 0.45);")).toBe(true)
+        expect(cssText.contains("background-color: #b33b00;")).toBe(true)
+        expect(cssText.contains("color: #ff884d;")).toBe(true)
+        expect(cssText.contains("background-color: #92b1f5;")).toBe(true)
 
         val ktFile = File(ktDir, "com/example/media/styles/StylePrecompiledStyleSheet.kt")
-        assertTrue(ktFile.isFile, "Expected StylePrecompiledStyleSheet.kt to be emitted")
+        expect(ktFile.isFile).toBe(true)
         val ktText = ktFile.readText(Charsets.UTF_8)
 
         // Selectors & pseudo-states
-        assertTrue(ktText.contains("selector = \".overlay-root:not(.hidden)\""))
-        assertTrue(
-            ktText.contains("classes = setOf(\"overlay-root\"), pseudoClasses = emptySet()") &&
+        expect(ktText.contains("selector = \".overlay-root:not(.hidden)\"")).toBe(true)
+        expect(ktText.contains("classes = setOf(\"overlay-root\"), pseudoClasses = emptySet()") &&
                 ktText.contains("excludedClasses = setOf(\"hidden\")") &&
-                !ktText.contains("pseudoClasses = setOf(\"not(.hidden)\")"),
-            "Expected .overlay-root:not(.hidden) to emit excludedClasses = setOf(\"hidden\") instead of not(.hidden):\n$ktText"
-        )
-        assertTrue(
-            ktText.contains("specificity = 200"),
-            "Expected .overlay-root:not(.hidden) to have specificity 200 per CSS Selectors Level 4:\n$ktText"
-        )
-        assertTrue(ktText.contains("tagName = \"genericui:composite\""), "Expected genericui:composite tagName")
-        assertTrue(ktText.contains("tagName = \"genericui:styled-slider\""), "Expected genericui:styled-slider tagName")
-        assertTrue(ktText.contains("pseudoClasses = setOf(\"disabled\")"), "Expected :disabled in pseudoClasses")
-        assertTrue(ktText.contains("pseudoClass = \"disabled\""), "Expected subject pseudoClass = \"disabled\"")
+                !ktText.contains("pseudoClasses = setOf(\"not(.hidden)\")")).toBe(true)
+        expect(ktText.contains("specificity = 200")).toBe(true)
+        expect(ktText.contains("tagName = \"genericui:composite\"")).toBe(true)
+        expect(ktText.contains("tagName = \"genericui:styled-slider\"")).toBe(true)
+        expect(ktText.contains("pseudoClasses = setOf(\"disabled\")")).toBe(true)
+        expect(ktText.contains("pseudoClass = \"disabled\"")).toBe(true)
 
-        // Declarations & typed statements
-        assertTrue(ktText.contains("setCursor(CssCursor.NONE, false)"), "Expected CssCursor.NONE")
-        assertTrue(ktText.contains("setPointerEvents(CssPointerEvents.NONE, false)"))
-        assertTrue(ktText.contains("setZIndex(20, false)"))
-        assertTrue(ktText.contains("setTop(CssLength.PERCENT_50, false)"))
-        assertTrue(ktText.contains("setLeft(CssLength(-50.0f, CssUnit.PERCENT), false)"))
-        assertTrue(
-            ktText.contains("setLineHeight(CssLength(1.38f, CssUnit.NUMBER), false)"),
-            "Expected unitless line-height 1.38 to emit CssUnit.NUMBER:\n$ktText"
-        )
-        assertTrue(
-            ktText.contains("setLineHeight(CssLength(1.0f, CssUnit.NUMBER), false)"),
-            "Expected unitless line-height 1 to emit CssUnit.NUMBER:\n$ktText"
-        )
-        assertTrue(
-            ktText.contains("setLineHeight(CssLength(24.0f, CssUnit.PX), false)"),
-            "Expected px line-height 24px to emit CssUnit.PX:\n$ktText"
-        )
-        assertTrue(
-            ktText.contains("CssTransform.parse(\"translate(-50%, -50%)\")?.let { setTransform(it, false) }"),
-            "Expected CssTransform.parse call for transform:\n$ktText"
-        )
-        assertTrue(ktText.contains("setAnimationName(\"fadeOverlayOut\", false)"))
-        assertTrue(ktText.contains("setAnimationDuration(\"220ms\", false)"))
-        assertTrue(ktText.contains("setAnimationTimingFunction(\"ease-out\", false)"))
-        assertTrue(ktText.contains("setAnimationFillMode(\"forwards\", false)"))
-        assertTrue(ktText.contains("setAnimation(\"pulseAccent 1s linear infinite\", false)"))
-        assertTrue(ktText.contains("\"animation-name\" to \"fadeOverlayOut\""))
-        assertTrue(ktText.contains("override val keyframes: Map<String, Map<String, Map<String, String>>> = buildKeyframes()"))
-        assertTrue(ktText.contains("private fun buildKeyframesChunk0(): Map<String, Map<String, Map<String, String>>> = mapOf("))
-        assertTrue(ktText.contains("\"fadeOverlayOut\" to mapOf("))
-        assertTrue(ktText.contains("\"pulseAccent\" to mapOf("))
-        assertTrue(ktText.contains("\"transform\" to \"translate(0, -50%)\""))
-        assertTrue(ktText.contains("isPrecompiled = true"))
+        // Declarations & typed statements (zero runtime .parse calls)
+        expect(ktText.contains(".parse(")).toBe(false)
+        expect(ktText.contains("CssTransform2D")).toBe(false)
+        expect(ktText.contains("cursor = CssCursor.NONE")).toBe(true)
+        expect(ktText.contains("pointerEvents = CssPointerEvents.NONE")).toBe(true)
+        expect(ktText.contains("zIndex = 20")).toBe(true)
+        expect(ktText.contains("top = CssLength.PERCENT_50")).toBe(true)
+        expect(ktText.contains("left = CssLength(-50.0f, CssUnit.PERCENT)")).toBe(true)
+        expect(ktText.contains("lineHeight = CssLength(1.38f, CssUnit.NUMBER)")).toBe(true)
+        expect(ktText.contains("lineHeight = CssLength(1.0f, CssUnit.NUMBER)")).toBe(true)
+        expect(ktText.contains("lineHeight = CssLength(24.0f, CssUnit.PX)")).toBe(true)
+        expect(ktText.contains("transform = CssTransform(listOf(CssTransformOp.Translate(CssLength(-50.0f, CssUnit.PERCENT), CssLength(-50.0f, CssUnit.PERCENT))))")).toBe(true)
+        expect(ktText.contains("width = CssLength(0f, CssUnit.PX, CalcExpression.BinaryOp(CalcOperator.SUBTRACT, CalcExpression.Literal(CssLength(100.0f, CssUnit.PERCENT)), CalcExpression.Literal(CssLength(24.0f, CssUnit.PX))))")).toBe(true)
+        expect(ktText.contains("animationNames = listOf(\"fadeOverlayOut\")")).toBe(true)
+        expect(ktText.contains("animationDurations = listOf(CssLength(220.0f, CssUnit.MS))")).toBe(true)
+        expect(ktText.contains("animationTimingFunctions = listOf(CssTimingFunction.EASE_OUT)")).toBe(true)
+        expect(ktText.contains("animationFillModes = listOf(CssAnimationFillMode.FORWARDS)")).toBe(true)
+        expect(ktText.contains("animations = listOf(CssAnimationSpec(name = \"pulseAccent\", duration = CssLength(1.0f, CssUnit.S), timingFunction = CssTimingFunction.LINEAR, delay = CssLength(0.0f, CssUnit.MS), iterationCount = CssIterationCount.Infinite")).toBe(true)
+        expect(ktText.contains("\"animation-name\" to \"fadeOverlayOut\"")).toBe(true)
+        expect(ktText.contains("override val keyframes: Map<String, Map<String, Map<String, String>>> = buildKeyframes()")).toBe(true)
+        expect(ktText.contains("private fun buildKeyframesChunk0(): Map<String, Map<String, Map<String, String>>> = mapOf(")).toBe(true)
+        expect(ktText.contains("\"fadeOverlayOut\" to mapOf(")).toBe(true)
+        expect(ktText.contains("\"pulseAccent\" to mapOf(")).toBe(true)
+        expect(ktText.contains("\"transform\" to \"translate(0, -50%)\"")).toBe(true)
+        expect(ktText.contains("isPrecompiled = true")).toBe(true)
+
     }
 
-    @Test
-    fun `raw theme scss templates from prebuilt jar and klib archives compile exclusively in consumer app and register across system and web`() {
+
+    it("raw theme scss templates from prebuilt jar and klib archives compile exclusively in consumer app and register across system and web") {
+
         val workRoot = File(System.getProperty("java.io.tmpdir"), "genericui-theme-klib-test-${System.nanoTime()}").apply {
             mkdirs()
         }
@@ -301,11 +288,7 @@ class SassThemeAnimationAndArchiveCodegenTest {
             val extracted = GenericUiModuleResourceManifestParser.readThemeTemplatesFromSources(
                 listOf(mediaKlibZip, overlayJar, unpackedKlibDir)
             )
-            assertEquals(
-                listOf("genericui-common", "genericui-ext-media-media", "genericui-ext-ui-overlay"),
-                extracted.map { it.scopeId },
-                "Expected canonical order :common -> sorted extensions"
-            )
+            expect(extracted.map { it.scopeId }).toEqual(listOf("genericui-common", "genericui-ext-media-media", "genericui-ext-ui-overlay"))
 
             // 4. Verify library mode produces ZERO compiled ThemeStyleSheet / genericui-theme.css even when theme.scss exists
             val libProj = ProjectBuilder.builder().withProjectDir(File(workRoot, "lib-mod").apply { mkdirs() }).build()
@@ -329,22 +312,10 @@ class SassThemeAnimationAndArchiveCodegenTest {
                 kotlinOutputDirectory.set(libKt)
             }.get()
             libTask.compileStyles()
-            assertFalse(
-                File(libKt, "com/example/lib/styles/GenericUiGeneratedThemeStyleSheet.kt").exists(),
-                "GenericUI / library builds MUST NEVER emit GenericUiGeneratedThemeStyleSheet.kt"
-            )
-            assertFalse(
-                File(libKt, "com/example/lib/styles/ThemePrecompiledStyleSheet.kt").exists(),
-                "Library builds MUST NEVER compile theme.scss into ThemePrecompiledStyleSheet.kt"
-            )
-            assertFalse(
-                File(libOutCss, "genericui-theme.css").exists(),
-                "Library builds MUST NEVER compile genericui-theme.css"
-            )
-            assertTrue(
-                File(libKt, "com/example/lib/styles/StylePrecompiledStyleSheet.kt").isFile,
-                "Library style.scss should still compile normally"
-            )
+            expect(File(libKt, "com/example/lib/styles/GenericUiGeneratedThemeStyleSheet.kt").exists()).toBe(false)
+            expect(File(libKt, "com/example/lib/styles/ThemePrecompiledStyleSheet.kt").exists()).toBe(false)
+            expect(File(libOutCss, "genericui-theme.css").exists()).toBe(false)
+            expect(File(libKt, "com/example/lib/styles/StylePrecompiledStyleSheet.kt").isFile).toBe(true)
 
             // 5. Verify consumer app extracts from prebuilt .jar + .klib + consumer theme.scss,
             // compiles GenericUiGeneratedThemeStyleSheet (:system) & gui/genericui-theme.css (:web),
@@ -411,23 +382,20 @@ class SassThemeAnimationAndArchiveCodegenTest {
                 appSassTask.kotlinOutputDirectory.get().asFile,
                 "com/example/player/styles/GenericUiGeneratedThemeStyleSheet.kt"
             )
-            assertTrue(themeKtFile.isFile, "Expected GenericUiGeneratedThemeStyleSheet.kt in consumer app")
-            assertFalse(
-                File(appSassTask.kotlinOutputDirectory.get().asFile, "com/example/player/styles/ThemePrecompiledStyleSheet.kt").exists(),
-                "Consumer theme.scss must compile into GenericUiGeneratedThemeStyleSheet, not duplicate ThemePrecompiledStyleSheet"
-            )
+            expect(themeKtFile.isFile).toBe(true)
+            expect(File(appSassTask.kotlinOutputDirectory.get().asFile, "com/example/player/styles/ThemePrecompiledStyleSheet.kt").exists()).toBe(false)
             val themeKt = themeKtFile.readText(Charsets.UTF_8)
-            assertTrue(themeKt.contains("object GenericUiGeneratedThemeStyleSheet : BlinkStyleSheet()"))
-            assertTrue(themeKt.contains("ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet(name, toCssStyleSheet())"))
-            assertTrue(themeKt.contains("CssStyleSheet("))
-            assertTrue(themeKt.contains("isPrecompiled = true"))
-            assertTrue(themeKt.contains("\".seek-bar-progress\""), "Expected media .klib theme rule in Kotlin:\n$themeKt")
-            assertTrue(themeKt.contains("\".player-btn:not(:disabled):hover\""), "Expected overlay .jar theme rule in Kotlin:\n$themeKt")
-            assertTrue(themeKt.contains("\".gui-focus-ring:focus-visible\""), "Expected common klib theme rule in Kotlin:\n$themeKt")
-            assertTrue(themeKt.contains("\".consumer-badge\""), "Expected consumer theme rule in Kotlin:\n$themeKt")
-            assertTrue(themeKt.contains("RgbaColor(255, 85, 0, 255)"), "Expected consumer #ff5500 light accent in Kotlin:\n$themeKt")
-            assertTrue(themeKt.contains("RgbaColor(255, 85, 0, 63)"), "Expected rgba(#ff5500, 0.25) in Kotlin:\n$themeKt")
-            assertTrue(themeKt.contains(".bs-theme-dark") || themeKt.contains("[data-bs-theme=\\\"dark\\\"]"), "Expected dark override rule in Kotlin:\n$themeKt")
+            expect(themeKt.contains("object GenericUiGeneratedThemeStyleSheet : BlinkStyleSheet()")).toBe(true)
+            expect(themeKt.contains("ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet(name, toCssStyleSheet())")).toBe(true)
+            expect(themeKt.contains("CssStyleSheet(")).toBe(true)
+            expect(themeKt.contains("isPrecompiled = true")).toBe(true)
+            expect(themeKt.contains("\".seek-bar-progress\"")).toBe(true)
+            expect(themeKt.contains("\".player-btn:not(:disabled):hover\"")).toBe(true)
+            expect(themeKt.contains("\".gui-focus-ring:focus-visible\"")).toBe(true)
+            expect(themeKt.contains("\".consumer-badge\"")).toBe(true)
+            expect(themeKt.contains("RgbaColor(255, 85, 0, 255)")).toBe(true)
+            expect(themeKt.contains("RgbaColor(255, 85, 0, 64)")).toBe(true)
+            expect(themeKt.contains(".bs-theme-dark") || themeKt.contains("[data-bs-theme=\\\"dark\\\"]")).toBe(true)
 
             // Verify Web distribution compiles gui/genericui-theme.css & updated NAMESPACE_XML_SOURCE / GENERICUI_CSS_SOURCE
             val webTask = appProject.tasks.getByName("packageGenericUiWebDistribution") as GenericUiWebDistributionTask
@@ -435,24 +403,24 @@ class SassThemeAnimationAndArchiveCodegenTest {
             webTask.packageWebDistribution()
             val webOut = webTask.outputDirectory.get().asFile
             val webThemeCss = File(webOut, "gui/genericui-theme.css").readText(Charsets.UTF_8)
-            assertTrue(webThemeCss.contains("--genericui-accent: #ff5500;"), "Expected light accent Bootstrap override")
-            assertTrue(webThemeCss.contains("--genericui-accent: #38bdf8;"), "Expected dark accent Bootstrap override")
-            assertTrue(webThemeCss.contains("background-color: #ff5500;"), "Expected compiled media .klib \$accent rule in gui/genericui-theme.css:\n$webThemeCss")
-            assertTrue(webThemeCss.contains("background-color: rgba(255, 85, 0, 0.25);"), "Expected overlay .jar rgba() rule in gui/genericui-theme.css")
-            assertTrue(webThemeCss.contains("[data-bs-theme=\"dark\"] .seek-bar-progress"), "Expected dark scoped override in gui/genericui-theme.css:\n$webThemeCss")
-            assertTrue(webThemeCss.contains("background-color: #38bdf8;"), "Expected dark accent #38bdf8 rule in gui/genericui-theme.css")
-            assertTrue(webThemeCss.contains(".consumer-badge"), "Expected consumer theme rule in gui/genericui-theme.css")
+            expect(webThemeCss.contains("--genericui-accent: #ff5500;")).toBe(true)
+            expect(webThemeCss.contains("--genericui-accent: #38bdf8;")).toBe(true)
+            expect(webThemeCss.contains("background-color: #ff5500;")).toBe(true)
+            expect(webThemeCss.contains("background-color: rgba(255, 85, 0, 0.25);")).toBe(true)
+            expect(webThemeCss.contains("[data-bs-theme=\"dark\"] .seek-bar-progress")).toBe(true)
+            expect(webThemeCss.contains("background-color: #38bdf8;")).toBe(true)
+            expect(webThemeCss.contains(".consumer-badge")).toBe(true)
 
             val namespaceXml = File(webOut, "genericui-namespace.xml").readText(Charsets.UTF_8)
             for (tag in listOf("genericui:composite", "genericui:spacer", "genericui:styled-container", "genericui:layered-container", "genericui:styled-component", "genericui:styled-slider")) {
-                assertTrue(namespaceXml.contains("tag=\"$tag\""), "Expected $tag in genericui-namespace.xml")
+                expect(namespaceXml.contains("tag=\"$tag\"")).toBe(true)
             }
             val coreWebCss = File(webOut, "gui/genericui.css").readText(Charsets.UTF_8)
-            assertTrue(coreWebCss.contains("genericui\\:composite"))
-            assertTrue(coreWebCss.contains("genericui\\:styled-component"))
-            assertTrue(coreWebCss.contains("genericui\\:styled-slider"))
-            assertTrue(coreWebCss.contains(".disabled"))
-            assertTrue(coreWebCss.contains(".hidden"))
+            expect(coreWebCss.contains("genericui\\:composite")).toBe(true)
+            expect(coreWebCss.contains("genericui\\:styled-component")).toBe(true)
+            expect(coreWebCss.contains("genericui\\:styled-slider")).toBe(true)
+            expect(coreWebCss.contains(".disabled")).toBe(true)
+            expect(coreWebCss.contains(".hidden")).toBe(true)
 
             // Verify Launchers (Desktop + iOS) & Android automatically detect and register GenericUiGeneratedThemeStyleSheet cleanly
             val launchersTask = appProject.tasks.getByName("generateGenericUiLaunchers") as GenericUiGenerateLaunchersTask
@@ -462,26 +430,28 @@ class SassThemeAnimationAndArchiveCodegenTest {
             val macMain = File(launchersOut, "macos/kotlin/com/example/player/generated/GeneratedMacosLauncherMain.kt").readText()
             val iosDesc = File(launchersOut, "ios/kotlin/com/example/player/generated/GeneratedIosAppDescriptor.kt").readText()
             val iosMain = File(launchersOut, "ios/kotlin/com/example/player/generated/GeneratedIosLauncherMain.kt").readText()
-            assertTrue(macDesc.contains("com.example.player.styles.GenericUiGeneratedThemeStyleSheet.install(app)"))
-            assertTrue(macDesc.contains("ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet"))
-            assertFalse(macDesc.contains("ThemePrecompiledStyleSheet"))
-            assertTrue(macMain.contains("com.example.player.styles.GenericUiGeneratedThemeStyleSheet.install(app)"))
-            assertTrue(iosDesc.contains("com.example.player.styles.GenericUiGeneratedThemeStyleSheet.install(app)"))
-            assertTrue(iosMain.contains("fun MainViewController()"))
-            assertTrue(iosMain.contains("ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet"))
+            expect(macDesc.contains("com.example.player.styles.GenericUiGeneratedThemeStyleSheet.install(app)")).toBe(true)
+            expect(macDesc.contains("ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet")).toBe(true)
+            expect(macDesc.contains("ThemePrecompiledStyleSheet")).toBe(false)
+            expect(macMain.contains("com.example.player.styles.GenericUiGeneratedThemeStyleSheet.install(app)")).toBe(true)
+            expect(iosDesc.contains("com.example.player.styles.GenericUiGeneratedThemeStyleSheet.install(app)")).toBe(true)
+            expect(iosMain.contains("fun MainViewController()")).toBe(true)
+            expect(iosMain.contains("ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet")).toBe(true)
 
             val androidTask = appProject.tasks.getByName("generateGenericUiAndroidActivities") as GenericUiGenerateAndroidActivitiesTask
             androidTask.generate()
             val androidAppKt = File(androidTask.outputDirectory.get().asFile, "com/example/player/GeneratedAndroidApplication.kt").readText()
-            assertTrue(androidAppKt.contains("com.example.player.styles.GenericUiGeneratedThemeStyleSheet.install(app)"))
-            assertTrue(androidAppKt.contains("ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet"))
+            expect(androidAppKt.contains("com.example.player.styles.GenericUiGeneratedThemeStyleSheet.install(app)")).toBe(true)
+            expect(androidAppKt.contains("ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet")).toBe(true)
         } finally {
             workRoot.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun largeCompiledStylesheetChunksRulesIntoHelperMethodsToAvoidJvmClinitOverflow() {
+
+    it("largeCompiledStylesheetChunksRulesIntoHelperMethodsToAvoidJvmClinitOverflow") {
+
         val workRoot = java.nio.file.Files.createTempDirectory("genericui_sass_chunk_test_").toFile()
         try {
             val resDir = File(workRoot, "src/commonMain/resources/styles").apply { mkdirs() }
@@ -533,14 +503,81 @@ class SassThemeAnimationAndArchiveCodegenTest {
                 compileTask.kotlinOutputDirectory.get().asFile,
                 "com/example/chunktest/styles/GenericUiGeneratedThemeStyleSheet.kt"
             ).readText(Charsets.UTF_8)
-            assertTrue(generatedKt.contains("override val compiledRules: List<CompiledStyleRule> = buildCompiledRules()"))
-            assertTrue(generatedKt.contains("private fun buildCompiledRules(): List<CompiledStyleRule>"))
-            assertTrue(generatedKt.contains("private fun buildCompiledRulesChunk0(): List<CompiledStyleRule>"))
-            assertTrue(generatedKt.contains("private fun buildCompiledRulesChunk25(): List<CompiledStyleRule>"))
-            assertTrue(generatedKt.contains("sourceOrder = 519"))
-            assertFalse(generatedKt.contains("override val compiledRules: List<CompiledStyleRule> = listOf("))
+            expect(generatedKt.contains("override val compiledRules: List<CompiledStyleRule> = buildCompiledRules()")).toBe(true)
+            expect(generatedKt.contains("private fun buildCompiledRules(): List<CompiledStyleRule>")).toBe(true)
+            expect(generatedKt.contains("private fun buildCompiledRulesChunk0(): List<CompiledStyleRule>")).toBe(true)
+            expect(generatedKt.contains("private fun buildCompiledRulesChunk25(): List<CompiledStyleRule>")).toBe(true)
+            expect(generatedKt.contains("sourceOrder = 519")).toBe(true)
+            expect(generatedKt.contains("override val compiledRules: List<CompiledStyleRule> = listOf(")).toBe(false)
+            expect(generatedKt.contains(".parse(")).toBe(false)
         } finally {
             workRoot.deleteRecursively()
         }
+
+    }
+
+
+    it("emits typed grid important clip calc transitions fontFamily customCursor and lossless web dp sp clip css with zero parse calls") {
+
+        val project = ProjectBuilder.builder().withName("sass-typed-golden-app").build()
+        val tempDir = project.projectDir
+        val stylesDir = File(tempDir, "src/commonMain/resources/styles").apply { mkdirs() }
+        val outDir = File(tempDir, "build/compiled-css")
+        val webCssDir = File(tempDir, "build/web-css")
+        val ktDir = File(tempDir, "build/generated-kt")
+
+        File(stylesDir, "golden.scss").writeText(
+            """
+            .golden-card {
+              padding: 12dp;
+              font-size: 20sp;
+              overflow-x: clip;
+              width: clamp(200px, 50vw, 800dp);
+              grid-template-columns: repeat(2, 1fr);
+              font-family: "Inter", sans-serif;
+              cursor: url("res://drawable/wand") 4 6, pointer;
+              transform-origin: center top;
+              transition: opacity 250ms ease-in 10ms;
+              background-color: #112233 !important;
+            }
+            """.trimIndent(),
+            Charsets.UTF_8
+        )
+
+        val sassTask = project.tasks.register("compileGoldenSass", GenericUiSassCompileTask::class.java) {
+            sourceDirectory.set(stylesDir)
+            compileSass.set(true)
+            generateWebCss.set(true)
+            precompileToKotlin.set(true)
+            kotlinPackageName.set("com.example.golden.styles")
+            minify.set(false)
+            includeBootstrapVariables.set(false)
+            outputDirectory.set(outDir)
+            webCssOutputDirectory.set(webCssDir)
+            kotlinOutputDirectory.set(ktDir)
+        }.get()
+
+        sassTask.compileStyles()
+
+        val ktText = File(ktDir, "com/example/golden/styles/GoldenPrecompiledStyleSheet.kt").readText(Charsets.UTF_8)
+        expect(ktText.contains(".parse(")).toBe(false)
+        expect(ktText.contains("CssTransform2D")).toBe(false)
+        expect(ktText.contains("padding = CssEdgeLengths.all(CssLength(12.0f, CssUnit.DP))")).toBe(true)
+        expect(ktText.contains("fontSize = CssLength(20.0f, CssUnit.SP)")).toBe(true)
+        expect(ktText.contains("overflowX = OverflowBehavior.CLIP")).toBe(true)
+        expect(ktText.contains("CalcExpression.Func(CalcFunctionKind.CLAMP")).toBe(true)
+        expect(ktText.contains("gridTemplateColumns = CssGridTrackList(listOf(CssGridTrackSize.Repeat(CssGridRepeatCount.Fixed(2), listOf(CssGridTrackSize.Fixed(CssLength(1.0f, CssUnit.FR))))), false)")).toBe(true)
+        expect(ktText.contains("fontFamily = CssFontFamily(resourceId = null, genericFamily = null, familyName = \"Inter\", fallbacks = listOf(CssGenericFontFamily.SANS_SERIF))")).toBe(true)
+        expect(ktText.contains("cursor = CssCustomCursor(resourceId = null, imageBuffer = null, svgMarkup = null, urlOrPath = \"res://drawable/wand\", widthPx = 32, heightPx = 32, hotspotX = 4, hotspotY = 6, fallback = CssCursor.POINTER)")).toBe(true)
+        expect(ktText.contains("transformOrigin = CssBackgroundPosition(CssPositionEdge.CENTER, CssPositionEdge.TOP)")).toBe(true)
+        expect(ktText.contains("transitions = listOf(CssTransitionSpec(CssTransitionProperty.Property(CssProperty.OPACITY), CssLength(250.0f, CssUnit.MS), CssTimingFunction.EASE_IN, CssLength(10.0f, CssUnit.MS)))")).toBe(true)
+        expect(ktText.contains("backgroundColor = RgbaColor(17, 34, 51, 255)")).toBe(true)
+        expect(ktText.contains("markImportant(CssProperty.BACKGROUND_COLOR, true)")).toBe(true)
+
+        val webCssText = File(webCssDir, "golden.css").readText(Charsets.UTF_8)
+        expect(webCssText.contains("padding: 12px;")).toBe(true)
+        expect(webCssText.contains("font-size: calc(1.25rem * var(--genericui-font-scale, 1));")).toBe(true)
+        expect(webCssText.contains("overflow-x: clip;")).toBe(true)
+
     }
 }

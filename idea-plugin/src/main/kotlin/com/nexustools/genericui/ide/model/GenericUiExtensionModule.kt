@@ -1,5 +1,7 @@
 package com.nexustools.genericui.ide.model
 
+import com.nexustools.knode.idea.model.KNodeExtensionModule
+
 /**
  * Enum of all 24 first-party `GenericUI` extension modules organized into consolidated categories
  * (`Graphics`, `Physics`, `Game & Input`, `Media`, `Data`, `System`, `UI`), selectable via
@@ -169,22 +171,12 @@ enum class GenericUiExtensionModule(
     ),
 
     // --- System ---
-    IPC(
-        id = "ipc",
-        dslMethodName = "ipc",
-        category = "System",
-        displayName = "Cross-Platform IPC (:extensions:system:ipc)",
-        description = "Desktop + Android helper ONLY (Named pipes, Unix domain sockets, XPC, and Android Binder; never JS/Wasm/iOS)",
-        gradleModulePath = ":extensions:system:ipc",
-        dslModulePath = null,
-        alienModulePath = null
-    ),
     SERVICE_WORKER(
         id = "serviceWorker",
         dslMethodName = "serviceWorker",
         category = "System",
         displayName = "Background Service Worker (:extensions:system:serviceworker)",
-        description = "Cross-platform background ServiceWorker runtime, @MainServiceWorker validation, @ServiceWorkerMessage IPC codecs, system tray, foreground service, and Web Worker/ServiceWorker support",
+        description = "Cross-platform background ServiceWorker runtime, @MainServiceWorker validation, @ServiceWorkerMessage IPC codecs (backed by KNode :extensions:ipc), system tray, foreground service, and Web Worker/ServiceWorker support",
         gradleModulePath = ":extensions:system:serviceworker",
         dslModulePath = null
     ),
@@ -235,6 +227,15 @@ enum class GenericUiExtensionModule(
         gradleModulePath = ":extensions:ui:webview",
         dslModulePath = ":extensions:ui:webview:dsl"
     ),
+    WYSIWYG(
+        id = "wysiwyg",
+        dslMethodName = "wysiwyg",
+        category = "UI",
+        displayName = "WYSIWYG Rich Text & Programmatic Styled Editor (:extensions:ui:wysiwyg)",
+        description = "Pure GenericUI native document/syntax editor (WysiwygField, WysiwygEditor, WysiwygToolbar, Markdown/HTML codecs, inline/block embedded components; zero Alien/Canvas2D)",
+        gradleModulePath = ":extensions:ui:wysiwyg",
+        dslModulePath = ":extensions:ui:wysiwyg:dsl"
+    ),
     CODE_EDITOR(
         id = "codeeditor",
         dslMethodName = "codeEditor",
@@ -264,12 +265,8 @@ enum class GenericUiExtensionModule(
 
     /**
      * Returns true if this extension module is supported when targeting [backend].
-     * [IPC] (`:extensions:system:ipc`) is a Desktop + Android helper ONLY and never targets JS/Wasm or iOS/iPadOS.
      */
-    fun isSupportedOn(backend: GenericUiTargetBackend): Boolean = when (this) {
-        IPC -> backend.isDesktop || backend == GenericUiTargetBackend.ANDROID
-        else -> true
-    }
+    fun isSupportedOn(backend: GenericUiTargetBackend): Boolean = true
 
     /** Returns true if at least one backend in [backends] supports this extension (or if [backends] is empty). */
     fun supportsAnyBackend(backends: Set<GenericUiTargetBackend>): Boolean =
@@ -278,6 +275,21 @@ enum class GenericUiExtensionModule(
     /** Returns all [GenericUiTargetBackend]s on which this extension is supported. */
     fun supportedBackends(): Set<GenericUiTargetBackend> =
         GenericUiTargetBackend.entries.filterTo(LinkedHashSet()) { isSupportedOn(it) }
+
+    /**
+     * Returns the set of [KNodeExtensionModule]s automatically required when this GenericUI extension
+     * is enabled (`SVG` -> `HTMLPARSER`, `SERVICE_WORKER` -> `IPC`, `WEB_VIEW` -> `IPC`, `HTMLPARSER`, `WEBSOCKETS`).
+     */
+    fun autoRequiredKNodeExtensions(): Set<KNodeExtensionModule> = when (this) {
+        SVG -> linkedSetOf(KNodeExtensionModule.HTMLPARSER)
+        SERVICE_WORKER -> linkedSetOf(KNodeExtensionModule.IPC)
+        WEB_VIEW -> linkedSetOf(
+            KNodeExtensionModule.IPC,
+            KNodeExtensionModule.HTMLPARSER,
+            KNodeExtensionModule.WEBSOCKETS
+        )
+        else -> emptySet()
+    }
 
     /**
      * Returns all transitive required extension modules that are automatically enabled
@@ -299,8 +311,7 @@ enum class GenericUiExtensionModule(
         MEDIA -> linkedSetOf(OVERLAY, SCHEMA)
         MEDIA_CONTROLS -> emptySet()
         SCHEMA -> emptySet()
-        IPC -> emptySet()
-        SERVICE_WORKER -> linkedSetOf(IPC)
+        SERVICE_WORKER -> emptySet()
         DSL -> emptySet()
         OVERLAY -> emptySet()
         PIP -> linkedSetOf(OVERLAY)
@@ -313,12 +324,12 @@ enum class GenericUiExtensionModule(
             CANVAS_3D,
             MEDIA,
             SCHEMA,
-            IPC,
             OVERLAY,
             ALIEN
         )
-        CODE_EDITOR -> linkedSetOf(GPU, IMAGE_PROCESSING, CANVAS_2D, OVERLAY)
-        AI_CHAT -> linkedSetOf(GPU, IMAGE_PROCESSING, CANVAS_2D, OVERLAY, CODE_EDITOR)
+        WYSIWYG -> emptySet()
+        CODE_EDITOR -> linkedSetOf(WYSIWYG)
+        AI_CHAT -> linkedSetOf(WYSIWYG, CODE_EDITOR)
     }
 
     companion object {
@@ -339,7 +350,7 @@ enum class GenericUiExtensionModule(
 
         /**
          * Expands [selected] to include all transitively required extensions in canonical declaration order,
-         * filtering out backend-restricted helpers (such as [IPC]) when non-empty [backends] excludes them.
+         * filtering out extensions incompatible with non-empty [backends].
          */
         fun resolveTransitive(
             selected: Set<GenericUiExtensionModule>,

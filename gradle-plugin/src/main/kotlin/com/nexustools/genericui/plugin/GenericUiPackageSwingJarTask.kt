@@ -139,12 +139,14 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
 
         // 4. Clean output directory so only the single executable fat JAR remains
         outDir.listFiles()?.forEach { child ->
-            runCatching {
+            try {
                 if (child.isDirectory) {
                     child.deleteRecursively()
                 } else {
                     child.delete()
                 }
+            } catch (_: Throwable) {
+                // Ignore stale output cleanup failures.
             }
         }
 
@@ -239,7 +241,7 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                     ?.sortedByDescending { it.lastModified() }
                     .orEmpty()
                 for (jarFile in candidateLibJars) {
-                    runCatching {
+                    try {
                         JarFile(jarFile).use { jf ->
                             val entries = jf.entries()
                             while (entries.hasMoreElements()) {
@@ -262,6 +264,8 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                                 }
                             }
                         }
+                    } catch (_: Throwable) {
+                        // Ignore unreadable or corrupt intermediate library JARs.
                     }
                 }
             }
@@ -302,7 +306,7 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
     internal fun resolveEffectiveMainClass(buildDir: File, appClassesJar: File): String {
         val presentClassEntries = HashSet<String>()
         if (appClassesJar.isFile && appClassesJar.length() > 0L) {
-            runCatching {
+            try {
                 JarFile(appClassesJar).use { jf ->
                     val entries = jf.entries()
                     while (entries.hasMoreElements()) {
@@ -312,6 +316,8 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                         }
                     }
                 }
+            } catch (_: Throwable) {
+                // Ignore corrupt appClassesJar inspection errors.
             }
         }
 
@@ -375,7 +381,7 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
 
         val artifactTypeAttr = Attribute.of("artifactType", String::class.java)
         for (cfg in resolvableConfigs) {
-            runCatching {
+            try {
                 cfg.incoming.artifactView {
                     lenient(true)
                 }.files.forEach { file ->
@@ -383,8 +389,10 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                         rawFiles.add(file)
                     }
                 }
+            } catch (_: Throwable) {
+                // Ignore unresolvable artifact views.
             }
-            runCatching {
+            try {
                 cfg.incoming.artifactView {
                     lenient(true)
                     attributes {
@@ -395,8 +403,10 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                         rawFiles.add(file)
                     }
                 }
+            } catch (_: Throwable) {
+                // Ignore unresolvable JAR artifact views.
             }
-            runCatching {
+            try {
                 cfg.incoming.resolutionResult.allComponents.forEach { comp ->
                     when (val id = comp.id) {
                         is ModuleComponentIdentifier -> {
@@ -416,7 +426,11 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                         }
                         is ProjectComponentIdentifier -> {
                             val projPath = id.projectPath.trim()
-                            val buildPath = runCatching { id.build.buildPath.trim() }.getOrDefault("")
+                            val buildPath = try {
+                                id.build.buildPath.trim()
+                            } catch (_: Throwable) {
+                                ""
+                            }
                             when {
                                 buildPath == ":NJS" || buildPath.endsWith(":NJS") -> {
                                     val modName = projPath.trim(':')
@@ -433,6 +447,8 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                         }
                     }
                 }
+            } catch (_: Throwable) {
+                // Ignore incomplete resolution graphs.
             }
         }
 
@@ -461,7 +477,7 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         }
 
         if (moduleCoords.isNotEmpty()) {
-            runCatching {
+            try {
                 val deps = moduleCoords.map { coord -> project.dependencies.create(coord) }.toTypedArray()
                 val detached = project.configurations.detachedConfiguration(*deps)
                 detached.isTransitive = false
@@ -472,6 +488,8 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                         rawFiles.add(file)
                     }
                 }
+            } catch (_: Throwable) {
+                // Ignore offline or missing detached dependency downloads.
             }
         }
 
@@ -487,7 +505,11 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
             ) {
                 continue
             }
-            val canonical = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+            val canonical = try {
+                file.canonicalPath
+            } catch (_: Throwable) {
+                file.absolutePath
+            }
             if (seenCanonical.add(canonical)) {
                 jarFiles.add(file)
             }
@@ -517,12 +539,14 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
             val f = File(path)
             if (f.isDirectory) candidateGenericUiRoots.add(f)
         }
-        runCatching {
+        try {
             project.gradle.includedBuilds.forEach { ib ->
                 if (ib.projectDir.isDirectory) {
                     candidateGenericUiRoots.add(ib.projectDir)
                 }
             }
+        } catch (_: Throwable) {
+            // Ignore composite builds without projectDir metadata.
         }
         listOfNotNull(
             File(project.rootProject.projectDir, "lib/GenericUI"),
@@ -540,7 +564,11 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         }
 
         val resolvedModuleDirs = LinkedHashMap<String, Pair<String, File>>()
-        val currentProjectCanonical = runCatching { project.projectDir.canonicalPath }.getOrElse { project.projectDir.absolutePath }
+        val currentProjectCanonical = try {
+            project.projectDir.canonicalPath
+        } catch (_: Throwable) {
+            project.projectDir.absolutePath
+        }
 
         for (rawPath in modulePaths) {
             val trimmed = rawPath.trim()
@@ -553,11 +581,13 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
             }
 
             val candidateDirs = mutableListOf<File>()
-            runCatching {
+            try {
                 project.rootProject.findProject(trimmed)?.projectDir?.let { candidateDirs.add(it) }
                 if (normalizedPath != trimmed) {
                     project.rootProject.findProject(normalizedPath)?.projectDir?.let { candidateDirs.add(it) }
                 }
+            } catch (_: Throwable) {
+                // Ignore cross-build lookup failures.
             }
             val relSubPath = normalizedPath.removePrefix(":").replace(':', '/')
             if (relSubPath.isNotEmpty()) {
@@ -569,7 +599,11 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
 
             for (dir in candidateDirs) {
                 if (!dir.isDirectory) continue
-                val canonical = runCatching { dir.canonicalPath }.getOrElse { dir.absolutePath }
+                val canonical = try {
+                    dir.canonicalPath
+                } catch (_: Throwable) {
+                    dir.absolutePath
+                }
                 if (canonical == currentProjectCanonical) continue
                 resolvedModuleDirs.putIfAbsent(canonical, normalizedPath to dir)
             }
@@ -604,11 +638,13 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
             addIfNjsRoot(f)
             addIfNjsRoot(File(f, "lib/NJS"))
         }
-        runCatching {
+        try {
             project.gradle.includedBuilds.forEach { ib ->
                 addIfNjsRoot(ib.projectDir)
                 addIfNjsRoot(File(ib.projectDir, "lib/NJS"))
             }
+        } catch (_: Throwable) {
+            // Ignore composite builds without projectDir metadata.
         }
         listOfNotNull(
             File(project.rootProject.projectDir, "lib/NJS"),
@@ -620,12 +656,18 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         ).forEach { addIfNjsRoot(it) }
 
         val resolvedModuleDirs = LinkedHashMap<String, Pair<String, File>>()
-        val currentProjectCanonical = runCatching { project.projectDir.canonicalPath }.getOrElse { project.projectDir.absolutePath }
+        val currentProjectCanonical = try {
+            project.projectDir.canonicalPath
+        } catch (_: Throwable) {
+            project.projectDir.absolutePath
+        }
         for (rawMod in njsModuleNames) {
             val cleanMod = rawMod.trim().trim(':').ifEmpty { continue }
             val candidateDirs = mutableListOf<File>()
-            runCatching {
+            try {
                 project.rootProject.findProject(":NJS:$cleanMod")?.projectDir?.let { candidateDirs.add(it) }
+            } catch (_: Throwable) {
+                // Ignore cross-build NJS lookup failures.
             }
             val relSub = cleanMod.replace(':', '/')
             for (njsRoot in candidateNjsRoots) {
@@ -633,7 +675,11 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
             }
             for (dir in candidateDirs) {
                 if (!dir.isDirectory) continue
-                val canonical = runCatching { dir.canonicalPath }.getOrElse { dir.absolutePath }
+                val canonical = try {
+                    dir.canonicalPath
+                } catch (_: Throwable) {
+                    dir.absolutePath
+                }
                 if (canonical == currentProjectCanonical) continue
                 resolvedModuleDirs.putIfAbsent(canonical, "njs-$cleanMod" to dir)
             }
@@ -791,7 +837,7 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         JarOutputStream(BufferedOutputStream(FileOutputStream(outputJarFile)), manifest).use { jos ->
             for (jarFile in inputJars) {
                 if (!jarFile.isFile || jarFile.length() == 0L) continue
-                runCatching {
+                try {
                     JarFile(jarFile).use { jf ->
                         val entries = jf.entries()
                         while (entries.hasMoreElements()) {
@@ -836,6 +882,8 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                             jos.closeEntry()
                         }
                     }
+                } catch (_: Throwable) {
+                    // Ignore unreadable runtime JAR entries.
                 }
             }
 

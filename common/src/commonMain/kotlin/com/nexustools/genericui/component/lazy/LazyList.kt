@@ -96,7 +96,11 @@ open class LazyList(
     }
 
     private fun clearCachedItemHolders() {
-        val snapshot = runCatching { ArrayList(cachedItemHolders.values) }.getOrElse { emptyList() }
+        val snapshot = try {
+            ArrayList(cachedItemHolders.values)
+        } catch (_: Throwable) {
+            emptyList()
+        }
         cachedItemHolders.clear()
         for (holder in snapshot) {
             holder?.itemView?.dispose()
@@ -215,7 +219,11 @@ open class LazyList(
             // Ensure activeHolders remain ordered by ascending item index without detaching/re-attaching
             // already-mounted child views (which would cause DOM churn and scroll jumps on :web).
             if (activeHolders.size > 1) {
-                val entrySnapshot = runCatching { activeHolders.entries.map { it.key to it.value } }.getOrElse { emptyList() }
+                val entrySnapshot = try {
+                    activeHolders.entries.map { it.key to it.value }
+                } catch (_: Throwable) {
+                    emptyList()
+                }
                 val sortedEntries = entrySnapshot.sortedBy { it.first }
                 var orderChanged = false
                 var idx = 0
@@ -282,7 +290,11 @@ open class LazyList(
 
     protected override fun propagateInheritedFocusableToExtraChildren(ancestorAllowsFocus: Boolean) {
         val cachedSnapshot = lazyStateLock.withLock {
-            runCatching { ArrayList(cachedItemHolders.values) }.getOrElse { emptyList() }
+            try {
+                ArrayList(cachedItemHolders.values)
+            } catch (_: Throwable) {
+                emptyList()
+            }
         }
         for (holder in cachedSnapshot) {
             holder.itemView.updateInheritedFocusable(ancestorAllowsFocus)
@@ -319,10 +331,12 @@ open class LazyList(
         val currentAdapter = adapter
         val cached = if (currentAdapter == null && itemUnloader == null) cachedItemHolders.remove(index) else null
         if (cached != null) {
-            val insertPos = runCatching {
+            val insertPos = try {
                 @Suppress("UNCHECKED_CAST")
                 (activeHolders.keys.toTypedArray() as Array<Int?>).count { it != null && it < index }
-            }.getOrElse { 0 }
+            } catch (_: Throwable) {
+                0
+            }
             activeHolders[index] = cached
             addChild(cached.itemView, insertPos)
             cached.itemView.recomputeInheritedFocusableFromParent()
@@ -343,10 +357,12 @@ open class LazyList(
             }
         }
         holder.itemView.setAttribute("data-lazy-index", index.toString())
-        val insertPos = runCatching {
+        val insertPos = try {
             @Suppress("UNCHECKED_CAST")
             (activeHolders.keys.toTypedArray() as Array<Int?>).count { it != null && it < index }
-        }.getOrElse { 0 }
+        } catch (_: Throwable) {
+            0
+        }
         activeHolders[index] = holder
         holder.itemView.parent = this
         resolveActiveItemCascadeSheet()?.applyToTree(holder.itemView, lastStyleSheetViewportWidthPx)
@@ -379,7 +395,11 @@ open class LazyList(
         lazyStateLock.withLock {
             lastSyncedItemCount = -1
             viewportTracker.unloadAll { idx -> unloadItemAtIndex(idx) }
-            val remaining = runCatching { ArrayList<Int?>(activeHolders.keys).filterNotNull() }.getOrElse { emptyList() }
+            val remaining = try {
+                ArrayList<Int?>(activeHolders.keys).filterNotNull()
+            } catch (_: Throwable) {
+                emptyList()
+            }
             for (idx in remaining) {
                 unloadItemAtIndex(idx)
             }

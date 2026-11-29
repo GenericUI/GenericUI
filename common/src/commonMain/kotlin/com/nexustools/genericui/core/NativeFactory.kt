@@ -6,7 +6,6 @@ import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.enums.system.BackendTarget
-import com.nexustools.genericui.exception.RawSocketUnsupportedException
 import com.nexustools.genericui.exception.UnsupportedBackendCapabilityException
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.window.MainWindowSavedState
@@ -27,8 +26,6 @@ import com.nexustools.genericui.nativeimpl.form.RangeSliderNativeImpl
 import com.nexustools.genericui.nativeimpl.form.SelectNativeImpl
 import com.nexustools.genericui.nativeimpl.form.StyledTextInputNativeImpl
 import com.nexustools.genericui.nativeimpl.form.TextInputNativeImpl
-import com.nexustools.genericui.nativeimpl.io.DefaultFileSystemNativeImpl
-import com.nexustools.genericui.nativeimpl.io.FileSystemNativeImpl
 import com.nexustools.genericui.nativeimpl.layout.ContainerNativeImpl
 import com.nexustools.genericui.nativeimpl.layout.DividerNativeImpl
 import com.nexustools.genericui.nativeimpl.layout.ScrollViewNativeImpl
@@ -38,10 +35,6 @@ import com.nexustools.genericui.nativeimpl.lazy.LazyListNativeImpl
 import com.nexustools.genericui.nativeimpl.lazy.TreeViewNativeImpl
 import com.nexustools.genericui.nativeimpl.navigation.BottomNavigationBarNativeImpl
 import com.nexustools.genericui.nativeimpl.navigation.NavbarNativeImpl
-import com.nexustools.genericui.nativeimpl.net.HttpClientNativeImpl
-import com.nexustools.genericui.nativeimpl.net.TcpSocketNativeImpl
-import com.nexustools.genericui.nativeimpl.net.UdpSocketNativeImpl
-import com.nexustools.genericui.nativeimpl.net.WebSocketNativeImpl
 import com.nexustools.genericui.nativeimpl.tabs.TabContainerNativeImpl
 import com.nexustools.genericui.nativeimpl.tabs.TabNativeImpl
 import com.nexustools.genericui.nativeimpl.overlay.PopoverNativeImpl
@@ -52,6 +45,7 @@ import com.nexustools.genericui.nativeimpl.typography.MarkdownViewNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.TextNativeImpl
 import com.nexustools.genericui.threading.DefaultUiThreadDispatcherNativeImpl
 import com.nexustools.genericui.threading.UiThreadDispatcherNativeImpl
+import com.nexustools.knode.loop.KNodeEventLoop
 
 /**
  * Abstract factory interface implemented by all 8 platform backends (`:kde`, `:gtk`, `:windows`, `:macos`,
@@ -281,7 +275,6 @@ interface NativeFactory {
         appName: String = GenericUI.applicationName,
         subdirectory: String = ""
     ): UserDirectoryNativeImpl = DefaultUserDirectoryNativeImpl(appName, subdirectory, "cache")
-    fun createFileSystem(): FileSystemNativeImpl = DefaultFileSystemNativeImpl()
     fun createDatabase(
         databaseName: String = GenericUI.applicationName,
         filePath: String? = null,
@@ -294,24 +287,11 @@ interface NativeFactory {
     fun createResourceResolver(): com.nexustools.genericui.resources.ResourceResolverNativeImpl =
         com.nexustools.genericui.resources.DefaultResourceResolverNativeImpl()
 
-    // Async Networking (TCP, UDP, HTTP/HTTPS, WebSocket)
-    fun supportsTcp(): Boolean
-    fun supportsUdp(): Boolean
-    fun supportsMulticastUdp(): Boolean = supportsUdp()
-    fun createTcpSocket(): TcpSocketNativeImpl {
-        if (!supportsTcp()) {
-            throw RawSocketUnsupportedException("tcp", backendTarget.displayName)
-        }
-        return com.nexustools.genericui.nativeimpl.net.DefaultTcpSocketNativeImpl()
-    }
-    fun createUdpSocket(): UdpSocketNativeImpl {
-        if (!supportsUdp()) {
-            throw RawSocketUnsupportedException("udp", backendTarget.displayName)
-        }
-        return com.nexustools.genericui.nativeimpl.net.DefaultUdpSocketNativeImpl()
-    }
-    fun createHttpClient(): HttpClientNativeImpl = com.nexustools.genericui.nativeimpl.net.DefaultHttpClientNativeImpl()
-    fun createWebSocket(): WebSocketNativeImpl = com.nexustools.genericui.nativeimpl.net.DefaultWebSocketNativeImpl()
+    /**
+     * Installs the backend's KNode runtime (`KNode*Runtime`), built-in module providers,
+     * and [KNodeEventLoop] hook bindings.
+     */
+    fun configureKNodeRuntime(eventLoop: KNodeEventLoop = KNodeEventLoop.default) {}
 
     /**
      * Pure-core extension dispatch hook allowing extension backends to instantiate native peers

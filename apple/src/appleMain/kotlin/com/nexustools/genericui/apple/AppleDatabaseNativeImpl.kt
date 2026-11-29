@@ -2,9 +2,6 @@
 
 package com.nexustools.genericui.apple
 
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.nativeimpl.io.DatabaseReadableNativeImpl
-import com.nexustools.genericui.nativeimpl.io.DatabaseWritableNativeImpl
 import com.nexustools.genericui.nativeimpl.system.DatabaseNativeImpl
 import com.nexustools.genericui.util.db.DatabaseColumnType
 import com.nexustools.genericui.util.db.DatabasePreparedSql
@@ -13,6 +10,15 @@ import com.nexustools.genericui.util.db.DatabaseQuerySqlTranslator
 import com.nexustools.genericui.util.db.DatabaseRecord
 import com.nexustools.genericui.util.db.DatabaseTableSchema
 import com.nexustools.genericui.util.db.DatabaseValue
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.io.KNodeWritable
+import com.nexustools.knode.loop.KNodeEventLoop
+import com.nexustools.knode.modules.stream.KNodeStream
+import com.nexustools.knode.modules.stream.Readable
+import com.nexustools.knode.promise.KNodePromise
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.alloc
@@ -159,51 +165,46 @@ class AppleDatabaseNativeImpl(
         }
     }
 
-    override suspend fun read(table: String, key: String): ByteBuffer? {
+    override suspend fun read(table: String, key: String): KNodeBuffer? {
         if (isDisposed) return null
         val tableName = DatabaseQuerySqlTranslator.sanitizeIdentifier(table)
         return executeOnDbQueue { db ->
             val blob = readBlobBytesSync(db, tableName, key) ?: return@executeOnDbQueue null
-            ByteBuffer.wrap(blob)
+            KNodeBuffer.wrap(blob)
         }
     }
 
-    override suspend fun write(table: String, key: String, buffer: ByteBuffer, append: Boolean): Boolean {
+    override suspend fun write(table: String, key: String, buffer: KNodeBuffer, append: Boolean): Boolean {
         if (isDisposed) return false
         val tableName = DatabaseQuerySqlTranslator.sanitizeIdentifier(table)
-        val payload = buffer.remainingByteArray()
+        val payload = buffer.toByteArray()
         return executeOnDbQueue { db ->
             writeBlobBytesSync(db, tableName, key, payload, append)
             true
         }
     }
 
-    override suspend fun openReadable(table: String, key: String): DatabaseReadableNativeImpl? {
+    override suspend fun openReadable(table: String, key: String): KNodeReadable? {
         if (isDisposed || !exists(table, key)) return null
         val tableName = DatabaseQuerySqlTranslator.sanitizeIdentifier(table)
-        return AppleDatabaseReadableNativeImpl(
-            table = tableName,
-            key = key,
-            readSlice = { offset, maxBytes ->
-                executeOnDbQueue { db ->
-                    readBlobSliceSync(db, tableName, key, offset, maxBytes)
-                }
+        return AppleSqliteReadable { offset, maxBytes ->
+            executeOnDbQueue { db ->
+                readBlobSliceSync(db, tableName, key, offset, maxBytes)
             }
-        )
+        }
     }
 
-    override suspend fun openWritable(table: String, key: String, append: Boolean): DatabaseWritableNativeImpl {
+    override suspend fun openWritable(table: String, key: String, append: Boolean): KNodeWritable {
         val tableName = DatabaseQuerySqlTranslator.sanitizeIdentifier(table)
-        return AppleDatabaseWritableNativeImpl(
-            table = tableName,
-            key = key,
-            appendMode = append,
-            commitBytes = { bytes, shouldAppend ->
+        val loop = KNodeEventLoop.current()
+        return KNodeStream.createMemoryWritable { committed ->
+            KNodePromise.async(CoroutineScope(loop.callbackDispatcher), loop) {
+                val bytes = committed.toByteArray()
                 executeOnDbQueue { db ->
-                    writeBlobBytesSync(db, tableName, key, bytes, shouldAppend)
+                    writeBlobBytesSync(db, tableName, key, bytes, append)
                 }
             }
-        )
+        }
     }
 
     override suspend fun exists(table: String, key: String): Boolean {
@@ -541,7 +542,10 @@ class AppleDatabaseNativeImpl(
             executeRawUpdate(db, "COMMIT")
             return result
         } catch (t: Throwable) {
-            runCatching { executeRawUpdate(db, "ROLLBACK") }
+            try {
+                executeRawUpdate(db, "ROLLBACK")
+            } catch (_: Throwable) {
+            }
             throw t
         }
     }
@@ -941,5 +945,32 @@ class AppleDatabaseNativeImpl(
 
     private companion object {
         const val BLOB_KV_TABLE = "__genericui_kv_blobs"
+    }
+}
+
+private class AppleSqliteReadable(
+    private val readSlice: suspend (offset: Long, maxBytes: Int) -> ByteArray?
+) : Readable() {
+    private val lock = AppleReentrantLock()
+    private var readOffset = 0L
+
+    override fun constructRead(size: Int) {
+        val toRead = size.coerceIn(1024, 65536)
+        val loop = KNodeEventLoop.current()
+        CoroutineScope(loop.callbackDispatcher).launch {
+            val offset = lock.withLock { readOffset }
+            val chunkBytes = try {
+                readSlice(offset, toRead)
+            } catch (t: Throwable) {
+                destroy(t)
+                return@launch
+            }
+            if (chunkBytes == null || chunkBytes.isEmpty()) {
+                push(null)
+            } else {
+                lock.withLock { readOffset += chunkBytes.size }
+                push(KNodeBuffer.wrap(chunkBytes))
+            }
+        }
     }
 }

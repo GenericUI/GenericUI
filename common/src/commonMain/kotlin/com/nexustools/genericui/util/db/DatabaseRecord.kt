@@ -1,6 +1,6 @@
 package com.nexustools.genericui.util.db
 
-import com.nexustools.genericui.io.ByteBuffer
+import com.nexustools.knode.buffer.KNodeBuffer
 
 /**
  * Structured row / record stored in a [com.nexustools.genericui.util.Database] table.
@@ -24,7 +24,7 @@ class DatabaseRecord(
 
     fun getBoolean(column: String): Boolean? = get(column)?.asBoolean()
 
-    fun getBuffer(column: String = "value"): ByteBuffer? = get(column)?.asBuffer()
+    fun getBuffer(column: String = "value"): KNodeBuffer? = get(column)?.asBuffer()
 
     fun getBytes(column: String = "value"): ByteArray? = get(column)?.asBytes()
 
@@ -49,7 +49,7 @@ class DatabaseRecord(
     fun withBoolean(column: String, value: Boolean?): DatabaseRecord =
         withValue(column, DatabaseValue.of(value))
 
-    fun withBuffer(column: String, value: ByteBuffer?): DatabaseRecord =
+    fun withBuffer(column: String, value: KNodeBuffer?): DatabaseRecord =
         withValue(column, DatabaseValue.of(value))
 
     fun withBytes(column: String, value: ByteArray?): DatabaseRecord =
@@ -78,7 +78,7 @@ class DatabaseRecord(
     override fun toString(): String = "DatabaseRecord(key='$key', values=$values)"
 
     companion object {
-        fun ofKeyValue(key: String, buffer: ByteBuffer, updatedAt: Long = 0L): DatabaseRecord =
+        fun ofKeyValue(key: String, buffer: KNodeBuffer, updatedAt: Long = 0L): DatabaseRecord =
             DatabaseRecord(
                 key = key,
                 values = mapOf(

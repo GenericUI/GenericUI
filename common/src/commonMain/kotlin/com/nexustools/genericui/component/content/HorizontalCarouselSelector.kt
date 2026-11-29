@@ -76,7 +76,7 @@ open class HorizontalCarouselSelector : VStack() {
         val entry = entries.firstOrNull { it.id == id } ?: return
         entry.scaleRatio = ratio.coerceIn(0.1f, 2.0f)
         val pct = (entry.scaleRatio * 100f).toInt()
-        entry.container.getStyle().setHeight(com.nexustools.genericui.style.css.CssLength.percent(pct))
+        entry.container.style.height = com.nexustools.genericui.style.css.CssLength.percent(pct)
     }
 
     fun setActiveEntryIndex(index: Int) {
@@ -104,13 +104,13 @@ open class HorizontalCarouselSelector : VStack() {
             val entry = entries[i]
             if (i == activeIndex) {
                 entry.container.addClass("selected")
-                entry.container.opacity = 1.0f
+                entry.container.style.opacity = 1.0f
             } else {
                 entry.container.removeClass("selected")
-                entry.container.opacity = unselectedOpacity
+                entry.container.style.opacity = unselectedOpacity
             }
         }
         val centerOffsetPx = -(activeIndex * itemSlotWidthPx)
-        trackTable.leftOffset = "${centerOffsetPx}px"
+        trackTable.style.left = com.nexustools.genericui.style.css.CssLength.px(centerOffsetPx)
     }
 }

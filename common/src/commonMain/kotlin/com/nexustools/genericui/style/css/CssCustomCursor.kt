@@ -91,18 +91,6 @@ data class CssCustomCursor(
         return null
     }
 
-    override fun toCssString(): String {
-        val resolvedUrl = when {
-            !urlOrPath.isNullOrBlank() -> urlOrPath.trim()
-            resourceId != null -> ResourceResolver.getUrl(resourceId)
-            !svgMarkup.isNullOrBlank() -> "data:image/svg+xml;utf8,${svgMarkup.trim().replace("\n", " ")}"
-            else -> "cursor.png"
-        }
-        val clampedHotX = hotspotX.coerceAtLeast(0)
-        val clampedHotY = hotspotY.coerceAtLeast(0)
-        return "url('$resolvedUrl') $clampedHotX $clampedHotY, ${fallback.toCssString()}"
-    }
-
     companion object {
         fun fromResource(
             resourceId: ResourceID,

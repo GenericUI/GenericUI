@@ -6,7 +6,7 @@ import com.nexustools.genericui.enums.bootstrap.PositionMode
 import com.nexustools.genericui.enums.css.CssPointerEvents
 import com.nexustools.genericui.enums.css.CssPosition
 import com.nexustools.genericui.style.css.CssLength
-import com.nexustools.genericui.style.transition.CssTransform2D
+import com.nexustools.genericui.style.css.CssTransform
 
 /**
  * Composite layout helper (`LayeredLayout`) that stacks child components in layers inside [host]
@@ -43,43 +43,40 @@ open class LayeredLayout(
         val parent = host.parent
         val isAspectRatioChild = parent is AspectRatioContainer || parent?.hasClass("ratio") == true
         val isLayeredChild = parent is LayeredContainer || host.hasClass("gui-layer-item")
-        val currentPos = host.getStyle().getPosition()
+        val currentPos = host.style.position
+        val bsPos = host.bootstrap.position
         if (isAspectRatioChild) {
-            if (host.positionMode == PositionMode.RELATIVE) {
-                host.positionMode = null
+            if (bsPos == PositionMode.RELATIVE) {
+                host.bootstrap.position = null
             }
-            host.getStyle().apply {
-                setPosition(CssPosition.ABSOLUTE)
-                setTop(CssLength.ZERO)
-                setLeft(CssLength.ZERO)
-                setWidth(CssLength.PERCENT_100)
-                setHeight(CssLength.PERCENT_100)
+            host.style.update {
+                position = CssPosition.ABSOLUTE
+                top = CssLength.ZERO
+                left = CssLength.ZERO
+                width = CssLength.PERCENT_100
+                height = CssLength.PERCENT_100
             }
         } else if (
             isLayeredChild ||
             currentPos == CssPosition.ABSOLUTE ||
             currentPos == CssPosition.FIXED ||
-            host.positionMode == PositionMode.ABSOLUTE ||
-            host.positionMode == PositionMode.FIXED
+            bsPos == PositionMode.ABSOLUTE ||
+            bsPos == PositionMode.FIXED
         ) {
-            if (host.positionMode == PositionMode.RELATIVE) {
-                host.positionMode = null
+            if (bsPos == PositionMode.RELATIVE) {
+                host.bootstrap.position = null
             }
-            if (currentPos == null || currentPos == CssPosition.STATIC) {
-                host.getStyle().setPosition(CssPosition.ABSOLUTE)
-            }
-            if (host.getStyle().getWidth() == null) {
-                host.getStyle().setWidth(CssLength.PERCENT_100)
-            }
-            if (host.getStyle().getHeight() == null) {
-                host.getStyle().setHeight(CssLength.PERCENT_100)
+            host.style.update {
+                if (position == null || position == CssPosition.STATIC) {
+                    position = CssPosition.ABSOLUTE
+                }
+                if (width == null) width = CssLength.PERCENT_100
+                if (height == null) height = CssLength.PERCENT_100
             }
         } else {
-            if (host.getStyle().getWidth() == null) {
-                host.getStyle().setWidth(CssLength.PERCENT_100)
-            }
-            if (host.getStyle().getHeight() == null) {
-                host.getStyle().setHeight(CssLength.PERCENT_100)
+            host.style.update {
+                if (width == null) width = CssLength.PERCENT_100
+                if (height == null) height = CssLength.PERCENT_100
             }
         }
     }
@@ -183,147 +180,136 @@ open class LayeredLayout(
         child.setAttribute("layerPassThrough", constraint.passThroughPointerEvents.toString())
 
         child.addClass("gui-layer-item")
-        child.getStyle().setPosition(CssPosition.ABSOLUTE)
-        child.zIndex = constraint.zIndex
         if (constraint.passThroughPointerEvents) {
             child.addClass("gui-layer-pass-through")
-            child.pointerEventsEnabled = false
-            child.getStyle().setPointerEvents(CssPointerEvents.NONE)
         } else {
             child.removeClass("gui-layer-pass-through")
-            if (child.getStyle().getPointerEvents() != null) {
-                child.getStyle().setPointerEvents(null)
-            }
         }
 
+        val wasFloat = child.hasClass("gui-layer-fill").not() && child.hasClass("gui-layer-float")
         if (constraint.sizingMode == LayerSizingMode.FILL) {
-            val wasFloat = child.hasClass("gui-layer-fill").not() && child.hasClass("gui-layer-float")
             child.addClass("gui-layer-fill")
             child.removeClass("gui-layer-float")
-            child.getStyle().apply {
-                setTop(CssLength.px(constraint.offsetYPx))
-                setLeft(CssLength.px(constraint.offsetXPx))
-                setWidth(CssLength.PERCENT_100)
-                setHeight(CssLength.PERCENT_100)
-                setRight(null)
-                setBottom(null)
-                if (wasFloat) {
-                    setTransform(null)
-                }
-            }
         } else {
             child.addClass("gui-layer-float")
             child.removeClass("gui-layer-fill")
+        }
 
-            if (constraint.leftPercent != null) {
-                val pct = constraint.leftPercent.coerceIn(0f, 100f)
-                val leftLen = if (constraint.offsetXPx != 0) {
-                    CssLength.calcPercentPx(pct, constraint.offsetXPx.toFloat())
-                } else {
-                    CssLength.percent(pct)
+        child.style.update {
+            position = CssPosition.ABSOLUTE
+            zIndex = constraint.zIndex
+            pointerEvents = if (constraint.passThroughPointerEvents) CssPointerEvents.NONE else null
+
+            if (constraint.sizingMode == LayerSizingMode.FILL) {
+                top = CssLength.px(constraint.offsetYPx)
+                left = CssLength.px(constraint.offsetXPx)
+                width = CssLength.PERCENT_100
+                height = CssLength.PERCENT_100
+                right = null
+                bottom = null
+                if (wasFloat) {
+                    transform = null
                 }
-                child.getStyle().setLeft(leftLen)
-                child.getStyle().setRight(null)
-            } else if (constraint.rightPx != null) {
-                child.getStyle().setRight(CssLength.px(constraint.rightPx - constraint.offsetXPx))
-                child.getStyle().setLeft(null)
             } else {
-                when (constraint.alignment) {
-                    LayerAlignment.TOP_START,
-                    LayerAlignment.CENTER_START,
-                    LayerAlignment.BOTTOM_START -> {
-                        child.getStyle().setLeft(CssLength.px(constraint.offsetXPx))
-                        child.getStyle().setRight(null)
+                if (constraint.leftPercent != null) {
+                    val pct = constraint.leftPercent.coerceIn(0f, 100f)
+                    left = if (constraint.offsetXPx != 0) {
+                        CssLength.percent(pct) + CssLength.px(constraint.offsetXPx)
+                    } else {
+                        CssLength.percent(pct)
                     }
+                    right = null
+                } else if (constraint.rightPx != null) {
+                    right = CssLength.px(constraint.rightPx - constraint.offsetXPx)
+                    left = null
+                } else {
+                    when (constraint.alignment) {
+                        LayerAlignment.TOP_START,
+                        LayerAlignment.CENTER_START,
+                        LayerAlignment.BOTTOM_START -> {
+                            left = CssLength.px(constraint.offsetXPx)
+                            right = null
+                        }
+                        LayerAlignment.TOP_CENTER,
+                        LayerAlignment.CENTER,
+                        LayerAlignment.BOTTOM_CENTER -> {
+                            left = if (constraint.offsetXPx != 0) {
+                                CssLength.PERCENT_50 + CssLength.px(constraint.offsetXPx)
+                            } else {
+                                CssLength.PERCENT_50
+                            }
+                            right = null
+                        }
+                        LayerAlignment.TOP_END,
+                        LayerAlignment.CENTER_END,
+                        LayerAlignment.BOTTOM_END -> {
+                            right = CssLength.px(-constraint.offsetXPx)
+                            left = null
+                        }
+                    }
+                }
+
+                if (constraint.topPercent != null) {
+                    val pct = constraint.topPercent.coerceIn(0f, 100f)
+                    top = if (constraint.offsetYPx != 0) {
+                        CssLength.percent(pct) + CssLength.px(constraint.offsetYPx)
+                    } else {
+                        CssLength.percent(pct)
+                    }
+                    bottom = null
+                } else if (constraint.bottomPx != null) {
+                    bottom = CssLength.px(constraint.bottomPx - constraint.offsetYPx)
+                    top = null
+                } else {
+                    when (constraint.alignment) {
+                        LayerAlignment.TOP_START,
+                        LayerAlignment.TOP_CENTER,
+                        LayerAlignment.TOP_END -> {
+                            top = CssLength.px(constraint.offsetYPx)
+                            bottom = null
+                        }
+                        LayerAlignment.CENTER_START,
+                        LayerAlignment.CENTER,
+                        LayerAlignment.CENTER_END -> {
+                            top = if (constraint.offsetYPx != 0) {
+                                CssLength.PERCENT_50 + CssLength.px(constraint.offsetYPx)
+                            } else {
+                                CssLength.PERCENT_50
+                            }
+                            bottom = null
+                        }
+                        LayerAlignment.BOTTOM_START,
+                        LayerAlignment.BOTTOM_CENTER,
+                        LayerAlignment.BOTTOM_END -> {
+                            bottom = CssLength.px(-constraint.offsetYPx)
+                            top = null
+                        }
+                    }
+                }
+
+                val txPct = when (constraint.alignment) {
                     LayerAlignment.TOP_CENTER,
                     LayerAlignment.CENTER,
-                    LayerAlignment.BOTTOM_CENTER -> {
-                        val leftLen = if (constraint.offsetXPx != 0) {
-                            CssLength.calcPercentPx(50f, constraint.offsetXPx.toFloat())
-                        } else {
-                            CssLength.PERCENT_50
-                        }
-                        child.getStyle().setLeft(leftLen)
-                        child.getStyle().setRight(null)
-                    }
+                    LayerAlignment.BOTTOM_CENTER -> -50f
                     LayerAlignment.TOP_END,
                     LayerAlignment.CENTER_END,
-                    LayerAlignment.BOTTOM_END -> {
-                        child.getStyle().setRight(CssLength.px(-constraint.offsetXPx))
-                        child.getStyle().setLeft(null)
-                    }
+                    LayerAlignment.BOTTOM_END -> if (constraint.leftPercent != null) -100f else 0f
+                    else -> 0f
                 }
-            }
-
-            if (constraint.topPercent != null) {
-                val pct = constraint.topPercent.coerceIn(0f, 100f)
-                val topLen = if (constraint.offsetYPx != 0) {
-                    CssLength.calcPercentPx(pct, constraint.offsetYPx.toFloat())
-                } else {
-                    CssLength.percent(pct)
-                }
-                child.getStyle().setTop(topLen)
-                child.getStyle().setBottom(null)
-            } else if (constraint.bottomPx != null) {
-                child.getStyle().setBottom(CssLength.px(constraint.bottomPx - constraint.offsetYPx))
-                child.getStyle().setTop(null)
-            } else {
-                when (constraint.alignment) {
-                    LayerAlignment.TOP_START,
-                    LayerAlignment.TOP_CENTER,
-                    LayerAlignment.TOP_END -> {
-                        child.getStyle().setTop(CssLength.px(constraint.offsetYPx))
-                        child.getStyle().setBottom(null)
-                    }
+                val tyPct = when (constraint.alignment) {
                     LayerAlignment.CENTER_START,
                     LayerAlignment.CENTER,
-                    LayerAlignment.CENTER_END -> {
-                        val topLen = if (constraint.offsetYPx != 0) {
-                            CssLength.calcPercentPx(50f, constraint.offsetYPx.toFloat())
-                        } else {
-                            CssLength.PERCENT_50
-                        }
-                        child.getStyle().setTop(topLen)
-                        child.getStyle().setBottom(null)
-                    }
+                    LayerAlignment.CENTER_END -> -50f
                     LayerAlignment.BOTTOM_START,
                     LayerAlignment.BOTTOM_CENTER,
-                    LayerAlignment.BOTTOM_END -> {
-                        child.getStyle().setBottom(CssLength.px(-constraint.offsetYPx))
-                        child.getStyle().setTop(null)
-                    }
+                    LayerAlignment.BOTTOM_END -> if (constraint.topPercent != null) -100f else 0f
+                    else -> 0f
                 }
-            }
-
-            val txPct = when (constraint.alignment) {
-                LayerAlignment.TOP_CENTER,
-                LayerAlignment.CENTER,
-                LayerAlignment.BOTTOM_CENTER -> -50f
-                LayerAlignment.TOP_END,
-                LayerAlignment.CENTER_END,
-                LayerAlignment.BOTTOM_END -> if (constraint.leftPercent != null) -100f else 0f
-                else -> 0f
-            }
-            val tyPct = when (constraint.alignment) {
-                LayerAlignment.CENTER_START,
-                LayerAlignment.CENTER,
-                LayerAlignment.CENTER_END -> -50f
-                LayerAlignment.BOTTOM_START,
-                LayerAlignment.BOTTOM_CENTER,
-                LayerAlignment.BOTTOM_END -> if (constraint.topPercent != null) -100f else 0f
-                else -> 0f
-            }
-            if (txPct != 0f || tyPct != 0f) {
-                child.getStyle().setTransform(
-                    CssTransform2D(
-                        translateX = txPct,
-                        translateXIsPercent = txPct != 0f,
-                        translateY = tyPct,
-                        translateYIsPercent = tyPct != 0f
-                    )
-                )
-            } else {
-                child.getStyle().setTransform(null)
+                transform = if (txPct != 0f || tyPct != 0f) {
+                    CssTransform.translate(CssLength.percent(txPct), CssLength.percent(tyPct))
+                } else {
+                    null
+                }
             }
         }
     }

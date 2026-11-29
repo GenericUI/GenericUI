@@ -26,7 +26,7 @@ open class Card(
     init {
         htmlTag = "genericui:card"
         if (type != BootstrapType.NONE) {
-            this.type = type
+            bootstrap.type = type
         }
         if (title != null) {
             val h = Heading(title, level = 5)

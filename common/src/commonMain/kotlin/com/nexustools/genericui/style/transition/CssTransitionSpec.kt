@@ -1,27 +1,39 @@
 package com.nexustools.genericui.style.transition
 
+import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssProperty
+import com.nexustools.genericui.style.css.CssTransitionProperty
+import com.nexustools.genericui.style.css.CssValue
+
 /**
- * Parsed CSS transition specification for a single property (e.g., `transform .5s ease`,
+ * Strongly-typed CSS transition specification for a single property (e.g., `transform .5s ease`,
  * `opacity .5s ease-in`, `left 300ms cubic-bezier(0.4, 0, 0.2, 1) 50ms`).
  */
 data class CssTransitionSpec(
-    val property: String,
-    val durationMs: Float,
+    val property: CssTransitionProperty,
+    val duration: CssLength,
     val timingFunction: CssTimingFunction = CssTimingFunction.EASE,
-    val delayMs: Float = 0f
-) {
-    fun matches(propertyName: String): Boolean {
-        val norm = propertyName.trim().lowercase()
-        return property == "all" || property == norm
+    val delay: CssLength = CssLength.ms(0f)
+) : CssValue {
+
+    val durationMs: Float
+        get() = (duration.resolveMillis() ?: 0f).coerceAtLeast(0f)
+
+    val delayMs: Float
+        get() = delay.resolveMillis() ?: 0f
+
+    fun matches(prop: CssProperty): Boolean = when (property) {
+        is CssTransitionProperty.All -> true
+        is CssTransitionProperty.None -> false
+        is CssTransitionProperty.Property -> property.property == prop
     }
 
-    fun toCssString(): String {
-        val durStr = "${durationMs.toInt()}ms"
-        val timingStr = timingFunction.toCssString()
-        return if (delayMs > 0f) {
-            "$property $durStr $timingStr ${delayMs.toInt()}ms"
-        } else {
-            "$property $durStr $timingStr"
+    fun matches(propertyName: String): Boolean = when (property) {
+        is CssTransitionProperty.All -> true
+        is CssTransitionProperty.None -> false
+        is CssTransitionProperty.Property -> {
+            val target = CssProperty.fromCssName(propertyName)
+            target != null && property.property == target
         }
     }
 
@@ -40,84 +52,79 @@ data class CssTransitionSpec(
         }
 
         fun resolveEffectiveSpecs(
-            transitionShorthand: String? = null,
-            transitionProperty: String? = null,
-            transitionDuration: String? = null,
-            transitionTimingFunction: String? = null,
-            transitionDelay: String? = null
+            transitions: List<CssTransitionSpec>? = null,
+            transitionProperties: List<CssTransitionProperty>? = null,
+            transitionDurations: List<CssLength>? = null,
+            transitionTimingFunctions: List<CssTimingFunction>? = null,
+            transitionDelays: List<CssLength>? = null
         ): List<CssTransitionSpec> {
-            if (transitionProperty == null &&
-                transitionDuration == null &&
-                transitionTimingFunction == null &&
-                transitionDelay == null
+            val base = transitions.orEmpty()
+            if (transitionProperties == null &&
+                transitionDurations == null &&
+                transitionTimingFunctions == null &&
+                transitionDelays == null
             ) {
-                return parseList(transitionShorthand)
+                return base
             }
 
-            val base = parseList(transitionShorthand)
-            val props = transitionProperty
-                ?.let { splitTopLevelCommas(it.replace("!important", "", ignoreCase = true)) }
-                ?.filter { it.isNotEmpty() }
-                ?.takeIf { it.isNotEmpty() }
-                ?: if (base.isNotEmpty()) base.map { it.property } else listOf("all")
-            if (props.size == 1 && props[0].equals("none", ignoreCase = true)) return emptyList()
+            val props = transitionProperties?.takeIf { it.isNotEmpty() }
+                ?: base.map { it.property }.takeIf { it.isNotEmpty() }
+                ?: listOf(CssTransitionProperty.All)
+            if (props.size == 1 && props[0] is CssTransitionProperty.None) return emptyList()
 
-            val durations = transitionDuration
-                ?.let { splitTopLevelCommas(it.replace("!important", "", ignoreCase = true)) }
-                ?.map { parseTimeMs(it) ?: 0f }
-                ?.takeIf { it.isNotEmpty() }
-                ?: base.map { it.durationMs }.takeIf { it.isNotEmpty() }
+            val durations = transitionDurations?.takeIf { it.isNotEmpty() }
+                ?: base.map { it.duration }.takeIf { it.isNotEmpty() }
                 ?: emptyList()
 
-            val timings = transitionTimingFunction
-                ?.let { splitTopLevelCommas(it.replace("!important", "", ignoreCase = true)) }
-                ?.map { CssTimingFunction.parse(it) }
-                ?.takeIf { it.isNotEmpty() }
+            val timings = transitionTimingFunctions?.takeIf { it.isNotEmpty() }
                 ?: base.map { it.timingFunction }.takeIf { it.isNotEmpty() }
                 ?: listOf(CssTimingFunction.EASE)
 
-            val delays = transitionDelay
-                ?.let { splitTopLevelCommas(it.replace("!important", "", ignoreCase = true)) }
-                ?.map { parseTimeMs(it) ?: 0f }
-                ?.takeIf { it.isNotEmpty() }
-                ?: base.map { it.delayMs }.takeIf { it.isNotEmpty() }
-                ?: listOf(0f)
+            val delays = transitionDelays?.takeIf { it.isNotEmpty() }
+                ?: base.map { it.delay }.takeIf { it.isNotEmpty() }
+                ?: listOf(CssLength.ms(0f))
 
             val out = ArrayList<CssTransitionSpec>(props.size)
             for (idx in props.indices) {
-                val propName = props[idx].lowercase()
-                if (propName == "none") continue
-                val dur = if (durations.isNotEmpty()) durations[idx % durations.size] else 0f
-                if (dur <= 0f) continue
+                val propTarget = props[idx]
+                if (propTarget is CssTransitionProperty.None) continue
+                val dur = if (durations.isNotEmpty()) durations[idx % durations.size] else continue
+                if ((dur.resolveMillis() ?: 0f) <= 0f) continue
                 val tf = timings[idx % timings.size]
                 val del = delays[idx % delays.size]
-                out.add(CssTransitionSpec(property = propName, durationMs = dur, timingFunction = tf, delayMs = del))
+                out.add(CssTransitionSpec(property = propTarget, duration = dur, timingFunction = tf, delay = del))
             }
             return out
         }
 
         fun findMatching(specs: List<CssTransitionSpec>, propertyName: String): CssTransitionSpec? {
-            val norm = propertyName.trim().lowercase()
-            return specs.lastOrNull { it.property == norm } ?: specs.lastOrNull { it.property == "all" }
+            val prop = CssProperty.fromCssName(propertyName) ?: return null
+            return findMatching(specs, prop)
         }
+
+        fun findMatching(specs: List<CssTransitionSpec>, property: CssProperty): CssTransitionSpec? =
+            specs.lastOrNull {
+                val p = it.property
+                p is CssTransitionProperty.Property && p.property == property
+            } ?: specs.lastOrNull { it.property is CssTransitionProperty.All }
 
         private fun parseSingle(segment: String): CssTransitionSpec? {
             val tokens = tokenizeTransitionSegment(segment.trim())
             if (tokens.isEmpty()) return null
 
-            var property = "all"
-            var durationMs: Float? = null
-            var delayMs = 0f
+            var property: CssTransitionProperty = CssTransitionProperty.All
+            var duration: CssLength? = null
+            var delay: CssLength = CssLength.ms(0f)
             var timing = CssTimingFunction.EASE
 
             for (tok in tokens) {
                 val lower = tok.lowercase()
-                val timeVal = parseTimeMs(lower)
+                val timeVal = if (lower.endsWith("ms") || lower.endsWith("s")) CssLength.parseTime(lower) else null
                 if (timeVal != null) {
-                    if (durationMs == null) {
-                        durationMs = timeVal
+                    if (duration == null) {
+                        duration = timeVal
                     } else {
-                        delayMs = timeVal
+                        delay = timeVal
                     }
                 } else if (
                     lower == "linear" ||
@@ -129,30 +136,18 @@ data class CssTransitionSpec(
                 ) {
                     timing = CssTimingFunction.parse(lower)
                 } else {
-                    property = lower
+                    property = CssTransitionProperty.parse(lower) ?: continue
                 }
             }
 
-            val finalDuration = durationMs ?: return null
-            if (finalDuration <= 0f) return null
+            val finalDuration = duration ?: return null
+            if ((finalDuration.resolveMillis() ?: 0f) <= 0f) return null
             return CssTransitionSpec(
                 property = property,
-                durationMs = finalDuration,
+                duration = finalDuration,
                 timingFunction = timing,
-                delayMs = delayMs
+                delay = delay
             )
-        }
-
-        internal fun parseTimeMs(token: String): Float? {
-            val t = token.trim().lowercase()
-            if (t.endsWith("ms")) {
-                return t.removeSuffix("ms").trim().toFloatOrNull()
-            }
-            if (t.endsWith("s")) {
-                val sec = t.removeSuffix("s").trim().toFloatOrNull() ?: return null
-                return sec * 1000f
-            }
-            return null
         }
 
         internal fun splitTopLevelCommas(input: String): List<String> {

@@ -12,8 +12,6 @@ enum class CssPointerEvents(val cssValue: String) : CssValue {
     val isEnabled: Boolean
         get() = this != NONE
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssPointerEvents? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

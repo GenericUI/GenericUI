@@ -3,6 +3,13 @@ package com.nexustools.genericui.component.fragment.helper
 import com.nexustools.genericui.component.layout.Container
 import com.nexustools.genericui.enums.bootstrap.PositionMode
 import com.nexustools.genericui.enums.bootstrap.TextAlignment
+import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssProperty
+import com.nexustools.genericui.style.css.CssTransform
+import com.nexustools.genericui.style.css.CssTransformOp
+import com.nexustools.genericui.style.css.CssTransitionProperty
+import com.nexustools.genericui.style.transition.CssTimingFunction
+import com.nexustools.genericui.style.transition.CssTransitionSpec
 import kotlin.math.min
 
 /**
@@ -20,11 +27,13 @@ abstract class CenteredMenuPageFragment(
 ) : PageFragment(title) {
 
     val menuContainer: Container = Container("div", "menu").apply {
-        positionMode = PositionMode.ABSOLUTE
-        textAlignment = TextAlignment.CENTER
-        leftOffset = "50%"
-        topOffset = "50%"
-        transform = "translate(-50%, -50%)"
+        bootstrap.position = PositionMode.ABSOLUTE
+        bootstrap.textAlignment = TextAlignment.CENTER
+        style.update {
+            left = CssLength.PERCENT_50
+            top = CssLength.PERCENT_50
+            transform = CssTransform.translate(CssLength.percent(-50f), CssLength.percent(-50f))
+        }
     }
 
     var currentScale: Float = 1.0f
@@ -53,35 +62,41 @@ abstract class CenteredMenuPageFragment(
     override fun onLoadingStart() {
         super.onLoadingStart()
         menuContainer.addClass("loading")
-        menuContainer.transform = "translate(-50%, -50%) scale(0, 0)"
+        menuContainer.style.transform = collapsedMenuTransform()
     }
 
     override fun onLoadingFinished() {
         menuContainer.removeClass("loading")
         if (hasClass("created") || hasClass("destroyed")) {
-            menuContainer.transform = "translate(-50%, -50%) scale(0, 0)"
+            menuContainer.style.transform = collapsedMenuTransform()
         } else {
-            menuContainer.transform = activeMenuTransform()
+            menuContainer.style.transform = activeMenuTransform()
         }
         super.onLoadingFinished()
     }
 
     override fun onBeginLoadTransition(durationMs: Int) {
         super.onBeginLoadTransition(durationMs)
-        menuContainer.transition = "transform ${durationMs}ms ease"
-        menuContainer.transform = "translate(-50%, -50%) scale(0, 0)"
+        menuContainer.style.update {
+            transitions = transformEaseTransition(durationMs)
+            transform = collapsedMenuTransform()
+        }
     }
 
     override fun onFinishLoadTransition(durationMs: Int) {
         super.onFinishLoadTransition(durationMs)
-        menuContainer.transition = "transform ${durationMs}ms ease"
-        menuContainer.transform = activeMenuTransform()
+        menuContainer.style.update {
+            transitions = transformEaseTransition(durationMs)
+            transform = activeMenuTransform()
+        }
     }
 
     override fun onBeginUnloadTransition(durationMs: Int) {
         super.onBeginUnloadTransition(durationMs)
-        menuContainer.transition = "transform ${durationMs}ms ease"
-        menuContainer.transform = "translate(-50%, -50%) scale(0, 0)"
+        menuContainer.style.update {
+            transitions = transformEaseTransition(durationMs)
+            transform = collapsedMenuTransform()
+        }
     }
 
     override fun onBeginEnterTransition(durationMs: Int) {
@@ -96,11 +111,27 @@ abstract class CenteredMenuPageFragment(
         onBeginUnloadTransition(durationMs)
     }
 
-    private fun activeMenuTransform(): String =
+    private fun transformEaseTransition(durationMs: Int): List<CssTransitionSpec> = listOf(
+        CssTransitionSpec(
+            property = CssTransitionProperty.Property(CssProperty.TRANSFORM),
+            duration = CssLength.ms(durationMs.toFloat()),
+            timingFunction = CssTimingFunction.EASE
+        )
+    )
+
+    private fun collapsedMenuTransform(): CssTransform = CssTransform.of(
+        CssTransformOp.Translate(CssLength.percent(-50f), CssLength.percent(-50f)),
+        CssTransformOp.Scale(0f, 0f)
+    )
+
+    private fun activeMenuTransform(): CssTransform =
         if (currentScale > 1.0f) {
-            "translate(-50%, -50%) scale($currentScale, $currentScale)"
+            CssTransform.of(
+                CssTransformOp.Translate(CssLength.percent(-50f), CssLength.percent(-50f)),
+                CssTransformOp.Scale(currentScale, currentScale)
+            )
         } else {
-            "translate(-50%, -50%)"
+            CssTransform.translate(CssLength.percent(-50f), CssLength.percent(-50f))
         }
 
     override fun onResize(viewportWidth: Int, viewportHeight: Int) {
@@ -108,10 +139,10 @@ abstract class CenteredMenuPageFragment(
         if (isLoading || hasClass("destroyed") || hasClass("created")) return
 
         val bounds = menuContainer.getBounds()
-        val fallbackW = (menuContainer.minWidthPx ?: 640).coerceAtLeast(1)
-        val fallbackH = (menuContainer.minHeightPx ?: 360).coerceAtLeast(1)
-        val rawW = menuContainer.widthPx ?: bounds.width
-        val rawH = menuContainer.heightPx ?: bounds.height
+        val fallbackW = (menuContainer.style.minWidth?.resolvePx()?.toInt() ?: 640).coerceAtLeast(1)
+        val fallbackH = (menuContainer.style.minHeight?.resolvePx()?.toInt() ?: 360).coerceAtLeast(1)
+        val rawW = menuContainer.style.width?.resolvePx()?.toInt() ?: bounds.width
+        val rawH = menuContainer.style.height?.resolvePx()?.toInt() ?: bounds.height
         val menuW = if (rawW > 0) rawW else fallbackW
         val menuH = if (rawH > 0) rawH else fallbackH
 
@@ -121,11 +152,14 @@ abstract class CenteredMenuPageFragment(
             val s = min(scaleW, scaleH) * maxViewportRatio
             if (s > 1.0f) {
                 currentScale = s
-                menuContainer.transform = "translate(-50%, -50%) scale($s, $s)"
+                menuContainer.style.transform = CssTransform.of(
+                    CssTransformOp.Translate(CssLength.percent(-50f), CssLength.percent(-50f)),
+                    CssTransformOp.Scale(s, s)
+                )
                 return
             }
         }
         currentScale = 1.0f
-        menuContainer.transform = "translate(-50%, -50%)"
+        menuContainer.style.transform = CssTransform.translate(CssLength.percent(-50f), CssLength.percent(-50f))
     }
 }

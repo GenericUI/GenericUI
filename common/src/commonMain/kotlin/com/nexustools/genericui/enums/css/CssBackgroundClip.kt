@@ -11,8 +11,6 @@ enum class CssBackgroundClip(val cssValue: String) : CssValue {
     CONTENT_BOX("content-box"),
     TEXT("text");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssBackgroundClip? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

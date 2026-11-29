@@ -494,7 +494,7 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
                             if (name.isNotEmpty() && rawVal.isNotEmpty()) {
                                 when (tag) {
                                     "color" -> colors.putIfAbsent(name, rawVal)
-                                    "dimen" -> dimens.putIfAbsent(name, normalizeCssDimen(rawVal))
+                                    "dimen" -> dimens.putIfAbsent(name, rawVal)
                                     "string" -> strings.putIfAbsent(name, rawVal)
                                 }
                             }
@@ -571,7 +571,7 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         val dimenTokenRegex = Regex("""(?:@dimen/|res://dimen/)([a-zA-Z0-9_-]+)""")
         resolved = dimenTokenRegex.replace(resolved) { m ->
             val id = sanitizeResId(m.groupValues[1])
-            val resolvedDimen = resources.dimens[id]
+            val resolvedDimen = resources.dimens[id]?.let { normalizeCssDimen(it, forWeb = forWeb) }
             when {
                 resolvedDimen != null -> resolvedDimen
                 forWeb -> "var(--rc-dimen-${id.replace('_', '-')})"
@@ -597,13 +597,24 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         return resolved
     }
 
-    private fun normalizeCssDimen(raw: String): String {
+    private fun normalizeCssDimen(raw: String, forWeb: Boolean = true): String {
         val trimmed = raw.trim()
-        return when {
-            trimmed.endsWith("dp", ignoreCase = true) -> trimmed.dropLast(2).trim() + "px"
-            trimmed.endsWith("sp", ignoreCase = true) -> trimmed.dropLast(2).trim() + "px"
-            trimmed.endsWith("dip", ignoreCase = true) -> trimmed.dropLast(3).trim() + "px"
-            else -> trimmed
+        return if (!forWeb) {
+            when {
+                trimmed.endsWith("dip", ignoreCase = true) -> trimmed.dropLast(3).trim() + "dp"
+                else -> trimmed
+            }
+        } else {
+            when {
+                trimmed.endsWith("dp", ignoreCase = true) -> trimmed.dropLast(2).trim() + "px"
+                trimmed.endsWith("dip", ignoreCase = true) -> trimmed.dropLast(3).trim() + "px"
+                trimmed.endsWith("sp", ignoreCase = true) -> {
+                    val numStr = trimmed.dropLast(2).trim()
+                    val num = numStr.toDoubleOrNull()
+                    if (num != null) Companion.formatWebSpAsCalcRem(num) else "${numStr}px"
+                }
+                else -> trimmed
+            }
         }
     }
 
@@ -637,10 +648,12 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
             appendLine("import com.nexustools.genericui.style.css.*")
             appendLine("import com.nexustools.genericui.style.gradient.Gradient.GradientStop")
             appendLine("import com.nexustools.genericui.style.gradient.Gradient.LinearGradient")
+            appendLine("import com.nexustools.genericui.style.gradient.Gradient.RadialGradient")
+            appendLine("import com.nexustools.genericui.style.gradient.Gradient.RadialGradientShape")
             if (isThemeStyleSheet) {
                 appendLine("import com.nexustools.genericui.style.theme.ThemeStyleSheetRegistry")
             }
-            appendLine("import com.nexustools.genericui.style.transition.CssTransform2D")
+            appendLine("import com.nexustools.genericui.style.transition.CssTimingFunction")
             appendLine("import com.nexustools.genericui.style.transition.CssTransitionSpec")
             appendLine("import com.nexustools.genericui.system.style.*")
             appendLine()
@@ -1064,173 +1077,487 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         )
     }
 
+    private fun assignPropStmt(
+        out: MutableList<String>,
+        field: String,
+        expr: String,
+        cssPropName: String,
+        isImp: Boolean
+    ) {
+        out.add("$field = $expr")
+        if (isImp) {
+            out.add("markImportant(CssProperty.$cssPropName, true)")
+        }
+    }
+
     private fun emitTypedComponentStyleStatements(prop: String, cleanVal: String, isImp: Boolean): List<String> {
         val out = mutableListOf<String>()
-        when (prop.lowercase()) {
+        val lowerProp = prop.trim().lowercase()
+        if (lowerProp.startsWith("--")) {
+            emitCustomPropertyExpr(cleanVal)?.let {
+                out.add("setCustomProperty(${escapeKotlinString(prop.trim())}, $it)")
+            }
+            return out
+        }
+        when (lowerProp) {
             "background-color" -> {
-                emitColorExpr(cleanVal)?.let { out.add("setBackgroundColor($it, $isImp)") }
+                emitColorExpr(cleanVal)?.let { assignPropStmt(out, "backgroundColor", it, "BACKGROUND_COLOR", isImp) }
             }
             "background" -> {
-                val gradExpr = emitLinearGradientExpr(cleanVal)
+                val gradExpr = emitGradientExpr(cleanVal)
                 if (gradExpr != null) {
-                    out.add("setBackgroundImage(CssBackgroundImage.fromGradient($gradExpr), $isImp)")
+                    assignPropStmt(out, "backgroundImage", "CssBackgroundImage(gradient = $gradExpr)", "BACKGROUND_IMAGE", isImp)
                 } else {
-                    emitColorExpr(cleanVal)?.let { out.add("setBackgroundColor($it, $isImp)") }
+                    emitColorExpr(cleanVal)?.let { assignPropStmt(out, "backgroundColor", it, "BACKGROUND_COLOR", isImp) }
                 }
             }
             "background-image" -> {
-                val gradExpr = emitLinearGradientExpr(cleanVal)
+                val gradExpr = emitGradientExpr(cleanVal)
                 if (gradExpr != null) {
-                    out.add("setBackgroundImage(CssBackgroundImage.fromGradient($gradExpr), $isImp)")
+                    assignPropStmt(out, "backgroundImage", "CssBackgroundImage(gradient = $gradExpr)", "BACKGROUND_IMAGE", isImp)
+                } else if (cleanVal.equals("none", ignoreCase = true)) {
+                    assignPropStmt(out, "backgroundImage", "CssBackgroundImage(isNone = true)", "BACKGROUND_IMAGE", isImp)
                 } else if (cleanVal.startsWith("url(", ignoreCase = true)) {
                     val url = cleanVal.removePrefix("url(").removeSuffix(")").trim().trim('\'', '"')
-                    out.add("setBackgroundImage(CssBackgroundImage.url(${escapeKotlinString(url)}), $isImp)")
+                    assignPropStmt(out, "backgroundImage", "CssBackgroundImage(urlOrPath = ${escapeKotlinString(url)})", "BACKGROUND_IMAGE", isImp)
                 }
             }
-            "color" -> emitColorExpr(cleanVal)?.let { out.add("setTextColor($it, $isImp)") }
-            "accent-color" -> emitColorExpr(cleanVal)?.let { out.add("setAccentColor($it, $isImp)") }
-            "border-color" -> emitColorExpr(cleanVal)?.let { out.add("setBorderColor($it, $isImp)") }
-            "opacity" -> cleanVal.toFloatOrNull()?.let { out.add("setOpacity(${it}f, $isImp)") }
-            "display" -> emitDisplayEnum(cleanVal)?.let { out.add("setDisplay($it, $isImp)") }
-            "visibility" -> emitVisibilityEnum(cleanVal)?.let { out.add("setVisibility($it, $isImp)") }
-            "position" -> emitPositionEnum(cleanVal)?.let { out.add("setPosition($it, $isImp)") }
-            "top" -> emitLengthExpr(cleanVal)?.let { out.add("setTop($it, $isImp)") }
-            "right" -> emitLengthExpr(cleanVal)?.let { out.add("setRight($it, $isImp)") }
-            "bottom" -> emitLengthExpr(cleanVal)?.let { out.add("setBottom($it, $isImp)") }
-            "left" -> emitLengthExpr(cleanVal)?.let { out.add("setLeft($it, $isImp)") }
-            "width" -> emitLengthExpr(cleanVal)?.let { out.add("setWidth($it, $isImp)") }
-            "height" -> emitLengthExpr(cleanVal)?.let { out.add("setHeight($it, $isImp)") }
-            "min-width" -> emitLengthExpr(cleanVal)?.let { out.add("setMinWidth($it, $isImp)") }
-            "min-height" -> emitLengthExpr(cleanVal)?.let { out.add("setMinHeight($it, $isImp)") }
-            "max-width" -> emitLengthExpr(cleanVal)?.let { out.add("setMaxWidth($it, $isImp)") }
-            "max-height" -> emitLengthExpr(cleanVal)?.let { out.add("setMaxHeight($it, $isImp)") }
-            "margin" -> emitEdgeLengthsExpr(cleanVal)?.let { out.add("setMargin($it, $isImp)") }
-            "margin-top" -> emitLengthExpr(cleanVal)?.let { out.add("setMarginTop($it, $isImp)") }
-            "margin-right" -> emitLengthExpr(cleanVal)?.let { out.add("setMarginRight($it, $isImp)") }
-            "margin-bottom" -> emitLengthExpr(cleanVal)?.let { out.add("setMarginBottom($it, $isImp)") }
-            "margin-left" -> emitLengthExpr(cleanVal)?.let { out.add("setMarginLeft($it, $isImp)") }
-            "padding" -> emitEdgeLengthsExpr(cleanVal)?.let { out.add("setPadding($it, $isImp)") }
-            "padding-top" -> emitLengthExpr(cleanVal)?.let { out.add("setPaddingTop($it, $isImp)") }
-            "padding-right" -> emitLengthExpr(cleanVal)?.let { out.add("setPaddingRight($it, $isImp)") }
-            "padding-bottom" -> emitLengthExpr(cleanVal)?.let { out.add("setPaddingBottom($it, $isImp)") }
-            "padding-left" -> emitLengthExpr(cleanVal)?.let { out.add("setPaddingLeft($it, $isImp)") }
-            "box-sizing" -> emitBoxSizingEnum(cleanVal)?.let { out.add("setBoxSizing($it, $isImp)") }
-            "border-width" -> emitEdgeLengthsExpr(cleanVal)?.let { out.add("setBorderWidth($it, $isImp)") }
-            "border-style" -> emitBorderStyleEnum(cleanVal)?.let { out.add("setBorderStyle($it, $isImp)") }
-            "border" -> {
-                if (cleanVal.equals("none", ignoreCase = true) || cleanVal == "0") {
-                    out.add("setBorderStyle(CssBorderStyle.NONE, $isImp)")
-                    out.add("setBorderWidth(CssEdgeLengths.all(CssLength.ZERO), $isImp)")
-                } else {
-                    for (tok in splitTokensPreservingParens(cleanVal)) {
-                        val bStyle = emitBorderStyleEnum(tok)
-                        if (bStyle != null) {
-                            out.add("setBorderStyle($bStyle, $isImp)")
-                            continue
-                        }
-                        val bColor = emitColorExpr(tok)
-                        if (bColor != null) {
-                            out.add("setBorderColor($bColor, $isImp)")
-                            continue
-                        }
-                        val bLen = emitLengthExpr(tok)
-                        if (bLen != null) {
-                            out.add("setBorderWidth(CssEdgeLengths.all($bLen), $isImp)")
-                        }
-                    }
+            "background-size" -> emitBackgroundSizeExpr(cleanVal)?.let {
+                assignPropStmt(out, "backgroundSize", it, "BACKGROUND_SIZE", isImp)
+            }
+            "background-position" -> emitBackgroundPositionExpr(cleanVal)?.let {
+                assignPropStmt(out, "backgroundPosition", it, "BACKGROUND_POSITION", isImp)
+            }
+            "background-repeat" -> emitEnumValue(
+                cleanVal,
+                mapOf(
+                    "repeat" to "CssBackgroundRepeat.REPEAT",
+                    "no-repeat" to "CssBackgroundRepeat.NO_REPEAT",
+                    "repeat-x" to "CssBackgroundRepeat.REPEAT_X",
+                    "repeat-y" to "CssBackgroundRepeat.REPEAT_Y",
+                    "space" to "CssBackgroundRepeat.SPACE",
+                    "round" to "CssBackgroundRepeat.ROUND"
+                )
+            )?.let { assignPropStmt(out, "backgroundRepeat", it, "BACKGROUND_REPEAT", isImp) }
+            "background-attachment" -> emitEnumValue(
+                cleanVal,
+                mapOf(
+                    "scroll" to "CssBackgroundAttachment.SCROLL",
+                    "fixed" to "CssBackgroundAttachment.FIXED",
+                    "local" to "CssBackgroundAttachment.LOCAL"
+                )
+            )?.let { assignPropStmt(out, "backgroundAttachment", it, "BACKGROUND_ATTACHMENT", isImp) }
+            "background-clip" -> emitEnumValue(
+                cleanVal,
+                mapOf(
+                    "border-box" to "CssBackgroundClip.BORDER_BOX",
+                    "padding-box" to "CssBackgroundClip.PADDING_BOX",
+                    "content-box" to "CssBackgroundClip.CONTENT_BOX",
+                    "text" to "CssBackgroundClip.TEXT"
+                )
+            )?.let { assignPropStmt(out, "backgroundClip", it, "BACKGROUND_CLIP", isImp) }
+            "background-origin" -> emitEnumValue(
+                cleanVal,
+                mapOf(
+                    "padding-box" to "CssBackgroundOrigin.PADDING_BOX",
+                    "border-box" to "CssBackgroundOrigin.BORDER_BOX",
+                    "content-box" to "CssBackgroundOrigin.CONTENT_BOX"
+                )
+            )?.let { assignPropStmt(out, "backgroundOrigin", it, "BACKGROUND_ORIGIN", isImp) }
+            "color" -> emitColorExpr(cleanVal)?.let { assignPropStmt(out, "color", it, "COLOR", isImp) }
+            "accent-color" -> emitColorExpr(cleanVal)?.let { assignPropStmt(out, "accentColor", it, "ACCENT_COLOR", isImp) }
+            "border-color" -> emitColorExpr(cleanVal)?.let { assignPropStmt(out, "borderColor", it, "BORDER_COLOR", isImp) }
+            "border-top-color" -> emitColorExpr(cleanVal)?.let { assignPropStmt(out, "borderTopColor", it, "BORDER_TOP_COLOR", isImp) }
+            "border-right-color" -> emitColorExpr(cleanVal)?.let { assignPropStmt(out, "borderRightColor", it, "BORDER_RIGHT_COLOR", isImp) }
+            "border-bottom-color" -> emitColorExpr(cleanVal)?.let { assignPropStmt(out, "borderBottomColor", it, "BORDER_BOTTOM_COLOR", isImp) }
+            "border-left-color" -> emitColorExpr(cleanVal)?.let { assignPropStmt(out, "borderLeftColor", it, "BORDER_LEFT_COLOR", isImp) }
+            "outline-color" -> emitColorExpr(cleanVal)?.let { assignPropStmt(out, "outlineColor", it, "OUTLINE_COLOR", isImp) }
+            "outline-width" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "outlineWidth", it, "OUTLINE_WIDTH", isImp) }
+            "outline-style" -> emitBorderStyleEnum(cleanVal)?.let { assignPropStmt(out, "outlineStyle", it, "OUTLINE_STYLE", isImp) }
+            "outline-offset" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "outlineOffset", it, "OUTLINE_OFFSET", isImp) }
+            "outline" -> emitOutlineSideStatements(out, cleanVal, isImp)
+            "opacity" -> cleanVal.toFloatOrNull()?.let { assignPropStmt(out, "opacity", "${it}f", "OPACITY", isImp) }
+            "display" -> emitDisplayEnum(cleanVal)?.let { assignPropStmt(out, "display", it, "DISPLAY", isImp) }
+            "visibility" -> emitVisibilityEnum(cleanVal)?.let { assignPropStmt(out, "visibility", it, "VISIBILITY", isImp) }
+            "position" -> emitPositionEnum(cleanVal)?.let { assignPropStmt(out, "position", it, "POSITION", isImp) }
+            "top" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "top", it, "TOP", isImp) }
+            "right" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "right", it, "RIGHT", isImp) }
+            "bottom" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "bottom", it, "BOTTOM", isImp) }
+            "left" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "left", it, "LEFT", isImp) }
+            "width" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "width", it, "WIDTH", isImp) }
+            "height" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "height", it, "HEIGHT", isImp) }
+            "min-width" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "minWidth", it, "MIN_WIDTH", isImp) }
+            "min-height" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "minHeight", it, "MIN_HEIGHT", isImp) }
+            "max-width" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "maxWidth", it, "MAX_WIDTH", isImp) }
+            "max-height" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "maxHeight", it, "MAX_HEIGHT", isImp) }
+            "margin" -> emitEdgeLengthsExpr(cleanVal)?.let { assignPropStmt(out, "margin", it, "MARGIN", isImp) }
+            "margin-top" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "marginTop", it, "MARGIN_TOP", isImp) }
+            "margin-right" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "marginRight", it, "MARGIN_RIGHT", isImp) }
+            "margin-bottom" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "marginBottom", it, "MARGIN_BOTTOM", isImp) }
+            "margin-left" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "marginLeft", it, "MARGIN_LEFT", isImp) }
+            "padding" -> emitEdgeLengthsExpr(cleanVal)?.let { assignPropStmt(out, "padding", it, "PADDING", isImp) }
+            "padding-top" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "paddingTop", it, "PADDING_TOP", isImp) }
+            "padding-right" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "paddingRight", it, "PADDING_RIGHT", isImp) }
+            "padding-bottom" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "paddingBottom", it, "PADDING_BOTTOM", isImp) }
+            "padding-left" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "paddingLeft", it, "PADDING_LEFT", isImp) }
+            "box-sizing" -> emitBoxSizingEnum(cleanVal)?.let { assignPropStmt(out, "boxSizing", it, "BOX_SIZING", isImp) }
+            "float" -> emitEnumValue(
+                cleanVal,
+                mapOf(
+                    "none" to "CssFloat.NONE",
+                    "left" to "CssFloat.LEFT",
+                    "right" to "CssFloat.RIGHT",
+                    "inline-start" to "CssFloat.INLINE_START",
+                    "inline-end" to "CssFloat.INLINE_END"
+                )
+            )?.let { assignPropStmt(out, "floatSide", it, "FLOAT", isImp) }
+            "clear" -> emitEnumValue(
+                cleanVal,
+                mapOf(
+                    "none" to "CssClear.NONE",
+                    "left" to "CssClear.LEFT",
+                    "right" to "CssClear.RIGHT",
+                    "both" to "CssClear.BOTH",
+                    "inline-start" to "CssClear.INLINE_START",
+                    "inline-end" to "CssClear.INLINE_END"
+                )
+            )?.let { assignPropStmt(out, "clearSide", it, "CLEAR", isImp) }
+            "border-width" -> emitEdgeLengthsExpr(cleanVal)?.let { assignPropStmt(out, "borderWidth", it, "BORDER_WIDTH", isImp) }
+            "border-top-width" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "borderTopWidth", it, "BORDER_TOP_WIDTH", isImp) }
+            "border-right-width" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "borderRightWidth", it, "BORDER_RIGHT_WIDTH", isImp) }
+            "border-bottom-width" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "borderBottomWidth", it, "BORDER_BOTTOM_WIDTH", isImp) }
+            "border-left-width" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "borderLeftWidth", it, "BORDER_LEFT_WIDTH", isImp) }
+            "border-style" -> emitBorderStyleEnum(cleanVal)?.let { assignPropStmt(out, "borderStyle", it, "BORDER_STYLE", isImp) }
+            "border-top-style" -> emitBorderStyleEnum(cleanVal)?.let { assignPropStmt(out, "borderTopStyle", it, "BORDER_TOP_STYLE", isImp) }
+            "border-right-style" -> emitBorderStyleEnum(cleanVal)?.let { assignPropStmt(out, "borderRightStyle", it, "BORDER_RIGHT_STYLE", isImp) }
+            "border-bottom-style" -> emitBorderStyleEnum(cleanVal)?.let { assignPropStmt(out, "borderBottomStyle", it, "BORDER_BOTTOM_STYLE", isImp) }
+            "border-left-style" -> emitBorderStyleEnum(cleanVal)?.let { assignPropStmt(out, "borderLeftStyle", it, "BORDER_LEFT_STYLE", isImp) }
+            "border" -> emitBorderAllStatements(out, cleanVal, isImp)
+            "border-top" -> emitBorderSideStatements(out, cleanVal, "Top", "TOP", isImp)
+            "border-right" -> emitBorderSideStatements(out, cleanVal, "Right", "RIGHT", isImp)
+            "border-bottom" -> emitBorderSideStatements(out, cleanVal, "Bottom", "BOTTOM", isImp)
+            "border-left" -> emitBorderSideStatements(out, cleanVal, "Left", "LEFT", isImp)
+            "border-radius" -> emitCornerRadiiExpr(cleanVal)?.let { assignPropStmt(out, "borderRadius", it, "BORDER_RADIUS", isImp) }
+            "font-size" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "fontSize", it, "FONT_SIZE", isImp) }
+            "font-weight" -> emitFontWeightStmt(out, cleanVal, isImp)
+            "font-style" -> emitFontStyleEnum(cleanVal)?.let { assignPropStmt(out, "fontStyle", it, "FONT_STYLE", isImp) }
+            "font-family" -> emitFontFamilyExpr(cleanVal)?.let { assignPropStmt(out, "fontFamily", it, "FONT_FAMILY", isImp) }
+            "line-height" -> emitLengthExpr(cleanVal, unitlessAsNumber = true)?.let {
+                assignPropStmt(out, "lineHeight", it, "LINE_HEIGHT", isImp)
+            }
+            "letter-spacing" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "letterSpacing", it, "LETTER_SPACING", isImp) }
+            "text-align" -> emitTextAlignEnum(cleanVal)?.let { assignPropStmt(out, "textAlign", it, "TEXT_ALIGN", isImp) }
+            "text-transform" -> emitTextTransformEnum(cleanVal)?.let { assignPropStmt(out, "textTransform", it, "TEXT_TRANSFORM", isImp) }
+            "text-overflow" -> emitTextOverflowEnum(cleanVal)?.let { assignPropStmt(out, "textOverflow", it, "TEXT_OVERFLOW", isImp) }
+            "text-decoration" -> emitTextDecorationEnum(cleanVal)?.let { assignPropStmt(out, "textDecoration", it, "TEXT_DECORATION", isImp) }
+            "white-space" -> emitWhiteSpaceEnum(cleanVal)?.let { assignPropStmt(out, "whiteSpace", it, "WHITE_SPACE", isImp) }
+            "word-break" -> emitEnumValue(
+                cleanVal,
+                mapOf(
+                    "normal" to "CssWordBreak.NORMAL",
+                    "break-all" to "CssWordBreak.BREAK_ALL",
+                    "keep-all" to "CssWordBreak.KEEP_ALL",
+                    "break-word" to "CssWordBreak.BREAK_WORD"
+                )
+            )?.let { assignPropStmt(out, "wordBreak", it, "WORD_BREAK", isImp) }
+            "vertical-align" -> emitEnumValue(
+                cleanVal,
+                mapOf(
+                    "baseline" to "CssVerticalAlign.BASELINE",
+                    "top" to "CssVerticalAlign.TOP",
+                    "middle" to "CssVerticalAlign.MIDDLE",
+                    "bottom" to "CssVerticalAlign.BOTTOM",
+                    "text-top" to "CssVerticalAlign.TEXT_TOP",
+                    "text-bottom" to "CssVerticalAlign.TEXT_BOTTOM",
+                    "sub" to "CssVerticalAlign.SUB",
+                    "super" to "CssVerticalAlign.SUPER"
+                )
+            )?.let { assignPropStmt(out, "verticalAlign", it, "VERTICAL_ALIGN", isImp) }
+            "text-indent" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "textIndent", it, "TEXT_INDENT", isImp) }
+            "flex-direction" -> emitFlexDirectionEnum(cleanVal)?.let { assignPropStmt(out, "flexDirection", it, "FLEX_DIRECTION", isImp) }
+            "flex-wrap" -> emitFlexWrapEnum(cleanVal)?.let { assignPropStmt(out, "flexWrap", it, "FLEX_WRAP", isImp) }
+            "justify-content" -> emitJustifyContentEnum(cleanVal)?.let { assignPropStmt(out, "justifyContent", it, "JUSTIFY_CONTENT", isImp) }
+            "align-items" -> emitAlignItemsEnum(cleanVal)?.let { assignPropStmt(out, "alignItems", it, "ALIGN_ITEMS", isImp) }
+            "align-self" -> emitAlignSelfEnum(cleanVal)?.let { assignPropStmt(out, "alignSelf", it, "ALIGN_SELF", isImp) }
+            "align-content" -> emitEnumValue(
+                cleanVal,
+                mapOf(
+                    "stretch" to "CssAlignContent.STRETCH",
+                    "flex-start" to "CssAlignContent.FLEX_START",
+                    "start" to "CssAlignContent.FLEX_START",
+                    "flex-end" to "CssAlignContent.FLEX_END",
+                    "end" to "CssAlignContent.FLEX_END",
+                    "center" to "CssAlignContent.CENTER",
+                    "space-between" to "CssAlignContent.SPACE_BETWEEN",
+                    "space-around" to "CssAlignContent.SPACE_AROUND",
+                    "space-evenly" to "CssAlignContent.SPACE_EVENLY"
+                )
+            )?.let { assignPropStmt(out, "alignContent", it, "ALIGN_CONTENT", isImp) }
+            "flex-grow" -> cleanVal.toFloatOrNull()?.let { assignPropStmt(out, "flexGrow", "${it}f", "FLEX_GROW", isImp) }
+            "flex-shrink" -> cleanVal.toFloatOrNull()?.let { assignPropStmt(out, "flexShrink", "${it}f", "FLEX_SHRINK", isImp) }
+            "flex-basis" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "flexBasis", it, "FLEX_BASIS", isImp) }
+            "order" -> cleanVal.toIntOrNull()?.let { assignPropStmt(out, "order", it.toString(), "ORDER", isImp) }
+            "gap" -> emitGapStatements(out, cleanVal, isImp)
+            "row-gap" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "rowGap", it, "ROW_GAP", isImp) }
+            "column-gap" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "columnGap", it, "COLUMN_GAP", isImp) }
+            "grid-template-columns" -> emitGridTrackListExpr(cleanVal)?.let {
+                assignPropStmt(out, "gridTemplateColumns", it, "GRID_TEMPLATE_COLUMNS", isImp)
+            }
+            "grid-template-rows" -> emitGridTrackListExpr(cleanVal)?.let {
+                assignPropStmt(out, "gridTemplateRows", it, "GRID_TEMPLATE_ROWS", isImp)
+            }
+            "grid-template-areas" -> emitGridTemplateAreasExpr(cleanVal)?.let {
+                assignPropStmt(out, "gridTemplateAreas", it, "GRID_TEMPLATE_AREAS", isImp)
+            }
+            "grid-area" -> emitGridAreaExpr(cleanVal)?.let {
+                assignPropStmt(out, "gridArea", it, "GRID_AREA", isImp)
+            }
+            "grid-column" -> emitGridPlacementExpr(cleanVal)?.let {
+                assignPropStmt(out, "gridColumn", it, "GRID_COLUMN", isImp)
+            }
+            "grid-column-start" -> emitGridLineExpr(cleanVal)?.let {
+                assignPropStmt(out, "gridColumnStart", it, "GRID_COLUMN_START", isImp)
+            }
+            "grid-column-end" -> emitGridLineExpr(cleanVal)?.let {
+                assignPropStmt(out, "gridColumnEnd", it, "GRID_COLUMN_END", isImp)
+            }
+            "grid-row" -> emitGridPlacementExpr(cleanVal)?.let {
+                assignPropStmt(out, "gridRow", it, "GRID_ROW", isImp)
+            }
+            "grid-row-start" -> emitGridLineExpr(cleanVal)?.let {
+                assignPropStmt(out, "gridRowStart", it, "GRID_ROW_START", isImp)
+            }
+            "grid-row-end" -> emitGridLineExpr(cleanVal)?.let {
+                assignPropStmt(out, "gridRowEnd", it, "GRID_ROW_END", isImp)
+            }
+            "grid-auto-flow" -> emitEnumValue(
+                cleanVal.replace(Regex("\\s+"), " "),
+                mapOf(
+                    "row" to "CssGridAutoFlow.ROW",
+                    "column" to "CssGridAutoFlow.COLUMN",
+                    "dense" to "CssGridAutoFlow.DENSE",
+                    "row dense" to "CssGridAutoFlow.ROW_DENSE",
+                    "column dense" to "CssGridAutoFlow.COLUMN_DENSE"
+                )
+            )?.let { assignPropStmt(out, "gridAutoFlow", it, "GRID_AUTO_FLOW", isImp) }
+            "grid-auto-rows" -> emitGridTrackListExpr(cleanVal)?.let {
+                assignPropStmt(out, "gridAutoRows", it, "GRID_AUTO_ROWS", isImp)
+            }
+            "grid-auto-columns" -> emitGridTrackListExpr(cleanVal)?.let {
+                assignPropStmt(out, "gridAutoColumns", it, "GRID_AUTO_COLUMNS", isImp)
+            }
+            "justify-items" -> emitJustifyItemsEnum(cleanVal)?.let {
+                assignPropStmt(out, "justifyItems", it, "JUSTIFY_ITEMS", isImp)
+            }
+            "justify-self" -> emitJustifySelfEnum(cleanVal)?.let {
+                assignPropStmt(out, "justifySelf", it, "JUSTIFY_SELF", isImp)
+            }
+            "place-items" -> {
+                val toks = splitTokensPreservingParens(cleanVal)
+                toks.getOrNull(0)?.let { emitAlignItemsEnum(it) }?.let { assignPropStmt(out, "alignItems", it, "ALIGN_ITEMS", isImp) }
+                (toks.getOrNull(1) ?: toks.getOrNull(0))?.let { emitJustifyItemsEnum(it) }?.let {
+                    assignPropStmt(out, "justifyItems", it, "JUSTIFY_ITEMS", isImp)
                 }
             }
-            "border-radius" -> emitCornerRadiiExpr(cleanVal)?.let { out.add("setBorderRadius($it, $isImp)") }
-            "font-size" -> emitLengthExpr(cleanVal)?.let { out.add("setFontSize($it, $isImp)") }
-            "font-weight" -> emitFontWeightStmt(cleanVal, isImp)?.let { out.add(it) }
-            "font-style" -> emitFontStyleEnum(cleanVal)?.let { out.add("setFontStyle($it, $isImp)") }
-            "font-family" -> {
-                val cleanedFontFamily = cleanVal.trim()
-                if (cleanedFontFamily.isNotEmpty()) {
-                    out.add("CssFontFamily.parse(${escapeKotlinString(cleanedFontFamily)})?.let { setFontFamily(it, $isImp) }")
+            "place-self" -> {
+                val toks = splitTokensPreservingParens(cleanVal)
+                toks.getOrNull(0)?.let { emitAlignSelfEnum(it) }?.let { assignPropStmt(out, "alignSelf", it, "ALIGN_SELF", isImp) }
+                (toks.getOrNull(1) ?: toks.getOrNull(0))?.let { emitJustifySelfEnum(it) }?.let {
+                    assignPropStmt(out, "justifySelf", it, "JUSTIFY_SELF", isImp)
                 }
             }
-            "line-height" -> emitLengthExpr(cleanVal, unitlessAsNumber = true)?.let { out.add("setLineHeight($it, $isImp)") }
-            "letter-spacing" -> emitLengthExpr(cleanVal)?.let { out.add("setLetterSpacing($it, $isImp)") }
-            "text-align" -> emitTextAlignEnum(cleanVal)?.let { out.add("setTextAlign($it, $isImp)") }
-            "text-transform" -> emitTextTransformEnum(cleanVal)?.let { out.add("setTextTransform($it, $isImp)") }
-            "text-overflow" -> emitTextOverflowEnum(cleanVal)?.let { out.add("setTextOverflow($it, $isImp)") }
-            "text-decoration" -> emitTextDecorationEnum(cleanVal)?.let { out.add("setTextDecoration($it, $isImp)") }
-            "white-space" -> emitWhiteSpaceEnum(cleanVal)?.let { out.add("setWhiteSpace($it, $isImp)") }
-            "flex-direction" -> emitFlexDirectionEnum(cleanVal)?.let { out.add("setFlexDirection($it, $isImp)") }
-            "flex-wrap" -> emitFlexWrapEnum(cleanVal)?.let { out.add("setFlexWrap($it, $isImp)") }
-            "justify-content" -> emitJustifyContentEnum(cleanVal)?.let { out.add("setJustifyContent($it, $isImp)") }
-            "align-items" -> emitAlignItemsEnum(cleanVal)?.let { out.add("setAlignItems($it, $isImp)") }
-            "align-self" -> emitAlignSelfEnum(cleanVal)?.let { out.add("setAlignSelf($it, $isImp)") }
-            "flex-grow" -> cleanVal.toFloatOrNull()?.let { out.add("setFlexGrow(${it}f, $isImp)") }
-            "flex-shrink" -> cleanVal.toFloatOrNull()?.let { out.add("setFlexShrink(${it}f, $isImp)") }
-            "flex-basis" -> emitLengthExpr(cleanVal)?.let { out.add("setFlexBasis($it, $isImp)") }
-            "gap" -> emitLengthExpr(cleanVal)?.let { out.add("setGap($it, $isImp)") }
-            "row-gap" -> emitLengthExpr(cleanVal)?.let { out.add("setRowGap($it, $isImp)") }
-            "column-gap" -> emitLengthExpr(cleanVal)?.let { out.add("setColumnGap($it, $isImp)") }
-            "overflow" -> emitOverflowEnum(cleanVal)?.let { out.add("setOverflow($it, $isImp)") }
-            "overflow-x" -> emitOverflowEnum(cleanVal)?.let { out.add("setOverflowX($it, $isImp)") }
-            "overflow-y" -> emitOverflowEnum(cleanVal)?.let { out.add("setOverflowY($it, $isImp)") }
-            "pointer-events" -> emitPointerEventsEnum(cleanVal)?.let { out.add("setPointerEvents($it, $isImp)") }
-            "user-select", "-webkit-user-select" -> emitUserSelectEnum(cleanVal)?.let { out.add("setUserSelect($it, $isImp)") }
-            "object-fit" -> emitObjectFitEnum(cleanVal)?.let { out.add("setObjectFit($it, $isImp)") }
+            "overflow" -> emitOverflowEnum(cleanVal)?.let { assignPropStmt(out, "overflow", it, "OVERFLOW", isImp) }
+            "overflow-x" -> emitOverflowEnum(cleanVal)?.let { assignPropStmt(out, "overflowX", it, "OVERFLOW_X", isImp) }
+            "overflow-y" -> emitOverflowEnum(cleanVal)?.let { assignPropStmt(out, "overflowY", it, "OVERFLOW_Y", isImp) }
+            "pointer-events" -> emitPointerEventsEnum(cleanVal)?.let { assignPropStmt(out, "pointerEvents", it, "POINTER_EVENTS", isImp) }
+            "user-select", "-webkit-user-select" -> emitUserSelectEnum(cleanVal)?.let {
+                assignPropStmt(out, "userSelect", it, "USER_SELECT", isImp)
+            }
+            "object-fit" -> emitObjectFitEnum(cleanVal)?.let { assignPropStmt(out, "objectFit", it, "OBJECT_FIT", isImp) }
+            "aspect-ratio" -> emitAspectRatioExpr(cleanVal)?.let { assignPropStmt(out, "aspectRatio", it, "ASPECT_RATIO", isImp) }
             "cursor" -> {
                 val cursorEnum = emitCursorEnum(cleanVal)
                 if (cursorEnum != null) {
-                    out.add("setCursor($cursorEnum, $isImp)")
-                } else if (cleanVal.isNotEmpty()) {
-                    out.add("CssCustomCursor.parse(${escapeKotlinString(cleanVal)})?.let { setCursor(it, $isImp) }")
+                    assignPropStmt(out, "cursor", cursorEnum, "CURSOR", isImp)
+                } else {
+                    emitCustomCursorExpr(cleanVal)?.let { assignPropStmt(out, "cursor", it, "CURSOR", isImp) }
                 }
             }
-            "z-index" -> cleanVal.toIntOrNull()?.let { out.add("setZIndex($it, $isImp)") }
-            "transform", "-webkit-transform" -> {
-                if (cleanVal.isNotEmpty()) {
-                    out.add("CssTransform.parse(${escapeKotlinString(cleanVal)})?.let { setTransform(it, $isImp) }")
-                }
+            "z-index" -> cleanVal.toIntOrNull()?.let { assignPropStmt(out, "zIndex", it.toString(), "Z_INDEX", isImp) }
+            "transform", "-webkit-transform" -> emitTransformExpr(cleanVal)?.let {
+                assignPropStmt(out, "transform", it, "TRANSFORM", isImp)
             }
-            "transform-origin", "-webkit-transform-origin" -> {
-                if (cleanVal.isNotEmpty()) {
-                    out.add("CssBackgroundPosition.parse(${escapeKotlinString(cleanVal)})?.let { setTransformOrigin(it, $isImp) }")
-                }
+            "transform-origin", "-webkit-transform-origin" -> emitBackgroundPositionExpr(cleanVal)?.let {
+                assignPropStmt(out, "transformOrigin", it, "TRANSFORM_ORIGIN", isImp)
             }
-            "transition", "-webkit-transition" -> {
-                if (cleanVal.isNotEmpty()) {
-                    out.add("CssTransitionSpec.parseList(${escapeKotlinString(cleanVal)}).takeIf { it.isNotEmpty() }?.let { setTransitions(it, $isImp) }")
-                }
+            "transition", "-webkit-transition" -> emitTransitionsExpr(cleanVal)?.let {
+                assignPropStmt(out, "transitions", it, "TRANSITION", isImp)
             }
-            "animation", "-webkit-animation" -> {
-                if (cleanVal.isNotEmpty()) out.add("setAnimation(${escapeKotlinString(cleanVal)}, $isImp)")
+            "transition-property", "-webkit-transition-property" -> emitTransitionPropertiesExpr(cleanVal)?.let {
+                assignPropStmt(out, "transitionProperties", it, "TRANSITION_PROPERTY", isImp)
             }
-            "animation-name", "-webkit-animation-name" -> {
-                if (cleanVal.isNotEmpty()) out.add("setAnimationName(${escapeKotlinString(cleanVal)}, $isImp)")
+            "transition-duration", "-webkit-transition-duration" -> emitTimeListExpr(cleanVal)?.let {
+                assignPropStmt(out, "transitionDurations", it, "TRANSITION_DURATION", isImp)
             }
-            "animation-duration", "-webkit-animation-duration" -> {
-                if (cleanVal.isNotEmpty()) out.add("setAnimationDuration(${escapeKotlinString(cleanVal)}, $isImp)")
+            "transition-timing-function", "-webkit-transition-timing-function" -> emitTimingListExpr(cleanVal)?.let {
+                assignPropStmt(out, "transitionTimingFunctions", it, "TRANSITION_TIMING_FUNCTION", isImp)
             }
-            "animation-timing-function", "-webkit-animation-timing-function" -> {
-                if (cleanVal.isNotEmpty()) out.add("setAnimationTimingFunction(${escapeKotlinString(cleanVal)}, $isImp)")
+            "transition-delay", "-webkit-transition-delay" -> emitTimeListExpr(cleanVal)?.let {
+                assignPropStmt(out, "transitionDelays", it, "TRANSITION_DELAY", isImp)
             }
-            "animation-delay", "-webkit-animation-delay" -> {
-                if (cleanVal.isNotEmpty()) out.add("setAnimationDelay(${escapeKotlinString(cleanVal)}, $isImp)")
+            "animation", "-webkit-animation" -> emitAnimationsExpr(cleanVal)?.let {
+                assignPropStmt(out, "animations", it, "ANIMATION", isImp)
             }
-            "animation-iteration-count", "-webkit-animation-iteration-count" -> {
-                if (cleanVal.isNotEmpty()) out.add("setAnimationIterationCount(${escapeKotlinString(cleanVal)}, $isImp)")
+            "animation-name", "-webkit-animation-name" -> emitAnimationNamesExpr(cleanVal)?.let {
+                assignPropStmt(out, "animationNames", it, "ANIMATION_NAME", isImp)
             }
-            "animation-direction", "-webkit-animation-direction" -> {
-                if (cleanVal.isNotEmpty()) out.add("setAnimationDirection(${escapeKotlinString(cleanVal)}, $isImp)")
+            "animation-duration", "-webkit-animation-duration" -> emitTimeListExpr(cleanVal)?.let {
+                assignPropStmt(out, "animationDurations", it, "ANIMATION_DURATION", isImp)
             }
-            "animation-fill-mode", "-webkit-animation-fill-mode" -> {
-                if (cleanVal.isNotEmpty()) out.add("setAnimationFillMode(${escapeKotlinString(cleanVal)}, $isImp)")
+            "animation-timing-function", "-webkit-animation-timing-function" -> emitTimingListExpr(cleanVal)?.let {
+                assignPropStmt(out, "animationTimingFunctions", it, "ANIMATION_TIMING_FUNCTION", isImp)
             }
-            "animation-play-state", "-webkit-animation-play-state" -> {
-                if (cleanVal.isNotEmpty()) out.add("setAnimationPlayState(${escapeKotlinString(cleanVal)}, $isImp)")
+            "animation-delay", "-webkit-animation-delay" -> emitTimeListExpr(cleanVal)?.let {
+                assignPropStmt(out, "animationDelays", it, "ANIMATION_DELAY", isImp)
             }
-            "box-shadow", "-webkit-box-shadow" -> emitShadowListExpr(cleanVal)?.let { out.add("setBoxShadow($it, $isImp)") }
-            "text-shadow" -> emitShadowListExpr(cleanVal)?.let { out.add("setTextShadow($it, $isImp)") }
-            "filter" -> emitFilterExpr(cleanVal)?.let { out.add("setFilter($it, $isImp)") }
-            "backdrop-filter", "-webkit-backdrop-filter" -> emitFilterExpr(cleanVal)?.let { out.add("setBackdropFilter($it, $isImp)") }
+            "animation-iteration-count", "-webkit-animation-iteration-count" -> emitIterationCountsExpr(cleanVal)?.let {
+                assignPropStmt(out, "animationIterationCounts", it, "ANIMATION_ITERATION_COUNT", isImp)
+            }
+            "animation-direction", "-webkit-animation-direction" -> emitAnimationEnumListExpr(
+                cleanVal,
+                mapOf(
+                    "normal" to "CssAnimationDirection.NORMAL",
+                    "reverse" to "CssAnimationDirection.REVERSE",
+                    "alternate" to "CssAnimationDirection.ALTERNATE",
+                    "alternate-reverse" to "CssAnimationDirection.ALTERNATE_REVERSE"
+                )
+            )?.let { assignPropStmt(out, "animationDirections", it, "ANIMATION_DIRECTION", isImp) }
+            "animation-fill-mode", "-webkit-animation-fill-mode" -> emitAnimationEnumListExpr(
+                cleanVal,
+                mapOf(
+                    "none" to "CssAnimationFillMode.NONE",
+                    "forwards" to "CssAnimationFillMode.FORWARDS",
+                    "backwards" to "CssAnimationFillMode.BACKWARDS",
+                    "both" to "CssAnimationFillMode.BOTH"
+                )
+            )?.let { assignPropStmt(out, "animationFillModes", it, "ANIMATION_FILL_MODE", isImp) }
+            "animation-play-state", "-webkit-animation-play-state" -> emitAnimationEnumListExpr(
+                cleanVal,
+                mapOf(
+                    "running" to "CssAnimationPlayState.RUNNING",
+                    "paused" to "CssAnimationPlayState.PAUSED"
+                )
+            )?.let { assignPropStmt(out, "animationPlayStates", it, "ANIMATION_PLAY_STATE", isImp) }
+            "box-shadow", "-webkit-box-shadow" -> emitShadowListExpr(cleanVal)?.let {
+                assignPropStmt(out, "boxShadow", it, "BOX_SHADOW", isImp)
+            }
+            "text-shadow" -> emitShadowListExpr(cleanVal)?.let { assignPropStmt(out, "textShadow", it, "TEXT_SHADOW", isImp) }
+            "filter" -> emitFilterExpr(cleanVal)?.let { assignPropStmt(out, "filter", it, "FILTER", isImp) }
+            "backdrop-filter", "-webkit-backdrop-filter" -> emitFilterExpr(cleanVal)?.let {
+                assignPropStmt(out, "backdropFilter", it, "BACKDROP_FILTER", isImp)
+            }
+            "list-style-type" -> emitListStyleTypeEnum(cleanVal)?.let {
+                assignPropStmt(out, "listStyleType", it, "LIST_STYLE_TYPE", isImp)
+            }
+            "content" -> emitContentValueExpr(cleanVal)?.let { assignPropStmt(out, "content", it, "CONTENT", isImp) }
+            "border-collapse" -> emitEnumValue(
+                cleanVal,
+                mapOf("separate" to "CssBorderCollapse.SEPARATE", "collapse" to "CssBorderCollapse.COLLAPSE")
+            )?.let { assignPropStmt(out, "borderCollapse", it, "BORDER_COLLAPSE", isImp) }
+            "border-spacing" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "borderSpacing", it, "BORDER_SPACING", isImp) }
         }
         return out
+    }
+
+    private fun emitEnumValue(v: String, mapping: Map<String, String>): String? =
+        mapping[v.trim().lowercase()]
+
+    private fun emitCustomPropertyExpr(raw: String): String? {
+        val cleaned = raw.trim()
+        if (cleaned.isEmpty()) return null
+        emitGradientExpr(cleaned)?.let { return "CssCustomPropertyValue.GradientVal($it)" }
+        emitColorExpr(cleaned)?.let { return "CssCustomPropertyValue.Color($it)" }
+        emitLengthExpr(cleaned)?.let { return "CssCustomPropertyValue.Number($it)" }
+        return "CssCustomPropertyValue.RawTokens(${escapeKotlinString(cleaned)})"
+    }
+
+    private fun emitBorderAllStatements(out: MutableList<String>, cleanVal: String, isImp: Boolean) {
+        if (cleanVal.equals("none", ignoreCase = true) || cleanVal == "0") {
+            assignPropStmt(out, "borderStyle", "CssBorderStyle.NONE", "BORDER_STYLE", isImp)
+            assignPropStmt(out, "borderWidth", "CssEdgeLengths.all(CssLength.ZERO)", "BORDER_WIDTH", isImp)
+            return
+        }
+        for (tok in splitTokensPreservingParens(cleanVal)) {
+            emitBorderStyleEnum(tok)?.let {
+                assignPropStmt(out, "borderStyle", it, "BORDER_STYLE", isImp)
+                continue
+            }
+            emitColorExpr(tok)?.let {
+                assignPropStmt(out, "borderColor", it, "BORDER_COLOR", isImp)
+                continue
+            }
+            emitLengthExpr(tok)?.let {
+                assignPropStmt(out, "borderWidth", "CssEdgeLengths.all($it)", "BORDER_WIDTH", isImp)
+            }
+        }
+    }
+
+    private fun emitBorderSideStatements(
+        out: MutableList<String>,
+        cleanVal: String,
+        sideTitle: String,
+        sideUpper: String,
+        isImp: Boolean
+    ) {
+        if (cleanVal.equals("none", ignoreCase = true) || cleanVal == "0") {
+            assignPropStmt(out, "border${sideTitle}Style", "CssBorderStyle.NONE", "BORDER_${sideUpper}_STYLE", isImp)
+            assignPropStmt(out, "border${sideTitle}Width", "CssLength.ZERO", "BORDER_${sideUpper}_WIDTH", isImp)
+            return
+        }
+        for (tok in splitTokensPreservingParens(cleanVal)) {
+            emitBorderStyleEnum(tok)?.let {
+                assignPropStmt(out, "border${sideTitle}Style", it, "BORDER_${sideUpper}_STYLE", isImp)
+                continue
+            }
+            emitColorExpr(tok)?.let {
+                assignPropStmt(out, "border${sideTitle}Color", it, "BORDER_${sideUpper}_COLOR", isImp)
+                continue
+            }
+            emitLengthExpr(tok)?.let {
+                assignPropStmt(out, "border${sideTitle}Width", it, "BORDER_${sideUpper}_WIDTH", isImp)
+            }
+        }
+    }
+
+    private fun emitOutlineSideStatements(out: MutableList<String>, cleanVal: String, isImp: Boolean) {
+        if (cleanVal.equals("none", ignoreCase = true) || cleanVal == "0") {
+            assignPropStmt(out, "outlineStyle", "CssBorderStyle.NONE", "OUTLINE_STYLE", isImp)
+            assignPropStmt(out, "outlineWidth", "CssLength.ZERO", "OUTLINE_WIDTH", isImp)
+            return
+        }
+        for (tok in splitTokensPreservingParens(cleanVal)) {
+            emitBorderStyleEnum(tok)?.let {
+                assignPropStmt(out, "outlineStyle", it, "OUTLINE_STYLE", isImp)
+                continue
+            }
+            emitColorExpr(tok)?.let {
+                assignPropStmt(out, "outlineColor", it, "OUTLINE_COLOR", isImp)
+                continue
+            }
+            emitLengthExpr(tok)?.let {
+                assignPropStmt(out, "outlineWidth", it, "OUTLINE_WIDTH", isImp)
+            }
+        }
+    }
+
+    private fun emitGapStatements(out: MutableList<String>, cleanVal: String, isImp: Boolean) {
+        val toks = splitTokensPreservingParens(cleanVal)
+        if (toks.size <= 1) {
+            emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "gap", it, "GAP", isImp) }
+        } else {
+            emitLengthExpr(toks[0])?.let { assignPropStmt(out, "rowGap", it, "ROW_GAP", isImp) }
+            emitLengthExpr(toks[1])?.let { assignPropStmt(out, "columnGap", it, "COLUMN_GAP", isImp) }
+        }
     }
 
     private fun emitColorExpr(raw: String): String? {
@@ -1242,6 +1569,13 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
             "red" -> return "RgbaColor(255, 0, 0, 255)"
             "green" -> return "RgbaColor(0, 128, 0, 255)"
             "blue" -> return "RgbaColor(0, 0, 255, 255)"
+            "yellow" -> return "RgbaColor(255, 255, 0, 255)"
+            "cyan", "aqua" -> return "RgbaColor(0, 255, 255, 255)"
+            "magenta", "fuchsia" -> return "RgbaColor(255, 0, 255, 255)"
+            "gray", "grey" -> return "RgbaColor(128, 128, 128, 255)"
+            "silver" -> return "RgbaColor(192, 192, 192, 255)"
+            "orange" -> return "RgbaColor(255, 165, 0, 255)"
+            "purple" -> return "RgbaColor(128, 0, 128, 255)"
         }
         if (clean.startsWith("#")) {
             val hex = clean.removePrefix("#")
@@ -1275,25 +1609,123 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
                 else -> null
             }
         }
-        val rgbaMatch = Regex("^rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([0-9.]+))?\\s*\\)$").matchEntire(clean)
-        if (rgbaMatch != null) {
-            val r = rgbaMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 255) ?: return null
-            val g = rgbaMatch.groupValues[2].toIntOrNull()?.coerceIn(0, 255) ?: return null
-            val b = rgbaMatch.groupValues[3].toIntOrNull()?.coerceIn(0, 255) ?: return null
-            val aStr = rgbaMatch.groupValues[4]
-            val a = if (aStr.isEmpty()) 255 else {
-                val af = aStr.toFloatOrNull() ?: 1f
-                if (af <= 1f && aStr.contains('.')) (af * 255f).toInt().coerceIn(0, 255)
-                else if (af <= 1f) (af * 255f).toInt().coerceIn(0, 255)
-                else af.toInt().coerceIn(0, 255)
+        if ((clean.startsWith("rgb(") || clean.startsWith("rgba(")) && clean.endsWith(")")) {
+            val inner = clean.substringAfter('(').dropLast(1).trim()
+            val slashParts = inner.split('/')
+            val rgbTokens = if (slashParts[0].contains(',')) {
+                slashParts[0].split(',').map { it.trim() }
+            } else {
+                slashParts[0].trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
             }
-            return "RgbaColor($r, $g, $b, $a)"
+            if (rgbTokens.size >= 3) {
+                val r = parseRgbChannelExpr(rgbTokens[0]) ?: return null
+                val g = parseRgbChannelExpr(rgbTokens[1]) ?: return null
+                val b = parseRgbChannelExpr(rgbTokens[2]) ?: return null
+                val aRaw = slashParts.getOrNull(1)?.trim() ?: rgbTokens.getOrNull(3)
+                val a = parseAlphaByte(aRaw)
+                return "RgbaColor($r, $g, $b, $a)"
+            }
+        }
+        if ((clean.startsWith("hsl(") || clean.startsWith("hsla(")) && clean.endsWith(")")) {
+            val inner = clean.substringAfter('(').dropLast(1).trim()
+            val slashParts = inner.split('/')
+            val hslTokens = if (slashParts[0].contains(',')) {
+                slashParts[0].split(',').map { it.trim() }
+            } else {
+                slashParts[0].trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            }
+            if (hslTokens.size >= 3) {
+                val h = parseHueDegExpr(hslTokens[0]) ?: return null
+                val s = hslTokens[1].removeSuffix("%").trim().toDoubleOrNull()?.div(100.0)?.coerceIn(0.0, 1.0) ?: return null
+                val l = hslTokens[2].removeSuffix("%").trim().toDoubleOrNull()?.div(100.0)?.coerceIn(0.0, 1.0) ?: return null
+                val (r, g, b) = Companion.hslToRgbStatic(h, s, l)
+                val aRaw = slashParts.getOrNull(1)?.trim() ?: hslTokens.getOrNull(3)
+                val a = parseAlphaByte(aRaw)
+                return "RgbaColor($r, $g, $b, $a)"
+            }
         }
         return null
     }
 
-    private fun emitLengthExpr(raw: String, unitlessAsNumber: Boolean = false): String? {
+    private fun parseRgbChannelExpr(raw: String): Int? {
+        val t = raw.trim()
+        return if (t.endsWith("%")) {
+            val pct = t.removeSuffix("%").trim().toFloatOrNull() ?: return null
+            ((pct / 100f) * 255f + 0.5f).toInt().coerceIn(0, 255)
+        } else {
+            t.toFloatOrNull()?.roundToInt()?.coerceIn(0, 255)
+        }
+    }
+
+    private fun parseAlphaByte(raw: String?): Int {
+        val t = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return 255
+        return if (t.endsWith("%")) {
+            val pct = t.removeSuffix("%").trim().toFloatOrNull() ?: return 255
+            ((pct / 100f) * 255f + 0.5f).toInt().coerceIn(0, 255)
+        } else {
+            val f = t.toFloatOrNull() ?: return 255
+            if (f <= 1f) (f * 255f + 0.5f).toInt().coerceIn(0, 255) else f.roundToInt().coerceIn(0, 255)
+        }
+    }
+
+    private fun parseHueDegExpr(raw: String): Double? {
+        val t = raw.trim().lowercase()
+        val deg = when {
+            t.endsWith("deg") -> t.removeSuffix("deg").trim().toDoubleOrNull()
+            t.endsWith("rad") -> t.removeSuffix("rad").trim().toDoubleOrNull()?.let { it * 180.0 / kotlin.math.PI }
+            t.endsWith("turn") -> t.removeSuffix("turn").trim().toDoubleOrNull()?.let { it * 360.0 }
+            t.endsWith("grad") -> t.removeSuffix("grad").trim().toDoubleOrNull()?.let { it * 0.9 }
+            else -> t.toDoubleOrNull()
+        } ?: return null
+        return ((deg % 360.0) + 360.0) % 360.0
+    }
+
+    private val LENGTH_UNIT_MAP: List<Pair<String, String>> = listOf(
+        "min-content" to "CssLength.MIN_CONTENT",
+        "max-content" to "CssLength.MAX_CONTENT",
+        "fit-content" to "CssLength.FIT_CONTENT"
+    )
+
+    private val NUMERIC_UNIT_SUFFIXES: List<Pair<String, String>> = listOf(
+        "vmin" to "CssUnit.VMIN",
+        "vmax" to "CssUnit.VMAX",
+        "rem" to "CssUnit.REM",
+        "svw" to "CssUnit.SVW",
+        "svh" to "CssUnit.SVH",
+        "dvw" to "CssUnit.DVW",
+        "dvh" to "CssUnit.DVH",
+        "lvw" to "CssUnit.LVW",
+        "lvh" to "CssUnit.LVH",
+        "grad" to "CssUnit.GRAD",
+        "turn" to "CssUnit.TURN",
+        "px" to "CssUnit.PX",
+        "dp" to "CssUnit.DP",
+        "sp" to "CssUnit.SP",
+        "pt" to "CssUnit.PT",
+        "em" to "CssUnit.EM",
+        "vw" to "CssUnit.VW",
+        "vh" to "CssUnit.VH",
+        "ch" to "CssUnit.CH",
+        "ex" to "CssUnit.EX",
+        "cm" to "CssUnit.CM",
+        "mm" to "CssUnit.MM",
+        "in" to "CssUnit.IN",
+        "pc" to "CssUnit.PC",
+        "q" to "CssUnit.Q",
+        "fr" to "CssUnit.FR",
+        "deg" to "CssUnit.DEG",
+        "rad" to "CssUnit.RAD",
+        "ms" to "CssUnit.MS",
+        "s" to "CssUnit.S",
+        "%" to "CssUnit.PERCENT"
+    )
+
+    private fun emitLengthExpr(
+        raw: String,
+        unitlessAsNumber: Boolean = false
+    ): String? {
         val clean = raw.trim().lowercase()
+        if (clean.isEmpty()) return null
         if (unitlessAsNumber) {
             val bare = clean.toFloatOrNull()
             if (bare != null && bare.isFinite()) {
@@ -1302,32 +1734,23 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         }
         if (clean == "auto") return "CssLength.AUTO"
         if (clean == "none") return "CssLength.NONE"
+        if (clean == "normal") return "CssLength.NORMAL"
+        for ((kw, constExpr) in LENGTH_UNIT_MAP) {
+            if (clean == kw) return constExpr
+        }
         if (clean == "0" || clean == "0px") return "CssLength.ZERO"
         if (clean == "100%") return "CssLength.PERCENT_100"
         if (clean == "50%") return "CssLength.PERCENT_50"
-        val calcMatch = Regex("^calc\\(\\s*([+-]?[0-9]*\\.?[0-9]+)%\\s*([+-])\\s*([0-9]*\\.?[0-9]+)px\\s*\\)$").matchEntire(clean)
-        if (calcMatch != null) {
-            val pct = calcMatch.groupValues[1].toFloatOrNull() ?: return null
-            val op = calcMatch.groupValues[2]
-            val px = calcMatch.groupValues[3].toFloatOrNull() ?: return null
-            val signedPx = if (op == "-") -px else px
-            return "CssLength.calcPercentPx(${pct}f, ${signedPx}f)"
+        if (clean.startsWith("calc(") || clean.startsWith("min(") ||
+            clean.startsWith("max(") || clean.startsWith("clamp(")
+        ) {
+            val calcAstExpr = emitCalcAstExpr(clean, bareNumberIsPx = !unitlessAsNumber) ?: return null
+            return "CssLength(0f, CssUnit.PX, $calcAstExpr)"
         }
-        val unitMap = listOf(
-            "vmin" to "CssUnit.VMIN",
-            "vmax" to "CssUnit.VMAX",
-            "rem" to "CssUnit.REM",
-            "px" to "CssUnit.PX",
-            "dp" to "CssUnit.DP",
-            "em" to "CssUnit.EM",
-            "vw" to "CssUnit.VW",
-            "vh" to "CssUnit.VH",
-            "pt" to "CssUnit.PT",
-            "%" to "CssUnit.PERCENT"
-        )
-        for ((suffix, unitEnum) in unitMap) {
+        for ((suffix, unitEnum) in NUMERIC_UNIT_SUFFIXES) {
             if (clean.endsWith(suffix)) {
-                val num = clean.removeSuffix(suffix).trim().toFloatOrNull() ?: return null
+                val numStr = clean.removeSuffix(suffix).trim()
+                val num = numStr.toFloatOrNull() ?: continue
                 return "CssLength(${num}f, $unitEnum)"
             }
         }
@@ -1335,8 +1758,181 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         return "CssLength(${bare}f, CssUnit.PX)"
     }
 
+    private fun emitAngleExpr(raw: String): String? {
+        val clean = raw.trim().lowercase()
+        if (clean == "0") return "CssLength(0f, CssUnit.DEG)"
+        for ((suffix, unitEnum) in listOf(
+            "grad" to "CssUnit.GRAD",
+            "turn" to "CssUnit.TURN",
+            "deg" to "CssUnit.DEG",
+            "rad" to "CssUnit.RAD"
+        )) {
+            if (clean.endsWith(suffix)) {
+                val num = clean.removeSuffix(suffix).trim().toFloatOrNull() ?: return null
+                return "CssLength(${num}f, $unitEnum)"
+            }
+        }
+        val bare = clean.toFloatOrNull() ?: return null
+        return "CssLength(${bare}f, CssUnit.DEG)"
+    }
+
+    private fun emitTimeExpr(raw: String): String? {
+        val clean = raw.trim().lowercase()
+        return when {
+            clean.endsWith("ms") -> {
+                val v = clean.removeSuffix("ms").trim().toFloatOrNull() ?: return null
+                "CssLength(${v}f, CssUnit.MS)"
+            }
+            clean.endsWith("s") -> {
+                val v = clean.removeSuffix("s").trim().toFloatOrNull() ?: return null
+                "CssLength(${v}f, CssUnit.S)"
+            }
+            clean == "0" -> "CssLength(0f, CssUnit.MS)"
+            else -> null
+        }
+    }
+
+    private fun emitCalcAstExpr(expression: String, bareNumberIsPx: Boolean): String? {
+        var pos = 0
+        val input = expression.trim()
+        fun skipWs() {
+            while (pos < input.length && input[pos].isWhitespace()) pos++
+        }
+        lateinit var parseExpr: () -> String?
+        fun parseNumberToken(): String? {
+            val start = pos
+            var sawDigit = false
+            var sawDot = false
+            while (pos < input.length) {
+                val c = input[pos]
+                when {
+                    c.isDigit() -> { sawDigit = true; pos++ }
+                    c == '.' && !sawDot -> { sawDot = true; pos++ }
+                    else -> break
+                }
+            }
+            if (!sawDigit) return null
+            val num = input.substring(start, pos).toFloatOrNull() ?: return null
+            if (pos < input.length && input[pos] == '%') {
+                pos++
+                return "CalcExpression.Literal(CssLength(${num}f, CssUnit.PERCENT))"
+            }
+            val uStart = pos
+            while (pos < input.length && input[pos].isLetter()) pos++
+            val rawUnit = input.substring(uStart, pos).lowercase()
+            if (rawUnit.isEmpty()) {
+                val unit = if (bareNumberIsPx && num == 0f) "CssUnit.PX" else "CssUnit.NUMBER"
+                return "CalcExpression.Literal(CssLength(${num}f, $unit))"
+            }
+            val unitEnum = NUMERIC_UNIT_SUFFIXES.firstOrNull { it.first == rawUnit }?.second ?: return null
+            return "CalcExpression.Literal(CssLength(${num}f, $unitEnum))"
+        }
+        fun parsePrimary(): String? {
+            skipWs()
+            if (pos >= input.length) return null
+            val ch = input[pos]
+            if (ch == '(') {
+                pos++
+                val inner = parseExpr() ?: return null
+                skipWs()
+                if (pos >= input.length || input[pos] != ')') return null
+                pos++
+                return inner
+            }
+            if (ch.isLetter()) {
+                val fnStart = pos
+                while (pos < input.length && (input[pos].isLetterOrDigit() || input[pos] == '-' || input[pos] == '_')) pos++
+                val ident = input.substring(fnStart, pos).lowercase()
+                skipWs()
+                if (pos >= input.length || input[pos] != '(') {
+                    return when (ident) {
+                        "pi" -> "CalcExpression.Literal(CssLength(3.1415927f, CssUnit.NUMBER))"
+                        "e" -> "CalcExpression.Literal(CssLength(2.7182817f, CssUnit.NUMBER))"
+                        else -> null
+                    }
+                }
+                pos++
+                val args = mutableListOf<String>()
+                while (true) {
+                    val arg = parseExpr() ?: return null
+                    args.add(arg)
+                    skipWs()
+                    if (pos >= input.length) return null
+                    val sep = input[pos]
+                    if (sep == ',') { pos++; continue }
+                    if (sep == ')') { pos++; break }
+                    return null
+                }
+                return when (ident) {
+                    "calc" -> if (args.size == 1) args[0] else null
+                    "min" -> if (args.isNotEmpty()) "CalcExpression.Func(CalcFunctionKind.MIN, listOf(${args.joinToString(", ")}))" else null
+                    "max" -> if (args.isNotEmpty()) "CalcExpression.Func(CalcFunctionKind.MAX, listOf(${args.joinToString(", ")}))" else null
+                    "clamp" -> if (args.size == 3) "CalcExpression.Func(CalcFunctionKind.CLAMP, listOf(${args.joinToString(", ")}))" else null
+                    else -> null
+                }
+            }
+            return parseNumberToken()
+        }
+        fun parseUnary(): String? {
+            skipWs()
+            if (pos >= input.length) return null
+            return when (input[pos]) {
+                '+' -> { pos++; parseUnary() }
+                '-' -> {
+                    pos++
+                    val inner = parseUnary() ?: return null
+                    if (inner.startsWith("CalcExpression.Literal(CssLength(")) {
+                        val rest = inner.removePrefix("CalcExpression.Literal(CssLength(")
+                        val flipped = if (rest.startsWith("-")) rest.drop(1) else "-$rest"
+                        "CalcExpression.Literal(CssLength($flipped"
+                    } else {
+                        "CalcExpression.BinaryOp(CalcOperator.MULTIPLY, CalcExpression.Literal(CssLength(-1.0f, CssUnit.NUMBER)), $inner)"
+                    }
+                }
+                else -> parsePrimary()
+            }
+        }
+        fun parseTerm(): String? {
+            var left = parseUnary() ?: return null
+            while (true) {
+                skipWs()
+                if (pos >= input.length) break
+                val op = when (input[pos]) {
+                    '*' -> "CalcOperator.MULTIPLY"
+                    '/' -> "CalcOperator.DIVIDE"
+                    else -> break
+                }
+                pos++
+                val right = parseUnary() ?: return null
+                left = "CalcExpression.BinaryOp($op, $left, $right)"
+            }
+            return left
+        }
+        parseExpr = {
+            var left = parseTerm()
+            if (left != null) {
+                while (true) {
+                    skipWs()
+                    if (pos >= input.length) break
+                    val op = when (input[pos]) {
+                        '+' -> "CalcOperator.ADD"
+                        '-' -> "CalcOperator.SUBTRACT"
+                        else -> break
+                    }
+                    pos++
+                    val right = parseTerm() ?: run { left = null; break }
+                    left = "CalcExpression.BinaryOp($op, $left, $right)"
+                }
+            }
+            left
+        }
+        val ast = parseExpr() ?: return null
+        skipWs()
+        return if (pos == input.length) ast else null
+    }
+
     private fun emitEdgeLengthsExpr(raw: String): String? {
-        val tokens = raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.map { emitLengthExpr(it) ?: return null }
+        val tokens = splitTokensPreservingParens(raw.trim()).map { emitLengthExpr(it) ?: return null }
         return when (tokens.size) {
             1 -> "CssEdgeLengths.all(${tokens[0]})"
             2 -> "CssEdgeLengths(top = ${tokens[0]}, right = ${tokens[1]}, bottom = ${tokens[0]}, left = ${tokens[1]})"
@@ -1347,7 +1943,7 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
     }
 
     private fun emitCornerRadiiExpr(raw: String): String? {
-        val tokens = raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.map { emitLengthExpr(it) ?: return null }
+        val tokens = splitTokensPreservingParens(raw.trim()).map { emitLengthExpr(it) ?: return null }
         return when (tokens.size) {
             1 -> "CssCornerRadii.all(${tokens[0]})"
             2 -> "CssCornerRadii(topLeft = ${tokens[0]}, topRight = ${tokens[1]}, bottomRight = ${tokens[0]}, bottomLeft = ${tokens[1]})"
@@ -1357,10 +1953,18 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         }
     }
 
+    private fun emitGradientExpr(raw: String): String? {
+        emitLinearGradientExpr(raw)?.let { return it }
+        return emitRadialGradientExpr(raw)
+    }
+
     private fun emitLinearGradientExpr(raw: String): String? {
         val clean = raw.trim()
-        if (!clean.startsWith("linear-gradient(", ignoreCase = true) || !clean.endsWith(")")) return null
-        val inner = clean.substring("linear-gradient(".length, clean.length - 1).trim()
+        val lower = clean.lowercase()
+        val repeating = lower.startsWith("repeating-linear-gradient(")
+        val prefix = if (repeating) "repeating-linear-gradient(" else "linear-gradient("
+        if (!lower.startsWith(prefix) || !clean.endsWith(")")) return null
+        val inner = clean.substring(prefix.length, clean.length - 1).trim()
         val parts = splitTopLevelCommas(inner)
         if (parts.size < 2) return null
         var angleDeg = 180f
@@ -1369,19 +1973,50 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         if (first.endsWith("deg")) {
             angleDeg = first.removeSuffix("deg").trim().toFloatOrNull() ?: 180f
             startIdx = 1
+        } else if (first.endsWith("turn")) {
+            angleDeg = (first.removeSuffix("turn").trim().toFloatOrNull() ?: 0.5f) * 360f
+            startIdx = 1
         } else if (first.startsWith("to ")) {
-            angleDeg = when (first.removePrefix("to ").trim()) {
-                "right" -> 90f
-                "left" -> 270f
+            angleDeg = when (first.removePrefix("to ").trim().replace(Regex("\\s+"), " ")) {
                 "top" -> 0f
+                "top right", "right top" -> 45f
+                "right" -> 90f
+                "bottom right", "right bottom" -> 135f
                 "bottom" -> 180f
+                "bottom left", "left bottom" -> 225f
+                "left" -> 270f
+                "top left", "left top" -> 315f
                 else -> 135f
             }
             startIdx = 1
         }
+        val stopExprs = emitGradientStopsExprs(parts.subList(startIdx, parts.size))
+        if (stopExprs.size < 2) return null
+        return "LinearGradient(angleDegrees = ${angleDeg}f, stops = listOf(${stopExprs.joinToString(", ")}), repeating = $repeating)"
+    }
+
+    private fun emitRadialGradientExpr(raw: String): String? {
+        val clean = raw.trim()
+        val lower = clean.lowercase()
+        val repeating = lower.startsWith("repeating-radial-gradient(")
+        val prefix = if (repeating) "repeating-radial-gradient(" else "radial-gradient("
+        if (!lower.startsWith(prefix) || !clean.endsWith(")")) return null
+        val inner = clean.substring(prefix.length, clean.length - 1).trim()
+        val parts = splitTopLevelCommas(inner)
+        if (parts.size < 2) return null
+        val firstLower = parts[0].trim().lowercase()
+        val hasShapeOrAt = firstLower.contains("circle") || firstLower.contains("ellipse") || firstLower.contains(" at ")
+        val shape = if (hasShapeOrAt && firstLower.contains("circle")) "RadialGradientShape.CIRCLE" else "RadialGradientShape.ELLIPSE"
+        val stopParts = if (hasShapeOrAt) parts.drop(1) else parts
+        val stopExprs = emitGradientStopsExprs(stopParts)
+        if (stopExprs.size < 2) return null
+        return "RadialGradient(shape = $shape, stops = listOf(${stopExprs.joinToString(", ")}), repeating = $repeating)"
+    }
+
+    private fun emitGradientStopsExprs(parts: List<String>): List<String> {
         val stopExprs = mutableListOf<String>()
-        val stopCount = parts.size - startIdx
-        for ((i, stopRaw) in parts.subList(startIdx, parts.size).withIndex()) {
+        val stopCount = parts.size
+        for ((i, stopRaw) in parts.withIndex()) {
             val tokens = splitTokensPreservingParens(stopRaw.trim())
             if (tokens.isEmpty()) continue
             val colorExpr = emitColorExpr(tokens[0]) ?: continue
@@ -1392,8 +2027,7 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
             }
             stopExprs.add("GradientStop($colorExpr, ${pos}f)")
         }
-        if (stopExprs.size < 2) return null
-        return "LinearGradient(${angleDeg}f, listOf(${stopExprs.joinToString(", ")}))"
+        return stopExprs
     }
 
     private fun emitShadowListExpr(raw: String): String? {
@@ -1402,44 +2036,661 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         val shadowParts = splitTopLevelCommas(clean)
         val shadowExprs = mutableListOf<String>()
         for (part in shadowParts) {
-            val tokens = splitTokensPreservingParens(part.trim())
-            var inset = false
-            var colorExpr = "RgbaColor(0, 0, 0, 128)"
-            val lengths = mutableListOf<String>()
-            for (tok in tokens) {
-                if (tok.equals("inset", ignoreCase = true)) {
-                    inset = true
-                    continue
-                }
-                val col = emitColorExpr(tok)
-                if (col != null) {
-                    colorExpr = col
-                    continue
-                }
-                val len = emitLengthExpr(tok)
-                if (len != null) {
-                    lengths.add(len)
-                }
-            }
-            if (lengths.size >= 2) {
-                val ox = lengths[0]
-                val oy = lengths[1]
-                val blur = lengths.getOrNull(2) ?: "CssLength.ZERO"
-                val spread = lengths.getOrNull(3) ?: "CssLength.ZERO"
-                shadowExprs.add("CssShadow(offsetX = $ox, offsetY = $oy, blurRadius = $blur, spreadRadius = $spread, color = $colorExpr, inset = $inset)")
-            }
+            emitSingleShadowExpr(part.trim())?.let { shadowExprs.add(it) }
         }
         if (shadowExprs.isEmpty()) return null
-        return "CssShadowList(listOf(${shadowExprs.joinToString(", ")}))"
+        return "CssShadowList(listOf(${shadowExprs.joinToString(", ")}), false)"
+    }
+
+    private fun emitSingleShadowExpr(part: String): String? {
+        val tokens = splitTokensPreservingParens(part)
+        var inset = false
+        var colorExpr = "RgbaColor(0, 0, 0, 128)"
+        val lengths = mutableListOf<String>()
+        for (tok in tokens) {
+            if (tok.equals("inset", ignoreCase = true)) {
+                inset = true
+                continue
+            }
+            val col = emitColorExpr(tok)
+            if (col != null) {
+                colorExpr = col
+                continue
+            }
+            val len = emitLengthExpr(tok)
+            if (len != null) {
+                lengths.add(len)
+            }
+        }
+        if (lengths.size < 2) return null
+        val ox = lengths[0]
+        val oy = lengths[1]
+        val blur = lengths.getOrNull(2) ?: "CssLength.ZERO"
+        val spread = lengths.getOrNull(3) ?: "CssLength.ZERO"
+        return "CssShadow(offsetX = $ox, offsetY = $oy, blurRadius = $blur, spreadRadius = $spread, color = $colorExpr, inset = $inset)"
     }
 
     private fun emitFilterExpr(raw: String): String? {
-        val blurMatch = Regex("blur\\(\\s*([0-9.]+)(?:px)?\\s*\\)", RegexOption.IGNORE_CASE).find(raw)
-        if (blurMatch != null) {
-            val blurPx = blurMatch.groupValues[1].toFloatOrNull() ?: return null
-            return "CssFilter(blur = CssLength(${blurPx}f, CssUnit.PX))"
+        val clean = raw.trim()
+        if (clean.equals("none", ignoreCase = true)) return "CssFilter.NONE"
+        val tokens = splitTokensPreservingParens(clean)
+        var blur: String? = null
+        var brightness: String? = null
+        var contrast: String? = null
+        var grayscale: String? = null
+        var hueRotate: String? = null
+        var invert: String? = null
+        var opacity: String? = null
+        var saturate: String? = null
+        var sepia: String? = null
+        var dropShadow: String? = null
+        var matchedAny = false
+
+        fun parseFactor(arg: String): String? {
+            val t = arg.trim()
+            return if (t.endsWith("%")) {
+                t.removeSuffix("%").trim().toFloatOrNull()?.div(100f)?.let { "${it}f" }
+            } else {
+                t.toFloatOrNull()?.let { "${it}f" }
+            }
+        }
+
+        for (tok in tokens) {
+            val openIdx = tok.indexOf('(')
+            if (openIdx <= 0 || !tok.endsWith(")")) continue
+            val fn = tok.substring(0, openIdx).trim().lowercase()
+            val arg = tok.substring(openIdx + 1, tok.length - 1).trim()
+            when (fn) {
+                "blur" -> emitLengthExpr(arg)?.let { blur = it; matchedAny = true }
+                "brightness" -> parseFactor(arg)?.let { brightness = it; matchedAny = true }
+                "contrast" -> parseFactor(arg)?.let { contrast = it; matchedAny = true }
+                "grayscale" -> parseFactor(arg)?.let { grayscale = it; matchedAny = true }
+                "hue-rotate" -> emitAngleExpr(arg)?.let { hueRotate = it; matchedAny = true }
+                "invert" -> parseFactor(arg)?.let { invert = it; matchedAny = true }
+                "opacity" -> parseFactor(arg)?.let { opacity = it; matchedAny = true }
+                "saturate" -> parseFactor(arg)?.let { saturate = it; matchedAny = true }
+                "sepia" -> parseFactor(arg)?.let { sepia = it; matchedAny = true }
+                "drop-shadow" -> emitSingleShadowExpr(arg)?.let { dropShadow = it; matchedAny = true }
+            }
+        }
+        if (!matchedAny) return null
+        return "CssFilter(blur = ${blur ?: "null"}, brightness = ${brightness ?: "null"}, contrast = ${contrast ?: "null"}, grayscale = ${grayscale ?: "null"}, hueRotate = ${hueRotate ?: "null"}, invert = ${invert ?: "null"}, opacity = ${opacity ?: "null"}, saturate = ${saturate ?: "null"}, sepia = ${sepia ?: "null"}, dropShadow = ${dropShadow ?: "null"}, isNone = false)"
+    }
+
+    private fun emitFontFamilyExpr(raw: String): String? {
+        val tokens = splitTopLevelCommas(raw.trim()).map {
+            it.trim().removeSurrounding("\"").removeSurrounding("'").trim()
+        }.filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return null
+        fun toGenericEnum(s: String): String? = when (s.lowercase()) {
+            "sans-serif" -> "CssGenericFontFamily.SANS_SERIF"
+            "serif" -> "CssGenericFontFamily.SERIF"
+            "monospace" -> "CssGenericFontFamily.MONOSPACE"
+            "system-ui", "-apple-system", "blinkmacsystemfont" -> "CssGenericFontFamily.SYSTEM_UI"
+            "cursive" -> "CssGenericFontFamily.CURSIVE"
+            "fantasy" -> "CssGenericFontFamily.FANTASY"
+            else -> null
+        }
+        val first = tokens.first()
+        val firstGen = toGenericEnum(first)
+        val fallbacks = tokens.drop(1).mapNotNull(::toGenericEnum)
+        val fbExpr = if (fallbacks.isEmpty()) "emptyList()" else "listOf(${fallbacks.joinToString(", ")})"
+        return if (firstGen != null) {
+            "CssFontFamily(resourceId = null, genericFamily = $firstGen, familyName = null, fallbacks = $fbExpr)"
+        } else {
+            "CssFontFamily(resourceId = null, genericFamily = null, familyName = ${escapeKotlinString(first)}, fallbacks = $fbExpr)"
+        }
+    }
+
+    private fun emitCustomCursorExpr(raw: String): String? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        val fallbackCursor = emitCursorEnum(clean.substringAfterLast(',', "")) ?: "CssCursor.AUTO"
+        val primary = if (clean.contains(',')) clean.substringBeforeLast(',').trim() else clean
+        val urlMatch = Regex("""url\(\s*(['"]?)([^'")]+)\1\s*\)(.*)""", RegexOption.IGNORE_CASE).find(primary)
+        if (urlMatch != null) {
+            val extractedUrl = urlMatch.groupValues[2].trim()
+            val coords = urlMatch.groupValues[3].trim().split(Regex("\\s+")).mapNotNull { it.toIntOrNull() }
+            val hotX = coords.getOrElse(0) { 0 }
+            val hotY = coords.getOrElse(1) { 0 }
+            return "CssCustomCursor(resourceId = null, imageBuffer = null, svgMarkup = null, urlOrPath = ${escapeKotlinString(extractedUrl)}, widthPx = 32, heightPx = 32, hotspotX = $hotX, hotspotY = $hotY, fallback = $fallbackCursor)"
+        }
+        if (primary.startsWith("@drawable/") || primary.startsWith("res://drawable/")) {
+            val toks = primary.split(Regex("\\s+"))
+            val ref = toks[0]
+            val hotX = toks.getOrNull(1)?.toIntOrNull() ?: 0
+            val hotY = toks.getOrNull(2)?.toIntOrNull() ?: 0
+            return "CssCustomCursor(resourceId = null, imageBuffer = null, svgMarkup = null, urlOrPath = ${escapeKotlinString(ref)}, widthPx = 32, heightPx = 32, hotspotX = $hotX, hotspotY = $hotY, fallback = $fallbackCursor)"
         }
         return null
+    }
+
+    private fun emitBackgroundSizeExpr(raw: String): String? {
+        val clean = raw.trim().lowercase()
+        return when (clean) {
+            "auto" -> "CssBackgroundSize(keyword = CssBackgroundSizeKeyword.AUTO)"
+            "cover" -> "CssBackgroundSize(keyword = CssBackgroundSizeKeyword.COVER)"
+            "contain" -> "CssBackgroundSize(keyword = CssBackgroundSizeKeyword.CONTAIN)"
+            else -> {
+                val toks = splitTokensPreservingParens(raw.trim())
+                if (toks.isEmpty()) return null
+                val w = emitLengthExpr(toks[0]) ?: return null
+                val h = toks.getOrNull(1)?.let { emitLengthExpr(it) }
+                "CssBackgroundSize(keyword = null, width = $w, height = ${h ?: "null"})"
+            }
+        }
+    }
+
+    private fun emitBackgroundPositionExpr(raw: String): String? {
+        val tokens = splitTokensPreservingParens(raw.trim())
+        if (tokens.isEmpty()) return null
+        fun edgeEnum(tok: String): String? = when (tok.trim().lowercase()) {
+            "left" -> "CssPositionEdge.LEFT"
+            "center" -> "CssPositionEdge.CENTER"
+            "right" -> "CssPositionEdge.RIGHT"
+            "top" -> "CssPositionEdge.TOP"
+            "bottom" -> "CssPositionEdge.BOTTOM"
+            else -> null
+        }
+        if (tokens.size == 1) {
+            val edge = edgeEnum(tokens[0])
+            if (edge != null) {
+                return if (edge == "CssPositionEdge.TOP" || edge == "CssPositionEdge.BOTTOM") {
+                    "CssBackgroundPosition(CssPositionEdge.CENTER, $edge)"
+                } else {
+                    "CssBackgroundPosition($edge, CssPositionEdge.CENTER)"
+                }
+            }
+            val len = emitLengthExpr(tokens[0]) ?: return null
+            return "CssBackgroundPosition(CssPositionEdge.LEFT, CssPositionEdge.TOP, $len, CssLength.PERCENT_50)"
+        }
+        if (tokens.size == 2) {
+            val e0 = edgeEnum(tokens[0])
+            val e1 = edgeEnum(tokens[1])
+            if (e0 != null && e1 != null) {
+                return if (e0 == "CssPositionEdge.TOP" || e0 == "CssPositionEdge.BOTTOM") {
+                    "CssBackgroundPosition($e1, $e0)"
+                } else {
+                    "CssBackgroundPosition($e0, $e1)"
+                }
+            }
+            val l0 = emitLengthExpr(tokens[0])
+            val l1 = emitLengthExpr(tokens[1])
+            if (l0 != null && l1 != null) {
+                return "CssBackgroundPosition(CssPositionEdge.LEFT, CssPositionEdge.TOP, $l0, $l1)"
+            }
+            if (e0 != null && l1 != null) {
+                return "CssBackgroundPosition($e0, CssPositionEdge.TOP, null, $l1)"
+            }
+            if (l0 != null && e1 != null) {
+                return "CssBackgroundPosition(CssPositionEdge.LEFT, $e1, $l0, null)"
+            }
+        }
+        if (tokens.size >= 4) {
+            val hEdge = edgeEnum(tokens[0]) ?: "CssPositionEdge.LEFT"
+            val hOff = emitLengthExpr(tokens[1]) ?: "null"
+            val vEdge = edgeEnum(tokens[2]) ?: "CssPositionEdge.TOP"
+            val vOff = emitLengthExpr(tokens[3]) ?: "null"
+            return "CssBackgroundPosition($hEdge, $vEdge, $hOff, $vOff)"
+        }
+        return "CssBackgroundPosition.CENTER"
+    }
+
+    private fun emitTransformExpr(raw: String): String? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        if (clean.equals("none", ignoreCase = true)) return "CssTransform.IDENTITY"
+        val ops = mutableListOf<String>()
+        var idx = 0
+        while (idx < clean.length) {
+            while (idx < clean.length && clean[idx].isWhitespace()) idx++
+            if (idx >= clean.length) break
+            val nameStart = idx
+            while (idx < clean.length && (clean[idx].isLetterOrDigit() || clean[idx] == '-' || clean[idx] == '_')) idx++
+            if (idx == nameStart) return null
+            val fn = clean.substring(nameStart, idx).lowercase()
+            while (idx < clean.length && clean[idx].isWhitespace()) idx++
+            if (idx >= clean.length || clean[idx] != '(') return null
+            idx++
+            val argStart = idx
+            var depth = 1
+            while (idx < clean.length && depth > 0) {
+                when (clean[idx]) {
+                    '(' -> depth++
+                    ')' -> depth--
+                }
+                idx++
+            }
+            if (depth != 0) return null
+            val args = splitTopLevelCommas(clean.substring(argStart, idx - 1))
+            when (fn) {
+                "translate", "translate3d" -> {
+                    val x = args.getOrNull(0)?.let { emitLengthExpr(it) } ?: return null
+                    val y = if (args.size >= 2) (emitLengthExpr(args[1]) ?: return null) else "CssLength.ZERO"
+                    ops.add("CssTransformOp.Translate($x, $y)")
+                }
+                "translatex" -> {
+                    val x = args.getOrNull(0)?.let { emitLengthExpr(it) } ?: return null
+                    ops.add("CssTransformOp.Translate($x, CssLength.ZERO)")
+                }
+                "translatey" -> {
+                    val y = args.getOrNull(0)?.let { emitLengthExpr(it) } ?: return null
+                    ops.add("CssTransformOp.Translate(CssLength.ZERO, $y)")
+                }
+                "scale", "scale3d" -> {
+                    val sx = args.getOrNull(0)?.toFloatOrNull() ?: return null
+                    val sy = if (args.size >= 2) (args[1].toFloatOrNull() ?: return null) else sx
+                    ops.add("CssTransformOp.Scale(${sx}f, ${sy}f)")
+                }
+                "scalex" -> {
+                    val sx = args.getOrNull(0)?.toFloatOrNull() ?: return null
+                    ops.add("CssTransformOp.Scale(${sx}f, 1.0f)")
+                }
+                "scaley" -> {
+                    val sy = args.getOrNull(0)?.toFloatOrNull() ?: return null
+                    ops.add("CssTransformOp.Scale(1.0f, ${sy}f)")
+                }
+                "rotate", "rotatez" -> {
+                    val angle = args.getOrNull(0)?.let { emitAngleExpr(it) } ?: return null
+                    ops.add("CssTransformOp.Rotate($angle)")
+                }
+                "skew" -> {
+                    val x = args.getOrNull(0)?.let { emitAngleExpr(it) } ?: return null
+                    val y = if (args.size >= 2) (emitAngleExpr(args[1]) ?: return null) else "CssLength(0.0f, CssUnit.DEG)"
+                    ops.add("CssTransformOp.Skew($x, $y)")
+                }
+                "skewx" -> {
+                    val x = args.getOrNull(0)?.let { emitAngleExpr(it) } ?: return null
+                    ops.add("CssTransformOp.Skew($x, CssLength(0.0f, CssUnit.DEG))")
+                }
+                "skewy" -> {
+                    val y = args.getOrNull(0)?.let { emitAngleExpr(it) } ?: return null
+                    ops.add("CssTransformOp.Skew(CssLength(0.0f, CssUnit.DEG), $y)")
+                }
+                "matrix" -> {
+                    if (args.size < 6) return null
+                    val nums = (0 until 6).map { args[it].toFloatOrNull() ?: return null }
+                    ops.add("CssTransformOp.Matrix(${nums.joinToString(", ") { "${it}f" }})")
+                }
+                else -> return null
+            }
+        }
+        return if (ops.isEmpty()) null else "CssTransform(listOf(${ops.joinToString(", ")}))"
+    }
+
+    private fun emitTimingFunctionExpr(raw: String): String? {
+        val lower = raw.trim().lowercase()
+        return when {
+            lower == "linear" -> "CssTimingFunction.LINEAR"
+            lower == "ease" -> "CssTimingFunction.EASE"
+            lower == "ease-in" -> "CssTimingFunction.EASE_IN"
+            lower == "ease-out" -> "CssTimingFunction.EASE_OUT"
+            lower == "ease-in-out" -> "CssTimingFunction.EASE_IN_OUT"
+            lower.startsWith("cubic-bezier(") && lower.endsWith(")") -> {
+                val args = lower.substring("cubic-bezier(".length, lower.length - 1)
+                    .split(',').mapNotNull { it.trim().toFloatOrNull() }
+                if (args.size == 4) {
+                    "CssTimingFunction(${args[0]}f, ${args[1]}f, ${args[2]}f, ${args[3]}f, false)"
+                } else {
+                    "CssTimingFunction.EASE"
+                }
+            }
+            else -> null
+        }
+    }
+
+    private fun cssPropEnumName(cssName: String): String? = when (cssName.trim().lowercase()) {
+        "background-color" -> "BACKGROUND_COLOR"
+        "background-image" -> "BACKGROUND_IMAGE"
+        "background-size" -> "BACKGROUND_SIZE"
+        "background-position" -> "BACKGROUND_POSITION"
+        "background-repeat" -> "BACKGROUND_REPEAT"
+        "background-attachment" -> "BACKGROUND_ATTACHMENT"
+        "background-clip" -> "BACKGROUND_CLIP"
+        "background-origin" -> "BACKGROUND_ORIGIN"
+        "color" -> "COLOR"
+        "accent-color" -> "ACCENT_COLOR"
+        "opacity" -> "OPACITY"
+        "display" -> "DISPLAY"
+        "visibility" -> "VISIBILITY"
+        "position" -> "POSITION"
+        "top" -> "TOP"
+        "right" -> "RIGHT"
+        "bottom" -> "BOTTOM"
+        "left" -> "LEFT"
+        "width" -> "WIDTH"
+        "height" -> "HEIGHT"
+        "min-width" -> "MIN_WIDTH"
+        "min-height" -> "MIN_HEIGHT"
+        "max-width" -> "MAX_WIDTH"
+        "max-height" -> "MAX_HEIGHT"
+        "margin" -> "MARGIN"
+        "margin-top" -> "MARGIN_TOP"
+        "margin-right" -> "MARGIN_RIGHT"
+        "margin-bottom" -> "MARGIN_BOTTOM"
+        "margin-left" -> "MARGIN_LEFT"
+        "padding" -> "PADDING"
+        "padding-top" -> "PADDING_TOP"
+        "padding-right" -> "PADDING_RIGHT"
+        "padding-bottom" -> "PADDING_BOTTOM"
+        "padding-left" -> "PADDING_LEFT"
+        "border-width" -> "BORDER_WIDTH"
+        "border-top-width" -> "BORDER_TOP_WIDTH"
+        "border-right-width" -> "BORDER_RIGHT_WIDTH"
+        "border-bottom-width" -> "BORDER_BOTTOM_WIDTH"
+        "border-left-width" -> "BORDER_LEFT_WIDTH"
+        "border-style" -> "BORDER_STYLE"
+        "border-color" -> "BORDER_COLOR"
+        "border-radius" -> "BORDER_RADIUS"
+        "outline-color" -> "OUTLINE_COLOR"
+        "outline-width" -> "OUTLINE_WIDTH"
+        "outline-offset" -> "OUTLINE_OFFSET"
+        "box-shadow" -> "BOX_SHADOW"
+        "text-shadow" -> "TEXT_SHADOW"
+        "font-size" -> "FONT_SIZE"
+        "line-height" -> "LINE_HEIGHT"
+        "letter-spacing" -> "LETTER_SPACING"
+        "flex-grow" -> "FLEX_GROW"
+        "flex-shrink" -> "FLEX_SHRINK"
+        "flex-basis" -> "FLEX_BASIS"
+        "gap" -> "GAP"
+        "row-gap" -> "ROW_GAP"
+        "column-gap" -> "COLUMN_GAP"
+        "z-index" -> "Z_INDEX"
+        "transform" -> "TRANSFORM"
+        "transform-origin" -> "TRANSFORM_ORIGIN"
+        "filter" -> "FILTER"
+        "backdrop-filter" -> "BACKDROP_FILTER"
+        "background" -> "BACKGROUND"
+        "border" -> "BORDER"
+        else -> null
+    }
+
+    private fun emitTransitionPropertyExpr(raw: String): String? {
+        val lower = raw.trim().lowercase()
+        return when (lower) {
+            "all" -> "CssTransitionProperty.All"
+            "none" -> "CssTransitionProperty.None"
+            else -> cssPropEnumName(lower)?.let { "CssTransitionProperty.Property(CssProperty.$it)" }
+        }
+    }
+
+    private fun emitTransitionsExpr(raw: String): String? {
+        val clean = raw.trim()
+        if (clean.isEmpty() || clean.equals("none", ignoreCase = true)) return null
+        val specs = mutableListOf<String>()
+        for (seg in splitTopLevelCommas(clean)) {
+            val tokens = splitTokensPreservingParens(seg.trim())
+            var propExpr = "CssTransitionProperty.All"
+            var durationExpr: String? = null
+            var delayExpr = "CssLength(0.0f, CssUnit.MS)"
+            var timingExpr = "CssTimingFunction.EASE"
+            for (tok in tokens) {
+                val timeExpr = emitTimeExpr(tok)
+                if (timeExpr != null) {
+                    if (durationExpr == null) durationExpr = timeExpr else delayExpr = timeExpr
+                    continue
+                }
+                val tf = emitTimingFunctionExpr(tok)
+                if (tf != null) {
+                    timingExpr = tf
+                    continue
+                }
+                emitTransitionPropertyExpr(tok)?.let { propExpr = it }
+            }
+            val dur = durationExpr ?: continue
+            specs.add("CssTransitionSpec($propExpr, $dur, $timingExpr, $delayExpr)")
+        }
+        return if (specs.isEmpty()) null else "listOf(${specs.joinToString(", ")})"
+    }
+
+    private fun emitTransitionPropertiesExpr(raw: String): String? {
+        val list = splitTopLevelCommas(raw.trim()).mapNotNull { emitTransitionPropertyExpr(it) }
+        return if (list.isEmpty()) null else "listOf(${list.joinToString(", ")})"
+    }
+
+    private fun emitTimeListExpr(raw: String): String? {
+        val list = splitTopLevelCommas(raw.trim()).mapNotNull { emitTimeExpr(it) }
+        return if (list.isEmpty()) null else "listOf(${list.joinToString(", ")})"
+    }
+
+    private fun emitTimingListExpr(raw: String): String? {
+        val list = splitTopLevelCommas(raw.trim()).mapNotNull { emitTimingFunctionExpr(it) }
+        return if (list.isEmpty()) null else "listOf(${list.joinToString(", ")})"
+    }
+
+    private fun emitAnimationsExpr(raw: String): String? {
+        val clean = raw.trim()
+        if (clean.isEmpty() || clean.equals("none", ignoreCase = true)) return null
+        val specs = mutableListOf<String>()
+        for (seg in splitTopLevelCommas(clean)) {
+            val tokens = splitTokensPreservingParens(seg.trim())
+            var name: String? = null
+            var durExpr: String? = null
+            var delayExpr = "CssLength(0.0f, CssUnit.MS)"
+            var timingExpr = "CssTimingFunction.EASE"
+            var iterExpr = "CssIterationCount.ONCE"
+            var dirExpr = "CssAnimationDirection.NORMAL"
+            var fillExpr = "CssAnimationFillMode.NONE"
+            var playExpr = "CssAnimationPlayState.RUNNING"
+            var durMatched = false
+            var delayMatched = false
+            var timingMatched = false
+            var countMatched = false
+            var dirMatched = false
+            var fillMatched = false
+            var playMatched = false
+
+            for (tok in tokens) {
+                val lower = tok.lowercase()
+                val timeExpr = emitTimeExpr(tok)
+                when {
+                    !durMatched && timeExpr != null -> { durExpr = timeExpr; durMatched = true }
+                    !delayMatched && timeExpr != null -> { delayExpr = timeExpr; delayMatched = true }
+                    !timingMatched && emitTimingFunctionExpr(tok) != null -> {
+                        timingExpr = emitTimingFunctionExpr(tok)!!; timingMatched = true
+                    }
+                    !countMatched && lower == "infinite" -> { iterExpr = "CssIterationCount.Infinite"; countMatched = true }
+                    !countMatched && lower.toFloatOrNull()?.let { it >= 0f } == true -> {
+                        iterExpr = "CssIterationCount.Finite(${lower.toFloat()}f)"; countMatched = true
+                    }
+                    !dirMatched && lower in setOf("normal", "reverse", "alternate", "alternate-reverse") -> {
+                        dirExpr = when (lower) {
+                            "reverse" -> "CssAnimationDirection.REVERSE"
+                            "alternate" -> "CssAnimationDirection.ALTERNATE"
+                            "alternate-reverse" -> "CssAnimationDirection.ALTERNATE_REVERSE"
+                            else -> "CssAnimationDirection.NORMAL"
+                        }
+                        dirMatched = true
+                    }
+                    !fillMatched && lower in setOf("forwards", "backwards", "both") -> {
+                        fillExpr = when (lower) {
+                            "forwards" -> "CssAnimationFillMode.FORWARDS"
+                            "backwards" -> "CssAnimationFillMode.BACKWARDS"
+                            else -> "CssAnimationFillMode.BOTH"
+                        }
+                        fillMatched = true
+                    }
+                    !playMatched && (lower == "running" || lower == "paused") -> {
+                        playExpr = if (lower == "paused") "CssAnimationPlayState.PAUSED" else "CssAnimationPlayState.RUNNING"
+                        playMatched = true
+                    }
+                    lower == "none" -> {
+                        if (!fillMatched) { fillExpr = "CssAnimationFillMode.NONE"; fillMatched = true }
+                        else if (name == null) name = ""
+                    }
+                    name == null -> name = tok
+                }
+            }
+            val resolvedName = name?.takeIf { it.isNotEmpty() && !it.equals("none", ignoreCase = true) } ?: continue
+            specs.add(
+                "CssAnimationSpec(name = ${escapeKotlinString(resolvedName)}, duration = ${durExpr ?: "CssLength(0.0f, CssUnit.MS)"}, timingFunction = $timingExpr, delay = $delayExpr, iterationCount = $iterExpr, direction = $dirExpr, fillMode = $fillExpr, playState = $playExpr)"
+            )
+        }
+        return if (specs.isEmpty()) null else "listOf(${specs.joinToString(", ")})"
+    }
+
+    private fun emitAnimationNamesExpr(raw: String): String? {
+        val list = splitTopLevelCommas(raw.trim()).map { it.trim() }.filter { it.isNotEmpty() }
+        return if (list.isEmpty()) null else "listOf(${list.joinToString(", ") { escapeKotlinString(it) }})"
+    }
+
+    private fun emitIterationCountsExpr(raw: String): String? {
+        val list = splitTopLevelCommas(raw.trim()).mapNotNull { tok ->
+            val lower = tok.trim().lowercase()
+            when {
+                lower == "infinite" -> "CssIterationCount.Infinite"
+                else -> lower.toFloatOrNull()?.takeIf { it >= 0f }?.let { "CssIterationCount.Finite(${it}f)" }
+            }
+        }
+        return if (list.isEmpty()) null else "listOf(${list.joinToString(", ")})"
+    }
+
+    private fun emitAnimationEnumListExpr(raw: String, mapping: Map<String, String>): String? {
+        val list = splitTopLevelCommas(raw.trim()).mapNotNull { mapping[it.trim().lowercase()] }
+        return if (list.isEmpty()) null else "listOf(${list.joinToString(", ")})"
+    }
+
+    private fun emitAspectRatioExpr(raw: String): String? {
+        val clean = raw.trim().lowercase()
+        if (clean.isEmpty()) return null
+        if (clean == "auto") return "CssAspectRatio(1.0f, 1.0f, true)"
+        if ('/' in clean) {
+            val parts = clean.split('/')
+            val w = parts.getOrNull(0)?.trim()?.toFloatOrNull() ?: return null
+            val h = parts.getOrNull(1)?.trim()?.toFloatOrNull() ?: return null
+            if (w > 0f && h > 0f) return "CssAspectRatio(${w}f, ${h}f, false)"
+            return null
+        }
+        val num = clean.toFloatOrNull()?.takeIf { it > 0f } ?: return null
+        return "CssAspectRatio(${num}f, 1.0f, false)"
+    }
+
+    private fun emitGridTrackSizeExpr(raw: String): String? {
+        val clean = raw.trim()
+        val lower = clean.lowercase()
+        if (lower.startsWith("minmax(") && clean.endsWith(")")) {
+            val inner = clean.substring("minmax(".length, clean.length - 1)
+            val parts = splitTopLevelCommas(inner)
+            if (parts.size == 2) {
+                val minE = emitLengthExpr(parts[0]) ?: return null
+                val maxE = emitLengthExpr(parts[1]) ?: return null
+                return "CssGridTrackSize.MinMax($minE, $maxE)"
+            }
+            return null
+        }
+        if (lower.startsWith("fit-content(") && clean.endsWith(")")) {
+            val inner = clean.substring("fit-content(".length, clean.length - 1).trim()
+            val lim = emitLengthExpr(inner) ?: return null
+            return "CssGridTrackSize.FitContent($lim)"
+        }
+        if (lower.startsWith("repeat(") && clean.endsWith(")")) {
+            val inner = clean.substring("repeat(".length, clean.length - 1)
+            val parts = splitTopLevelCommas(inner)
+            if (parts.size == 2) {
+                val rcExpr = when (val c = parts[0].trim().lowercase()) {
+                    "auto-fill" -> "CssGridRepeatCount.AutoFill"
+                    "auto-fit" -> "CssGridRepeatCount.AutoFit"
+                    else -> c.toIntOrNull()?.takeIf { it > 0 }?.let { "CssGridRepeatCount.Fixed($it)" } ?: return null
+                }
+                val trackExprs = splitTokensPreservingParens(parts[1].trim()).map { emitGridTrackSizeExpr(it) ?: return null }
+                return "CssGridTrackSize.Repeat($rcExpr, listOf(${trackExprs.joinToString(", ")}))"
+            }
+            return null
+        }
+        val len = emitLengthExpr(clean) ?: return null
+        return "CssGridTrackSize.Fixed($len)"
+    }
+
+    private fun emitGridTrackListExpr(raw: String): String? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        if (clean.equals("none", ignoreCase = true)) return "CssGridTrackList.NONE"
+        val tracks = splitTokensPreservingParens(clean).map { emitGridTrackSizeExpr(it) ?: return null }
+        return if (tracks.isEmpty()) null else "CssGridTrackList(listOf(${tracks.joinToString(", ")}), false)"
+    }
+
+    private fun emitGridLineExpr(raw: String): String? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        if (clean.equals("auto", ignoreCase = true)) return "CssGridLine.Auto"
+        clean.toIntOrNull()?.let { return "CssGridLine.Index($it)" }
+        val toks = splitTokensPreservingParens(clean)
+        if (toks.isNotEmpty() && toks[0].equals("span", ignoreCase = true)) {
+            val count = toks.getOrNull(1)?.toIntOrNull() ?: 1
+            val nameExpr = toks.getOrNull(2)?.let { escapeKotlinString(it) } ?: "null"
+            return "CssGridLine.Span($count, $nameExpr)"
+        }
+        if (toks.size == 2 && toks[1].toIntOrNull() != null) {
+            return "CssGridLine.Named(${escapeKotlinString(toks[0])}, ${toks[1].toInt()})"
+        }
+        return "CssGridLine.Named(${escapeKotlinString(toks.first())}, null)"
+    }
+
+    private fun emitGridPlacementExpr(raw: String): String? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        val slash = clean.indexOf('/')
+        return if (slash < 0) {
+            val start = emitGridLineExpr(clean) ?: return null
+            "CssGridPlacement($start, null)"
+        } else {
+            val start = emitGridLineExpr(clean.substring(0, slash)) ?: return null
+            val end = emitGridLineExpr(clean.substring(slash + 1)) ?: return null
+            "CssGridPlacement($start, $end)"
+        }
+    }
+
+    private fun emitGridAreaExpr(raw: String): String? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        val parts = clean.split('/').map { it.trim() }
+        return if (parts.size == 1 && parts[0].toIntOrNull() == null && !parts[0].equals("auto", ignoreCase = true)) {
+            "CssGridArea.Named(${escapeKotlinString(parts[0])})"
+        } else {
+            val rs = emitGridLineExpr(parts[0]) ?: return null
+            val cs = parts.getOrNull(1)?.let { emitGridLineExpr(it) } ?: "null"
+            val re = parts.getOrNull(2)?.let { emitGridLineExpr(it) } ?: "null"
+            val ce = parts.getOrNull(3)?.let { emitGridLineExpr(it) } ?: "null"
+            "CssGridArea.Lines($rs, $cs, $re, $ce)"
+        }
+    }
+
+    private fun emitGridTemplateAreasExpr(raw: String): String? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        if (clean.equals("none", ignoreCase = true)) return "CssGridTemplateAreas.NONE"
+        val rowMatches = Regex("""["']([^"']+)["']""").findAll(clean).toList()
+        if (rowMatches.isEmpty()) return null
+        val rows = rowMatches.map { m ->
+            val cells = m.groupValues[1].trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.map { cell ->
+                if (cell.all { it == '.' }) "null" else escapeKotlinString(cell)
+            }
+            "listOf(${cells.joinToString(", ")})"
+        }
+        return "CssGridTemplateAreas(listOf(${rows.joinToString(", ")}), false)"
+    }
+
+    private fun emitContentValueExpr(raw: String): String? {
+        val clean = raw.trim()
+        return when {
+            clean.equals("normal", ignoreCase = true) -> "CssContentValue.Normal"
+            clean.equals("none", ignoreCase = true) -> "CssContentValue.None"
+            (clean.startsWith("\"") && clean.endsWith("\"")) || (clean.startsWith("'") && clean.endsWith("'")) -> {
+                "CssContentValue.Text(${escapeKotlinString(clean.substring(1, clean.length - 1))})"
+            }
+            clean.lowercase().startsWith("attr(") && clean.endsWith(")") -> {
+                val attrName = clean.substring(5, clean.length - 1).trim()
+                "CssContentValue.Attr(${escapeKotlinString(attrName)})"
+            }
+            clean.lowercase().startsWith("counter(") && clean.endsWith(")") -> {
+                val parts = clean.substring(8, clean.length - 1).split(',')
+                val cName = parts[0].trim()
+                val styleExpr = parts.getOrNull(1)?.let { emitListStyleTypeEnum(it) } ?: "null"
+                "CssContentValue.Counter(${escapeKotlinString(cName)}, $styleExpr)"
+            }
+            else -> null
+        }
     }
 
     private fun emitDisplayEnum(v: String): String? = when (v.trim().lowercase()) {
@@ -1452,6 +2703,9 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         "grid" -> "CssDisplay.GRID"
         "inline-grid" -> "CssDisplay.INLINE_GRID"
         "contents" -> "CssDisplay.CONTENTS"
+        "table" -> "CssDisplay.TABLE"
+        "table-row" -> "CssDisplay.TABLE_ROW"
+        "table-cell" -> "CssDisplay.TABLE_CELL"
         else -> null
     }
 
@@ -1483,17 +2737,22 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         "dashed" -> "CssBorderStyle.DASHED"
         "dotted" -> "CssBorderStyle.DOTTED"
         "double" -> "CssBorderStyle.DOUBLE"
+        "groove" -> "CssBorderStyle.GROOVE"
+        "ridge" -> "CssBorderStyle.RIDGE"
+        "inset" -> "CssBorderStyle.INSET"
+        "outset" -> "CssBorderStyle.OUTSET"
+        "hidden" -> "CssBorderStyle.HIDDEN"
         else -> null
     }
 
-    private fun emitFontWeightStmt(v: String, isImp: Boolean): String? {
+    private fun emitFontWeightStmt(out: MutableList<String>, v: String, isImp: Boolean) {
         val num = when (v.trim().lowercase()) {
             "normal" -> 400
             "bold" -> 700
             "lighter" -> 300
             "bolder" -> 800
             else -> v.trim().toIntOrNull()
-        } ?: return null
+        } ?: return
         val enumName = when (num) {
             300 -> "FontWeight.LIGHT"
             400 -> "FontWeight.NORMAL"
@@ -1502,10 +2761,10 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
             700 -> "FontWeight.BOLD"
             else -> null
         }
-        return if (enumName != null) {
-            "setFontWeight($enumName, $isImp)"
+        if (enumName != null) {
+            assignPropStmt(out, "fontWeight", enumName, "FONT_WEIGHT", isImp)
         } else {
-            "fontWeightNumeric = $num"
+            assignPropStmt(out, "fontWeightNumeric", num.toString(), "FONT_WEIGHT", isImp)
         }
     }
 
@@ -1553,6 +2812,7 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         "pre" -> "CssWhiteSpace.PRE"
         "pre-wrap" -> "CssWhiteSpace.PRE_WRAP"
         "pre-line" -> "CssWhiteSpace.PRE_LINE"
+        "break-spaces" -> "CssWhiteSpace.BREAK_SPACES"
         else -> null
     }
 
@@ -1600,9 +2860,43 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         else -> null
     }
 
+    private fun emitJustifyItemsEnum(v: String): String? = when (v.trim().lowercase()) {
+        "normal" -> "CssJustifyItems.NORMAL"
+        "stretch" -> "CssJustifyItems.STRETCH"
+        "start" -> "CssJustifyItems.START"
+        "end" -> "CssJustifyItems.END"
+        "center" -> "CssJustifyItems.CENTER"
+        "flex-start" -> "CssJustifyItems.FLEX_START"
+        "flex-end" -> "CssJustifyItems.FLEX_END"
+        "self-start" -> "CssJustifyItems.SELF_START"
+        "self-end" -> "CssJustifyItems.SELF_END"
+        "left" -> "CssJustifyItems.LEFT"
+        "right" -> "CssJustifyItems.RIGHT"
+        "baseline" -> "CssJustifyItems.BASELINE"
+        else -> null
+    }
+
+    private fun emitJustifySelfEnum(v: String): String? = when (v.trim().lowercase()) {
+        "auto" -> "CssJustifySelf.AUTO"
+        "normal" -> "CssJustifySelf.NORMAL"
+        "stretch" -> "CssJustifySelf.STRETCH"
+        "start" -> "CssJustifySelf.START"
+        "end" -> "CssJustifySelf.END"
+        "center" -> "CssJustifySelf.CENTER"
+        "flex-start" -> "CssJustifySelf.FLEX_START"
+        "flex-end" -> "CssJustifySelf.FLEX_END"
+        "self-start" -> "CssJustifySelf.SELF_START"
+        "self-end" -> "CssJustifySelf.SELF_END"
+        "left" -> "CssJustifySelf.LEFT"
+        "right" -> "CssJustifySelf.RIGHT"
+        "baseline" -> "CssJustifySelf.BASELINE"
+        else -> null
+    }
+
     private fun emitOverflowEnum(v: String): String? = when (v.trim().lowercase()) {
         "auto" -> "OverflowBehavior.AUTO"
-        "hidden", "clip" -> "OverflowBehavior.HIDDEN"
+        "hidden" -> "OverflowBehavior.HIDDEN"
+        "clip" -> "OverflowBehavior.CLIP"
         "visible" -> "OverflowBehavior.VISIBLE"
         "scroll" -> "OverflowBehavior.SCROLL"
         else -> null
@@ -1631,18 +2925,51 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         else -> null
     }
 
+    private fun emitListStyleTypeEnum(v: String): String? = when (v.trim().lowercase()) {
+        "disc" -> "CssListStyleType.DISC"
+        "circle" -> "CssListStyleType.CIRCLE"
+        "square" -> "CssListStyleType.SQUARE"
+        "decimal" -> "CssListStyleType.DECIMAL"
+        "decimal-leading-zero" -> "CssListStyleType.DECIMAL_LEADING_ZERO"
+        "lower-roman" -> "CssListStyleType.LOWER_ROMAN"
+        "upper-roman" -> "CssListStyleType.UPPER_ROMAN"
+        "lower-alpha" -> "CssListStyleType.LOWER_ALPHA"
+        "upper-alpha" -> "CssListStyleType.UPPER_ALPHA"
+        "none" -> "CssListStyleType.NONE"
+        else -> null
+    }
+
     private fun emitCursorEnum(v: String): String? = when (v.trim().lowercase()) {
+        "auto" -> "CssCursor.AUTO"
         "default" -> "CssCursor.DEFAULT"
         "none" -> "CssCursor.NONE"
         "pointer" -> "CssCursor.POINTER"
         "text" -> "CssCursor.TEXT"
+        "wait" -> "CssCursor.WAIT"
+        "progress" -> "CssCursor.PROGRESS"
+        "help" -> "CssCursor.HELP"
+        "crosshair" -> "CssCursor.CROSSHAIR"
         "move" -> "CssCursor.MOVE"
         "grab" -> "CssCursor.GRAB"
         "grabbing" -> "CssCursor.GRABBING"
         "not-allowed" -> "CssCursor.NOT_ALLOWED"
-        "crosshair" -> "CssCursor.CROSSHAIR"
-        "ew-resize", "col-resize" -> "CssCursor.EW_RESIZE"
-        "ns-resize", "row-resize" -> "CssCursor.NS_RESIZE"
+        "no-drop" -> "CssCursor.NO_DROP"
+        "col-resize" -> "CssCursor.COL_RESIZE"
+        "row-resize" -> "CssCursor.ROW_RESIZE"
+        "n-resize" -> "CssCursor.N_RESIZE"
+        "e-resize" -> "CssCursor.E_RESIZE"
+        "s-resize" -> "CssCursor.S_RESIZE"
+        "w-resize" -> "CssCursor.W_RESIZE"
+        "ne-resize" -> "CssCursor.NE_RESIZE"
+        "nw-resize" -> "CssCursor.NW_RESIZE"
+        "se-resize" -> "CssCursor.SE_RESIZE"
+        "sw-resize" -> "CssCursor.SW_RESIZE"
+        "ew-resize" -> "CssCursor.EW_RESIZE"
+        "ns-resize" -> "CssCursor.NS_RESIZE"
+        "nesw-resize" -> "CssCursor.NESW_RESIZE"
+        "nwse-resize" -> "CssCursor.NWSE_RESIZE"
+        "zoom-in" -> "CssCursor.ZOOM_IN"
+        "zoom-out" -> "CssCursor.ZOOM_OUT"
         else -> null
     }
 
@@ -2008,10 +3335,15 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
                 output = outCss
             )
             val flattened = compileRulesToCssStatic(outCss.toString().trim())
-            return if (minifyOutput) {
-                minifyCssStatic(flattened)
+            val webNormalized = if (targetBackendMask == GenericUiBackendStyleMask.WEB) {
+                normalizeWebCssUnitsInDeclarationsStatic(flattened)
             } else {
-                if (flattened.isEmpty()) "" else flattened + "\n"
+                flattened
+            }
+            return if (minifyOutput) {
+                minifyCssStatic(webNormalized)
+            } else {
+                if (webNormalized.isEmpty()) "" else webNormalized + "\n"
             }
         }
 
@@ -2019,6 +3351,109 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
             css.replace(Regex("""\s+"""), " ")
                 .replace(Regex("""\s*([{}:;,])\s*"""), "$1")
                 .trim()
+
+        private fun formatCleanDoubleStatic(value: Double): String {
+            val rounded = (value * 10000.0).roundToInt() / 10000.0
+            val asLong = rounded.toLong()
+            return if (rounded == asLong.toDouble()) asLong.toString() else rounded.toString()
+        }
+
+        internal fun formatWebSpAsCalcRem(spValue: Double): String {
+            val rem = formatCleanDoubleStatic(spValue / 16.0)
+            return "calc(${rem}rem * var(--genericui-font-scale, 1))"
+        }
+
+        private val WEB_DP_SP_TOKEN_REGEX = Regex(
+            """(?<![a-zA-Z0-9_.-])([+-]?(?:\d+\.\d+|\d+|\.\d+))(dip|dp|sp)(?![a-zA-Z0-9_-])""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private fun normalizeWebCssUnitsInDeclarationsStatic(css: String): String {
+            if (!css.contains("dp", ignoreCase = true) && !css.contains("sp", ignoreCase = true)) {
+                return css
+            }
+            val sb = StringBuilder(css.length + 32)
+            var braceDepth = 0
+            var inSingle = false
+            var inDouble = false
+            var i = 0
+            val n = css.length
+            while (i < n) {
+                val ch = css[i]
+                when {
+                    inSingle -> {
+                        sb.append(ch)
+                        if (ch == '\'' && (i == 0 || css[i - 1] != '\\')) inSingle = false
+                        i++
+                    }
+                    inDouble -> {
+                        sb.append(ch)
+                        if (ch == '"' && (i == 0 || css[i - 1] != '\\')) inDouble = false
+                        i++
+                    }
+                    ch == '\'' -> {
+                        inSingle = true
+                        sb.append(ch)
+                        i++
+                    }
+                    ch == '"' -> {
+                        inDouble = true
+                        sb.append(ch)
+                        i++
+                    }
+                    ch == '{' -> {
+                        braceDepth++
+                        sb.append(ch)
+                        i++
+                    }
+                    ch == '}' -> {
+                        if (braceDepth > 0) braceDepth--
+                        sb.append(ch)
+                        i++
+                    }
+                    braceDepth > 0 && ch == ':' -> {
+                        sb.append(ch)
+                        i++
+                        val valStart = i
+                        var valInSingle = false
+                        var valInDouble = false
+                        var valParen = 0
+                        while (i < n) {
+                            val vc = css[i]
+                            when {
+                                valInSingle -> if (vc == '\'' && css[i - 1] != '\\') valInSingle = false
+                                valInDouble -> if (vc == '"' && css[i - 1] != '\\') valInDouble = false
+                                vc == '\'' -> valInSingle = true
+                                vc == '"' -> valInDouble = true
+                                vc == '(' -> valParen++
+                                vc == ')' -> if (valParen > 0) valParen--
+                                (vc == ';' || vc == '}') && valParen == 0 -> break
+                            }
+                            i++
+                        }
+                        val rawVal = css.substring(valStart, i)
+                        val rewritten = WEB_DP_SP_TOKEN_REGEX.replace(rawVal) { m ->
+                            val numStr = m.groupValues[1]
+                            val unit = m.groupValues[2].lowercase()
+                            when (unit) {
+                                "dp", "dip" -> "${numStr}px"
+                                "sp" -> {
+                                    val num = numStr.toDoubleOrNull()
+                                    if (num != null) formatWebSpAsCalcRem(num) else "${numStr}px"
+                                }
+                                else -> m.value
+                            }
+                        }
+                        sb.append(rewritten)
+                    }
+                    else -> {
+                        sb.append(ch)
+                        i++
+                    }
+                }
+            }
+            return sb.toString()
+        }
 
         private fun compileRulesToCssStatic(cssOrSelectors: String): String {
             var result = Regex("(?<!\\\\)genericui:([a-zA-Z0-9_-]+)").replace(cssOrSelectors, "genericui\\\\:$1")

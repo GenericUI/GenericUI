@@ -1,6 +1,7 @@
 package com.nexustools.genericui.component.content
 
 import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.style.css.CssLength
 
 /**
  * Monochrome or multi-color icon component.
@@ -15,8 +16,9 @@ open class Icon(
 
     init {
         htmlTag = "i"
-        this.widthPx = sizePx
-        this.heightPx = sizePx
+        val sizeLen = CssLength.px(sizePx)
+        style.width = sizeLen
+        style.height = sizeLen
     }
 
     constructor(resId: ResourceID) : this(

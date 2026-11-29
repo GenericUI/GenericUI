@@ -2,16 +2,15 @@ package com.nexustools.genericui.plugin
 
 import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class Phase2CodegenAndAndroidTasksTest {
+@JestSuite
+val phase2CodegenAndAndroidTasksSuite: JestSuiteNode = jestSuite("Phase2CodegenAndAndroidTasksTest") {
 
-    @Test
-    fun `single commonMain project generates per-target launchers 1-to-1 Android activities manifest iosApp and multi-backend Resource class`() {
+    it("single commonMain project generates per-target launchers 1-to-1 Android activities manifest iosApp and multi-backend Resource class") {
+
         val project = ProjectBuilder.builder().withName("studio-app").build()
         project.group = "com.example.studio"
         project.version = "1.2.0"
@@ -118,10 +117,10 @@ class Phase2CodegenAndAndroidTasksTest {
         val validateTask = project.tasks.getByName("genericuiValidateApp") as GenericUiValidateAppTask
         validateTask.validateApp()
         val validationReport = validateTask.validationReportFile.get().asFile.readText()
-        assertTrue(validationReport.contains("backend.windows.mainFragment=com.example.studio.DesktopAndWebMainFragment"))
-        assertTrue(validationReport.contains("backend.web.mainFragment=com.example.studio.DesktopAndWebMainFragment"))
-        assertTrue(validationReport.contains("backend.android.mainFragment=com.example.studio.MobileMainFragment"))
-        assertTrue(validationReport.contains("backend.ios.mainFragment=com.example.studio.MobileMainFragment"))
+        expect(validationReport.contains("backend.windows.mainFragment=com.example.studio.DesktopAndWebMainFragment")).toBe(true)
+        expect(validationReport.contains("backend.web.mainFragment=com.example.studio.DesktopAndWebMainFragment")).toBe(true)
+        expect(validationReport.contains("backend.android.mainFragment=com.example.studio.MobileMainFragment")).toBe(true)
+        expect(validationReport.contains("backend.ios.mainFragment=com.example.studio.MobileMainFragment")).toBe(true)
 
         // 2. Generate launchers for Windows, macOS, GTK, KDE, Swing, iOS, Web
         val launchersTask = project.tasks.getByName("generateGenericUiLaunchers") as GenericUiGenerateLaunchersTask
@@ -130,60 +129,60 @@ class Phase2CodegenAndAndroidTasksTest {
 
         val winDescriptor = File(launchersRoot, "windows/kotlin/com/example/studio/generated/GeneratedWindowsAppDescriptor.kt")
         val winMain = File(launchersRoot, "windows/kotlin/com/example/studio/generated/GeneratedWindowsLauncherMain.kt")
-        assertTrue(winDescriptor.isFile, "Expected GeneratedWindowsAppDescriptor.kt")
-        assertTrue(winMain.isFile, "Expected GeneratedWindowsLauncherMain.kt")
+        expect(winDescriptor.isFile).toBe(true)
+        expect(winMain.isFile).toBe(true)
         val winDescriptorText = winDescriptor.readText()
-        assertTrue(winDescriptorText.contains("windowTitle = \"Studio Windows\""))
-        assertTrue(winDescriptorText.contains("windowWidth = 1600"))
-        assertTrue(winDescriptorText.contains("themeMode = \"auto\""))
-        assertTrue(winDescriptorText.contains("globalStyleSheetPath = \"styles/studio.scss\""))
-        assertTrue(winDescriptorText.contains("app.addStyleSheet(\"styles/studio.scss\")"))
-        assertTrue(winDescriptorText.contains("mainFragmentClass = com.example.studio.DesktopAndWebMainFragment::class"))
-        assertTrue(winDescriptorText.contains("applicationFactory = { _: com.nexustools.genericui.component.fragment.FragmentBundle? -> com.example.studio.StudioApplication() }"))
-        assertTrue(winDescriptorText.contains("WindowsMediaControlsProvider.register()"))
-        assertTrue(winMain.readText().contains("app.addStyleSheet(\"styles/studio.scss\")"))
-        assertTrue(winMain.readText().contains("WindowsLauncher.launch(args, GeneratedWindowsAppDescriptor.create())"))
+        expect(winDescriptorText.contains("windowTitle = \"Studio Windows\"")).toBe(true)
+        expect(winDescriptorText.contains("windowWidth = 1600")).toBe(true)
+        expect(winDescriptorText.contains("themeMode = \"auto\"")).toBe(true)
+        expect(winDescriptorText.contains("globalStyleSheetPath = \"styles/studio.scss\"")).toBe(true)
+        expect(winDescriptorText.contains("app.addStyleSheet(\"styles/studio.scss\")")).toBe(true)
+        expect(winDescriptorText.contains("mainFragmentClass = com.example.studio.DesktopAndWebMainFragment::class")).toBe(true)
+        expect(winDescriptorText.contains("applicationFactory = { _: com.nexustools.genericui.component.fragment.FragmentBundle? -> com.example.studio.StudioApplication() }")).toBe(true)
+        expect(winDescriptorText.contains("WindowsMediaControlsProvider.register()")).toBe(true)
+        expect(winMain.readText().contains("app.addStyleSheet(\"styles/studio.scss\")")).toBe(true)
+        expect(winMain.readText().contains("WindowsLauncher.launch(args, GeneratedWindowsAppDescriptor.create())")).toBe(true)
 
         val swingDescriptor = File(launchersRoot, "swing/kotlin/com/example/studio/generated/GeneratedSwingAppDescriptor.kt")
-        assertTrue(swingDescriptor.isFile, "Expected GeneratedSwingAppDescriptor.kt")
-        assertTrue(swingDescriptor.readText().contains("applicationFactory = { _: com.nexustools.genericui.component.fragment.FragmentBundle? -> com.example.studio.StudioApplication() }"))
+        expect(swingDescriptor.isFile).toBe(true)
+        expect(swingDescriptor.readText().contains("applicationFactory = { _: com.nexustools.genericui.component.fragment.FragmentBundle? -> com.example.studio.StudioApplication() }")).toBe(true)
 
         val kdeDescriptor = File(launchersRoot, "kde/kotlin/com/example/studio/generated/GeneratedKdeAppDescriptor.kt")
         val kdeMain = File(launchersRoot, "kde/kotlin/com/example/studio/generated/GeneratedKdeLauncherMain.kt")
         val kdeBootstrap = File(launchersRoot, "kdeTest/kotlin/com/example/studio/generated/GeneratedKdeTestBootstrap.kt")
-        assertTrue(kdeDescriptor.isFile, "Expected GeneratedKdeAppDescriptor.kt")
-        assertTrue(kdeMain.isFile, "Expected GeneratedKdeLauncherMain.kt")
-        assertTrue(kdeBootstrap.isFile, "Expected GeneratedKdeTestBootstrap.kt")
-        assertTrue(kdeDescriptor.readText().contains("KdeMediaControlsProvider.register()"))
-        assertTrue(kdeMain.readText().contains("com.nexustools.genericui.kde.KdeLauncher.launch(args, GeneratedKdeAppDescriptor.create())"))
-        assertTrue(kdeBootstrap.readText().contains("KdeJestElectricBootstrap.installIfEnabled()"))
+        expect(kdeDescriptor.isFile).toBe(true)
+        expect(kdeMain.isFile).toBe(true)
+        expect(kdeBootstrap.isFile).toBe(true)
+        expect(kdeDescriptor.readText().contains("KdeMediaControlsProvider.register()")).toBe(true)
+        expect(kdeMain.readText().contains("com.nexustools.genericui.kde.KdeLauncher.launch(args, GeneratedKdeAppDescriptor.create())")).toBe(true)
+        expect(kdeBootstrap.readText().contains("KdeJestElectricBootstrap.installIfEnabled()")).toBe(true)
 
         val webDescriptor = File(launchersRoot, "web/kotlin/com/example/studio/generated/GeneratedWebAppDescriptor.kt")
         val webMain = File(launchersRoot, "web/kotlin/com/example/studio/generated/GeneratedWebLauncherMain.kt")
-        assertTrue(webDescriptor.isFile, "Expected GeneratedWebAppDescriptor.kt")
-        assertTrue(webMain.isFile, "Expected GeneratedWebLauncherMain.kt")
-        assertTrue(webDescriptor.readText().contains("WebMediaControlsProvider.register()"))
-        assertTrue(!webDescriptor.readText().contains("applicationFactory ="))
-        assertTrue(webMain.readText().contains("WebLauncher.launch(GeneratedWebAppDescriptor.create())"))
+        expect(webDescriptor.isFile).toBe(true)
+        expect(webMain.isFile).toBe(true)
+        expect(webDescriptor.readText().contains("WebMediaControlsProvider.register()")).toBe(true)
+        expect(!webDescriptor.readText().contains("applicationFactory =")).toBe(true)
+        expect(webMain.readText().contains("WebLauncher.launch(GeneratedWebAppDescriptor.create())")).toBe(true)
 
         val iosDescriptor = File(launchersRoot, "ios/kotlin/com/example/studio/generated/GeneratedIosAppDescriptor.kt")
         val iosMain = File(launchersRoot, "ios/kotlin/com/example/studio/generated/GeneratedIosLauncherMain.kt")
-        assertTrue(iosDescriptor.isFile, "Expected GeneratedIosAppDescriptor.kt")
-        assertTrue(iosMain.isFile, "Expected GeneratedIosLauncherMain.kt")
-        assertTrue(iosDescriptor.readText().contains("mainFragmentClass = com.example.studio.MobileMainFragment::class"))
-        assertTrue(!iosDescriptor.readText().contains("applicationFactory ="))
-        assertTrue(iosMain.readText().contains("fun MainViewController()"))
-        assertTrue(iosMain.readText().contains("com.nexustools.genericui.ios.IosLauncher.createRootViewController"))
+        expect(iosDescriptor.isFile).toBe(true)
+        expect(iosMain.isFile).toBe(true)
+        expect(iosDescriptor.readText().contains("mainFragmentClass = com.example.studio.MobileMainFragment::class")).toBe(true)
+        expect(!iosDescriptor.readText().contains("applicationFactory =")).toBe(true)
+        expect(iosMain.readText().contains("fun MainViewController()")).toBe(true)
+        expect(iosMain.readText().contains("com.nexustools.genericui.ios.IosLauncher.createRootViewController")).toBe(true)
 
         val ipadosDescriptor = File(launchersRoot, "ipados/kotlin/com/example/studio/generated/GeneratedIpadosAppDescriptor.kt")
         val ipadosMain = File(launchersRoot, "ipados/kotlin/com/example/studio/generated/GeneratedIpadosLauncherMain.kt")
         val ipadosBootstrap = File(launchersRoot, "ipadosTest/kotlin/com/example/studio/generated/GeneratedIpadosTestBootstrap.kt")
-        assertTrue(ipadosDescriptor.isFile, "Expected GeneratedIpadosAppDescriptor.kt")
-        assertTrue(ipadosMain.isFile, "Expected GeneratedIpadosLauncherMain.kt")
-        assertTrue(ipadosBootstrap.isFile, "Expected GeneratedIpadosTestBootstrap.kt")
-        assertTrue(ipadosDescriptor.readText().contains("mainFragmentClass = com.example.studio.MobileMainFragment::class"))
-        assertTrue(ipadosMain.readText().contains("com.nexustools.genericui.ipados.IpadosLauncher.createRootViewController"))
-        assertTrue(ipadosBootstrap.readText().contains("IpadosJestElectricBootstrap.installIfEnabled()"))
+        expect(ipadosDescriptor.isFile).toBe(true)
+        expect(ipadosMain.isFile).toBe(true)
+        expect(ipadosBootstrap.isFile).toBe(true)
+        expect(ipadosDescriptor.readText().contains("mainFragmentClass = com.example.studio.MobileMainFragment::class")).toBe(true)
+        expect(ipadosMain.readText().contains("com.nexustools.genericui.ipados.IpadosLauncher.createRootViewController")).toBe(true)
+        expect(ipadosBootstrap.readText().contains("IpadosJestElectricBootstrap.installIfEnabled()")).toBe(true)
 
         // 3. Generate 1:1 Android AppCompatActivity classes + GeneratedAndroidApplication
         val androidActivitiesTask = project.tasks.getByName("generateGenericUiAndroidActivities") as GenericUiGenerateAndroidActivitiesTask
@@ -192,92 +191,94 @@ class Phase2CodegenAndAndroidTasksTest {
         val mobileMainActivityFile = File(androidOutDir, "com/example/studio/MobileMainFragmentActivity.kt")
         val prefsActivityFile = File(androidOutDir, "com/example/studio/PreferencesFragmentActivity.kt")
         val androidAppFile = File(androidOutDir, "com/example/studio/GeneratedAndroidApplication.kt")
-        assertTrue(mobileMainActivityFile.isFile, "Expected MobileMainFragmentActivity.kt")
-        assertTrue(prefsActivityFile.isFile, "Expected PreferencesFragmentActivity.kt")
-        assertTrue(androidAppFile.isFile, "Expected GeneratedAndroidApplication.kt")
-        assertTrue(mobileMainActivityFile.readText().contains("class MobileMainFragmentActivity : GenericUiFragmentActivity()"))
-        assertTrue(prefsActivityFile.readText().contains("class PreferencesFragmentActivity : GenericUiFragmentActivity()"))
+        expect(mobileMainActivityFile.isFile).toBe(true)
+        expect(prefsActivityFile.isFile).toBe(true)
+        expect(androidAppFile.isFile).toBe(true)
+        expect(mobileMainActivityFile.readText().contains("class MobileMainFragmentActivity : GenericUiFragmentActivity()")).toBe(true)
+        expect(prefsActivityFile.readText().contains("class PreferencesFragmentActivity : GenericUiFragmentActivity()")).toBe(true)
         val androidAppText = androidAppFile.readText()
-        assertTrue(androidAppText.contains("themeMode = \"auto\""))
-        assertTrue(androidAppText.contains("globalStyleSheetPath = \"styles/studio.scss\""))
-        assertTrue(androidAppText.contains("com.example.studio.styles.StudioPrecompiledStyleSheet.install(app)"))
-        assertTrue(androidAppText.contains("app.addStyleSheet(\"styles/studio.scss\")"))
-        assertTrue(androidAppText.contains("AndroidActivityRegistry.register(fragmentClass = com.example.studio.MobileMainFragment::class, activityClass = com.example.studio.MobileMainFragmentActivity::class.java, isMain = true)"))
-        assertTrue(androidAppText.contains("AndroidActivityRegistry.register(fragmentClass = com.example.studio.PreferencesFragment::class, activityClass = com.example.studio.PreferencesFragmentActivity::class.java, isMain = false)"))
+        expect(androidAppText.contains("themeMode = \"auto\"")).toBe(true)
+        expect(androidAppText.contains("globalStyleSheetPath = \"styles/studio.scss\"")).toBe(true)
+        expect(androidAppText.contains("com.example.studio.styles.StudioPrecompiledStyleSheet.install(app)")).toBe(true)
+        expect(androidAppText.contains("app.addStyleSheet(\"styles/studio.scss\")")).toBe(true)
+        expect(androidAppText.contains("AndroidActivityRegistry.register(fragmentClass = com.example.studio.MobileMainFragment::class, activityClass = com.example.studio.MobileMainFragmentActivity::class.java, isMain = true)")).toBe(true)
+        expect(androidAppText.contains("AndroidActivityRegistry.register(fragmentClass = com.example.studio.PreferencesFragment::class, activityClass = com.example.studio.PreferencesFragmentActivity::class.java, isMain = false)")).toBe(true)
 
         // 4. Generate AndroidManifest.xml
         val manifestTask = project.tasks.getByName("generateGenericUiAndroidManifest") as GenericUiGenerateAndroidManifestTask
         manifestTask.generate()
         val manifestXml = manifestTask.outputManifestFile.get().asFile.readText()
-        assertTrue(manifestXml.contains("android:name=\"com.example.studio.GeneratedAndroidApplication\""))
-        assertTrue(manifestXml.contains("android:name=\"com.example.studio.MobileMainFragmentActivity\""))
-        assertTrue(manifestXml.contains("android:name=\"com.example.studio.PreferencesFragmentActivity\""))
-        assertTrue(manifestXml.contains("android.intent.action.MAIN"))
-        assertTrue(manifestXml.contains("android.intent.category.LAUNCHER"))
-        assertTrue(manifestXml.contains("android:name=\"com.example.studio.BackgroundSyncService\""))
-        assertTrue(manifestXml.contains("android:foregroundServiceType=\"dataSync\""))
-        assertTrue(manifestXml.contains("com.example.studio.ACTION_SYNC"))
+        expect(manifestXml.contains("android:name=\"com.example.studio.GeneratedAndroidApplication\"")).toBe(true)
+        expect(manifestXml.contains("android:name=\"com.example.studio.MobileMainFragmentActivity\"")).toBe(true)
+        expect(manifestXml.contains("android:name=\"com.example.studio.PreferencesFragmentActivity\"")).toBe(true)
+        expect(manifestXml.contains("android.intent.action.MAIN")).toBe(true)
+        expect(manifestXml.contains("android.intent.category.LAUNCHER")).toBe(true)
+        expect(manifestXml.contains("android:name=\"com.example.studio.BackgroundSyncService\"")).toBe(true)
+        expect(manifestXml.contains("android:foregroundServiceType=\"dataSync\"")).toBe(true)
+        expect(manifestXml.contains("com.example.studio.ACTION_SYNC")).toBe(true)
 
         // 5. Generate iOS & iPadOS Xcode host projects
         val iosAppTask = project.tasks.getByName("generateGenericUiIosApp") as GenericUiGenerateIosAppTask
         iosAppTask.generateIosApp()
         val iosAppDir = iosAppTask.outputDirectory.get().asFile
-        assertTrue(File(iosAppDir, "Info.plist").isFile)
-        assertTrue(File(iosAppDir, "Info.plist").readText().contains("<integer>1</integer>"))
-        assertTrue(File(iosAppDir, "iOSApp.swift").isFile)
-        assertTrue(File(iosAppDir, "ContentView.swift").isFile)
-        assertTrue(File(iosAppDir, "Assets.xcassets/AppIcon.appiconset/icon.png").isFile)
-        assertTrue(File(iosAppDir, "project.yml").isFile)
-        assertTrue(File(iosAppDir, "iosApp.xcodeproj/project.pbxproj").isFile)
+        expect(File(iosAppDir, "Info.plist").isFile).toBe(true)
+        expect(File(iosAppDir, "Info.plist").readText().contains("<integer>1</integer>")).toBe(true)
+        expect(File(iosAppDir, "iOSApp.swift").isFile).toBe(true)
+        expect(File(iosAppDir, "ContentView.swift").isFile).toBe(true)
+        expect(File(iosAppDir, "Assets.xcassets/AppIcon.appiconset/icon.png").isFile).toBe(true)
+        expect(File(iosAppDir, "project.yml").isFile).toBe(true)
+        expect(File(iosAppDir, "iosApp.xcodeproj/project.pbxproj").isFile).toBe(true)
 
         val ipadosAppTask = project.tasks.getByName("generateGenericUiIpadosApp") as GenericUiGenerateIosAppTask
         ipadosAppTask.generateIosApp()
         val ipadosAppDir = ipadosAppTask.outputDirectory.get().asFile
-        assertTrue(File(ipadosAppDir, "Info.plist").isFile)
-        assertTrue(File(ipadosAppDir, "Info.plist").readText().contains("<integer>2</integer>"))
-        assertTrue(File(ipadosAppDir, "Assets.xcassets/AppIcon.appiconset/icon.png").isFile)
-        assertTrue(File(ipadosAppDir, "ipadosApp.xcodeproj/project.pbxproj").isFile)
+        expect(File(ipadosAppDir, "Info.plist").isFile).toBe(true)
+        expect(File(ipadosAppDir, "Info.plist").readText().contains("<integer>2</integer>")).toBe(true)
+        expect(File(ipadosAppDir, "Assets.xcassets/AppIcon.appiconset/icon.png").isFile).toBe(true)
+        expect(File(ipadosAppDir, "ipadosApp.xcodeproj/project.pbxproj").isFile).toBe(true)
 
         // 6. Compile Android-style resources into Resource.kt (Resource.ResourceID), Web assets, and Windows .rc/.res/.o
         val resTask = project.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
         resTask.compileResources()
         val ktResDir = resTask.kotlinOutputDirectory.get().asFile
         val resourceKtFile = File(ktResDir, "com/example/studio/res/Resource.kt")
-        assertTrue(resourceKtFile.isFile, "Expected Resource.kt to be generated")
+        expect(resourceKtFile.isFile).toBe(true)
         val resourceKtText = resourceKtFile.readText()
-        assertTrue(resourceKtText.contains("import com.nexustools.genericui.resources.ResourceID"))
-        assertTrue(resourceKtText.contains("object Resource"))
-        assertTrue(resourceKtText.contains("val logo: ResourceID"))
-        assertTrue(resourceKtText.contains("val app_title: ResourceID"))
-        assertTrue(resourceKtText.contains("val brand_primary: ResourceID"))
-        assertTrue(resourceKtText.contains("val app_config: ResourceID"))
-        assertTrue(resourceKtText.contains("object style"))
-        assertTrue(resourceKtText.contains("val studio: ResourceID"))
+        expect(resourceKtText.contains("import com.nexustools.genericui.resources.ResourceID")).toBe(true)
+        expect(resourceKtText.contains("object Resource")).toBe(true)
+        expect(resourceKtText.contains("val logo: ResourceID")).toBe(true)
+        expect(resourceKtText.contains("val app_title: ResourceID")).toBe(true)
+        expect(resourceKtText.contains("val brand_primary: ResourceID")).toBe(true)
+        expect(resourceKtText.contains("val app_config: ResourceID")).toBe(true)
+        expect(resourceKtText.contains("object style")).toBe(true)
+        expect(resourceKtText.contains("val studio: ResourceID")).toBe(true)
         val rKtText = File(ktResDir, "com/example/studio/res/R.kt").readText()
-        assertTrue(rKtText.contains("object style"))
-        assertTrue(rKtText.contains("val studio: ResourceID"))
+        expect(rKtText.contains("object style")).toBe(true)
+        expect(rKtText.contains("val studio: ResourceID")).toBe(true)
 
         val backendResDir = resTask.backendOutputDirectory.get().asFile
         val winCurFile = File(backendResDir, "windows/cursors/crosshair.cur")
-        assertTrue(winCurFile.isFile, "Expected Windows .cur cursor file to be generated")
+        expect(winCurFile.isFile).toBe(true)
         val curBytes = winCurFile.readBytes()
-        assertTrue(curBytes.size > 22, "Expected non-empty .cur binary")
-        assertEquals(2, (curBytes[2].toInt() and 0xFF) or ((curBytes[3].toInt() and 0xFF) shl 8), "Expected ICONDIR idType == 2 (.cur)")
-        assertTrue(File(backendResDir, "web/app/drawable/logo.png").isFile, "Expected Web hierarchical app drawable asset")
-        assertTrue(File(backendResDir, "web/app/xml/app_config.xml").isFile, "Expected Web hierarchical app xml asset")
-        assertTrue(File(backendResDir, "manifest/genericui-module-resources.json").isFile, "Expected module resource manifest")
-        assertTrue(File(backendResDir, "windows/genericui_resources.rc").isFile, "Expected Windows .rc script")
+        expect(curBytes.size > 22).toBe(true)
+        expect((curBytes[2].toInt() and 0xFF) or ((curBytes[3].toInt() and 0xFF) shl 8)).toEqual(2)
+        expect(File(backendResDir, "web/app/drawable/logo.png").isFile).toBe(true)
+        expect(File(backendResDir, "web/app/xml/app_config.xml").isFile).toBe(true)
+        expect(File(backendResDir, "manifest/genericui-module-resources.json").isFile).toBe(true)
+        expect(File(backendResDir, "windows/genericui_resources.rc").isFile).toBe(true)
 
         val winResCompileTask = project.tasks.getByName("compileGenericUiWindowsResources") as GenericUiCompileWindowsResourcesTask
         winResCompileTask.compileWindowsResources()
-        assertTrue(winResCompileTask.outputResFile.get().asFile.exists(), "Expected genericui_resources.res")
-        assertTrue(winResCompileTask.outputObjectFile.get().asFile.exists(), "Expected genericui_resources.o")
-        assertTrue(winResCompileTask.outputResFile.get().asFile.length() > 0L)
-        assertTrue(winResCompileTask.outputObjectFile.get().asFile.length() > 0L)
+        expect(winResCompileTask.outputResFile.get().asFile.exists()).toBe(true)
+        expect(winResCompileTask.outputObjectFile.get().asFile.exists()).toBe(true)
+        expect(winResCompileTask.outputResFile.get().asFile.length() > 0L).toBe(true)
+        expect(winResCompileTask.outputObjectFile.get().asFile.length() > 0L).toBe(true)
+
     }
 
-    @Test
-    fun `validateApp fails when no MainAppFragment is present for enabled backend`() {
+
+    it("validateApp fails when no MainAppFragment is present for enabled backend") {
+
         val discovered = GenericUiFragmentScanner.parseKotlinSource(
             """
             package com.example.app
@@ -288,20 +289,20 @@ class Phase2CodegenAndAndroidTasksTest {
             """.trimIndent()
         )
 
-        val ex = assertFailsWith<IllegalStateException> {
-            GenericUiValidateAppTask.validateDiscoveredFragments(
+        val ex = (run { var caughtFailure1: IllegalStateException? = null; try { GenericUiValidateAppTask.validateDiscoveredFragments(
                 discoveredFragments = discovered,
                 enabledBackends = listOf(GenericUiVariantScope.WINDOWS),
                 generatedLauncherPackage = "com.example.app.generated",
                 requireMainAppFragment = true
-            )
-        }
-        val msg = assertNotNull(ex.message)
-        assertTrue(msg.contains("No @MainAppFragment found matching target backend 'windows'"))
+            ) } catch (t: IllegalStateException) { caughtFailure1 = t }; expect(caughtFailure1).toBeNotNull(); caughtFailure1!! })
+        val msg = (ex.message).also { expect(it).toBeNotNull() }!!
+        expect(msg.contains("No @MainAppFragment found matching target backend 'windows'")).toBe(true)
+
     }
 
-    @Test
-    fun `Android APK packager resolves composite GenericUI module jars and verifies manifest and GenericUI classes in merged jar and dex`() {
+
+    it("Android APK packager resolves composite GenericUI module jars and verifies manifest and GenericUI classes in merged jar and dex") {
+
         val project = ProjectBuilder.builder().withName("handler-app").build()
         project.pluginManager.apply("com.nexustools.genericui")
 
@@ -355,7 +356,7 @@ class Phase2CodegenAndAndroidTasksTest {
             rootDir = project.projectDir,
             moduleJarsDir = moduleJarsDir
         )
-        assertEquals(4, resolvedJars.size, "Expected all 4 composite GenericUI modules' classes.jar to be resolved")
+        expect(resolvedJars.size).toEqual(4)
 
         // 2. Verify extractManifestRequiredClasses
         val manifestFile = File(project.projectDir, "build/AndroidManifest.xml").apply {
@@ -373,14 +374,11 @@ class Phase2CodegenAndAndroidTasksTest {
             )
         }
         val extractedClasses = apkTask.extractManifestRequiredClasses(manifestFile.readText(), "com.nexustools.handler")
-        assertEquals(
-            listOf(
+        expect(extractedClasses).toEqual(listOf(
                 "com.nexustools.handler.GeneratedAndroidApplication",
                 "com.nexustools.handler.ui.HandlerMainFragmentActivity",
                 "com.nexustools.handler.android.RequestPollingService"
-            ),
-            extractedClasses
-        )
+            ))
 
         // 3. Verify that missing GenericUiAndroidApplication fails with GradleException
         val incompleteJar = File(project.projectDir, "build/incomplete-merged.jar")
@@ -403,16 +401,14 @@ class Phase2CodegenAndAndroidTasksTest {
                 "Lcom/nexustools/genericui/component/fragment/Fragment;"
         )
 
-        val missingEx = assertFailsWith<org.gradle.api.GradleException> {
-            apkTask.verifyRequiredClassesInMergedJarAndDex(
+        val missingEx = (run { var caughtFailure2: org.gradle.api.GradleException? = null; try { apkTask.verifyRequiredClassesInMergedJarAndDex(
                 manifestFile = manifestFile,
                 fallbackAppId = "com.nexustools.handler",
                 mergedProgramJar = incompleteJar,
                 dexOutDir = dexDir,
                 requireGenericUiRuntimeClasses = true
-            )
-        }
-        assertTrue(missingEx.message!!.contains("com.nexustools.genericui.android.GenericUiAndroidApplication"))
+            ) } catch (t: org.gradle.api.GradleException) { caughtFailure2 = t }; expect(caughtFailure2).toBeNotNull(); caughtFailure2!! })
+        expect(missingEx.message!!.contains("com.nexustools.genericui.android.GenericUiAndroidApplication")).toBe(true)
 
         // 4. Verify that complete merged JAR + DEX passes verification
         val completeJar = File(project.projectDir, "build/complete-merged.jar")
@@ -434,10 +430,12 @@ class Phase2CodegenAndAndroidTasksTest {
             dexOutDir = dexDir,
             requireGenericUiRuntimeClasses = true
         )
+
     }
 
-    @Test
-    fun `Swing fat JAR packager merges app classes composite GenericUI modules and services with Main-Class verification`() {
+
+    it("Swing fat JAR packager merges app classes composite GenericUI modules and services with Main-Class verification") {
+
         val project = ProjectBuilder.builder().withName("counter-app").build()
         project.pluginManager.apply("com.nexustools.genericui")
 
@@ -450,8 +448,8 @@ class Phase2CodegenAndAndroidTasksTest {
 
         val swingDevTask = project.tasks.getByName("packageGenericUiSwingDevelopmentJar") as GenericUiPackageSwingJarTask
         val swingProdTask = project.tasks.getByName("packageGenericUiSwingProductionJar") as GenericUiPackageSwingJarTask
-        assertNotNull(swingDevTask)
-        assertNotNull(swingProdTask)
+        expect(swingDevTask).toBeNotNull(); if (swingDevTask == null) throw AssertionError("Expected swingDevTask to be non-null")
+        expect(swingProdTask).toBeNotNull(); if (swingProdTask == null) throw AssertionError("Expected swingProdTask to be non-null")
 
         val compositeGenericUiDir = File(project.projectDir, "lib/GenericUI").apply { mkdirs() }
         swingDevTask.includedBuildRootPaths.set(listOf(compositeGenericUiDir.absolutePath))
@@ -478,7 +476,7 @@ class Phase2CodegenAndAndroidTasksTest {
             rootDir = project.projectDir,
             moduleJarsDir = moduleJarsDir
         )
-        assertEquals(4, resolvedModuleJars.size, "Expected all 4 composite GenericUI Swing modules to be packaged into JARs")
+        expect(resolvedModuleJars.size).toEqual(4)
 
         // Stage app classes and kotlin stdlib jar
         val appJar = File(project.projectDir, "build/app-classes.jar")
@@ -498,7 +496,7 @@ class Phase2CodegenAndAndroidTasksTest {
         }
 
         val resolvedMain = swingDevTask.resolveEffectiveMainClass(File(project.projectDir, "build"), appJar)
-        assertEquals("com.example.counter.generated.GeneratedSwingMain", resolvedMain)
+        expect(resolvedMain).toEqual("com.example.counter.generated.GeneratedSwingMain")
 
         // Verify that missing GenericUI Swing runtime classes fails verification
         val incompleteFatJar = File(project.projectDir, "build/incomplete-swing.jar")
@@ -509,14 +507,12 @@ class Phase2CodegenAndAndroidTasksTest {
             appVersion = "1.0.0",
             outputJarFile = incompleteFatJar
         )
-        val missingEx = assertFailsWith<org.gradle.api.GradleException> {
-            swingDevTask.verifySwingFatJar(
+        val missingEx = (run { var caughtFailure3: org.gradle.api.GradleException? = null; try { swingDevTask.verifySwingFatJar(
                 jarFile = incompleteFatJar,
                 expectedMainClass = resolvedMain,
                 requireGenericUiRuntimeClasses = true
-            )
-        }
-        assertTrue(missingEx.message!!.contains("com.nexustools.genericui.swing.SwingLauncher"))
+            ) } catch (t: org.gradle.api.GradleException) { caughtFailure3 = t }; expect(caughtFailure3).toBeNotNull(); caughtFailure3!! })
+        expect(missingEx.message!!.contains("com.nexustools.genericui.swing.SwingLauncher")).toBe(true)
 
         // Verify that full fat JAR passes verification and preserves Main-Class + META-INF/services
         val completeFatJar = File(project.projectDir, "build/complete-swing.jar")
@@ -532,5 +528,6 @@ class Phase2CodegenAndAndroidTasksTest {
             expectedMainClass = resolvedMain,
             requireGenericUiRuntimeClasses = true
         )
+
     }
 }

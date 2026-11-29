@@ -18,7 +18,7 @@ class Alert(
 
     init {
         htmlTag = "genericui:alert"
-        this.type = type
+        bootstrap.type = type
         addChild(messageText)
     }
 

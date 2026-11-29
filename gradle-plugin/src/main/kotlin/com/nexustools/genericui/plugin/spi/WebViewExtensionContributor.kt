@@ -2,11 +2,13 @@ package com.nexustools.genericui.plugin.spi
 
 import com.nexustools.genericui.plugin.GenericUiVariantScope
 import com.nexustools.genericui.plugin.GenericUiWebViewExtensionSpec
+import com.nexustools.knode.gradle.KNodeExtensionsConfig
+import com.nexustools.knode.gradle.spi.KNodeExtensionBuildContext
 
 /**
  * Built-in SPI contributor for `:extensions:ui:webview` on Desktop targets:
  * - Native Desktop (`WINDOWS`, `MACOS`, `GTK`, `KDE`): contributes a dedicated
- *   `${baseName}-webview` [SecondaryDesktopExecutableContribution] whose generated entrypoint
+ *   `${baseName}-wv` [SecondaryDesktopExecutableContribution] whose generated entrypoint
  *   (`mainWebViewWorker`) registers binary codecs, active Alien companion extensions, and runs
  *   `com.nexustools.genericui.ext.webview.desktop.process.WebViewWorkerMain.main(args)`.
  * - Swing (`SWING`): contributes `<genPkg>.GeneratedSwingWebViewWorkerMain` (`@JvmStatic fun main`)
@@ -21,7 +23,7 @@ object WebViewExtensionContributor : GenericUiExtensionContributor {
     const val DEFAULT_GENERATED_PACKAGE: String = "com.nexustools.genericui.generated"
 
     private const val ALIEN_MODULE_PATH: String = ":extensions:ui:alien"
-    private const val IPC_MODULE_PATH: String = ":extensions:system:ipc"
+    private const val KNODE_IPC_MODULE_PATH: String = KNodeExtensionsConfig.MODULE_IPC
     private const val SVG_MODULE_PATH: String = ":extensions:graphics:svg"
     private const val SVG_ALIEN_MODULE_PATH: String = ":extensions:graphics:svg:alien"
     private const val CANVAS2D_ALIEN_MODULE_PATH: String = ":extensions:graphics:canvas2d:alien"
@@ -41,8 +43,15 @@ object WebViewExtensionContributor : GenericUiExtensionContributor {
 
     override val dslModulePath: String? = WEBVIEW_DSL_MODULE_PATH
 
+    override fun requiredBuiltinModules(context: KNodeExtensionBuildContext): List<String> =
+        if (isEnabled(context)) {
+            listOf("fs", "path", "http", "https", "net", "tls", "crypto", "zlib", "url")
+        } else {
+            emptyList()
+        }
+
     fun resolveWorkerBinaryBaseName(baseName: String): String =
-        "${baseName.trim().ifEmpty { "app" }}-webview"
+        "${baseName.trim().ifEmpty { "app" }}-wv"
 
     fun resolveGeneratedPackage(context: ExtensionBuildContext): String {
         val explicit = context.generatedPackageName.trim()
@@ -92,11 +101,10 @@ object WebViewExtensionContributor : GenericUiExtensionContributor {
 
         val genPkg = resolveGeneratedPackage(context)
         val pkgDir = genPkg.replace('.', '/')
-        val workerBaseName = resolveWorkerBinaryBaseName(
-            context.baseName.trim().ifEmpty {
-                context.projectName.trim().ifEmpty { context.appName.trim() }
-            }
-        )
+        val rawBaseName = context.baseName.trim().ifEmpty {
+            context.projectName.trim().ifEmpty { context.appName.trim() }
+        }.ifEmpty { "app" }
+        val workerBaseName = resolveWorkerBinaryBaseName(rawBaseName)
 
         val secondaryExes = mutableListOf<SecondaryDesktopExecutableContribution>()
         val generatedSources = mutableListOf<ExtensionGeneratedSource>()
@@ -117,7 +125,7 @@ object WebViewExtensionContributor : GenericUiExtensionContributor {
                     macosHelperBundleSuffix = "WebView",
                     macosHelperBundleIdSuffix = "webview",
                     macosHelperLsUiElement = true,
-                    legacyBinaryBaseNames = listOf("genericui-webview-process")
+                    legacyBinaryBaseNames = listOf("${rawBaseName}-webview", "genericui-webview-process")
                 )
             )
             for (scope in NATIVE_DESKTOP_SCOPES) {
@@ -213,8 +221,8 @@ object WebViewExtensionContributor : GenericUiExtensionContributor {
         val enableSvg = optionFlag(options, GenericUiWebViewExtensionSpec.OPTION_ENABLE_SVG)
         val enableWebAudio = optionFlag(options, GenericUiWebViewExtensionSpec.OPTION_ENABLE_WEBAUDIO)
 
-        if (IPC_MODULE_PATH in enabled || WEBVIEW_MODULE_PATH in enabled) {
-            add("com.nexustools.genericui.ext.ipc.IpcExtension.registerProviders()")
+        if (KNODE_IPC_MODULE_PATH in enabled || WEBVIEW_MODULE_PATH in enabled) {
+            add("com.nexustools.knode.ipc.IpcExtension.registerProviders()")
         }
         if (SVG_MODULE_PATH in enabled || enableSvg) {
             add("com.nexustools.genericui.ext.svg.system.SystemSvgProvider.install()")

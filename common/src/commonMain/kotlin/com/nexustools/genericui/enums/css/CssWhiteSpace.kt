@@ -13,8 +13,6 @@ enum class CssWhiteSpace(val cssValue: String) : CssValue {
     PRE_LINE("pre-line"),
     BREAK_SPACES("break-spaces");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssWhiteSpace? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

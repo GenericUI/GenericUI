@@ -82,260 +82,183 @@ import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceType
 import com.nexustools.genericui.style.color.ImageTintMode
 import com.nexustools.genericui.style.css.ComputedStyle
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class TabImageTest {
+private open class StubNativeImpl(val tag: String) : NativeImpl<Any> {
+    override val nativeWidget: Any = tag
+    override val componentClassPrefix: String = tag
+    override var isDisposed: Boolean = false
+    private var className: String = ""
+    private var visible: Boolean = true
+    private var enabled: Boolean = true
+    private var hovered: Boolean = false
+    private var focused: Boolean = false
+    private var activePressed: Boolean = false
+    private var tooltip: String? = null
 
-    private open class StubNativeImpl(val tag: String) : NativeImpl<Any> {
-        override val nativeWidget: Any = tag
-        override val componentClassPrefix: String = tag
-        override var isDisposed: Boolean = false
-        private var className: String = ""
-        private var type: BootstrapType? = null
-        private var outline: Boolean = false
-        private var size: BootstrapSize? = null
-        private var bgType: BootstrapType? = null
-        private var textColorType: BootstrapType? = null
-        private var borderType: BootstrapType? = null
-        private var textAlign: TextAlignment? = null
-        private var fontWeight: FontWeight? = null
-        private var textTransform: TextTransform? = null
-        private var textOverflow: TextOverflow? = null
-        private var borderRadius: BorderRadiusStyle? = null
-        private var shadow: ShadowElevation? = null
-        private var display: DisplayMode? = null
-        private var flexDir: FlexDirection? = null
-        private var flexWrap: FlexWrap? = null
-        private var justify: JustifyContent? = null
-        private var alignItems: AlignItems? = null
-        private var alignSelf: AlignSelf? = null
-        private var overflow: OverflowBehavior? = null
-        private var position: PositionMode? = null
-        private var marginAll: SpacingScale? = null
-        private var paddingAll: SpacingScale? = null
-        private var visible: Boolean = true
-        private var enabled: Boolean = true
-        private var hovered: Boolean = false
-        private var focused: Boolean = false
-        private var activePressed: Boolean = false
-        private var opacity: Float = 1f
-        private var tooltip: String? = null
+    override fun dispose() { isDisposed = true }
+    override fun setClass(className: String) { this.className = className }
+    override fun getClass(): String = className
+    override fun addClass(className: String) {}
+    override fun removeClass(className: String) {}
+    override fun hasClass(className: String): Boolean = false
+    override fun setVisible(visible: Boolean) { this.visible = visible }
+    override fun isVisible(): Boolean = visible
+    override fun setEnabled(enabled: Boolean) { this.enabled = enabled }
+    override fun isEnabled(): Boolean = enabled
+    override fun setHoveredState(hovered: Boolean) { this.hovered = hovered }
+    override fun isHoveredState(): Boolean = hovered
+    override fun setFocusedState(focused: Boolean) { this.focused = focused }
+    override fun isFocusedState(): Boolean = focused
+    override fun setActivePressedState(active: Boolean) { this.activePressed = active }
+    override fun isActivePressedState(): Boolean = activePressed
+    override fun setTooltipText(tooltip: String?) { this.tooltip = tooltip }
+    override fun getTooltipText(): String? = tooltip
+    override fun getBounds(): Rect = Rect.ZERO
+    override fun applyComputedStyle(style: ComputedStyle) {}
+    override fun setOnClick(listener: (() -> Unit)?) {}
+    override fun setOnDoubleClick(listener: (() -> Unit)?) {}
+    override fun setOnContextMenu(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerDown(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerMove(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerUp(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnWheel(listener: ((WheelEvent) -> Unit)?) {}
+    override fun setOnKeyDown(listener: ((KeyEvent) -> Unit)?) {}
+    override fun setOnKeyUp(listener: ((KeyEvent) -> Unit)?) {}
+}
+private open class FakeContainerNativeImpl(prefix: String) : StubNativeImpl(prefix), ContainerNativeImpl<Any> {
+    override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
+    override fun removeChildNative(childImpl: NativeImpl<*>) {}
+    override fun clearChildrenNative() {}
+}
+private class FakeTabNativeImpl(val initialClosable: Boolean) : FakeContainerNativeImpl("tab"), TabNativeImpl<Any> {
+    var closableState: Boolean = initialClosable
+    var tintImageToThemeState: Boolean = true
+    var iconState: String? = null
+    var onCloseClickedListener: (() -> Unit)? = null
+    val callLog = mutableListOf<String>()
 
-        override fun dispose() { isDisposed = true }
-        override fun setClass(className: String) { this.className = className }
-        override fun getClass(): String = className
-        override fun addClass(className: String) {}
-        override fun removeClass(className: String) {}
-        override fun hasClass(className: String): Boolean = false
-        override fun setType(type: BootstrapType?) { this.type = type }
-        override fun getType(): BootstrapType? = type
-        override fun setOutline(outline: Boolean) { this.outline = outline }
-        override fun isOutline(): Boolean = outline
-        override fun setSize(size: BootstrapSize?) { this.size = size }
-        override fun getSize(): BootstrapSize? = size
-        override fun setBackgroundType(type: BootstrapType?) { bgType = type }
-        override fun getBackgroundType(): BootstrapType? = bgType
-        override fun setTextColorType(type: BootstrapType?) { textColorType = type }
-        override fun getTextColorType(): BootstrapType? = textColorType
-        override fun setBorderType(type: BootstrapType?) { borderType = type }
-        override fun getBorderType(): BootstrapType? = borderType
-        override fun setTextAlignment(alignment: TextAlignment?) { textAlign = alignment }
-        override fun getTextAlignment(): TextAlignment? = textAlign
-        override fun setFontWeight(weight: FontWeight?) { fontWeight = weight }
-        override fun getFontWeight(): FontWeight? = fontWeight
-        override fun setTextTransform(transform: TextTransform?) { textTransform = transform }
-        override fun getTextTransform(): TextTransform? = textTransform
-        override fun setTextOverflow(overflow: TextOverflow?) { textOverflow = overflow }
-        override fun getTextOverflow(): TextOverflow? = textOverflow
-        override fun setBorderRadius(radius: BorderRadiusStyle?) { borderRadius = radius }
-        override fun getBorderRadius(): BorderRadiusStyle? = borderRadius
-        override fun setShadow(shadow: ShadowElevation?) { this.shadow = shadow }
-        override fun getShadow(): ShadowElevation? = shadow
-        override fun setDisplay(display: DisplayMode?) { this.display = display }
-        override fun getDisplay(): DisplayMode? = display
-        override fun setFlexDirection(direction: FlexDirection?) { flexDir = direction }
-        override fun getFlexDirection(): FlexDirection? = flexDir
-        override fun setFlexWrap(wrap: FlexWrap?) { flexWrap = wrap }
-        override fun getFlexWrap(): FlexWrap? = flexWrap
-        override fun setJustifyContent(justify: JustifyContent?) { this.justify = justify }
-        override fun getJustifyContent(): JustifyContent? = justify
-        override fun setAlignItems(align: AlignItems?) { alignItems = align }
-        override fun getAlignItems(): AlignItems? = alignItems
-        override fun setAlignSelf(align: AlignSelf?) { alignSelf = align }
-        override fun getAlignSelf(): AlignSelf? = alignSelf
-        override fun setOverflow(overflow: OverflowBehavior?) { this.overflow = overflow }
-        override fun getOverflow(): OverflowBehavior? = overflow
-        override fun setPosition(position: PositionMode?) { this.position = position }
-        override fun getPosition(): PositionMode? = position
-        override fun setMarginAll(scale: SpacingScale?) { marginAll = scale }
-        override fun getMarginAll(): SpacingScale? = marginAll
-        override fun setPaddingAll(scale: SpacingScale?) { paddingAll = scale }
-        override fun getPaddingAll(): SpacingScale? = paddingAll
-        override fun setVisible(visible: Boolean) { this.visible = visible }
-        override fun isVisible(): Boolean = visible
-        override fun setEnabled(enabled: Boolean) { this.enabled = enabled }
-        override fun isEnabled(): Boolean = enabled
-        override fun setHoveredState(hovered: Boolean) { this.hovered = hovered }
-        override fun isHoveredState(): Boolean = hovered
-        override fun setFocusedState(focused: Boolean) { this.focused = focused }
-        override fun isFocusedState(): Boolean = focused
-        override fun setActivePressedState(active: Boolean) { this.activePressed = active }
-        override fun isActivePressedState(): Boolean = activePressed
-        override fun setOpacity(opacity: Float) { this.opacity = opacity }
-        override fun getOpacity(): Float = opacity
-        override fun setTooltipText(tooltip: String?) { this.tooltip = tooltip }
-        override fun getTooltipText(): String? = tooltip
-        override fun setPreferredSize(size: Size?) {}
-        override fun getBounds(): Rect = Rect.ZERO
-        override fun setPadding(padding: EdgeInsets) {}
-        override fun setMargin(margin: EdgeInsets) {}
-        override fun applyComputedStyle(style: ComputedStyle) {}
-        override fun setOnClick(listener: (() -> Unit)?) {}
-        override fun setOnDoubleClick(listener: (() -> Unit)?) {}
-        override fun setOnContextMenu(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnPointerDown(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnPointerMove(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnPointerUp(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnWheel(listener: ((WheelEvent) -> Unit)?) {}
-        override fun setOnKeyDown(listener: ((KeyEvent) -> Unit)?) {}
-        override fun setOnKeyUp(listener: ((KeyEvent) -> Unit)?) {}
+    override fun setTabIdNative(id: String) {}
+    override fun setTitleNative(title: String) {}
+    override fun setIconNative(icon: String?) {
+        iconState = icon
+        callLog.add("setIconNative:$icon")
     }
-
-    private open class FakeContainerNativeImpl(prefix: String) : StubNativeImpl(prefix), ContainerNativeImpl<Any> {
-        override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
-        override fun removeChildNative(childImpl: NativeImpl<*>) {}
-        override fun clearChildrenNative() {}
+    override fun setTintImageToThemeNative(tintToTheme: Boolean) {
+        tintImageToThemeState = tintToTheme
+        callLog.add("setTintImageToThemeNative:$tintToTheme")
     }
-
-    private class FakeTabNativeImpl(val initialClosable: Boolean) : FakeContainerNativeImpl("tab"), TabNativeImpl<Any> {
-        var closableState: Boolean = initialClosable
-        var tintImageToThemeState: Boolean = true
-        var iconState: String? = null
-        var onCloseClickedListener: (() -> Unit)? = null
-        val callLog = mutableListOf<String>()
-
-        override fun setTabIdNative(id: String) {}
-        override fun setTitleNative(title: String) {}
-        override fun setIconNative(icon: String?) {
-            iconState = icon
-            callLog.add("setIconNative:$icon")
-        }
-        override fun setTintImageToThemeNative(tintToTheme: Boolean) {
-            tintImageToThemeState = tintToTheme
-            callLog.add("setTintImageToThemeNative:$tintToTheme")
-        }
-        override fun setTooltipNative(tooltip: String?) {}
-        override fun setClosableNative(closable: Boolean) {
-            closableState = closable
-            callLog.add("setClosableNative:$closable")
-        }
-        override fun setDirtyNative(dirty: Boolean) {}
-        override fun setPinnedNative(pinned: Boolean) {}
-        override fun setEditableNative(editable: Boolean) {}
-        override fun setBadgeNative(badgeText: String?, variantCss: String?) {}
-        override fun setSelectedNative(selected: Boolean) {}
-        override fun setCustomHeaderComponentNative(customImpl: NativeImpl<*>?) {}
-        override fun setOnCloseClicked(listener: (() -> Unit)?) {
-            onCloseClickedListener = listener
-            callLog.add("setOnCloseClicked:${listener != null}")
-        }
-        override fun setOnTitleEdited(listener: ((String) -> Unit)?) {}
+    override fun setTooltipNative(tooltip: String?) {}
+    override fun setClosableNative(closable: Boolean) {
+        closableState = closable
+        callLog.add("setClosableNative:$closable")
     }
-
-    private class FakeTabContainerNativeImpl : FakeContainerNativeImpl("tab-container"), TabContainerNativeImpl<Any> {
-        private var selectedIndex: Int = 0
-        override fun addTabNative(title: String, contentImpl: NativeImpl<*>, index: Int) {}
-        override fun removeTabNative(index: Int) {}
-        override fun setTabTitleNative(index: Int, title: String) {}
-        override fun setSelectedTabIndex(index: Int, fadeTransition: Boolean) { selectedIndex = index }
-        override fun getSelectedTabIndex(): Int = selectedIndex
-        override fun setOnTabSelected(listener: ((Int) -> Unit)?) {}
+    override fun setDirtyNative(dirty: Boolean) {}
+    override fun setPinnedNative(pinned: Boolean) {}
+    override fun setEditableNative(editable: Boolean) {}
+    override fun setBadgeNative(badgeText: String?, variantCss: String?) {}
+    override fun setSelectedNative(selected: Boolean) {}
+    override fun setCustomHeaderComponentNative(customImpl: NativeImpl<*>?) {}
+    override fun setOnCloseClicked(listener: (() -> Unit)?) {
+        onCloseClickedListener = listener
+        callLog.add("setOnCloseClicked:${listener != null}")
     }
+    override fun setOnTitleEdited(listener: ((String) -> Unit)?) {}
+}
+private class FakeTabContainerNativeImpl : FakeContainerNativeImpl("tab-container"), TabContainerNativeImpl<Any> {
+    private var selectedIndex: Int = 0
+    override fun addTabNative(title: String, contentImpl: NativeImpl<*>, index: Int) {}
+    override fun removeTabNative(index: Int) {}
+    override fun setTabTitleNative(index: Int, title: String) {}
+    override fun setSelectedTabIndex(index: Int, fadeTransition: Boolean) { selectedIndex = index }
+    override fun getSelectedTabIndex(): Int = selectedIndex
+    override fun setOnTabSelected(listener: ((Int) -> Unit)?) {}
+}
+private class FakeImageNativeImpl : StubNativeImpl("img"), ImageNativeImpl<Any> {
+    private var url: String? = null
+    private var fit: ObjectFit = ObjectFit.CONTAIN
+    override fun setSourceUrl(url: String?) { this.url = url }
+    override fun getSourceUrl(): String? = url
+    override fun setFallbackText(fallback: String?) {}
+    override fun setObjectFit(fit: ObjectFit) { this.fit = fit }
+    override fun getObjectFit(): ObjectFit = fit
+}
+private class FakeTabTestFactory : NativeFactory {
+    override val backendTarget: BackendTarget = BackendTarget.Swing
+    val createdTabs = mutableListOf<FakeTabNativeImpl>()
+    private fun unsupported(): Nothing = throw UnsupportedOperationException("Unused in TabImageTest")
+    override fun createApplication(): ApplicationNativeImpl<*> = unsupported()
+    override fun createWindow(): WindowNativeImpl<*> = unsupported()
+    override fun createMenuBar(): MenuBarNativeImpl<*> = unsupported()
+    override fun createMenu(): MenuNativeImpl<*> = unsupported()
+    override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unsupported()
+    override fun createContextMenu(): ContextMenuNativeImpl<*> = unsupported()
+    override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unsupported()
+    override fun createDockArea(): DockAreaNativeImpl<*> = unsupported()
+    override fun createDockGroup(): DockGroupNativeImpl<*> = unsupported()
+    override fun createDockPanel(): DockPanelNativeImpl<*> = unsupported()
+    override fun createDockWindow(): DockWindowNativeImpl<*> = unsupported()
+    override fun createToolPalette(): ToolPaletteNativeImpl<*> = unsupported()
+    override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = FakeContainerNativeImpl(classPrefix)
+    override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unsupported()
+    override fun createStyledComponent(classPrefix: String, tagName: String): StyledComponentNativeImpl<*> = unsupported()
+    override fun createBookContainer(): BookContainerNativeImpl<*> = unsupported()
+    override fun createScrollView(): ScrollViewNativeImpl<*> = unsupported()
+    override fun createDivider(): DividerNativeImpl<*> = unsupported()
+    override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unsupported()
+    override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unsupported()
+    override fun createImage(): ImageNativeImpl<*> = FakeImageNativeImpl()
+    override fun createTable(): TableNativeImpl<*> = unsupported()
+    override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unsupported()
+    override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unsupported()
+    override fun createDropdown(): DropdownNativeImpl<*> = unsupported()
+    override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unsupported()
+    override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported()
+    override fun createSelect(): SelectNativeImpl<*> = unsupported()
+    override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
+    override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
+    override fun createTab(closable: Boolean): TabNativeImpl<*> =
+        FakeTabNativeImpl(closable).also { createdTabs.add(it) }
+    override fun createTabContainer(): TabContainerNativeImpl<*> = FakeTabContainerNativeImpl()
+    override fun createNavbar(): NavbarNativeImpl<*> = unsupported()
+    override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unsupported()
+    override fun createProgressBar(): ProgressBarNativeImpl<*> = unsupported()
+    override fun createSpinner(): SpinnerNativeImpl<*> = unsupported()
+    override fun createPopover(): PopoverNativeImpl<*> = unsupported()
+    override fun createDialogWindow(): DialogWindowNativeImpl<*> = unsupported()
+    override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unsupported()
+    override fun createStandardDialogs(): StandardDialogsNativeImpl = unsupported()
+    override fun createLazyList(): LazyListNativeImpl<*> = unsupported()
+    override fun createLazyGrid(): LazyGridNativeImpl<*> = unsupported()
+    override fun createTreeView(): TreeViewNativeImpl<*> = unsupported()
+    override fun createPermissionManager(): PermissionManagerNativeImpl = unsupported()
+    override fun createSystemTray(): SystemTrayNativeImpl = unsupported()
+    override fun createNotificationManager(): NotificationManagerNativeImpl = unsupported()
+    override fun createNetworkMonitor(): NetworkMonitorNativeImpl = unsupported()
+}
+private class TestMountHost(private val factory: NativeFactory) : Container() {
+    override fun resolveActiveFactory(): NativeFactory? = factory
+}
 
-    private class FakeImageNativeImpl : StubNativeImpl("img"), ImageNativeImpl<Any> {
-        private var url: String? = null
-        private var fit: ObjectFit = ObjectFit.CONTAIN
-        override fun setSourceUrl(url: String?) { this.url = url }
-        override fun getSourceUrl(): String? = url
-        override fun setFallbackText(fallback: String?) {}
-        override fun setObjectFit(fit: ObjectFit) { this.fit = fit }
-        override fun getObjectFit(): ObjectFit = fit
-    }
+@JestSuite
+val tabImageSuite: JestSuiteNode = jestSuite("TabImageTest") {
+    afterEach {
 
-    private class FakeTabTestFactory : NativeFactory {
-        override val backendTarget: BackendTarget = BackendTarget.Swing
-        val createdTabs = mutableListOf<FakeTabNativeImpl>()
-        private fun unsupported(): Nothing = throw UnsupportedOperationException("Unused in TabImageTest")
-        override fun createApplication(): ApplicationNativeImpl<*> = unsupported()
-        override fun createWindow(): WindowNativeImpl<*> = unsupported()
-        override fun createMenuBar(): MenuBarNativeImpl<*> = unsupported()
-        override fun createMenu(): MenuNativeImpl<*> = unsupported()
-        override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unsupported()
-        override fun createContextMenu(): ContextMenuNativeImpl<*> = unsupported()
-        override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unsupported()
-        override fun createDockArea(): DockAreaNativeImpl<*> = unsupported()
-        override fun createDockGroup(): DockGroupNativeImpl<*> = unsupported()
-        override fun createDockPanel(): DockPanelNativeImpl<*> = unsupported()
-        override fun createDockWindow(): DockWindowNativeImpl<*> = unsupported()
-        override fun createToolPalette(): ToolPaletteNativeImpl<*> = unsupported()
-        override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = FakeContainerNativeImpl(classPrefix)
-        override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unsupported()
-        override fun createStyledComponent(classPrefix: String, tagName: String): StyledComponentNativeImpl<*> = unsupported()
-        override fun createBookContainer(): BookContainerNativeImpl<*> = unsupported()
-        override fun createScrollView(): ScrollViewNativeImpl<*> = unsupported()
-        override fun createDivider(): DividerNativeImpl<*> = unsupported()
-        override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unsupported()
-        override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unsupported()
-        override fun createImage(): ImageNativeImpl<*> = FakeImageNativeImpl()
-        override fun createTable(): TableNativeImpl<*> = unsupported()
-        override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unsupported()
-        override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unsupported()
-        override fun createDropdown(): DropdownNativeImpl<*> = unsupported()
-        override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unsupported()
-        override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported()
-        override fun createSelect(): SelectNativeImpl<*> = unsupported()
-        override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
-        override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
-        override fun createTab(closable: Boolean): TabNativeImpl<*> =
-            FakeTabNativeImpl(closable).also { createdTabs.add(it) }
-        override fun createTabContainer(): TabContainerNativeImpl<*> = FakeTabContainerNativeImpl()
-        override fun createNavbar(): NavbarNativeImpl<*> = unsupported()
-        override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unsupported()
-        override fun createProgressBar(): ProgressBarNativeImpl<*> = unsupported()
-        override fun createSpinner(): SpinnerNativeImpl<*> = unsupported()
-        override fun createPopover(): PopoverNativeImpl<*> = unsupported()
-        override fun createDialogWindow(): DialogWindowNativeImpl<*> = unsupported()
-        override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unsupported()
-        override fun createStandardDialogs(): StandardDialogsNativeImpl = unsupported()
-        override fun createLazyList(): LazyListNativeImpl<*> = unsupported()
-        override fun createLazyGrid(): LazyGridNativeImpl<*> = unsupported()
-        override fun createTreeView(): TreeViewNativeImpl<*> = unsupported()
-        override fun createPermissionManager(): PermissionManagerNativeImpl = unsupported()
-        override fun createSystemTray(): SystemTrayNativeImpl = unsupported()
-        override fun createNotificationManager(): NotificationManagerNativeImpl = unsupported()
-        override fun createNetworkMonitor(): NetworkMonitorNativeImpl = unsupported()
-        override fun supportsTcp(): Boolean = false
-        override fun supportsUdp(): Boolean = false
-    }
-
-    @AfterTest
-    fun tearDown() {
         GenericUI.resetForTests()
+
     }
 
-    @Test
-    fun tabSupportsImageIconResIconPlacementAndZeroDefaultTooltip() {
+
+    it("tabSupportsImageIconResIconPlacementAndZeroDefaultTooltip") {
+
         val resId = ResourceID(0x7f010001, ResourceType.DRAWABLE, "ic_library", "drawable/ic_library.svg")
         val img = Image(resId, alt = "Library").apply {
-            widthPx = 22
-            heightPx = 22
+            style.update {
+                width = com.nexustools.genericui.style.css.CssLength.px(22)
+                height = com.nexustools.genericui.style.css.CssLength.px(22)
+            }
         }
 
         val tab = Tab(
@@ -347,34 +270,36 @@ class TabImageTest {
             iconPlacement = TabIconPlacement.TOP
         )
 
-        assertEquals("library", tab.tabId)
-        assertEquals("LIBRARY", tab.title)
-        assertSame(img, tab.image)
-        assertEquals(resId, tab.iconRes)
-        assertEquals(resId.toResourceUri(), tab.icon)
-        assertTrue(tab.tintImageToTheme)
-        assertEquals(22, tab.iconSizePx)
-        assertEquals(TabIconPlacement.TOP, tab.iconPlacement)
-        assertNull(tab.tooltip, "Tab must never set a default or fallback tooltip")
+        expect(tab.tabId).toEqual("library")
+        expect(tab.title).toEqual("LIBRARY")
+        expect(tab.image === img).toBe(true)
+        expect(tab.iconRes).toEqual(resId)
+        expect(tab.icon).toEqual(resId.toResourceUri())
+        expect(tab.tintImageToTheme).toBe(true)
+        expect(tab.iconSizePx).toEqual(22)
+        expect(tab.iconPlacement).toEqual(TabIconPlacement.TOP)
+        expect(tab.tooltip).toBeNull()
 
         // Verify setIcon(ResourceID) updates iconRes, icon, and image
         val searchRes = ResourceID(0x7f010002, ResourceType.DRAWABLE, "ic_search", "drawable/ic_search.svg")
         tab.setIcon(searchRes)
-        assertEquals(searchRes, tab.iconRes)
-        assertEquals(searchRes.toResourceUri(), tab.icon)
-        assertNotNull(tab.image)
-        assertEquals(searchRes, tab.image?.resourceId)
+        expect(tab.iconRes).toEqual(searchRes)
+        expect(tab.icon).toEqual(searchRes.toResourceUri())
+        expect(tab.image).toBeNotNull()
+        expect(tab.image?.resourceId).toEqual(searchRes)
 
         // Verify setImage(src, tintToTheme = false)
         tab.setImage("https://example.com/custom.png", tintToTheme = false)
-        assertFalse(tab.tintImageToTheme)
-        assertEquals("https://example.com/custom.png", tab.icon)
-        assertNotNull(tab.image)
-        assertEquals(ImageTintMode.NONE, tab.image!!.tintMode)
+        expect(tab.tintImageToTheme).toBe(false)
+        expect(tab.icon).toEqual("https://example.com/custom.png")
+        expect(tab.image).toBeNotNull()
+        expect(tab.image!!.tintMode).toEqual(ImageTintMode.NONE)
+
     }
 
-    @Test
-    fun tabSubclassesForwardImageAndIconParametersWithZeroDefaultTooltips() {
+
+    it("tabSubclassesForwardImageAndIconParametersWithZeroDefaultTooltips") {
+
         val resId = ResourceID(0x7f010003, ResourceType.DRAWABLE, "ic_downloads", "drawable/ic_downloads.svg")
 
         val closeable = CloseableTab(
@@ -385,13 +310,13 @@ class TabImageTest {
             iconSizePx = 24,
             iconPlacement = TabIconPlacement.TOP
         )
-        assertEquals(resId, closeable.iconRes)
-        assertEquals(resId.toResourceUri(), closeable.icon)
-        assertNotNull(closeable.image)
-        assertFalse(closeable.tintImageToTheme)
-        assertEquals(24, closeable.iconSizePx)
-        assertEquals(TabIconPlacement.TOP, closeable.iconPlacement)
-        assertNull(closeable.tooltip)
+        expect(closeable.iconRes).toEqual(resId)
+        expect(closeable.icon).toEqual(resId.toResourceUri())
+        expect(closeable.image).toBeNotNull()
+        expect(closeable.tintImageToTheme).toBe(false)
+        expect(closeable.iconSizePx).toEqual(24)
+        expect(closeable.iconPlacement).toEqual(TabIconPlacement.TOP)
+        expect(closeable.tooltip).toBeNull()
 
         val badge = BadgeTab(
             tabId = "badge",
@@ -401,11 +326,11 @@ class TabImageTest {
             iconSizePx = 18,
             iconPlacement = TabIconPlacement.TOP
         )
-        assertEquals(resId, badge.iconRes)
-        assertEquals("4", badge.badgeText)
-        assertEquals(18, badge.iconSizePx)
-        assertEquals(TabIconPlacement.TOP, badge.iconPlacement)
-        assertNull(badge.tooltip)
+        expect(badge.iconRes).toEqual(resId)
+        expect(badge.badgeText).toEqual("4")
+        expect(badge.iconSizePx).toEqual(18)
+        expect(badge.iconPlacement).toEqual(TabIconPlacement.TOP)
+        expect(badge.tooltip).toBeNull()
 
         val buttonTab = ButtonTab(
             title = "+",
@@ -413,9 +338,9 @@ class TabImageTest {
             iconRes = resId,
             iconSizePx = 16
         )
-        assertEquals(resId, buttonTab.iconRes)
-        assertEquals(16, buttonTab.iconSizePx)
-        assertNull(buttonTab.tooltip)
+        expect(buttonTab.iconRes).toEqual(resId)
+        expect(buttonTab.iconSizePx).toEqual(16)
+        expect(buttonTab.tooltip).toBeNull()
 
         val editable = EditableTab(
             tabId = "editable",
@@ -423,9 +348,9 @@ class TabImageTest {
             iconRes = resId,
             iconPlacement = TabIconPlacement.TOP
         )
-        assertEquals(resId, editable.iconRes)
-        assertEquals(TabIconPlacement.TOP, editable.iconPlacement)
-        assertNull(editable.tooltip)
+        expect(editable.iconRes).toEqual(resId)
+        expect(editable.iconPlacement).toEqual(TabIconPlacement.TOP)
+        expect(editable.tooltip).toBeNull()
 
         val pinned = PinnedTab(
             tabId = "pinned",
@@ -433,17 +358,19 @@ class TabImageTest {
             iconRes = resId,
             iconSizePx = 20
         )
-        assertEquals(resId, pinned.iconRes)
-        assertEquals(20, pinned.iconSizePx)
-        assertNull(pinned.tooltip)
+        expect(pinned.iconRes).toEqual(resId)
+        expect(pinned.iconSizePx).toEqual(20)
+        expect(pinned.tooltip).toBeNull()
+
     }
 
-    @Test
-    fun tabContainerSupportsFullWidthTabsAndTabImageMutators() {
+
+    it("tabContainerSupportsFullWidthTabsAndTabImageMutators") {
+
         val container = TabContainer()
-        assertFalse(container.fullWidthTabs)
+        expect(container.fullWidthTabs).toBe(false)
         container.fullWidthTabs = true
-        assertTrue(container.fullWidthTabs)
+        expect(container.fullWidthTabs).toBe(true)
 
         val libRes = ResourceID(0x7f010004, ResourceType.DRAWABLE, "ic_library", "drawable/ic_library.svg")
         val dlRes = ResourceID(0x7f010005, ResourceType.DRAWABLE, "ic_downloads", "drawable/ic_downloads.svg")
@@ -464,33 +391,37 @@ class TabImageTest {
         )
 
         val entries = container.entries
-        assertEquals(2, entries.size)
-        assertEquals(libRes, entries[0].tab.iconRes)
-        assertEquals(22, entries[0].tab.iconSizePx)
-        assertEquals(TabIconPlacement.TOP, entries[0].tab.iconPlacement)
-        assertNull(entries[0].tab.tooltip)
+        expect(entries.size).toEqual(2)
+        expect(entries[0].tab.iconRes).toEqual(libRes)
+        expect(entries[0].tab.iconSizePx).toEqual(22)
+        expect(entries[0].tab.iconPlacement).toEqual(TabIconPlacement.TOP)
+        expect(entries[0].tab.tooltip).toBeNull()
 
         val newRes = ResourceID(0x7f010006, ResourceType.DRAWABLE, "ic_sources", "drawable/ic_sources.svg")
         val firstTabId = entries[0].id
         container.setTabIcon(firstTabId, newRes, tintToTheme = false)
-        assertEquals(newRes, entries[0].tab.iconRes)
-        assertFalse(entries[0].tab.tintImageToTheme)
+        expect(entries[0].tab.iconRes).toEqual(newRes)
+        expect(entries[0].tab.tintImageToTheme).toBe(false)
 
         val customImg = Image("https://example.com/tab.png").apply {
-            widthPx = 24
-            heightPx = 24
+            style.update {
+                width = com.nexustools.genericui.style.css.CssLength.px(24)
+                height = com.nexustools.genericui.style.css.CssLength.px(24)
+            }
         }
         container.setTabImage(firstTabId, customImg, tintToTheme = true)
-        assertSame(customImg, entries[0].tab.image)
-        assertTrue(entries[0].tab.tintImageToTheme)
+        expect(entries[0].tab.image === customImg).toBe(true)
+        expect(entries[0].tab.tintImageToTheme).toBe(true)
+
     }
 
-    @Test
-    fun fragmentTabContainerSupportsFullWidthTabsAndIconParameters() {
+
+    it("fragmentTabContainerSupportsFullWidthTabsAndIconParameters") {
+
         val fragTabs = FragmentTabContainer()
-        assertFalse(fragTabs.fullWidthTabs)
+        expect(fragTabs.fullWidthTabs).toBe(false)
         fragTabs.fullWidthTabs = true
-        assertTrue(fragTabs.fullWidthTabs)
+        expect(fragTabs.fullWidthTabs).toBe(true)
 
         val res1 = ResourceID(0x7f010007, ResourceType.DRAWABLE, "ic_tab1", "drawable/ic_tab1.svg")
         val res2 = ResourceID(0x7f010008, ResourceType.DRAWABLE, "ic_tab2", "drawable/ic_tab2.svg")
@@ -513,29 +444,27 @@ class TabImageTest {
 
         val tab0 = fragTabs.entries[0].tab
         val tab1 = fragTabs.entries[1].tab
-        assertEquals(res1, tab0.iconRes)
-        assertEquals(22, tab0.iconSizePx)
-        assertEquals(TabIconPlacement.TOP, tab0.iconPlacement)
-        assertNull(tab0.tooltip)
+        expect(tab0.iconRes).toEqual(res1)
+        expect(tab0.iconSizePx).toEqual(22)
+        expect(tab0.iconPlacement).toEqual(TabIconPlacement.TOP)
+        expect(tab0.tooltip).toBeNull()
 
-        assertEquals(res2, tab1.iconRes)
-        assertFalse(tab1.tintImageToTheme)
-        assertEquals(20, tab1.iconSizePx)
-        assertEquals(TabIconPlacement.START, tab1.iconPlacement)
-        assertNull(tab1.tooltip)
+        expect(tab1.iconRes).toEqual(res2)
+        expect(tab1.tintImageToTheme).toBe(false)
+        expect(tab1.iconSizePx).toEqual(20)
+        expect(tab1.iconPlacement).toEqual(TabIconPlacement.START)
+        expect(tab1.tooltip).toBeNull()
 
         val updatedRes = ResourceID(0x7f010009, ResourceType.DRAWABLE, "ic_updated", "drawable/ic_updated.svg")
         fragTabs.setTabIcon(tab0.tabId, updatedRes, tintToTheme = false)
-        assertEquals(updatedRes, tab0.iconRes)
-        assertFalse(tab0.tintImageToTheme)
+        expect(tab0.iconRes).toEqual(updatedRes)
+        expect(tab0.tintImageToTheme).toBe(false)
+
     }
 
-    private class TestMountHost(private val factory: NativeFactory) : Container() {
-        override fun resolveActiveFactory(): NativeFactory? = factory
-    }
 
-    @Test
-    fun tabSupportsNativeClosableConstructorAndDynamicClosableToggling() {
+    it("tabSupportsNativeClosableConstructorAndDynamicClosableToggling") {
+
         val factory = FakeTabTestFactory()
         GenericUI.initialize(factory)
 
@@ -558,28 +487,28 @@ class TabImageTest {
                 closedCount++
             }
         )
-        assertTrue(tab.isCloseable)
-        assertTrue(tab.isClosable)
+        expect(tab.isCloseable).toBe(true)
+        expect(tab.isClosable).toBe(true)
         container.addTab(tab, Container())
         host.ensureNativeImpl()
 
         val nativeTab = factory.createdTabs.single()
-        assertTrue(nativeTab.initialClosable)
-        assertTrue(nativeTab.closableState)
-        assertNotNull(nativeTab.onCloseClickedListener)
+        expect(nativeTab.initialClosable).toBe(true)
+        expect(nativeTab.closableState).toBe(true)
+        expect(nativeTab.onCloseClickedListener).toBeNotNull()
 
         // Vetoed close leaves tab open and does not invoke onClosed
         nativeTab.onCloseClickedListener?.invoke()
-        assertEquals(1, closeRequestedCount)
-        assertEquals(0, closedCount)
-        assertEquals(1, container.entries.size)
+        expect(closeRequestedCount).toEqual(1)
+        expect(closedCount).toEqual(0)
+        expect(container.entries.size).toEqual(1)
 
         // Allowed close removes tab from container and invokes onClosed once
         allowClose = true
         nativeTab.onCloseClickedListener?.invoke()
-        assertEquals(2, closeRequestedCount)
-        assertEquals(1, closedCount)
-        assertTrue(container.entries.isEmpty())
+        expect(closeRequestedCount).toEqual(2)
+        expect(closedCount).toEqual(1)
+        expect(container.entries.isEmpty()).toBe(true)
 
         // Dynamic closability toggling after creation wires setClosableNative(true) & setOnCloseClicked
         var dynamicClosed = 0
@@ -590,34 +519,36 @@ class TabImageTest {
         )
         container.addTab(dynamicTab, Container())
         val dynamicNative = factory.createdTabs[1]
-        assertFalse(dynamicNative.initialClosable)
-        assertFalse(dynamicNative.closableState)
+        expect(dynamicNative.initialClosable).toBe(false)
+        expect(dynamicNative.closableState).toBe(false)
 
         dynamicTab.isCloseable = true
-        assertTrue(dynamicNative.closableState)
-        assertNotNull(dynamicNative.onCloseClickedListener)
+        expect(dynamicNative.closableState).toBe(true)
+        expect(dynamicNative.onCloseClickedListener).toBeNotNull()
         dynamicNative.onCloseClickedListener?.invoke()
-        assertEquals(1, dynamicClosed)
-        assertTrue(container.entries.isEmpty())
+        expect(dynamicClosed).toEqual(1)
+        expect(container.entries.isEmpty()).toBe(true)
+
     }
 
-    @Test
-    fun tabDisablesThemeTintingAutomaticallyForRemoteAndRasterFaviconsUnlessOverridden() {
-        assertTrue(Tab.isRasterOrRemoteColorIcon("https://example.com/favicon.png"))
-        assertTrue(Tab.isRasterOrRemoteColorIcon("http://localhost:8080/favicon.ico"))
-        assertTrue(Tab.isRasterOrRemoteColorIcon("data:image/png;base64,iVBORw0KGgo="))
-        assertTrue(Tab.isRasterOrRemoteColorIcon("icons/site.webp"))
-        assertTrue(Tab.isRasterOrRemoteColorIcon("icons/photo.jpg"))
-        assertTrue(Tab.isRasterOrRemoteColorIcon("icons/photo.jpeg"))
-        assertTrue(Tab.isRasterOrRemoteColorIcon("icons/anim.gif"))
-        assertTrue(Tab.isRasterOrRemoteColorIcon("icons/img.bmp"))
 
-        assertFalse(Tab.isRasterOrRemoteColorIcon("https://example.com/logo.svg"))
-        assertFalse(Tab.isRasterOrRemoteColorIcon("https://example.com/logo.svg?v=2"))
-        assertFalse(Tab.isRasterOrRemoteColorIcon("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="))
-        assertFalse(Tab.isRasterOrRemoteColorIcon("res://drawable/ic_home"))
-        assertFalse(Tab.isRasterOrRemoteColorIcon(null))
-        assertFalse(Tab.isRasterOrRemoteColorIcon(""))
+    it("tabDisablesThemeTintingAutomaticallyForRemoteAndRasterFaviconsUnlessOverridden") {
+
+        expect(Tab.isRasterOrRemoteColorIcon("https://example.com/favicon.png")).toBe(true)
+        expect(Tab.isRasterOrRemoteColorIcon("http://localhost:8080/favicon.ico")).toBe(true)
+        expect(Tab.isRasterOrRemoteColorIcon("data:image/png;base64,iVBORw0KGgo=")).toBe(true)
+        expect(Tab.isRasterOrRemoteColorIcon("icons/site.webp")).toBe(true)
+        expect(Tab.isRasterOrRemoteColorIcon("icons/photo.jpg")).toBe(true)
+        expect(Tab.isRasterOrRemoteColorIcon("icons/photo.jpeg")).toBe(true)
+        expect(Tab.isRasterOrRemoteColorIcon("icons/anim.gif")).toBe(true)
+        expect(Tab.isRasterOrRemoteColorIcon("icons/img.bmp")).toBe(true)
+
+        expect(Tab.isRasterOrRemoteColorIcon("https://example.com/logo.svg")).toBe(false)
+        expect(Tab.isRasterOrRemoteColorIcon("https://example.com/logo.svg?v=2")).toBe(false)
+        expect(Tab.isRasterOrRemoteColorIcon("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=")).toBe(false)
+        expect(Tab.isRasterOrRemoteColorIcon("res://drawable/ic_home")).toBe(false)
+        expect(Tab.isRasterOrRemoteColorIcon(null)).toBe(false)
+        expect(Tab.isRasterOrRemoteColorIcon("")).toBe(false)
 
         val factory = FakeTabTestFactory()
         GenericUI.initialize(factory)
@@ -629,16 +560,16 @@ class TabImageTest {
             title = "Example",
             icon = "https://example.com/favicon.png"
         )
-        assertFalse(autoFaviconTab.tintImageToTheme)
-        assertEquals(ImageTintMode.NONE, autoFaviconTab.image?.tintMode)
+        expect(autoFaviconTab.tintImageToTheme).toBe(false)
+        expect(autoFaviconTab.image?.tintMode).toEqual(ImageTintMode.NONE)
         host.addChild(autoFaviconTab)
         autoFaviconTab.ensureNativeImpl()
         val autoNative = factory.createdTabs.last()
-        assertFalse(autoNative.tintImageToThemeState)
-        assertEquals("https://example.com/favicon.png", autoNative.iconState)
+        expect(autoNative.tintImageToThemeState).toBe(false)
+        expect(autoNative.iconState).toEqual("https://example.com/favicon.png")
         val tintIdx = autoNative.callLog.indexOf("setTintImageToThemeNative:false")
         val iconIdx = autoNative.callLog.indexOf("setIconNative:https://example.com/favicon.png")
-        assertTrue(tintIdx >= 0 && iconIdx > tintIdx, "setTintImageToThemeNative must precede setIconNative")
+        expect(tintIdx >= 0 && iconIdx > tintIdx).toBe(true)
 
         // Image constructor with .ico defaults tintImageToTheme to false
         val icoImageTab = Tab(
@@ -646,7 +577,7 @@ class TabImageTest {
             title = "ICO",
             image = Image("https://example.org/favicon.ico")
         )
-        assertFalse(icoImageTab.tintImageToTheme)
+        expect(icoImageTab.tintImageToTheme).toBe(false)
 
         // Explicit tintImageToTheme = true overrides smart default
         val forcedTintTab = Tab(
@@ -655,20 +586,21 @@ class TabImageTest {
             icon = "https://example.com/favicon.png",
             tintImageToTheme = true
         )
-        assertTrue(forcedTintTab.tintImageToTheme)
-        assertEquals(ImageTintMode.MONOCOLOR_AUTO_THEME, forcedTintTab.image?.tintMode)
+        expect(forcedTintTab.tintImageToTheme).toBe(true)
+        expect(forcedTintTab.image?.tintMode).toEqual(ImageTintMode.MONOCOLOR_AUTO_THEME)
 
         // setImage(src) and icon = src without explicit tintToTheme follow smart default
         val dynamicTab = Tab(tabId = "dyn_icon", title = "Home")
-        assertTrue(dynamicTab.tintImageToTheme)
+        expect(dynamicTab.tintImageToTheme).toBe(true)
         dynamicTab.setImage("https://kotlinlang.org/favicon.ico")
-        assertFalse(dynamicTab.tintImageToTheme)
-        assertEquals(ImageTintMode.NONE, dynamicTab.image?.tintMode)
+        expect(dynamicTab.tintImageToTheme).toBe(false)
+        expect(dynamicTab.image?.tintMode).toEqual(ImageTintMode.NONE)
         dynamicTab.icon = "res://drawable/ic_home.svg"
-        assertTrue(dynamicTab.tintImageToTheme)
+        expect(dynamicTab.tintImageToTheme).toBe(true)
         dynamicTab.icon = "https://example.com/avatar.webp"
-        assertFalse(dynamicTab.tintImageToTheme)
+        expect(dynamicTab.tintImageToTheme).toBe(false)
         dynamicTab.setImage("https://example.com/avatar.webp", tintToTheme = true)
-        assertTrue(dynamicTab.tintImageToTheme)
+        expect(dynamicTab.tintImageToTheme).toBe(true)
+
     }
 }

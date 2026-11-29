@@ -50,120 +50,120 @@ import platform.ImageIO.kCGImagePropertyGIFDelayTime
 import platform.ImageIO.kCGImagePropertyGIFDictionary
 import platform.ImageIO.kCGImagePropertyPNGDictionary
 import platform.posix.memcpy
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.jest.dsl.expect
 
-class AppleImageIoAndSvgTest {
-
-    private fun solidBuffer(w: Int, h: Int, r: Int, g: Int, b: Int, a: Int = 255): ImageBuffer {
-        val bytes = ByteArray(w * h * 4)
-        var i = 0
-        while (i + 3 < bytes.size) {
-            bytes[i] = r.toByte()
-            bytes[i + 1] = g.toByte()
-            bytes[i + 2] = b.toByte()
-            bytes[i + 3] = a.toByte()
-            i += 4
-        }
-        return ImageBuffer(w, h, PixelFormat.RGBA_8888, ImageColorSpace.SRGB, bytes)
+private fun solidBuffer(w: Int, h: Int, r: Int, g: Int, b: Int, a: Int = 255): ImageBuffer {
+    val bytes = ByteArray(w * h * 4)
+    var i = 0
+    while (i + 3 < bytes.size) {
+        bytes[i] = r.toByte()
+        bytes[i + 1] = g.toByte()
+        bytes[i + 2] = b.toByte()
+        bytes[i + 3] = a.toByte()
+        i += 4
     }
+    return ImageBuffer(w, h, PixelFormat.RGBA_8888, ImageColorSpace.SRGB, bytes)
+}
+private fun buildAnimatedContainer(
+    uti: String,
+    dictKey: platform.CoreFoundation.CFStringRef?,
+    delayKey: platform.CoreFoundation.CFStringRef?,
+    frames: List<Pair<ImageBuffer, Double>>
+): ByteArray {
+    val mutableData = CFDataCreateMutable(null, 0L)!!
+    val utiCf = CFStringCreateWithCString(null, uti, kCFStringEncodingUTF8)!!
+    val dest = CGImageDestinationCreateWithData(mutableData, utiCf, frames.size.toULong(), null)!!
+    CFRelease(utiCf)
 
-    private fun buildAnimatedContainer(
-        uti: String,
-        dictKey: platform.CoreFoundation.CFStringRef?,
-        delayKey: platform.CoreFoundation.CFStringRef?,
-        frames: List<Pair<ImageBuffer, Double>>
-    ): ByteArray {
-        val mutableData = CFDataCreateMutable(null, 0L)!!
-        val utiCf = CFStringCreateWithCString(null, uti, kCFStringEncodingUTF8)!!
-        val dest = CGImageDestinationCreateWithData(mutableData, utiCf, frames.size.toULong(), null)!!
-        CFRelease(utiCf)
+    try {
+        for ((buf, delaySec) in frames) {
+            val cfData = buf.bytes.usePinned { pinned ->
+                CFDataCreate(null, pinned.addressOf(0).reinterpret(), buf.bytes.size.toLong())
+            }!!
+            val provider = CGDataProviderCreateWithCFData(cfData)!!
+            CFRelease(cfData)
+            val cs = CGColorSpaceCreateDeviceRGB()!!
+            val bitmapInfo = kCGBitmapByteOrder32Big or CGImageAlphaInfo.kCGImageAlphaPremultipliedLast.value
+            val cgImg = CGImageCreate(
+                buf.width.toULong(),
+                buf.height.toULong(),
+                8uL,
+                32uL,
+                (buf.width * 4).toULong(),
+                cs,
+                bitmapInfo,
+                provider,
+                null,
+                true,
+                CGColorRenderingIntent.kCGRenderingIntentDefault
+            )!!
+            CGDataProviderRelease(provider)
+            CGColorSpaceRelease(cs)
 
-        try {
-            for ((buf, delaySec) in frames) {
-                val cfData = buf.bytes.usePinned { pinned ->
-                    CFDataCreate(null, pinned.addressOf(0).reinterpret(), buf.bytes.size.toLong())
-                }!!
-                val provider = CGDataProviderCreateWithCFData(cfData)!!
-                CFRelease(cfData)
-                val cs = CGColorSpaceCreateDeviceRGB()!!
-                val bitmapInfo = kCGBitmapByteOrder32Big or CGImageAlphaInfo.kCGImageAlphaPremultipliedLast.value
-                val cgImg = CGImageCreate(
-                    buf.width.toULong(),
-                    buf.height.toULong(),
-                    8uL,
-                    32uL,
-                    (buf.width * 4).toULong(),
-                    cs,
-                    bitmapInfo,
-                    provider,
+            val frameProps: CFDictionaryRef? = memScoped {
+                val delayVal = alloc<DoubleVar>()
+                delayVal.value = delaySec
+                val numRef = CFNumberCreate(null, kCFNumberDoubleType, delayVal.ptr)!!
+
+                val innerKeys = allocArray<COpaquePointerVar>(1)
+                val innerVals = allocArray<COpaquePointerVar>(1)
+                innerKeys[0] = delayKey
+                innerVals[0] = numRef
+                val innerDict = CFDictionaryCreate(
                     null,
-                    true,
-                    CGColorRenderingIntent.kCGRenderingIntentDefault
+                    innerKeys,
+                    innerVals,
+                    1L,
+                    kCFTypeDictionaryKeyCallBacks.ptr,
+                    kCFTypeDictionaryValueCallBacks.ptr
                 )!!
-                CGDataProviderRelease(provider)
-                CGColorSpaceRelease(cs)
+                CFRelease(numRef)
 
-                val frameProps: CFDictionaryRef? = memScoped {
-                    val delayVal = alloc<DoubleVar>()
-                    delayVal.value = delaySec
-                    val numRef = CFNumberCreate(null, kCFNumberDoubleType, delayVal.ptr)!!
-
-                    val innerKeys = allocArray<COpaquePointerVar>(1)
-                    val innerVals = allocArray<COpaquePointerVar>(1)
-                    innerKeys[0] = delayKey
-                    innerVals[0] = numRef
-                    val innerDict = CFDictionaryCreate(
-                        null,
-                        innerKeys,
-                        innerVals,
-                        1L,
-                        kCFTypeDictionaryKeyCallBacks.ptr,
-                        kCFTypeDictionaryValueCallBacks.ptr
-                    )!!
-                    CFRelease(numRef)
-
-                    val outerKeys = allocArray<COpaquePointerVar>(1)
-                    val outerVals = allocArray<COpaquePointerVar>(1)
-                    outerKeys[0] = dictKey
-                    outerVals[0] = innerDict
-                    val outerDict = CFDictionaryCreate(
-                        null,
-                        outerKeys,
-                        outerVals,
-                        1L,
-                        kCFTypeDictionaryKeyCallBacks.ptr,
-                        kCFTypeDictionaryValueCallBacks.ptr
-                    )
-                    CFRelease(innerDict)
-                    outerDict
-                }
-
-                try {
-                    CGImageDestinationAddImage(dest, cgImg, frameProps)
-                } finally {
-                    if (frameProps != null) CFRelease(frameProps)
-                    CGImageRelease(cgImg)
-                }
+                val outerKeys = allocArray<COpaquePointerVar>(1)
+                val outerVals = allocArray<COpaquePointerVar>(1)
+                outerKeys[0] = dictKey
+                outerVals[0] = innerDict
+                val outerDict = CFDictionaryCreate(
+                    null,
+                    outerKeys,
+                    outerVals,
+                    1L,
+                    kCFTypeDictionaryKeyCallBacks.ptr,
+                    kCFTypeDictionaryValueCallBacks.ptr
+                )
+                CFRelease(innerDict)
+                outerDict
             }
-            assertTrue(CGImageDestinationFinalize(dest))
-            val len = CFDataGetLength(mutableData).toInt()
-            val ptr = CFDataGetBytePtr(mutableData)!!
-            val out = ByteArray(len)
-            out.usePinned { pinned ->
-                memcpy(pinned.addressOf(0), ptr, len.toULong())
+
+            try {
+                CGImageDestinationAddImage(dest, cgImg, frameProps)
+            } finally {
+                if (frameProps != null) CFRelease(frameProps)
+                CGImageRelease(cgImg)
             }
-            return out
-        } finally {
-            CFRelease(dest)
-            CFRelease(mutableData)
         }
+        expect(CGImageDestinationFinalize(dest)).toBe(true)
+        val len = CFDataGetLength(mutableData).toInt()
+        val ptr = CFDataGetBytePtr(mutableData)!!
+        val out = ByteArray(len)
+        out.usePinned { pinned ->
+            memcpy(pinned.addressOf(0), ptr, len.toULong())
+        }
+        return out
+    } finally {
+        CFRelease(dest)
+        CFRelease(mutableData)
     }
+}
 
-    @Test
-    fun encodeAndDecodePngJpegBmpTiffAndProbeMetadata() {
+@JestSuite
+val appleImageIoAndSvgSuite: JestSuiteNode = jestSuite("AppleImageIoAndSvgTest") {
+
+    it("encodeAndDecodePngJpegBmpTiffAndProbeMetadata") {
+
         val codec = AppleImageIoCodecNativeImpl()
         try {
             val src = ImageBuffer(16, 12, PixelFormat.RGBA_8888, ImageColorSpace.SRGB)
@@ -178,50 +178,52 @@ class AppleImageIoAndSvgTest {
             }
 
             val pngBytes = codec.encode(src, ImageEncodeOptions(format = ImageFormat.PNG))
-            assertNotNull(pngBytes)
-            assertTrue(pngBytes.size > 20)
+            expect(pngBytes).toBeNotNull(); if (pngBytes == null) throw AssertionError("Expected pngBytes to be non-null")
+            expect(pngBytes.size > 20).toBe(true)
 
             val pngMeta = codec.probeMetadata(ImageSource.fromBytes(pngBytes))
-            assertNotNull(pngMeta)
-            assertEquals(ImageFormat.PNG, pngMeta.format)
-            assertEquals(16, pngMeta.width)
-            assertEquals(12, pngMeta.height)
-            assertEquals(1, pngMeta.frameCount)
+            expect(pngMeta).toBeNotNull(); if (pngMeta == null) throw AssertionError("Expected pngMeta to be non-null")
+            expect(pngMeta.format).toEqual(ImageFormat.PNG)
+            expect(pngMeta.width).toEqual(16)
+            expect(pngMeta.height).toEqual(12)
+            expect(pngMeta.frameCount).toEqual(1)
 
             val decodedPng = codec.decode(ImageSource.fromBytes(pngBytes), ImageDecodeOptions())
-            assertNotNull(decodedPng)
-            assertEquals(16, decodedPng.width)
-            assertEquals(12, decodedPng.height)
+            expect(decodedPng).toBeNotNull(); if (decodedPng == null) throw AssertionError("Expected decodedPng to be non-null")
+            expect(decodedPng.width).toEqual(16)
+            expect(decodedPng.height).toEqual(12)
             val leftPx = decodedPng.getPixel(2, 2)
-            assertTrue(leftPx.r > 180)
+            expect(leftPx.r > 180).toBe(true)
 
             val scaledPng = codec.decode(
                 ImageSource.fromBytes(pngBytes),
                 ImageDecodeOptions(targetWidth = 8, targetHeight = 6, preferredPixelFormat = PixelFormat.BGRA_8888)
             )
-            assertNotNull(scaledPng)
-            assertEquals(8, scaledPng.width)
-            assertEquals(6, scaledPng.height)
-            assertEquals(PixelFormat.BGRA_8888, scaledPng.pixelFormat)
+            expect(scaledPng).toBeNotNull(); if (scaledPng == null) throw AssertionError("Expected scaledPng to be non-null")
+            expect(scaledPng.width).toEqual(8)
+            expect(scaledPng.height).toEqual(6)
+            expect(scaledPng.pixelFormat).toEqual(PixelFormat.BGRA_8888)
 
             for (fmt in listOf(ImageFormat.JPEG, ImageFormat.BMP, ImageFormat.TIFF, ImageFormat.GIF)) {
                 val encoded = codec.encode(src, ImageEncodeOptions(format = fmt, quality = 90))
-                assertNotNull(encoded, "Expected non-null encoding for $fmt")
+                expect(encoded).toBeNotNull(); if (encoded == null) throw AssertionError("Expected encoded to be non-null")
                 val meta = codec.probeMetadata(ImageSource.fromBytes(encoded))
-                assertNotNull(meta)
-                assertEquals(fmt, meta.format)
+                expect(meta).toBeNotNull(); if (meta == null) throw AssertionError("Expected meta to be non-null")
+                expect(meta.format).toEqual(fmt)
                 val dec = codec.decode(ImageSource.fromBytes(encoded), ImageDecodeOptions())
-                assertNotNull(dec)
-                assertEquals(16, dec.width)
-                assertEquals(12, dec.height)
+                expect(dec).toBeNotNull(); if (dec == null) throw AssertionError("Expected dec to be non-null")
+                expect(dec.width).toEqual(16)
+                expect(dec.height).toEqual(12)
             }
         } finally {
             codec.dispose()
         }
+
     }
 
-    @Test
-    fun rasterizeSvgWithShapesPathsAndTargets() {
+
+    it("rasterizeSvgWithShapesPathsAndTargets") {
+
         val svg = """
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
               <rect x="0" y="0" width="100" height="100" fill="#00FF00" />
@@ -233,40 +235,42 @@ class AppleImageIoAndSvgTest {
         val codec = AppleImageIoCodecNativeImpl()
         try {
             val meta = codec.probeMetadata(ImageSource.fromBytes(svg))
-            assertNotNull(meta)
-            assertEquals(ImageFormat.SVG, meta.format)
-            assertEquals(100, meta.width)
-            assertEquals(100, meta.height)
+            expect(meta).toBeNotNull(); if (meta == null) throw AssertionError("Expected meta to be non-null")
+            expect(meta.format).toEqual(ImageFormat.SVG)
+            expect(meta.width).toEqual(100)
+            expect(meta.height).toEqual(100)
 
             val rendered = codec.decode(ImageSource.fromBytes(svg), ImageDecodeOptions())
-            assertNotNull(rendered)
-            assertEquals(100, rendered.width)
-            assertEquals(100, rendered.height)
+            expect(rendered).toBeNotNull(); if (rendered == null) throw AssertionError("Expected rendered to be non-null")
+            expect(rendered.width).toEqual(100)
+            expect(rendered.height).toEqual(100)
 
             // Verify red square at (20, 20), blue circle at (75, 75), green background at (80, 20)
             val redPx = rendered.getPixel(20, 20)
-            assertTrue(redPx.r > 220 && redPx.g < 30 && redPx.b < 30, "Unexpected red pixel: $redPx")
+            expect(redPx.r > 220 && redPx.g < 30 && redPx.b < 30).toBe(true)
 
             val bluePx = rendered.getPixel(75, 75)
-            assertTrue(bluePx.b > 220 && bluePx.r < 30 && bluePx.g < 30, "Unexpected blue pixel: $bluePx")
+            expect(bluePx.b > 220 && bluePx.r < 30 && bluePx.g < 30).toBe(true)
 
             val greenPx = rendered.getPixel(80, 20)
-            assertTrue(greenPx.g > 220 && greenPx.r < 30 && greenPx.b < 30, "Unexpected green pixel: $greenPx")
+            expect(greenPx.g > 220 && greenPx.r < 30 && greenPx.b < 30).toBe(true)
 
             val halfSize = codec.decode(
                 ImageSource.fromBytes(svg),
                 ImageDecodeOptions(targetWidth = 50, targetHeight = 50)
             )
-            assertNotNull(halfSize)
-            assertEquals(50, halfSize.width)
-            assertEquals(50, halfSize.height)
+            expect(halfSize).toBeNotNull(); if (halfSize == null) throw AssertionError("Expected halfSize to be non-null")
+            expect(halfSize.width).toEqual(50)
+            expect(halfSize.height).toEqual(50)
         } finally {
             codec.dispose()
         }
+
     }
 
-    @Test
-    fun decodeAnimatedGifAndApngExtractsRealPerFrameDelays() {
+
+    it("decodeAnimatedGifAndApngExtractsRealPerFrameDelays") {
+
         val codec = AppleImageIoCodecNativeImpl()
         try {
             val frames = listOf(
@@ -282,21 +286,21 @@ class AppleImageIoAndSvgTest {
             )
 
             val gifMeta = codec.probeMetadata(ImageSource.fromBytes(animatedGifBytes))
-            assertNotNull(gifMeta)
-            assertEquals(ImageFormat.GIF, gifMeta.format)
-            assertTrue(gifMeta.isAnimated)
-            assertEquals(3, gifMeta.frameCount)
+            expect(gifMeta).toBeNotNull(); if (gifMeta == null) throw AssertionError("Expected gifMeta to be non-null")
+            expect(gifMeta.format).toEqual(ImageFormat.GIF)
+            expect(gifMeta.isAnimated).toBe(true)
+            expect(gifMeta.frameCount).toEqual(3)
 
             val decodedGif = codec.decodeAnimated(ImageSource.fromBytes(animatedGifBytes), ImageDecodeOptions())
-            assertNotNull(decodedGif)
-            assertEquals(3, decodedGif.frames.size)
-            assertEquals(40, decodedGif.frames[0].durationMs)
-            assertEquals(120, decodedGif.frames[1].durationMs)
-            assertEquals(250, decodedGif.frames[2].durationMs)
-            assertTrue(decodedGif.frames[0].buffer.getPixel(2, 2).r > 200)
-            assertTrue(decodedGif.frames[1].buffer.getPixel(2, 2).g > 200)
-            assertTrue(decodedGif.frames[2].buffer.getPixel(2, 2).b > 200)
-            assertEquals(1, decodedGif.frameAtTimeMs(50).frameIndex)
+            expect(decodedGif).toBeNotNull(); if (decodedGif == null) throw AssertionError("Expected decodedGif to be non-null")
+            expect(decodedGif.frames.size).toEqual(3)
+            expect(decodedGif.frames[0].durationMs).toEqual(40)
+            expect(decodedGif.frames[1].durationMs).toEqual(120)
+            expect(decodedGif.frames[2].durationMs).toEqual(250)
+            expect(decodedGif.frames[0].buffer.getPixel(2, 2).r > 200).toBe(true)
+            expect(decodedGif.frames[1].buffer.getPixel(2, 2).g > 200).toBe(true)
+            expect(decodedGif.frames[2].buffer.getPixel(2, 2).b > 200).toBe(true)
+            expect(decodedGif.frameAtTimeMs(50).frameIndex).toEqual(1)
 
             val animatedApngBytes = buildAnimatedContainer(
                 uti = AppleUniformTypeHelper.utiForImageFormat(ImageFormat.PNG)!!,
@@ -308,12 +312,13 @@ class AppleImageIoAndSvgTest {
                 )
             )
             val decodedApng = codec.decodeAnimated(ImageSource.fromBytes(animatedApngBytes), ImageDecodeOptions())
-            assertNotNull(decodedApng)
-            assertEquals(2, decodedApng.frames.size)
-            assertEquals(60, decodedApng.frames[0].durationMs)
-            assertEquals(180, decodedApng.frames[1].durationMs)
+            expect(decodedApng).toBeNotNull(); if (decodedApng == null) throw AssertionError("Expected decodedApng to be non-null")
+            expect(decodedApng.frames.size).toEqual(2)
+            expect(decodedApng.frames[0].durationMs).toEqual(60)
+            expect(decodedApng.frames[1].durationMs).toEqual(180)
         } finally {
             codec.dispose()
         }
+
     }
 }

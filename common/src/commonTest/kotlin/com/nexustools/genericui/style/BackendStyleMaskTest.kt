@@ -2,78 +2,85 @@ package com.nexustools.genericui.style
 
 import com.nexustools.genericui.enums.system.BackendTarget
 import com.nexustools.genericui.style.css.BackendStyleMask
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class BackendStyleMaskTest {
+@JestSuite
+val backendStyleMaskSuite: JestSuiteNode = jestSuite("BackendStyleMaskTest") {
 
-    @Test
-    fun testConcreteBitsAndAllMatchBackendTargetEntries() {
-        assertEquals(0, BackendStyleMask.NONE)
-        assertEquals(0x1FF, BackendStyleMask.ALL)
-        assertEquals(1 shl 0, BackendStyleMask.WINDOWS)
-        assertEquals(1 shl 1, BackendStyleMask.MACOS)
-        assertEquals(1 shl 2, BackendStyleMask.GTK)
-        assertEquals(1 shl 3, BackendStyleMask.KDE)
-        assertEquals(1 shl 4, BackendStyleMask.SWING)
-        assertEquals(1 shl 5, BackendStyleMask.ANDROID)
-        assertEquals(1 shl 6, BackendStyleMask.IOS)
-        assertEquals(1 shl 7, BackendStyleMask.IPADOS)
-        assertEquals(1 shl 8, BackendStyleMask.WEB)
+    it("testConcreteBitsAndAllMatchBackendTargetEntries") {
+
+        expect(BackendStyleMask.NONE).toEqual(0)
+        expect(BackendStyleMask.ALL).toEqual(0x3FF)
+        expect(BackendStyleMask.WINDOWS).toEqual(1 shl 0)
+        expect(BackendStyleMask.MACOS).toEqual(1 shl 1)
+        expect(BackendStyleMask.GTK).toEqual(1 shl 2)
+        expect(BackendStyleMask.KDE).toEqual(1 shl 3)
+        expect(BackendStyleMask.SWING).toEqual(1 shl 4)
+        expect(BackendStyleMask.CURSES).toEqual(1 shl 9)
+        expect(BackendStyleMask.TERMINAL).toEqual(BackendStyleMask.CURSES)
+        expect(BackendStyleMask.ANDROID).toEqual(1 shl 5)
+        expect(BackendStyleMask.IOS).toEqual(1 shl 6)
+        expect(BackendStyleMask.IPADOS).toEqual(1 shl 7)
+        expect(BackendStyleMask.WEB).toEqual(1 shl 8)
 
         var union = 0
         val seenBits = mutableSetOf<Int>()
         for (target in BackendTarget.entries) {
             val bit = BackendStyleMask.bitFor(target)
-            assertEquals(1, bit.countOneBits(), "Expected single bit for $target")
-            assertTrue(seenBits.add(bit), "Duplicate bit for $target")
+            expect(bit.countOneBits()).toEqual(1)
+            expect(seenBits.add(bit)).toBe(true)
             union = union or bit
         }
-        assertEquals(BackendStyleMask.ALL, union)
-        assertEquals(9, BackendTarget.entries.size)
+        expect(union).toEqual(BackendStyleMask.ALL)
+        expect(BackendTarget.entries.size).toEqual(10)
+
     }
 
-    @Test
-    fun testAllThirteenGroupsMatchBackendTargetPropertiesOneToOne() {
+
+    it("testAllThirteenGroupsMatchBackendTargetPropertiesOneToOne") {
+
         fun maskFromPredicate(predicate: (BackendTarget) -> Boolean): Int =
             BackendTarget.entries.filter(predicate).fold(0) { acc, t -> acc or BackendStyleMask.bitFor(t) }
 
-        assertEquals(maskFromPredicate { it.isSystem }, BackendStyleMask.SYSTEM)
-        assertEquals(maskFromPredicate { it.isDesktop }, BackendStyleMask.DESKTOP)
-        assertEquals(maskFromPredicate { it.isNativeDesktop }, BackendStyleMask.NATIVE_DESKTOP)
-        assertEquals(maskFromPredicate { it.isLinux }, BackendStyleMask.LINUX)
-        assertEquals(maskFromPredicate { it.isMobile }, BackendStyleMask.MOBILE)
-        assertEquals(maskFromPredicate { it.isApple }, BackendStyleMask.APPLE)
-        assertEquals(maskFromPredicate { it.isIosFamily }, BackendStyleMask.IOS_FAMILY)
-        assertEquals(maskFromPredicate { it.isUnix }, BackendStyleMask.UNIX)
-        assertEquals(maskFromPredicate { it.isPosix }, BackendStyleMask.POSIX)
-        assertEquals(maskFromPredicate { it.isNative }, BackendStyleMask.NATIVE)
-        assertEquals(maskFromPredicate { it.isJvm }, BackendStyleMask.JVM)
-        assertEquals(maskFromPredicate { it.isTouchPrimary }, BackendStyleMask.TOUCH_PRIMARY)
-        assertEquals(maskFromPredicate { it.isBrowser }, BackendStyleMask.BROWSER)
+        expect(BackendStyleMask.SYSTEM).toEqual(maskFromPredicate { it.isSystem })
+        expect(BackendStyleMask.DESKTOP).toEqual(maskFromPredicate { it.isDesktop })
+        expect(BackendStyleMask.NATIVE_DESKTOP).toEqual(maskFromPredicate { it.isNativeDesktop })
+        expect(BackendStyleMask.LINUX).toEqual(maskFromPredicate { it.isLinux })
+        expect(BackendStyleMask.MOBILE).toEqual(maskFromPredicate { it.isMobile })
+        expect(BackendStyleMask.APPLE).toEqual(maskFromPredicate { it.isApple })
+        expect(BackendStyleMask.IOS_FAMILY).toEqual(maskFromPredicate { it.isIosFamily })
+        expect(BackendStyleMask.UNIX).toEqual(maskFromPredicate { it.isUnix })
+        expect(BackendStyleMask.POSIX).toEqual(maskFromPredicate { it.isPosix })
+        expect(BackendStyleMask.NATIVE).toEqual(maskFromPredicate { it.isNative })
+        expect(BackendStyleMask.JVM).toEqual(maskFromPredicate { it.isJvm })
+        expect(BackendStyleMask.TOUCH_PRIMARY).toEqual(maskFromPredicate { it.isTouchPrimary })
+        expect(BackendStyleMask.BROWSER).toEqual(maskFromPredicate { it.isBrowser })
+        expect(BackendStyleMask.TERMINAL).toEqual(maskFromPredicate { it.isTerminal })
+
     }
 
-    @Test
-    fun testMatchesBehavior() {
-        assertFalse(BackendStyleMask.matches(BackendStyleMask.NONE, null))
+
+    it("testMatchesBehavior") {
+
+        expect(BackendStyleMask.matches(BackendStyleMask.NONE, null)).toBe(false)
         for (target in BackendTarget.entries) {
-            assertFalse(BackendStyleMask.matches(BackendStyleMask.NONE, target))
-            assertTrue(BackendStyleMask.matches(BackendStyleMask.ALL, target))
-            assertTrue(BackendStyleMask.matches(BackendStyleMask.bitFor(target), target))
-            assertTrue(BackendStyleMask.matches(BackendStyleMask.bitFor(target), null))
+            expect(BackendStyleMask.matches(BackendStyleMask.NONE, target)).toBe(false)
+            expect(BackendStyleMask.matches(BackendStyleMask.ALL, target)).toBe(true)
+            expect(BackendStyleMask.matches(BackendStyleMask.bitFor(target), target)).toBe(true)
+            expect(BackendStyleMask.matches(BackendStyleMask.bitFor(target), null)).toBe(true)
         }
-        assertTrue(BackendStyleMask.matches(BackendStyleMask.DESKTOP, BackendTarget.MacOS))
-        assertFalse(BackendStyleMask.matches(BackendStyleMask.DESKTOP, BackendTarget.Web))
-        assertFalse(BackendStyleMask.matches(BackendStyleMask.SYSTEM, BackendTarget.Web))
-        assertTrue(BackendStyleMask.matches(BackendStyleMask.SYSTEM, BackendTarget.Android))
+        expect(BackendStyleMask.matches(BackendStyleMask.DESKTOP, BackendTarget.MacOS)).toBe(true)
+        expect(BackendStyleMask.matches(BackendStyleMask.DESKTOP, BackendTarget.Web)).toBe(false)
+        expect(BackendStyleMask.matches(BackendStyleMask.SYSTEM, BackendTarget.Web)).toBe(false)
+        expect(BackendStyleMask.matches(BackendStyleMask.SYSTEM, BackendTarget.Android)).toBe(true)
+
     }
 
-    @Test
-    fun testParseTokenRecognizesAllConcreteAndGroupAliases() {
+
+    it("testParseTokenRecognizesAllConcreteAndGroupAliases") {
+
         val expected = mapOf(
             "windows" to BackendStyleMask.WINDOWS,
             "  MacOS  " to BackendStyleMask.MACOS,
@@ -103,38 +110,28 @@ class BackendStyleMaskTest {
             "all" to BackendStyleMask.ALL
         )
         for ((token, mask) in expected) {
-            assertEquals(mask, BackendStyleMask.parseToken(token), "Failed for token '$token'")
+            expect(BackendStyleMask.parseToken(token)).toEqual(mask)
         }
-        assertNull(BackendStyleMask.parseToken(""))
-        assertNull(BackendStyleMask.parseToken("media"))
-        assertNull(BackendStyleMask.parseToken("unknown-os"))
+        expect(BackendStyleMask.parseToken("")).toBeNull()
+        expect(BackendStyleMask.parseToken("media")).toBeNull()
+        expect(BackendStyleMask.parseToken("unknown-os")).toBeNull()
+
     }
 
-    @Test
-    fun testParseExpressionPrecedenceAndMalformedInputs() {
-        assertEquals(BackendStyleMask.MACOS, BackendStyleMask.parseExpression("macos"))
-        assertEquals(BackendStyleMask.MACOS or BackendStyleMask.WINDOWS, BackendStyleMask.parseExpression("macos, windows"))
-        assertEquals(BackendStyleMask.MACOS or BackendStyleMask.LINUX, BackendStyleMask.parseExpression("macos or linux"))
-        assertEquals(
-            BackendStyleMask.DESKTOP and BackendStyleMask.MACOS.inv(),
-            BackendStyleMask.parseExpression("desktop and not macos")
-        )
-        assertEquals(BackendStyleMask.SYSTEM, BackendStyleMask.parseExpression("not web"))
-        assertEquals(BackendStyleMask.WEB, BackendStyleMask.parseExpression("not not web"))
-        assertEquals(
-            BackendStyleMask.WINDOWS or BackendStyleMask.SWING,
-            BackendStyleMask.parseExpression("windows or (desktop and jvm)")
-        )
+
+    it("testParseExpressionPrecedenceAndMalformedInputs") {
+
+        expect(BackendStyleMask.parseExpression("macos")).toEqual(BackendStyleMask.MACOS)
+        expect(BackendStyleMask.parseExpression("macos, windows")).toEqual(BackendStyleMask.MACOS or BackendStyleMask.WINDOWS)
+        expect(BackendStyleMask.parseExpression("macos or linux")).toEqual(BackendStyleMask.MACOS or BackendStyleMask.LINUX)
+        expect(BackendStyleMask.parseExpression("desktop and not macos")).toEqual(BackendStyleMask.DESKTOP and BackendStyleMask.MACOS.inv())
+        expect(BackendStyleMask.parseExpression("not web")).toEqual(BackendStyleMask.SYSTEM)
+        expect(BackendStyleMask.parseExpression("not not web")).toEqual(BackendStyleMask.WEB)
+        expect(BackendStyleMask.parseExpression("windows or (desktop and jvm)")).toEqual(BackendStyleMask.WINDOWS or BackendStyleMask.SWING)
         // Precedence: not > and > or/,
-        assertEquals(
-            BackendStyleMask.WINDOWS or (BackendStyleMask.DESKTOP and (BackendStyleMask.ALL and BackendStyleMask.MACOS.inv())),
-            BackendStyleMask.parseExpression("windows or desktop and not macos")
-        )
-        assertEquals(
-            (BackendStyleMask.MACOS or BackendStyleMask.WINDOWS) and BackendStyleMask.SWING.inv(),
-            BackendStyleMask.parseExpression("(macos, windows) and not swing")
-        )
-        assertEquals(BackendStyleMask.NONE, BackendStyleMask.parseExpression("not all"))
+        expect(BackendStyleMask.parseExpression("windows or desktop and not macos")).toEqual(BackendStyleMask.WINDOWS or (BackendStyleMask.DESKTOP and (BackendStyleMask.ALL and BackendStyleMask.MACOS.inv())))
+        expect(BackendStyleMask.parseExpression("(macos, windows) and not swing")).toEqual((BackendStyleMask.MACOS or BackendStyleMask.WINDOWS) and BackendStyleMask.SWING.inv())
+        expect(BackendStyleMask.parseExpression("not all")).toEqual(BackendStyleMask.NONE)
 
         // Malformed inputs must return null
         val invalid = listOf(
@@ -156,91 +153,81 @@ class BackendStyleMaskTest {
             "macos & windows"
         )
         for (expr in invalid) {
-            assertNull(BackendStyleMask.parseExpression(expr), "Expected null for '$expr'")
+            expect(BackendStyleMask.parseExpression(expr)).toBeNull()
         }
+
     }
 
-    @Test
-    fun testDirectiveHeaderParsingValidationAndFormatting() {
-        assertEquals(BackendStyleMask.MACOS, BackendStyleMask.parseDirectiveHeader("@macos"))
-        assertEquals(BackendStyleMask.MACOS, BackendStyleMask.parseDirectiveHeader("  @MacOS  "))
-        assertEquals(BackendStyleMask.SYSTEM, BackendStyleMask.parseDirectiveHeader("@system"))
-        assertEquals(
-            BackendStyleMask.WINDOWS or BackendStyleMask.LINUX,
-            BackendStyleMask.parseDirectiveHeader("@backend(windows, linux)")
-        )
-        assertEquals(
-            BackendStyleMask.DESKTOP and BackendStyleMask.MACOS.inv(),
-            BackendStyleMask.parseDirectiveHeader("@platform(desktop and not macos)")
-        )
-        assertEquals(
-            BackendStyleMask.APPLE,
-            BackendStyleMask.parseDirectiveHeader("@target (apple)")
-        )
+
+    it("testDirectiveHeaderParsingValidationAndFormatting") {
+
+        expect(BackendStyleMask.parseDirectiveHeader("@macos")).toEqual(BackendStyleMask.MACOS)
+        expect(BackendStyleMask.parseDirectiveHeader("  @MacOS  ")).toEqual(BackendStyleMask.MACOS)
+        expect(BackendStyleMask.parseDirectiveHeader("@system")).toEqual(BackendStyleMask.SYSTEM)
+        expect(BackendStyleMask.parseDirectiveHeader("@backend(windows, linux)")).toEqual(BackendStyleMask.WINDOWS or BackendStyleMask.LINUX)
+        expect(BackendStyleMask.parseDirectiveHeader("@platform(desktop and not macos)")).toEqual(BackendStyleMask.DESKTOP and BackendStyleMask.MACOS.inv())
+        expect(BackendStyleMask.parseDirectiveHeader("@target (apple)")).toEqual(BackendStyleMask.APPLE)
 
         // Standard CSS at-rules and trailing tokens must return null
-        assertNull(BackendStyleMask.parseDirectiveHeader("@media (min-width: 600px)"))
-        assertNull(BackendStyleMask.parseDirectiveHeader("@keyframes fade"))
-        assertNull(BackendStyleMask.parseDirectiveHeader("@supports (display: grid)"))
-        assertNull(BackendStyleMask.parseDirectiveHeader("@font-face"))
-        assertNull(BackendStyleMask.parseDirectiveHeader("@layer utilities"))
-        assertNull(BackendStyleMask.parseDirectiveHeader("@container (min-width: 400px)"))
-        assertNull(BackendStyleMask.parseDirectiveHeader("@property --x"))
-        assertNull(BackendStyleMask.parseDirectiveHeader("@macos screen"))
-        assertNull(BackendStyleMask.parseDirectiveHeader("@backend(macos) extra"))
+        expect(BackendStyleMask.parseDirectiveHeader("@media (min-width: 600px)")).toBeNull()
+        expect(BackendStyleMask.parseDirectiveHeader("@keyframes fade")).toBeNull()
+        expect(BackendStyleMask.parseDirectiveHeader("@supports (display: grid)")).toBeNull()
+        expect(BackendStyleMask.parseDirectiveHeader("@font-face")).toBeNull()
+        expect(BackendStyleMask.parseDirectiveHeader("@layer utilities")).toBeNull()
+        expect(BackendStyleMask.parseDirectiveHeader("@container (min-width: 400px)")).toBeNull()
+        expect(BackendStyleMask.parseDirectiveHeader("@property --x")).toBeNull()
+        expect(BackendStyleMask.parseDirectiveHeader("@macos screen")).toBeNull()
+        expect(BackendStyleMask.parseDirectiveHeader("@backend(macos) extra")).toBeNull()
 
-        assertTrue(BackendStyleMask.isBackendDirectivePrefix("@backend"))
-        assertTrue(BackendStyleMask.isBackendDirectivePrefix("@platform(bad"))
-        assertTrue(BackendStyleMask.isBackendDirectivePrefix("@target(unknown)"))
-        assertTrue(BackendStyleMask.isBackendDirectivePrefix("@macos"))
-        assertFalse(BackendStyleMask.isBackendDirectivePrefix("@media (min-width: 600px)"))
+        expect(BackendStyleMask.isBackendDirectivePrefix("@backend")).toBe(true)
+        expect(BackendStyleMask.isBackendDirectivePrefix("@platform(bad")).toBe(true)
+        expect(BackendStyleMask.isBackendDirectivePrefix("@target(unknown)")).toBe(true)
+        expect(BackendStyleMask.isBackendDirectivePrefix("@macos")).toBe(true)
+        expect(BackendStyleMask.isBackendDirectivePrefix("@media (min-width: 600px)")).toBe(false)
 
-        assertNull(BackendStyleMask.validateDirectiveHeader("@backend(macos, windows)"))
-        assertNull(BackendStyleMask.validateDirectiveHeader("@macos"))
-        assertNotNull(BackendStyleMask.validateDirectiveHeader("@backend"))
-        assertNotNull(BackendStyleMask.validateDirectiveHeader("@backend()"))
-        assertNotNull(BackendStyleMask.validateDirectiveHeader("@backend(macos"))
-        assertNotNull(BackendStyleMask.validateDirectiveHeader("@platform(macos and )"))
-        assertNotNull(BackendStyleMask.validateDirectiveHeader("@target(unknown)"))
-        assertNotNull(BackendStyleMask.validateDirectiveHeader("@backend(macos) trailing"))
+        expect(BackendStyleMask.validateDirectiveHeader("@backend(macos, windows)")).toBeNull()
+        expect(BackendStyleMask.validateDirectiveHeader("@macos")).toBeNull()
+        expect(BackendStyleMask.validateDirectiveHeader("@backend")).toBeNotNull()
+        expect(BackendStyleMask.validateDirectiveHeader("@backend()")).toBeNotNull()
+        expect(BackendStyleMask.validateDirectiveHeader("@backend(macos")).toBeNotNull()
+        expect(BackendStyleMask.validateDirectiveHeader("@platform(macos and )")).toBeNotNull()
+        expect(BackendStyleMask.validateDirectiveHeader("@target(unknown)")).toBeNotNull()
+        expect(BackendStyleMask.validateDirectiveHeader("@backend(macos) trailing")).toBeNotNull()
 
-        assertEquals("@macos", BackendStyleMask.formatCanonicalDirective(BackendStyleMask.MACOS))
-        assertEquals("@system", BackendStyleMask.formatCanonicalDirective(BackendStyleMask.SYSTEM))
-        assertEquals("@desktop", BackendStyleMask.formatCanonicalDirective(BackendStyleMask.DESKTOP))
-        assertEquals(
-            "@backend(windows, macos)",
-            BackendStyleMask.formatCanonicalDirective(BackendStyleMask.WINDOWS or BackendStyleMask.MACOS)
-        )
+        expect(BackendStyleMask.formatCanonicalDirective(BackendStyleMask.MACOS)).toEqual("@macos")
+        expect(BackendStyleMask.formatCanonicalDirective(BackendStyleMask.SYSTEM)).toEqual("@system")
+        expect(BackendStyleMask.formatCanonicalDirective(BackendStyleMask.DESKTOP)).toEqual("@desktop")
+        expect(BackendStyleMask.formatCanonicalDirective(BackendStyleMask.WINDOWS or BackendStyleMask.MACOS)).toEqual("@backend(windows, macos)")
 
-        assertEquals("BackendStyleMask.ALL", BackendStyleMask.formatKotlinExpr(BackendStyleMask.ALL))
-        assertEquals("BackendStyleMask.MACOS", BackendStyleMask.formatKotlinExpr(BackendStyleMask.MACOS))
-        assertEquals(
-            "0x3",
-            BackendStyleMask.formatKotlinExpr(BackendStyleMask.WINDOWS or BackendStyleMask.MACOS)
-        )
+        expect(BackendStyleMask.formatKotlinExpr(BackendStyleMask.ALL)).toEqual("BackendStyleMask.ALL")
+        expect(BackendStyleMask.formatKotlinExpr(BackendStyleMask.MACOS)).toEqual("BackendStyleMask.MACOS")
+        expect(BackendStyleMask.formatKotlinExpr(BackendStyleMask.WINDOWS or BackendStyleMask.MACOS)).toEqual("0x3")
+
     }
 
-    @Test
-    fun testContainsGenericUiBackendDirectiveAndDescriptions() {
-        assertTrue(BackendStyleMask.containsGenericUiBackendDirective("@macos { .a { color: red; } }"))
-        assertTrue(BackendStyleMask.containsGenericUiBackendDirective(".a { @desktop { padding: 8px; } }"))
-        assertTrue(BackendStyleMask.containsGenericUiBackendDirective("@backend(windows, linux) { .a {} }"))
-        assertTrue(BackendStyleMask.containsGenericUiBackendDirective("@platform(not web) { .a {} }"))
-        assertTrue(BackendStyleMask.containsGenericUiBackendDirective("@target(apple) { .a {} }"))
 
-        assertFalse(BackendStyleMask.containsGenericUiBackendDirective("@media (min-width: 600px) { .a { color: red; } }"))
-        assertFalse(BackendStyleMask.containsGenericUiBackendDirective("@keyframes fade { from { opacity: 0; } to { opacity: 1; } }"))
-        assertFalse(BackendStyleMask.containsGenericUiBackendDirective("/* @macos { .a {} } */ .b { color: blue; }"))
-        assertFalse(BackendStyleMask.containsGenericUiBackendDirective("// @macos { .a {} }\n.b { color: blue; }"))
-        assertFalse(BackendStyleMask.containsGenericUiBackendDirective(".icon { background-image: url(\"icon@2x.png\"); content: \"@macos { }\"; }"))
-        assertFalse(BackendStyleMask.containsGenericUiBackendDirective(".btn { color: @color/primary; }"))
+    it("testContainsGenericUiBackendDirectiveAndDescriptions") {
+
+        expect(BackendStyleMask.containsGenericUiBackendDirective("@macos { .a { color: red; } }")).toBe(true)
+        expect(BackendStyleMask.containsGenericUiBackendDirective(".a { @desktop { padding: 8px; } }")).toBe(true)
+        expect(BackendStyleMask.containsGenericUiBackendDirective("@backend(windows, linux) { .a {} }")).toBe(true)
+        expect(BackendStyleMask.containsGenericUiBackendDirective("@platform(not web) { .a {} }")).toBe(true)
+        expect(BackendStyleMask.containsGenericUiBackendDirective("@target(apple) { .a {} }")).toBe(true)
+
+        expect(BackendStyleMask.containsGenericUiBackendDirective("@media (min-width: 600px) { .a { color: red; } }")).toBe(false)
+        expect(BackendStyleMask.containsGenericUiBackendDirective("@keyframes fade { from { opacity: 0; } to { opacity: 1; } }")).toBe(false)
+        expect(BackendStyleMask.containsGenericUiBackendDirective("/* @macos { .a {} } */ .b { color: blue; }")).toBe(false)
+        expect(BackendStyleMask.containsGenericUiBackendDirective("// @macos { .a {} }\n.b { color: blue; }")).toBe(false)
+        expect(BackendStyleMask.containsGenericUiBackendDirective(".icon { background-image: url(\"icon@2x.png\"); content: \"@macos { }\"; }")).toBe(false)
+        expect(BackendStyleMask.containsGenericUiBackendDirective(".btn { color: @color/primary; }")).toBe(false)
 
         val keys = BackendStyleMask.ALL_DIRECTIVE_DESCRIPTIONS.map { it.first }.toSet()
         for (target in BackendTarget.entries) {
-            assertTrue("@${target.id}" in keys, "Missing description for @${target.id}")
+            expect("@${target.id}" in keys).toBe(true)
         }
-        assertTrue("@system" in keys)
-        assertTrue("@desktop" in keys)
-        assertTrue("@backend(...)" in keys)
+        expect("@system" in keys).toBe(true)
+        expect("@desktop" in keys).toBe(true)
+        expect("@backend(...)" in keys).toBe(true)
+
     }
 }

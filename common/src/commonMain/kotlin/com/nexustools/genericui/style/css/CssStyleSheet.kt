@@ -558,8 +558,6 @@ class CssStyleSheet(
             localDeclarations = rawBaseDecls,
             isDarkTheme = isDarkTheme
         )
-        val baseDecls = expandVarsInDeclarations(rawBaseDecls, resolvedBaseVars, isDarkTheme)
-        val baseImportantProps = collectImportantProperties(baseRules)
 
         fun buildSubStateStyle(subRules: List<CssRule>?): ComputedStyle? {
             if (subRules.isNullOrEmpty()) return null
@@ -570,12 +568,11 @@ class CssStyleSheet(
                 localDeclarations = rawCombined,
                 isDarkTheme = isDarkTheme
             )
-            return buildComputedStyleFromDeclarations(
-                merged = expandVarsInDeclarations(rawCombined, stateVars, isDarkTheme),
-                importantCssProperties = collectImportantProperties(combined),
+            return buildComputedStyleFromRules(
+                rules = combined,
+                resolvedVars = stateVars,
                 isDarkTheme = isDarkTheme,
-                classes = classes,
-                customProperties = stateVars
+                classes = classes
             )
         }
 
@@ -587,26 +584,24 @@ class CssStyleSheet(
                 localDeclarations = rawDecls,
                 isDarkTheme = isDarkTheme
             )
-            return buildComputedStyleFromDeclarations(
-                merged = expandVarsInDeclarations(rawDecls, elVars, isDarkTheme),
-                importantCssProperties = collectImportantProperties(elRules),
+            return buildComputedStyleFromRules(
+                rules = elRules,
+                resolvedVars = elVars,
                 isDarkTheme = isDarkTheme,
-                classes = classes,
-                customProperties = elVars
+                classes = classes
             )
         }
 
-        val computed = buildComputedStyleFromDeclarations(
-            merged = baseDecls,
+        val computed = buildComputedStyleFromRules(
+            rules = baseRules,
+            resolvedVars = resolvedBaseVars,
             hoverStyle = buildSubStateStyle(hoverRules),
             focusStyle = buildSubStateStyle(focusRules),
             activeStyle = buildSubStateStyle(activeRules),
             disabledStyle = buildSubStateStyle(disabledRules),
             checkedStyle = buildSubStateStyle(checkedRules),
-            importantCssProperties = baseImportantProps,
             isDarkTheme = isDarkTheme,
             classes = classes,
-            customProperties = resolvedBaseVars,
             beforeStyle = buildPseudoElStyle(beforeRules),
             afterStyle = buildPseudoElStyle(afterRules)
         )
@@ -756,85 +751,82 @@ class CssStyleSheet(
             localDeclarations = rawBaseDecls,
             isDarkTheme = isDarkTheme
         )
-        val baseDecls = expandVarsInDeclarations(rawBaseDecls, resolvedBaseVars, isDarkTheme)
-        val baseImportantProps = collectImportantProperties(baseRules)
         val hoverStyle = hoverRules?.let { rulesList ->
             val combined = baseRules + rulesList
             val rawCombined = mergeRuleDeclarations(combined)
             val stateVars = CssCustomPropertyUtil.resolveVariableMap(resolvedBaseVars, rawCombined, isDarkTheme)
-            buildComputedStyleFromDeclarations(
-                expandVarsInDeclarations(rawCombined, stateVars, isDarkTheme),
-                importantCssProperties = collectImportantProperties(combined),
+            buildComputedStyleFromRules(
+                rules = combined,
+                resolvedVars = stateVars,
                 isDarkTheme = isDarkTheme,
-                classes = classes,
-                customProperties = stateVars
+                classes = classes
             )
         }
         val focusStyle = focusRules?.let { rulesList ->
             val combined = baseRules + rulesList
             val rawCombined = mergeRuleDeclarations(combined)
             val stateVars = CssCustomPropertyUtil.resolveVariableMap(resolvedBaseVars, rawCombined, isDarkTheme)
-            buildComputedStyleFromDeclarations(
-                expandVarsInDeclarations(rawCombined, stateVars, isDarkTheme),
-                importantCssProperties = collectImportantProperties(combined),
+            buildComputedStyleFromRules(
+                rules = combined,
+                resolvedVars = stateVars,
                 isDarkTheme = isDarkTheme,
-                classes = classes,
-                customProperties = stateVars
+                classes = classes
             )
         }
         val activeStyle = activeRules?.let { rulesList ->
             val combined = baseRules + rulesList
             val rawCombined = mergeRuleDeclarations(combined)
             val stateVars = CssCustomPropertyUtil.resolveVariableMap(resolvedBaseVars, rawCombined, isDarkTheme)
-            buildComputedStyleFromDeclarations(
-                expandVarsInDeclarations(rawCombined, stateVars, isDarkTheme),
-                importantCssProperties = collectImportantProperties(combined),
+            buildComputedStyleFromRules(
+                rules = combined,
+                resolvedVars = stateVars,
                 isDarkTheme = isDarkTheme,
-                classes = classes,
-                customProperties = stateVars
+                classes = classes
             )
         }
         val disabledStyle = disabledRules?.let { rulesList ->
             val combined = baseRules + rulesList
             val rawCombined = mergeRuleDeclarations(combined)
             val stateVars = CssCustomPropertyUtil.resolveVariableMap(resolvedBaseVars, rawCombined, isDarkTheme)
-            buildComputedStyleFromDeclarations(
-                expandVarsInDeclarations(rawCombined, stateVars, isDarkTheme),
-                importantCssProperties = collectImportantProperties(combined),
+            buildComputedStyleFromRules(
+                rules = combined,
+                resolvedVars = stateVars,
                 isDarkTheme = isDarkTheme,
-                classes = classes,
-                customProperties = stateVars
+                classes = classes
             )
         }
         val checkedStyle = checkedRules?.let { rulesList ->
             val combined = baseRules + rulesList
             val rawCombined = mergeRuleDeclarations(combined)
             val stateVars = CssCustomPropertyUtil.resolveVariableMap(resolvedBaseVars, rawCombined, isDarkTheme)
-            buildComputedStyleFromDeclarations(
-                expandVarsInDeclarations(rawCombined, stateVars, isDarkTheme),
-                importantCssProperties = collectImportantProperties(combined),
+            buildComputedStyleFromRules(
+                rules = combined,
+                resolvedVars = stateVars,
                 isDarkTheme = isDarkTheme,
-                classes = classes,
-                customProperties = stateVars
+                classes = classes
             )
         }
 
-        val computed = buildComputedStyleFromDeclarations(
-            merged = baseDecls,
+        val computed = buildComputedStyleFromRules(
+            rules = baseRules,
+            resolvedVars = resolvedBaseVars,
             hoverStyle = hoverStyle,
             focusStyle = focusStyle,
             activeStyle = activeStyle,
             disabledStyle = disabledStyle,
             checkedStyle = checkedStyle,
-            importantCssProperties = baseImportantProps,
             isDarkTheme = isDarkTheme,
-            classes = classes,
-            customProperties = resolvedBaseVars
+            classes = classes
         )
-        if (styleLookupCache.size < 2048) {
-            styleLookupCache[cacheKey] = computed
+        val resolvedComputed = if (!subjectEnabled) {
+            computed.resolveForState(enabled = false)
+        } else {
+            computed
         }
-        return computed
+        if (styleLookupCache.size < 2048) {
+            styleLookupCache[cacheKey] = resolvedComputed
+        }
+        return resolvedComputed
     }
 
     /**
@@ -907,7 +899,7 @@ class CssStyleSheet(
         while (p != null) {
             val pTokens = linkedSetOf<String>()
             pTokens.addAll(p.getClasses())
-            pTokens.addAll(p.getBootstrap().toEnumClassSet(p.componentClassPrefix))
+            pTokens.addAll(p.bootstrap.toEnumClassSet(p.componentClassPrefix))
             if (p.componentClassPrefix.isNotBlank()) {
                 for (prefixCls in p.componentClassPrefix.split(WHITESPACE_REGEX)) {
                     if (prefixCls.isNotEmpty()) pTokens.add(prefixCls)
@@ -969,7 +961,7 @@ class CssStyleSheet(
         systemStyleResolverHook?.invoke(this, component, tagName, viewportWidthPx)?.let { return it }
         val classes = linkedSetOf<String>()
         classes.addAll(component.getClasses())
-        classes.addAll(component.getBootstrap().toEnumClassSet(component.componentClassPrefix))
+        classes.addAll(component.bootstrap.toEnumClassSet(component.componentClassPrefix))
         if (component.componentClassPrefix.isNotBlank()) {
             for (prefixCls in component.componentClassPrefix.split(WHITESPACE_REGEX)) {
                 if (prefixCls.isNotEmpty()) classes.add(prefixCls)
@@ -997,7 +989,7 @@ class CssStyleSheet(
         viewportWidthPx: Int = 1280
     ): ComputedStyle {
         var resolved = resolveSheetStyleForComponent(component, tagName, viewportWidthPx)
-        val compStyle = component.getStyle()
+        val compStyle = component.style
         if (!compStyle.isEmpty()) {
             resolved = compStyle.toComputedStyle(resolved)
         }
@@ -1390,10 +1382,65 @@ class CssStyleSheet(
 
         fun parseInlineStyle(inlineCss: String): ComputedStyle {
             val decls = parseDeclarations(inlineCss)
-            val cleaned = decls.mapValues { (_, v) ->
-                v.replace(CssRule.IMPORTANT_STRIP_REGEX, "").trim()
+            return buildComputedStyleFromDeclarations(decls)
+        }
+
+        internal fun buildComputedStyleFromRules(
+            rules: List<CssRule>,
+            resolvedVars: Map<String, String> = emptyMap(),
+            hoverStyle: ComputedStyle? = null,
+            focusStyle: ComputedStyle? = null,
+            activeStyle: ComputedStyle? = null,
+            disabledStyle: ComputedStyle? = null,
+            checkedStyle: ComputedStyle? = null,
+            isDarkTheme: Boolean = Application.current?.getResolvedTheme() == ThemeMode.DARK,
+            classes: Set<String> = emptySet(),
+            beforeStyle: ComputedStyle? = null,
+            afterStyle: ComputedStyle? = null
+        ): ComputedStyle {
+            val typedStyle = ComponentStyle()
+            typedStyle.update {
+                for (rule in rules) {
+                    val compiled = rule.compiledStyle
+                    if (compiled != null) {
+                        mergeFrom(compiled, respectImportant = true)
+                    }
+                    if (rule.cleanedDeclarations.isNotEmpty()) {
+                        val impProps = rule.importantProps
+                        for ((prop, cleanVal) in rule.cleanedDeclarations) {
+                            if (prop.startsWith("--")) continue
+                            val hasVar = "var(" in cleanVal.lowercase()
+                            if (compiled != null && !hasVar && !isDarkTheme) continue
+                            val expandedVal = if (hasVar) {
+                                CssCustomPropertyUtil.substituteVars(cleanVal, resolvedVars, isDarkTheme)
+                            } else {
+                                cleanVal
+                            }
+                            com.nexustools.genericui.style.sass.CssDeclarationApplyUtil.applyDeclaration(
+                                style = this,
+                                propertyName = prop,
+                                rawValue = expandedVal,
+                                important = prop in impProps,
+                                isDarkTheme = isDarkTheme
+                            )
+                        }
+                    }
+                }
             }
-            return buildComputedStyleFromDeclarations(cleaned)
+            return finalizeComputedStyle(
+                typedStyle = typedStyle,
+                rawMerged = emptyMap(),
+                hoverStyle = hoverStyle,
+                focusStyle = focusStyle,
+                activeStyle = activeStyle,
+                disabledStyle = disabledStyle,
+                checkedStyle = checkedStyle,
+                isDarkTheme = isDarkTheme,
+                classes = classes,
+                customProperties = resolvedVars,
+                beforeStyle = beforeStyle,
+                afterStyle = afterStyle
+            )
         }
 
         internal fun buildComputedStyleFromDeclarations(
@@ -1410,19 +1457,43 @@ class CssStyleSheet(
             beforeStyle: ComputedStyle? = null,
             afterStyle: ComputedStyle? = null
         ): ComputedStyle {
-            val typedStyle = CssDeclarationApplyUtil.fromDeclarations(merged, isDarkTheme)
+            val typedStyle = com.nexustools.genericui.style.sass.CssDeclarationApplyUtil.fromDeclarations(merged, isDarkTheme)
             for (impProp in importantCssProperties) {
                 typedStyle.markImportant(impProp, true)
             }
-            val baseComputed = typedStyle.toComputedStyle()
+            return finalizeComputedStyle(
+                typedStyle = typedStyle,
+                rawMerged = merged,
+                hoverStyle = hoverStyle,
+                focusStyle = focusStyle,
+                activeStyle = activeStyle,
+                disabledStyle = disabledStyle,
+                checkedStyle = checkedStyle,
+                isDarkTheme = isDarkTheme,
+                classes = classes,
+                customProperties = customProperties,
+                beforeStyle = beforeStyle,
+                afterStyle = afterStyle
+            )
+        }
 
-            val accentColor = merged["accent-color"]?.let { resolveCssColorValue(it, isDarkTheme) } ?: baseComputed.accentColor
-            val bgProp = merged["background-color"] ?: merged["background"]
-            val bgColor = bgProp?.let { extractColorFromBackgroundShorthand(it, isDarkTheme) } ?: baseComputed.backgroundColor
-            val bgImageRaw = merged["background-image"] ?: merged["background"]
-            val bgGradient = bgImageRaw?.let { Gradient.fromCss(it) } ?: baseComputed.backgroundGradient
-            val bgImage = bgImageRaw?.let { extractUrlFromCssValue(it) } ?: baseComputed.backgroundImageUrl
-            var fgColor = merged["color"]?.let { resolveCssColorValue(it, isDarkTheme) } ?: baseComputed.textColor
+        private fun finalizeComputedStyle(
+            typedStyle: ComponentStyle,
+            rawMerged: Map<String, String>,
+            hoverStyle: ComputedStyle?,
+            focusStyle: ComputedStyle?,
+            activeStyle: ComputedStyle?,
+            disabledStyle: ComputedStyle?,
+            checkedStyle: ComputedStyle?,
+            isDarkTheme: Boolean,
+            classes: Set<String>,
+            customProperties: Map<String, String>,
+            beforeStyle: ComputedStyle?,
+            afterStyle: ComputedStyle?
+        ): ComputedStyle {
+            val baseComputed = typedStyle.toComputedStyle()
+            val bgColor = baseComputed.backgroundColor
+            var fgColor = baseComputed.textColor
             if (isDarkTheme && fgColor != null &&
                 fgColor.r == 33 && fgColor.g == 37 && fgColor.b == 41 &&
                 "text-dark" !in classes && "text-black" !in classes
@@ -1434,138 +1505,33 @@ class CssStyleSheet(
                 }
             }
 
-            var borderColor = merged["border-color"]?.let { resolveCssColorValue(it, isDarkTheme, fgColor) } ?: baseComputed.borderColor
-            var borderWidthPx = merged["border-width"]?.let { CssLength.parse(it)?.resolvePx() } ?: baseComputed.borderWidthPx
-            var borderStyle = merged["border-style"] ?: baseComputed.borderStyle
-            merged["border"]?.let { borderShorthand ->
-                if (borderShorthand.equals("none", ignoreCase = true) || borderShorthand == "0") {
-                    borderStyle = "none"
-                    borderWidthPx = 0f
-                } else {
-                    val tokens = splitPreservingParens(borderShorthand)
-                    for (tok in tokens) {
-                        val lower = tok.lowercase()
-                        when {
-                            lower in setOf("solid", "dashed", "dotted", "double", "none") -> borderStyle = lower
-                            lower.endsWith("px") || lower.endsWith("rem") || lower.endsWith("em") || lower.endsWith("pt") ->
-                                CssLength.parse(lower)?.resolvePx()?.let { borderWidthPx = it }
-                            else -> resolveCssColorValue(tok, isDarkTheme, fgColor)?.let { borderColor = it }
-                        }
-                    }
+            val rawOp = rawMerged["opacity"]
+            val evaluatedOpacity = if (baseComputed.opacity == 1.0f && rawOp != null && CssMathEvaluator.isMathFunction(rawOp)) {
+                CssMathEvaluator.evaluateScalar(rawOp) ?: baseComputed.opacity
+            } else {
+                baseComputed.opacity
+            }
+
+            val typedCustomProps = if (customProperties.isEmpty()) {
+                baseComputed.customProperties
+            } else {
+                val out = LinkedHashMap<String, CssCustomPropertyValue>(baseComputed.customProperties.size + customProperties.size)
+                out.putAll(baseComputed.customProperties)
+                for ((k, v) in customProperties) {
+                    out[k] = CssCustomPropertyValue.parse(v, isDarkTheme)
                 }
+                out
             }
-
-            val radiusRaw = merged["border-radius"]?.trim()
-            val parsedCornerRadius = radiusRaw?.let { CssCornerRadii.parse(it)?.topLeft }
-            val borderRadiusPx = baseComputed.borderRadiusPx
-                ?: parsedCornerRadius
-                    ?.takeIf { it.unit != com.nexustools.genericui.enums.css.CssUnit.PERCENT }
-                    ?.resolvePx()
-                ?: radiusRaw?.takeIf { it.endsWith("px") }?.removeSuffix("px")?.toFloatOrNull()
-                ?: radiusRaw?.toFloatOrNull()
-            val borderRadiusPercent = baseComputed.borderRadiusPercent
-                ?: parsedCornerRadius
-                    ?.takeIf { it.unit == com.nexustools.genericui.enums.css.CssUnit.PERCENT }
-                    ?.value
-                ?: radiusRaw?.takeIf { it.endsWith("%") }?.removeSuffix("%")?.toFloatOrNull()
-
-            val fontSizeRaw = merged["font-size"]?.trim()
-            val parsedFontLen = fontSizeRaw?.let { CssLength.parse(it) }
-            val fontSizePx = when {
-                parsedFontLen != null && parsedFontLen.unit != com.nexustools.genericui.enums.css.CssUnit.PERCENT ->
-                    parsedFontLen.resolvePx() ?: baseComputed.fontSizePx
-                else -> baseComputed.fontSizePx
-            }
-            val fontSizePercent = parsedFontLen
-                ?.takeIf { it.unit == com.nexustools.genericui.enums.css.CssUnit.PERCENT }
-                ?.value
-                ?: baseComputed.fontSizePercent
-
-            val fontFamily = merged["font-family"]?.trim()?.removeSurrounding("\"")?.removeSurrounding("'")
-                ?: baseComputed.fontFamily
-            val fontWeightRaw = merged["font-weight"]?.trim()?.lowercase()
-            val fontWeightNumeric = when (fontWeightRaw) {
-                "normal" -> 400
-                "bold" -> 700
-                "lighter" -> 300
-                "bolder" -> 800
-                else -> fontWeightRaw?.toIntOrNull() ?: baseComputed.fontWeightNumeric
-            }
-
-            val opacity = merged["opacity"]?.let { rawOp ->
-                rawOp.toFloatOrNull() ?: if (CssMathEvaluator.isMathFunction(rawOp)) CssMathEvaluator.evaluateScalar(rawOp) else null
-            } ?: baseComputed.opacity
-            val boxShadow = merged["box-shadow"] ?: merged["-webkit-box-shadow"] ?: baseComputed.boxShadow
-            val textShadow = merged["text-shadow"] ?: baseComputed.textShadow
-            val transform = merged["transform"] ?: baseComputed.transform
-            val transition = merged["transition"] ?: baseComputed.transition
-            val zIndex = merged["z-index"]?.toIntOrNull() ?: baseComputed.zIndex
-            val aspectRatio = merged["aspect-ratio"]?.let { parseAspectRatio(it) } ?: baseComputed.aspectRatio
-            val pointerEvents = merged["pointer-events"]?.let { !it.equals("none", ignoreCase = true) } ?: baseComputed.pointerEventsEnabled
-            val filter = merged["filter"]?.let { CssFilter.parse(it) } ?: baseComputed.filter
 
             return baseComputed.copy(
-                backgroundColor = bgColor,
-                backgroundGradient = bgGradient,
                 textColor = fgColor,
-                accentColor = accentColor,
-                borderColor = borderColor,
-                borderTopColor = baseComputed.borderTopColor ?: borderColor,
-                borderRightColor = baseComputed.borderRightColor ?: borderColor,
-                borderBottomColor = baseComputed.borderBottomColor ?: borderColor,
-                borderLeftColor = baseComputed.borderLeftColor ?: borderColor,
-                borderWidthPx = borderWidthPx,
-                borderTopWidthPx = baseComputed.borderTopWidthPx ?: borderWidthPx,
-                borderRightWidthPx = baseComputed.borderRightWidthPx ?: borderWidthPx,
-                borderBottomWidthPx = baseComputed.borderBottomWidthPx ?: borderWidthPx,
-                borderLeftWidthPx = baseComputed.borderLeftWidthPx ?: borderWidthPx,
-                borderStyle = borderStyle,
-                borderRadiusPx = borderRadiusPx,
-                borderRadiusPercent = borderRadiusPercent,
-                fontSizePx = fontSizePx,
-                fontSizePercent = fontSizePercent,
-                fontFamily = fontFamily,
-                fontWeightNumeric = fontWeightNumeric,
-                opacity = opacity,
-                backgroundImageUrl = bgImage,
-                backgroundRepeat = merged["background-repeat"] ?: baseComputed.backgroundRepeat,
-                backgroundAttachment = merged["background-attachment"] ?: baseComputed.backgroundAttachment,
-                backgroundPosition = merged["background-position"] ?: baseComputed.backgroundPosition,
-                backgroundSize = merged["background-size"] ?: baseComputed.backgroundSize,
-                textShadow = textShadow,
-                boxShadow = boxShadow,
-                transform = transform,
-                transition = transition,
-                zIndex = zIndex,
-                aspectRatio = aspectRatio,
-                pointerEventsEnabled = pointerEvents,
-                cursor = merged["cursor"] ?: baseComputed.cursor,
-                customCursor = merged["cursor"]?.let { CssCustomCursor.parse(it) } ?: baseComputed.customCursor,
-                position = merged["position"] ?: baseComputed.position,
-                display = merged["display"] ?: baseComputed.display,
-                overflow = merged["overflow"] ?: baseComputed.overflow,
-                textAlign = merged["text-align"] ?: baseComputed.textAlign,
-                verticalAlign = merged["vertical-align"] ?: baseComputed.verticalAlign,
-                whiteSpace = merged["white-space"] ?: baseComputed.whiteSpace,
-                floatSide = merged["float"] ?: baseComputed.floatSide,
-                clearSide = merged["clear"] ?: baseComputed.clearSide,
-                left = merged["left"] ?: baseComputed.left,
-                top = merged["top"] ?: baseComputed.top,
-                right = merged["right"] ?: baseComputed.right,
-                bottom = merged["bottom"] ?: baseComputed.bottom,
-                width = merged["width"] ?: baseComputed.width,
-                height = merged["height"] ?: baseComputed.height,
-                minWidth = merged["min-width"] ?: baseComputed.minWidth,
-                minHeight = merged["min-height"] ?: baseComputed.minHeight,
-                maxWidth = merged["max-width"] ?: baseComputed.maxWidth,
-                maxHeight = merged["max-height"] ?: baseComputed.maxHeight,
-                filter = filter,
+                opacity = evaluatedOpacity,
                 hoverStyle = hoverStyle,
                 focusStyle = focusStyle,
                 activeStyle = activeStyle,
                 disabledStyle = disabledStyle,
                 checkedStyle = checkedStyle,
-                customProperties = if (customProperties.isEmpty()) baseComputed.customProperties else customProperties,
+                customProperties = typedCustomProps,
                 beforeStyle = beforeStyle ?: baseComputed.beforeStyle,
                 afterStyle = afterStyle ?: baseComputed.afterStyle
             )

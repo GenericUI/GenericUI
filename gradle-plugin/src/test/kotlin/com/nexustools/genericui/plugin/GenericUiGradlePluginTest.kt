@@ -1,23 +1,21 @@
 package com.nexustools.genericui.plugin
 
 import org.gradle.testfixtures.ProjectBuilder
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class GenericUiGradlePluginTest {
+@JestSuite
+val genericUiGradlePluginSuite: JestSuiteNode = jestSuite("GenericUiGradlePluginTest") {
 
-    @Test
-    fun `plugin registers genericui extension and resolves transitive extension modules`() {
+    it("plugin registers genericui extension and resolves transitive extension modules") {
+
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("java")
         project.pluginManager.apply("com.nexustools.genericui")
 
         val ext = project.extensions.findByType(GenericUiExtension::class.java)
-        assertNotNull(ext, "genericui extension should be registered")
+        expect(ext).toBeNotNull(); if (ext == null) throw AssertionError("Expected ext to be non-null")
 
         ext.backends {
             windows()
@@ -54,13 +52,13 @@ class GenericUiGradlePluginTest {
             minify = true
         }
 
-        assertTrue(ext.backends.windowsEnabled)
-        assertTrue(ext.backends.ipadosEnabled)
-        assertTrue(ext.backends.requiresSharedDesktopModule)
-        assertTrue(ext.backends.requiresSharedMobileModule)
-        assertTrue(ext.backends.requiresAppleModule)
-        assertTrue(ext.backends.requiresJvmModule)
-        assertTrue(ext.backends.enabledBackendModulePaths().containsAll(
+        expect(ext.backends.windowsEnabled).toBe(true)
+        expect(ext.backends.ipadosEnabled).toBe(true)
+        expect(ext.backends.requiresSharedDesktopModule).toBe(true)
+        expect(ext.backends.requiresSharedMobileModule).toBe(true)
+        expect(ext.backends.requiresAppleModule).toBe(true)
+        expect(ext.backends.requiresJvmModule).toBe(true)
+        expect(ext.backends.enabledBackendModulePaths().containsAll(
             listOf(
                 ":system",
                 ":jvm",
@@ -69,30 +67,30 @@ class GenericUiGradlePluginTest {
                 ":mobile",
                 ":web"
             )
-        ))
-        assertTrue(ext.backends.swingConfig.enabled)
-        assertTrue(ext.backends.swingConfig.useLwjglGL)
-        assertTrue(ext.backends.swingConfig.useVulkan)
-        assertTrue(ext.backends.swingConfig.targetClassifiers.size == 8)
-        assertTrue(ext.backends.swingConfig.targetClassifiers.all { it.isDesktop })
-        assertTrue(ext.graphics.bundleVlcOnDesktop)
-        assertTrue(ext.graphics.enableVlcHdrToneMapping)
-        assertTrue(ext.graphics.enableVlcHardwareDecode)
+        )).toBe(true)
+        expect(ext.backends.swingConfig.enabled).toBe(true)
+        expect(ext.backends.swingConfig.useLwjglGL).toBe(true)
+        expect(ext.backends.swingConfig.useVulkan).toBe(true)
+        expect(ext.backends.swingConfig.targetClassifiers.size == 8).toBe(true)
+        expect(ext.backends.swingConfig.targetClassifiers.all { it.isDesktop }).toBe(true)
+        expect(ext.graphics.bundleVlcOnDesktop).toBe(true)
+        expect(ext.graphics.enableVlcHdrToneMapping).toBe(true)
+        expect(ext.graphics.enableVlcHardwareDecode).toBe(true)
 
         // Verify transitive extension resolution and :extensions:ui:webview
-        assertTrue(ext.extensions.gpuEnabled)
-        assertTrue(ext.extensions.imageProcessingEnabled)
-        assertTrue(ext.extensions.canvas2dEnabled)
-        assertTrue(ext.extensions.canvas3dEnabled)
-        assertTrue(ext.extensions.mediaEnabled)
-        assertTrue(ext.extensions.webViewEnabled)
-        assertTrue(ext.extensions.codeEditorEnabled)
-        assertTrue(ext.extensions.aiChatEnabled)
-        assertTrue(ext.extensions.threeJsEnabled)
-        assertTrue(ext.extensions.box2dEnabled)
-        assertTrue(ext.extensions.box3dEnabled)
-        assertTrue(GenericUiGradlePlugin.PROJECT_OF_PROJECTS_EXTENSIONS.isEmpty())
-        assertTrue(ext.extensions.enabledExtensionModulePaths().containsAll(
+        expect(ext.extensions.gpuEnabled).toBe(true)
+        expect(ext.extensions.imageProcessingEnabled).toBe(true)
+        expect(ext.extensions.canvas2dEnabled).toBe(true)
+        expect(ext.extensions.canvas3dEnabled).toBe(true)
+        expect(ext.extensions.mediaEnabled).toBe(true)
+        expect(ext.extensions.webViewEnabled).toBe(true)
+        expect(ext.extensions.codeEditorEnabled).toBe(true)
+        expect(ext.extensions.aiChatEnabled).toBe(true)
+        expect(ext.extensions.threeJsEnabled).toBe(true)
+        expect(ext.extensions.box2dEnabled).toBe(true)
+        expect(ext.extensions.box3dEnabled).toBe(true)
+        expect(GenericUiGradlePlugin.PROJECT_OF_PROJECTS_EXTENSIONS.isEmpty()).toBe(true)
+        expect(ext.extensions.enabledExtensionModulePaths().containsAll(
             listOf(
                 ":extensions:graphics:gpu",
                 ":extensions:graphics:imageprocessing",
@@ -106,82 +104,60 @@ class GenericUiGradlePluginTest {
                 ":extensions:physics:box2d",
                 ":extensions:physics:box3d"
             )
-        ))
-        assertTrue(
-            ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.ANDROID)
-                .contains("com.nexustools.genericui.android.AndroidWebViewExtensionProvider.install()")
-        )
-        assertTrue(
-            ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.IOS)
-                .contains("com.nexustools.genericui.ios.IosWebViewExtensionProvider.install()")
-        )
-        assertTrue(
-            ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.IPADOS)
-                .contains("com.nexustools.genericui.ios.IosWebViewExtensionProvider.install()")
-        )
-        assertTrue(
-            ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.WEB)
-                .contains("com.nexustools.genericui.ext.webview.web.WebWebViewExtensionProvider.install()")
-        )
-        assertTrue(
-            ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.WINDOWS)
-                .contains("com.nexustools.genericui.ext.webview.desktop.DesktopWebViewExtensionProvider.install()")
-        )
-        assertTrue(
-            ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.SWING)
-                .contains("com.nexustools.genericui.ext.webview.swing.SwingWebViewExtensionProvider.install()")
-        )
+        )).toBe(true)
+        expect(ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.ANDROID)
+                .contains("com.nexustools.genericui.android.AndroidWebViewExtensionProvider.install()")).toBe(true)
+        expect(ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.IOS)
+                .contains("com.nexustools.genericui.ios.IosWebViewExtensionProvider.install()")).toBe(true)
+        expect(ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.IPADOS)
+                .contains("com.nexustools.genericui.ios.IosWebViewExtensionProvider.install()")).toBe(true)
+        expect(ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.WEB)
+                .contains("com.nexustools.genericui.ext.webview.web.WebWebViewExtensionProvider.install()")).toBe(true)
+        expect(ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.WINDOWS)
+                .contains("com.nexustools.genericui.ext.webview.desktop.DesktopWebViewExtensionProvider.install()")).toBe(true)
+        expect(ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.SWING)
+                .contains("com.nexustools.genericui.ext.webview.swing.SwingWebViewExtensionProvider.install()")).toBe(true)
 
-        assertNotNull(project.tasks.findByName("bundleGenericUiAngle"))
-        assertNotNull(project.tasks.findByName("bundleGenericUiVulkan"))
-        assertNotNull(project.tasks.findByName("compileGenericUiSass"))
-        assertNotNull(project.tasks.findByName("printGenericUiConfig"))
+        expect(project.tasks.findByName("bundleGenericUiAngle")).toBeNotNull()
+        expect(project.tasks.findByName("bundleGenericUiVulkan")).toBeNotNull()
+        expect(project.tasks.findByName("compileGenericUiSass")).toBeNotNull()
+        expect(project.tasks.findByName("printGenericUiConfig")).toBeNotNull()
+
     }
 
-    @Test
-    fun `presets allExceptSwing and allDesktopExceptSwing and composite build coordinates work`() {
+
+    it("presets allExceptSwing and allDesktopExceptSwing and composite build coordinates work") {
+
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("com.nexustools.genericui")
         val ext = project.extensions.getByType(GenericUiExtension::class.java)
 
         ext.backends.allExceptSwing()
-        assertTrue(ext.backends.windowsEnabled)
-        assertTrue(ext.backends.macosEnabled)
-        assertTrue(ext.backends.gtkEnabled)
-        assertTrue(ext.backends.kdeEnabled)
-        assertTrue(ext.backends.androidEnabled)
-        assertTrue(ext.backends.iosEnabled)
-        assertTrue(ext.backends.ipadosEnabled)
-        assertTrue(ext.backends.webEnabled)
-        assertTrue(!ext.backends.swingConfig.enabled)
+        expect(ext.backends.windowsEnabled).toBe(true)
+        expect(ext.backends.macosEnabled).toBe(true)
+        expect(ext.backends.gtkEnabled).toBe(true)
+        expect(ext.backends.kdeEnabled).toBe(true)
+        expect(ext.backends.androidEnabled).toBe(true)
+        expect(ext.backends.iosEnabled).toBe(true)
+        expect(ext.backends.ipadosEnabled).toBe(true)
+        expect(ext.backends.webEnabled).toBe(true)
+        expect(!ext.backends.swingConfig.enabled).toBe(true)
 
         ext.backends.allNativeDesktop()
-        assertTrue(ext.backends.windowsEnabled)
-        assertTrue(ext.backends.macosEnabled)
-        assertTrue(ext.backends.gtkEnabled)
-        assertTrue(ext.backends.kdeEnabled)
-        assertTrue(!ext.backends.swingConfig.enabled)
-        assertTrue(!ext.backends.androidEnabled)
-        assertTrue(!ext.backends.iosEnabled)
-        assertTrue(!ext.backends.ipadosEnabled)
-        assertTrue(!ext.backends.webEnabled)
+        expect(ext.backends.windowsEnabled).toBe(true)
+        expect(ext.backends.macosEnabled).toBe(true)
+        expect(ext.backends.gtkEnabled).toBe(true)
+        expect(ext.backends.kdeEnabled).toBe(true)
+        expect(!ext.backends.swingConfig.enabled).toBe(true)
+        expect(!ext.backends.androidEnabled).toBe(true)
+        expect(!ext.backends.iosEnabled).toBe(true)
+        expect(!ext.backends.ipadosEnabled).toBe(true)
+        expect(!ext.backends.webEnabled).toBe(true)
 
-        kotlin.test.assertEquals(
-            "com.nexustools.genericui:common:0.1.0-SNAPSHOT",
-            GenericUiGradlePlugin.toMavenCoordinate(":common")
-        )
-        kotlin.test.assertEquals(
-            "com.nexustools.genericui:desktop:0.1.0-SNAPSHOT",
-            GenericUiGradlePlugin.toMavenCoordinate(":desktop")
-        )
-        kotlin.test.assertEquals(
-            "com.nexustools.genericui.extensions.graphics:canvas2d:0.1.0-SNAPSHOT",
-            GenericUiGradlePlugin.toMavenCoordinate(":extensions:graphics:canvas2d")
-        )
-        kotlin.test.assertEquals(
-            "com.nexustools.genericui.extensions.game.engine2d:dsl:0.1.0-SNAPSHOT",
-            GenericUiGradlePlugin.toMavenCoordinate(":extensions:game:engine2d:dsl")
-        )
+        expect(GenericUiGradlePlugin.toMavenCoordinate(":common")).toEqual("com.nexustools.genericui:common:0.1.0-SNAPSHOT")
+        expect(GenericUiGradlePlugin.toMavenCoordinate(":desktop")).toEqual("com.nexustools.genericui:desktop:0.1.0-SNAPSHOT")
+        expect(GenericUiGradlePlugin.toMavenCoordinate(":extensions:graphics:canvas2d")).toEqual("com.nexustools.genericui.extensions.graphics:canvas2d:0.1.0-SNAPSHOT")
+        expect(GenericUiGradlePlugin.toMavenCoordinate(":extensions:game:engine2d:dsl")).toEqual("com.nexustools.genericui.extensions.game.engine2d:dsl:0.1.0-SNAPSHOT")
 
         // Verify precompiling SASS into Kotlin (.kt) PrecompiledStyleSheet source
         val sassTask = project.tasks.getByName("compileGenericUiSass") as GenericUiSassCompileTask
@@ -206,28 +182,32 @@ class GenericUiGradlePluginTest {
             objectName = "StylePrecompiledStyleSheet",
             stylesheetName = "style"
         )
-        assertTrue(generatedKt.contains("package com.example.styles"))
-        assertTrue(generatedKt.contains("object StylePrecompiledStyleSheet : BlinkStyleSheet()"))
-        assertTrue(generatedKt.contains("override val cssResourcePath: String = \"style.css\""))
-        assertTrue(generatedKt.contains("override val rawCss: String = \"\""))
-        assertTrue(generatedKt.contains("override val compiledRules: List<CompiledStyleRule>"))
-        assertTrue(generatedKt.contains("override val ruleSet: BlinkRuleBucketMap = BlinkRuleBucketMap.fromCompiledStyleRules(compiledRules)"))
-        assertTrue(generatedKt.contains("CompiledStyleRule("))
-        assertTrue(generatedKt.contains("CompiledSelectorSegment("))
-        assertTrue(generatedKt.contains("ComponentStyle().apply"))
-        assertTrue(generatedKt.contains("BlinkStyleEngine.registerStyleSheet(this)"))
-        assertTrue(generatedKt.contains("StyleSheetRegistry.register(name, cssResourcePath, this)"))
-        assertTrue(generatedKt.contains("fun install(app: IApplication)"))
-        assertTrue(generatedKt.contains("attachTo(app)"))
-        assertTrue(generatedKt.contains("selector = \".page\""))
-        assertTrue(generatedKt.contains("selector = \".page .menu\""))
-        assertTrue(generatedKt.contains("selector = \".page .menu:hover\""))
-        assertTrue(generatedKt.contains("setBackgroundColor(RgbaColor(113, 59, 21, 255), false)"))
-        assertFalse(generatedKt.contains("setRawDeclaration"))
+        expect(generatedKt.contains("package com.example.styles")).toBe(true)
+        expect(generatedKt.contains("object StylePrecompiledStyleSheet : BlinkStyleSheet()")).toBe(true)
+        expect(generatedKt.contains("override val cssResourcePath: String = \"style.css\"")).toBe(true)
+        expect(generatedKt.contains("override val rawCss: String = \"\"")).toBe(true)
+        expect(generatedKt.contains("override val compiledRules: List<CompiledStyleRule>")).toBe(true)
+        expect(generatedKt.contains("override val ruleSet: BlinkRuleBucketMap = BlinkRuleBucketMap.fromCompiledStyleRules(compiledRules)")).toBe(true)
+        expect(generatedKt.contains("CompiledStyleRule(")).toBe(true)
+        expect(generatedKt.contains("CompiledSelectorSegment(")).toBe(true)
+        expect(generatedKt.contains("ComponentStyle().apply")).toBe(true)
+        expect(generatedKt.contains("BlinkStyleEngine.registerStyleSheet(this)")).toBe(true)
+        expect(generatedKt.contains("StyleSheetRegistry.register(name, cssResourcePath, this)")).toBe(true)
+        expect(generatedKt.contains("fun install(app: IApplication)")).toBe(true)
+        expect(generatedKt.contains("attachTo(app)")).toBe(true)
+        expect(generatedKt.contains("selector = \".page\"")).toBe(true)
+        expect(generatedKt.contains("selector = \".page .menu\"")).toBe(true)
+        expect(generatedKt.contains("selector = \".page .menu:hover\"")).toBe(true)
+        expect(generatedKt.contains("backgroundColor = RgbaColor(113, 59, 21, 255)")).toBe(true)
+        expect(generatedKt.contains("setRawDeclaration")).toBe(false)
+        expect(generatedKt.contains(".parse(")).toBe(false)
+        expect(generatedKt.contains("CssTransform2D")).toBe(false)
+
     }
 
-    @Test
-    fun `compileGenericUiSass generates css files from compiled sass for the web target`() {
+
+    it("compileGenericUiSass generates css files from compiled sass for the web target") {
+
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("com.nexustools.genericui")
         val ext = project.extensions.getByType(GenericUiExtension::class.java)
@@ -294,23 +274,25 @@ class GenericUiGradlePluginTest {
         val rootAppCss = java.io.File(webCssDir, "app.css")
         val bundleCss = java.io.File(webCssDir, "bundle.css")
 
-        assertTrue(rootStyleCss.exists(), "Web target style.css should be generated from style.scss")
-        assertTrue(nestedAppCss.exists(), "Web target styles/app.css should be generated from styles/app.scss")
-        assertTrue(rootAppCss.exists(), "Web target root app.css convenience copy should be generated")
-        assertTrue(bundleCss.exists(), "Web target bundle.css should be generated")
+        expect(rootStyleCss.exists()).toBe(true)
+        expect(nestedAppCss.exists()).toBe(true)
+        expect(rootAppCss.exists()).toBe(true)
+        expect(bundleCss.exists()).toBe(true)
 
         val styleCssContent = rootStyleCss.readText()
-        assertTrue(styleCssContent.contains("#112233"), "Compiled web style.css should resolve imported SASS variables")
-        assertTrue(styleCssContent.contains("#2563eb"), "Compiled web style.css should resolve @color/brand_primary")
-        assertTrue(styleCssContent.contains("app/drawable/hero_bg.svg"), "Compiled web style.css should resolve @drawable/hero_bg to web app/ asset URL")
-        assertTrue(styleCssContent.contains("16px"), "Compiled web style.css should resolve @dimen/card_pad")
-        assertTrue(styleCssContent.contains("body .hero"), "Compiled web style.css should flatten nested SASS selectors")
-        assertTrue(rootAppCss.readText().contains("#ff6600"), "Compiled web app.css should resolve SASS variables")
-        assertTrue(rootAppCss.readText().contains("genericui\\:app .card"), "Compiled web app.css should escape genericui:<tag> selectors")
+        expect(styleCssContent.contains("#112233")).toBe(true)
+        expect(styleCssContent.contains("#2563eb")).toBe(true)
+        expect(styleCssContent.contains("app/drawable/hero_bg.svg")).toBe(true)
+        expect(styleCssContent.contains("16px")).toBe(true)
+        expect(styleCssContent.contains("body .hero")).toBe(true)
+        expect(rootAppCss.readText().contains("#ff6600")).toBe(true)
+        expect(rootAppCss.readText().contains("genericui\\:app .card")).toBe(true)
+
     }
 
-    @Test
-    fun `multiplatform configurator creates genericui sourcesets and development production target tasks`() {
+
+    it("multiplatform configurator creates genericui sourcesets and development production target tasks") {
+
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("com.nexustools.genericui")
         val ext = project.extensions.getByType(GenericUiExtension::class.java)
@@ -408,10 +390,7 @@ class GenericUiGradlePluginTest {
             "jsMain"
         )
         for (expected in expectedSourceSets) {
-            assertTrue(
-                expected in sourceSetNames,
-                "Expected GenericUI sourceSet '$expected' to be created in kotlin.sourceSets (found: $sourceSetNames)"
-            )
+            expect(expected in sourceSetNames).toBe(true)
         }
 
         // Verify the exact hierarchical dependsOn graph:
@@ -421,45 +400,45 @@ class GenericUiGradlePluginTest {
         //                        -> desktopCommon -> desktopNativeCommon -> (windows, mac, linuxCommon -> (gtk, kde))
         //                        -> mobileCommon -> (android, iosCommon -> (ios, ipados))
         val ss = kotlin.sourceSets
-        assertTrue(ss.getByName("common") in ss.getByName("web").dependsOn)
-        assertTrue(ss.getByName("common") in ss.getByName("systemCommon").dependsOn)
-        assertTrue(ss.getByName("systemMain") in ss.getByName("appleCommon").dependsOn)
-        assertTrue(ss.getByName("appleCommon") in ss.getByName("appleMain").dependsOn)
-        assertTrue(ss.getByName("systemMain") in ss.getByName("jvmCommon").dependsOn)
-        assertTrue(ss.getByName("systemMain") in ss.getByName("desktopCommon").dependsOn)
-        assertTrue(ss.getByName("systemMain") in ss.getByName("mobileCommon").dependsOn)
-        assertTrue(ss.getByName("desktopMain") in ss.getByName("swing").dependsOn)
-        assertTrue(ss.getByName("jvmCommon") in ss.getByName("swing").dependsOn)
-        assertTrue(ss.getByName("desktopMain") in ss.getByName("nativeDesktopCommon").dependsOn)
-        assertTrue(ss.getByName("nativeDesktopMain") in ss.getByName("linuxCommon").dependsOn)
-        assertTrue(ss.getByName("linuxCommon") in ss.getByName("linuxMain").dependsOn)
-        assertTrue(ss.getByName("nativeDesktopTest") in ss.getByName("linuxTest").dependsOn)
-        assertTrue(ss.getByName("linuxMain") in ss.getByName("gtk").dependsOn)
-        assertTrue(ss.getByName("linuxMain") in ss.getByName("kde").dependsOn)
-        assertTrue(ss.getByName("linuxTest") in ss.getByName("gtkTest").dependsOn)
-        assertTrue(ss.getByName("linuxTest") in ss.getByName("kdeTest").dependsOn)
-        assertTrue(ss.getByName("nativeDesktopMain") in ss.getByName("windows").dependsOn)
-        assertTrue(ss.getByName("nativeDesktopMain") in ss.getByName("mac").dependsOn)
-        assertTrue(ss.getByName("appleMain") in ss.getByName("mac").dependsOn)
-        assertTrue(ss.getByName("mobileMain") in ss.getByName("android").dependsOn)
-        assertTrue(ss.getByName("jvmCommon") in ss.getByName("android").dependsOn)
-        assertTrue(ss.getByName("mobileMain") in ss.getByName("iosCommon").dependsOn)
-        assertTrue(ss.getByName("appleMain") in ss.getByName("iosCommon").dependsOn)
-        assertTrue(ss.getByName("iosCommon") in ss.getByName("ios").dependsOn)
-        assertTrue(ss.getByName("iosCommon") in ss.getByName("ipados").dependsOn)
+        expect(ss.getByName("common") in ss.getByName("web").dependsOn).toBe(true)
+        expect(ss.getByName("common") in ss.getByName("systemCommon").dependsOn).toBe(true)
+        expect(ss.getByName("systemMain") in ss.getByName("appleCommon").dependsOn).toBe(true)
+        expect(ss.getByName("appleCommon") in ss.getByName("appleMain").dependsOn).toBe(true)
+        expect(ss.getByName("systemMain") in ss.getByName("jvmCommon").dependsOn).toBe(true)
+        expect(ss.getByName("systemMain") in ss.getByName("desktopCommon").dependsOn).toBe(true)
+        expect(ss.getByName("systemMain") in ss.getByName("mobileCommon").dependsOn).toBe(true)
+        expect(ss.getByName("desktopMain") in ss.getByName("swing").dependsOn).toBe(true)
+        expect(ss.getByName("jvmCommon") in ss.getByName("swing").dependsOn).toBe(true)
+        expect(ss.getByName("desktopMain") in ss.getByName("nativeDesktopCommon").dependsOn).toBe(true)
+        expect(ss.getByName("nativeDesktopMain") in ss.getByName("linuxCommon").dependsOn).toBe(true)
+        expect(ss.getByName("linuxCommon") in ss.getByName("linuxMain").dependsOn).toBe(true)
+        expect(ss.getByName("nativeDesktopTest") in ss.getByName("linuxTest").dependsOn).toBe(true)
+        expect(ss.getByName("linuxMain") in ss.getByName("gtk").dependsOn).toBe(true)
+        expect(ss.getByName("linuxMain") in ss.getByName("kde").dependsOn).toBe(true)
+        expect(ss.getByName("linuxTest") in ss.getByName("gtkTest").dependsOn).toBe(true)
+        expect(ss.getByName("linuxTest") in ss.getByName("kdeTest").dependsOn).toBe(true)
+        expect(ss.getByName("nativeDesktopMain") in ss.getByName("windows").dependsOn).toBe(true)
+        expect(ss.getByName("nativeDesktopMain") in ss.getByName("mac").dependsOn).toBe(true)
+        expect(ss.getByName("appleMain") in ss.getByName("mac").dependsOn).toBe(true)
+        expect(ss.getByName("mobileMain") in ss.getByName("android").dependsOn).toBe(true)
+        expect(ss.getByName("jvmCommon") in ss.getByName("android").dependsOn).toBe(true)
+        expect(ss.getByName("mobileMain") in ss.getByName("iosCommon").dependsOn).toBe(true)
+        expect(ss.getByName("appleMain") in ss.getByName("iosCommon").dependsOn).toBe(true)
+        expect(ss.getByName("iosCommon") in ss.getByName("ios").dependsOn).toBe(true)
+        expect(ss.getByName("iosCommon") in ss.getByName("ipados").dependsOn).toBe(true)
 
         val targetNames = kotlin.targets.names
-        assertTrue("macosArm64" in targetNames, "Expected macosArm64 target to be registered")
-        assertTrue("iosArm64" in targetNames, "Expected iosArm64 target to be registered")
-        assertTrue("iosSimulatorArm64" in targetNames, "Expected iosSimulatorArm64 target to be registered")
-        assertFalse("macosX64" in targetNames, "macosX64 target must be removed")
-        assertFalse("iosX64" in targetNames, "iosX64 target must be removed")
-        assertFalse("macosX64" in sourceSetNames, "macosX64 sourceSet must be removed")
-        assertFalse("macosX64Main" in sourceSetNames, "macosX64Main sourceSet must be removed")
-        assertFalse("macosX64Test" in sourceSetNames, "macosX64Test sourceSet must be removed")
-        assertFalse("iosX64" in sourceSetNames, "iosX64 sourceSet must be removed")
-        assertFalse("iosX64Main" in sourceSetNames, "iosX64Main sourceSet must be removed")
-        assertFalse("iosX64Test" in sourceSetNames, "iosX64Test sourceSet must be removed")
+        expect("macosArm64" in targetNames).toBe(true)
+        expect("iosArm64" in targetNames).toBe(true)
+        expect("iosSimulatorArm64" in targetNames).toBe(true)
+        expect("macosX64" in targetNames).toBe(false)
+        expect("iosX64" in targetNames).toBe(false)
+        expect("macosX64" in sourceSetNames).toBe(false)
+        expect("macosX64Main" in sourceSetNames).toBe(false)
+        expect("macosX64Test" in sourceSetNames).toBe(false)
+        expect("iosX64" in sourceSetNames).toBe(false)
+        expect("iosX64Main" in sourceSetNames).toBe(false)
+        expect("iosX64Test" in sourceSetNames).toBe(false)
 
         val expectedBuildTargetTasks = listOf(
             "developmentWindows",
@@ -530,10 +509,7 @@ class GenericUiGradlePluginTest {
             "packageGenericUiAndroidProductionApk"
         )
         for (taskName in expectedBuildTargetTasks) {
-            assertNotNull(
-                project.tasks.findByName(taskName),
-                "Expected GenericUI build target task '$taskName' to be registered"
-            )
+            expect(project.tasks.findByName(taskName)).toBeNotNull()
         }
 
         val expectedTestTargetTasks = listOf(
@@ -571,15 +547,8 @@ class GenericUiGradlePluginTest {
             "testWeb"
         )
         for (testTaskName in expectedTestTargetTasks) {
-            val testTask = assertNotNull(
-                project.tasks.findByName(testTaskName),
-                "Expected GenericUI test target task '$testTaskName' to be registered"
-            )
-            assertEquals(
-                "genericui test",
-                testTask.group,
-                "Expected GenericUI test task '$testTaskName' to belong to group 'genericui test'"
-            )
+            val testTask = (project.tasks.findByName(testTaskName)).also { expect(it).toBeNotNull() }!!
+            expect(testTask.group).toEqual("genericui test")
         }
 
         val expectedDistPaths = mapOf(
@@ -614,10 +583,7 @@ class GenericUiGradlePluginTest {
         )
         for ((taskName, expectedDistRelPath) in expectedDistPaths) {
             val task = project.tasks.getByName(taskName)
-            assertTrue(
-                task.extensions.extraProperties.get("genericUiDistRelativePath") == expectedDistRelPath,
-                "Task '$taskName' should output to build/$expectedDistRelPath"
-            )
+            expect(task.extensions.extraProperties.get("genericUiDistRelativePath") == expectedDistRelPath).toBe(true)
         }
 
         val removedLegacyBuildTargetTasks = listOf(
@@ -641,15 +607,14 @@ class GenericUiGradlePluginTest {
             "webProduction"
         )
         for (legacyTaskName in removedLegacyBuildTargetTasks) {
-            assertNull(
-                project.tasks.findByName(legacyTaskName),
-                "Legacy build target task '$legacyTaskName' must not be registered"
-            )
+            expect(project.tasks.findByName(legacyTaskName)).toBeNull()
         }
+
     }
 
-    @Test
-    fun `packageGenericUiWebDistribution generates index html with svg favicon splash icon and hashed wasm js loader scripts`() {
+
+    it("packageGenericUiWebDistribution generates index html with svg favicon splash icon and hashed wasm js loader scripts") {
+
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("com.nexustools.genericui")
         val ext = project.extensions.getByType(GenericUiExtension::class.java)
@@ -668,7 +633,7 @@ class GenericUiGradlePluginTest {
             web()
         }
 
-        kotlin.test.assertEquals("web-icon.svg", ext.application.resolveEffectiveWebIconPath())
+        expect(ext.application.resolveEffectiveWebIconPath()).toEqual("web-icon.svg")
         java.io.File(project.projectDir, "web-icon.svg").writeText("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"></svg>")
 
         // Stage sample application resources in src/commonMain/resources to verify resources-manifest.json discovery
@@ -686,7 +651,7 @@ class GenericUiGradlePluginTest {
         webDistTask.packageWebDistribution()
 
         val distDir = webDistTask.outputDirectory.get().asFile
-        assertTrue(distDir.invariantSeparatorsPath.endsWith("build/dist/web/development"), "Default web dist output should be build/dist/web/development")
+        expect(distDir.invariantSeparatorsPath.endsWith("build/dist/web/development")).toBe(true)
         val indexHtmlFile = java.io.File(distDir, "index.html")
         val loaderJsFile = java.io.File(distDir, "loader.js")
         val namespaceXmlFile = java.io.File(distDir, "genericui-namespace.xml")
@@ -694,12 +659,12 @@ class GenericUiGradlePluginTest {
         val resourcesManifestFile = java.io.File(distDir, "resources.json")
         val stagedIconFile = java.io.File(distDir, "app/web-icon.svg")
 
-        assertTrue(indexHtmlFile.exists(), "index.html should be generated in build/dist/web/development")
-        assertTrue(loaderJsFile.exists(), "loader.js should be generated in build/dist/web/development")
-        assertTrue(namespaceXmlFile.exists(), "genericui-namespace.xml should be generated in build/dist/web/development")
-        assertTrue(genericUiCssFile.exists(), "gui/genericui.css should be generated in build/dist/web/development")
-        assertTrue(resourcesManifestFile.exists(), "resources.json should be generated in build/dist/web/development")
-        assertTrue(stagedIconFile.exists(), "app/web-icon.svg should be staged in build/dist/web/development")
+        expect(indexHtmlFile.exists()).toBe(true)
+        expect(loaderJsFile.exists()).toBe(true)
+        expect(namespaceXmlFile.exists()).toBe(true)
+        expect(genericUiCssFile.exists()).toBe(true)
+        expect(resourcesManifestFile.exists()).toBe(true)
+        expect(stagedIconFile.exists()).toBe(true)
 
         // Verify root directory only contains allowed root files + gui/ + app/
         val allowedRootEntries = setOf(
@@ -715,101 +680,100 @@ class GenericUiGradlePluginTest {
             "app"
         )
         for (entry in distDir.listFiles().orEmpty()) {
-            assertTrue(entry.name in allowedRootEntries, "Unexpected entry '${entry.name}' in root of web distribution")
+            expect(entry.name in allowedRootEntries).toBe(true)
         }
 
         // Verify resources.json entries
         val resourcesManifestJson = resourcesManifestFile.readText()
-        assertTrue(resourcesManifestJson.contains("\"id\": \"styles/genericui\""))
-        assertTrue(resourcesManifestJson.contains("\"path\": \"gui/genericui.css\""))
-        assertTrue(resourcesManifestJson.contains("\"id\": \"xml/genericui-namespace\""))
-        assertTrue(resourcesManifestJson.contains("\"path\": \"genericui-namespace.xml\""))
-        assertTrue(resourcesManifestJson.contains("\"id\": \"drawable/hero-banner\""))
-        assertTrue(resourcesManifestJson.contains("\"path\": \"app/drawable/hero-banner.png\""))
-        assertTrue(resourcesManifestJson.contains("\"mimeType\": \"image/png\""))
-        assertTrue(resourcesManifestJson.contains("\"id\": \"styles/custom-theme\""))
-        assertTrue(resourcesManifestJson.contains("\"path\": \"app/styles/custom-theme.css\""))
-        assertTrue(resourcesManifestJson.contains("\"mimeType\": \"text/css\""))
-        assertTrue(resourcesManifestJson.contains("\"id\": \"xml/main-layout\""))
-        assertTrue(resourcesManifestJson.contains("\"path\": \"app/xml/main-layout.xml\""))
-        assertTrue(resourcesManifestJson.contains("\"hash\": \""))
-        assertTrue(resourcesManifestJson.contains("\"mimeType\": \"application/xml\""))
-        assertTrue(resourcesManifestJson.contains("\"size\": "))
+        expect(resourcesManifestJson.contains("\"id\": \"styles/genericui\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"path\": \"gui/genericui.css\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"id\": \"xml/genericui-namespace\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"path\": \"genericui-namespace.xml\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"id\": \"drawable/hero-banner\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"path\": \"app/drawable/hero-banner.png\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"mimeType\": \"image/png\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"id\": \"styles/custom-theme\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"path\": \"app/styles/custom-theme.css\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"mimeType\": \"text/css\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"id\": \"xml/main-layout\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"path\": \"app/xml/main-layout.xml\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"hash\": \"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"mimeType\": \"application/xml\"")).toBe(true)
+        expect(resourcesManifestJson.contains("\"size\": ")).toBe(true)
 
         val namespaceXml = namespaceXmlFile.readText()
-        assertTrue(namespaceXml.contains("<namespaceSpec xmlns=\"https://nexustools.com/ns/genericui/spec\" prefix=\"genericui\" uri=\"https://nexustools.com/ns/genericui\" version=\"1.0\">"))
-        assertTrue(namespaceXml.contains("tag=\"genericui:app\""))
-        assertTrue(namespaceXml.contains("tag=\"genericui:window\""))
-        assertTrue(namespaceXml.contains("tag=\"genericui:fragment\""))
-        assertTrue(namespaceXml.contains("tag=\"genericui:fragment-container\""))
-        assertTrue(namespaceXml.contains("tag=\"genericui:menubar\""))
-        assertTrue(namespaceXml.contains("tag=\"genericui:dockworkspace\""))
+        expect(namespaceXml.contains("<namespaceSpec xmlns=\"https://nexustools.com/ns/genericui/spec\" prefix=\"genericui\" uri=\"https://nexustools.com/ns/genericui\" version=\"1.0\">")).toBe(true)
+        expect(namespaceXml.contains("tag=\"genericui:app\"")).toBe(true)
+        expect(namespaceXml.contains("tag=\"genericui:window\"")).toBe(true)
+        expect(namespaceXml.contains("tag=\"genericui:fragment\"")).toBe(true)
+        expect(namespaceXml.contains("tag=\"genericui:fragment-container\"")).toBe(true)
+        expect(namespaceXml.contains("tag=\"genericui:menubar\"")).toBe(true)
+        expect(namespaceXml.contains("tag=\"genericui:dockworkspace\"")).toBe(true)
 
         val genericUiCss = genericUiCssFile.readText()
-        assertTrue(genericUiCss.contains("genericui\\:app"))
-        assertTrue(genericUiCss.contains("hr.dropdown-divider,\ngenericui\\:menuseparator"))
-        assertTrue(genericUiCss.contains("genericui\\:fragment.scroll-fragment"))
+        expect(genericUiCss.contains("genericui\\:app")).toBe(true)
+        expect(genericUiCss.contains("hr.dropdown-divider,\ngenericui\\:menuseparator")).toBe(true)
+        expect(genericUiCss.contains("genericui\\:fragment.scroll-fragment")).toBe(true)
 
         val html = indexHtmlFile.readText()
-        assertTrue(html.contains("xmlns:genericui=\"https://nexustools.com/ns/genericui\""))
-        assertTrue(html.contains("<link id=\"genericui-namespace-spec\" rel=\"namespace\" data-namespace-prefix=\"genericui\" data-namespace-uri=\"https://nexustools.com/ns/genericui\" type=\"application/xml\" href=\"genericui-namespace.xml?"))
-        assertTrue(html.contains("<link id=\"genericui-css\" rel=\"stylesheet\" href=\"gui/genericui.css?"))
-        assertTrue(html.contains("<genericui:app></genericui:app>"))
-        assertTrue(!html.contains("<div id=\"genericui-app\""))
-        assertTrue(html.contains("<link id=\"genericui-favicon\" rel=\"icon\" type=\"image/svg+xml\" href=\"app/web-icon.svg\">"))
-        assertTrue(html.contains("<img id=\"genericui-splash-icon\" src=\"app/web-icon.svg\""))
-        assertTrue(html.contains("width=\"64\" height=\"64\""))
-        assertTrue(html.contains("id=\"genericui-splash-progress-bar\""))
-        assertTrue(html.contains("id=\"genericui-splash-error-stack\""))
-        assertTrue(html.contains("<script type=\"loader-wasm\" src=\"test-web-studio.wasm?"))
-        assertTrue(html.contains("<script type=\"loader-js\" src=\"test-web-studio.js?"))
-        assertTrue(html.contains("<link id=\"genericui-resources-manifest\" rel=\"resources\" type=\"application/json\" href=\"resources.json?"))
-        assertTrue(!html.contains("<script id=\"genericui-resource-manifest\">"))
-        assertTrue(html.contains("<script id=\"genericui-loader-script\" src=\"loader.js?"))
-        assertTrue(html.contains("<link id=\"genericui-bootstrap-css\" rel=\"stylesheet\" href=\"gui/bootstrap.min.css?"))
-        assertTrue(html.contains("<script id=\"genericui-bootstrap-js\" src=\"gui/bootstrap.bundle.min.js?"))
-        assertTrue(html.contains("<link id=\"genericui-bootstrap-icons-css\" rel=\"stylesheet\" href=\"gui/bootstrap-icons.min.css?"))
-        assertTrue(!html.contains("cdn.jsdelivr.net"))
+        expect(html.contains("xmlns:genericui=\"https://nexustools.com/ns/genericui\"")).toBe(true)
+        expect(html.contains("<link id=\"genericui-namespace-spec\" rel=\"namespace\" data-namespace-prefix=\"genericui\" data-namespace-uri=\"https://nexustools.com/ns/genericui\" type=\"application/xml\" href=\"genericui-namespace.xml?")).toBe(true)
+        expect(html.contains("<link id=\"genericui-css\" rel=\"stylesheet\" href=\"gui/genericui.css?")).toBe(true)
+        expect(html.contains("<genericui:app></genericui:app>")).toBe(true)
+        expect(!html.contains("<div id=\"genericui-app\"")).toBe(true)
+        expect(html.contains("<link id=\"genericui-favicon\" rel=\"icon\" type=\"image/svg+xml\" href=\"app/web-icon.svg\">")).toBe(true)
+        expect(html.contains("<img id=\"genericui-splash-icon\" src=\"app/web-icon.svg\"")).toBe(true)
+        expect(html.contains("width=\"64\" height=\"64\"")).toBe(true)
+        expect(html.contains("id=\"genericui-splash-progress-bar\"")).toBe(true)
+        expect(html.contains("id=\"genericui-splash-error-stack\"")).toBe(true)
+        expect(html.contains("<script type=\"loader-wasm\" src=\"test-web-studio.wasm?")).toBe(true)
+        expect(html.contains("<script type=\"loader-js\" src=\"test-web-studio.js?")).toBe(true)
+        expect(html.contains("<link id=\"genericui-resources-manifest\" rel=\"resources\" type=\"application/json\" href=\"resources.json?")).toBe(true)
+        expect(!html.contains("<script id=\"genericui-resource-manifest\">")).toBe(true)
+        expect(html.contains("<script id=\"genericui-loader-script\" src=\"loader.js?")).toBe(true)
+        expect(html.contains("<link id=\"genericui-bootstrap-css\" rel=\"stylesheet\" href=\"gui/bootstrap.min.css?")).toBe(true)
+        expect(html.contains("<script id=\"genericui-bootstrap-js\" src=\"gui/bootstrap.bundle.min.js?")).toBe(true)
+        expect(html.contains("<link id=\"genericui-bootstrap-icons-css\" rel=\"stylesheet\" href=\"gui/bootstrap-icons.min.css?")).toBe(true)
+        expect(!html.contains("cdn.jsdelivr.net")).toBe(true)
 
         // Verify strictly short 5 status strings in index.html and loader.js
         val loaderJs = loaderJsFile.readText()
-        assertTrue(html.contains("id=\"genericui-splash-status\""))
-        assertTrue(html.contains(">Initializing</span></div>"))
-        assertTrue(html.contains("id=\"genericui-splash-status-icon\" class=\"genericui-splash-status-icon spinner-border spinner-border-sm\""))
-        assertTrue(!html.contains("Loading application..."))
-        assertTrue(loaderJs.contains("\"Initializing\""))
-        assertTrue(loaderJs.contains("\"Loading Resources\""))
-        assertTrue(loaderJs.contains("\"Loading Application\""))
-        assertTrue(loaderJs.contains("\"Error\""))
-        assertTrue(loaderJs.contains("\"Ready\""))
-        assertTrue(!loaderJs.contains("Detecting WebAssembly support"))
-        assertTrue(!loaderJs.contains("Downloading WebAssembly"))
-        assertTrue(!loaderJs.contains("Initializing WebAssembly"))
-        assertTrue(!loaderJs.contains("Downloading JavaScript"))
-        assertTrue(!loaderJs.contains("Starting JavaScript"))
+        expect(html.contains("id=\"genericui-splash-status\"")).toBe(true)
+        expect(html.contains(">Initializing</span></div>")).toBe(true)
+        expect(html.contains("id=\"genericui-splash-status-icon\" class=\"genericui-splash-status-icon spinner-border spinner-border-sm\"")).toBe(true)
+        expect(!html.contains("Loading application...")).toBe(true)
+        expect(loaderJs.contains("\"Initializing\"")).toBe(true)
+        expect(loaderJs.contains("\"Loading Resources\"")).toBe(true)
+        expect(loaderJs.contains("\"Loading Application\"")).toBe(true)
+        expect(loaderJs.contains("\"Error\"")).toBe(true)
+        expect(loaderJs.contains("\"Ready\"")).toBe(true)
+        expect(!loaderJs.contains("Detecting WebAssembly support")).toBe(true)
+        expect(!loaderJs.contains("Downloading WebAssembly")).toBe(true)
+        expect(!loaderJs.contains("Initializing WebAssembly")).toBe(true)
+        expect(!loaderJs.contains("Downloading JavaScript")).toBe(true)
+        expect(!loaderJs.contains("Starting JavaScript")).toBe(true)
 
         // Resources preloaded before Wasm/JS regardless of webManifest; Wasm failures fall back to JS silently
-        assertTrue(loaderJs.contains("\"Loading Fallback\""))
-        assertTrue(loaderJs.contains("link[rel=\"resources\"]"))
-        assertTrue(loaderJs.contains("buildHashedResourceUrl"))
-        assertTrue(loaderJs.contains("./resources.json"))
-        assertTrue(loaderJs.contains("logWasmFallbackErrorSilently(wasmErr);"))
-        assertTrue(
-            loaderJs.indexOf("state.wasmSupported = detectWasmSupport();") < loaderJs.indexOf("return preloadAllResources(config)"),
-            "loader.js must detect WebAssembly support upfront before preloading resources"
-        )
-        assertTrue(loaderJs.contains("state.totalBytes = state.resourceBytes + appBundleBytes;"))
-        assertTrue(genericUiCss.contains("user-select: text !important"))
-        assertTrue(genericUiCss.contains(".genericui-splash.genericui-splash-hidden"))
+        expect(loaderJs.contains("\"Loading Fallback\"")).toBe(true)
+        expect(loaderJs.contains("link[rel=\"resources\"]")).toBe(true)
+        expect(loaderJs.contains("buildHashedResourceUrl")).toBe(true)
+        expect(loaderJs.contains("./resources.json")).toBe(true)
+        expect(loaderJs.contains("logWasmFallbackErrorSilently(wasmErr);")).toBe(true)
+        expect(loaderJs.indexOf("state.wasmSupported = detectWasmSupport();") < loaderJs.indexOf("return preloadAllResources(config)")).toBe(true)
+        expect(loaderJs.contains("state.totalBytes = state.resourceBytes + appBundleBytes;")).toBe(true)
+        expect(genericUiCss.contains("user-select: text !important")).toBe(true)
+        expect(genericUiCss.contains(".genericui-splash.genericui-splash-hidden")).toBe(true)
         val splashMarkup = html.substring(html.indexOf("id=\"genericui-splash\""), html.indexOf("<genericui:app>"))
-        assertTrue(!splashMarkup.contains("style=\""), "Splash markup must not contain inline style attributes")
-        assertTrue(genericUiCss.contains("#genericui-splash-error-stack"))
-        assertTrue(!resourcesManifestJson.contains(".php\""))
-        assertTrue(!resourcesManifestJson.contains(".scss\""))
+        expect(!splashMarkup.contains("style=\"")).toBe(true)
+        expect(genericUiCss.contains("#genericui-splash-error-stack")).toBe(true)
+        expect(!resourcesManifestJson.contains(".php\"")).toBe(true)
+        expect(!resourcesManifestJson.contains(".scss\"")).toBe(true)
+
     }
 
-    @Test
-    fun testWebManifestInstallableWebAppAndThemeColorAcrossBackends() {
+
+    it("testWebManifestInstallableWebAppAndThemeColorAcrossBackends") {
+
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("com.nexustools.genericui")
         val ext = project.extensions.getByType(GenericUiExtension::class.java)
@@ -869,67 +833,67 @@ class GenericUiGradlePluginTest {
         val indexHtmlFile = java.io.File(distDir, "index.html")
         val loaderJsFile = java.io.File(distDir, "loader.js")
 
-        assertTrue(manifestFile.exists(), "manifest.webmanifest should be generated when allowInstallAsWebApp or webManifest is enabled")
-        assertTrue(swFile.exists(), "serviceworker.js should be generated in distribution root when allowInstallAsWebApp or webManifest is enabled")
-        assertFalse(java.io.File(distDir, "gui/genericui-sw.js").exists(), "Legacy gui/genericui-sw.js must not be generated")
-        assertTrue(resourcesManifestFile.exists(), "resources.json should be generated in build/dist/web/development")
+        expect(manifestFile.exists()).toBe(true)
+        expect(swFile.exists()).toBe(true)
+        expect(java.io.File(distDir, "gui/genericui-sw.js").exists()).toBe(false)
+        expect(resourcesManifestFile.exists()).toBe(true)
 
         val manifestJson = manifestFile.readText()
-        assertTrue(manifestJson.contains("\"name\": \"Sample Web Studio\""))
-        assertTrue(manifestJson.contains("\"short_name\": \"SampleWebStudio\""))
-        assertTrue(manifestJson.contains("\"description\": \"Cross-platform media & studio showcase\""))
-        assertTrue(manifestJson.contains("\"display\": \"standalone\""))
-        assertTrue(manifestJson.contains("\"theme_color\": \"#2A80FF\""))
-        assertTrue(manifestJson.contains("\"background_color\": \"#0B0E14\""))
-        assertTrue(manifestJson.contains("\"categories\": [\"entertainment\", \"multimedia\"]"))
-        assertTrue(manifestJson.contains("\"sizes\": \"192x192 512x512\""))
-        assertTrue(manifestJson.contains("\"url\": \"./?tab=player\""))
-        assertTrue(manifestJson.contains("\"offline_enabled\": true"))
-        assertTrue(manifestJson.contains("\"resources\": ["))
-        assertTrue(manifestJson.contains("\"./\""))
-        assertTrue(manifestJson.contains("\"index.html\""))
-        assertTrue(manifestJson.contains("\"gui/genericui.css\""))
+        expect(manifestJson.contains("\"name\": \"Sample Web Studio\"")).toBe(true)
+        expect(manifestJson.contains("\"short_name\": \"SampleWebStudio\"")).toBe(true)
+        expect(manifestJson.contains("\"description\": \"Cross-platform media & studio showcase\"")).toBe(true)
+        expect(manifestJson.contains("\"display\": \"standalone\"")).toBe(true)
+        expect(manifestJson.contains("\"theme_color\": \"#2A80FF\"")).toBe(true)
+        expect(manifestJson.contains("\"background_color\": \"#0B0E14\"")).toBe(true)
+        expect(manifestJson.contains("\"categories\": [\"entertainment\", \"multimedia\"]")).toBe(true)
+        expect(manifestJson.contains("\"sizes\": \"192x192 512x512\"")).toBe(true)
+        expect(manifestJson.contains("\"url\": \"./?tab=player\"")).toBe(true)
+        expect(manifestJson.contains("\"offline_enabled\": true")).toBe(true)
+        expect(manifestJson.contains("\"resources\": [")).toBe(true)
+        expect(manifestJson.contains("\"./\"")).toBe(true)
+        expect(manifestJson.contains("\"index.html\"")).toBe(true)
+        expect(manifestJson.contains("\"gui/genericui.css\"")).toBe(true)
         // Comment-only placeholder assets are removed, while real packaged Bootstrap assets are staged in gui/
-        assertTrue(!java.io.File(distDir, "genericui-styles.css").exists(), "genericui-styles.css placeholder must not exist in build/dist/web")
+        expect(!java.io.File(distDir, "genericui-styles.css").exists()).toBe(true)
         for (packagedAsset in listOf("gui/bootstrap.min.css", "gui/bootstrap.bundle.min.js", "gui/bootstrap-icons.min.css", "gui/fonts/bootstrap-icons.woff2", "gui/fonts/bootstrap-icons.woff")) {
             val f = java.io.File(distDir, packagedAsset)
-            assertTrue(f.exists() && f.length() > 1000L, "$packagedAsset real packaged asset must exist in build/dist/web")
+            expect(f.exists() && f.length() > 1000L).toBe(true)
         }
-        assertTrue(manifestJson.contains("\"resources.json\""))
-        assertTrue(manifestJson.contains("\"sample-web-studio.wasm\""))
-        assertTrue(manifestJson.contains("\"sample-web-studio.js\""))
+        expect(manifestJson.contains("\"resources.json\"")).toBe(true)
+        expect(manifestJson.contains("\"sample-web-studio.wasm\"")).toBe(true)
+        expect(manifestJson.contains("\"sample-web-studio.js\"")).toBe(true)
         val sampleResourcesJson = resourcesManifestFile.readText()
-        assertTrue(sampleResourcesJson.contains("\"id\": \"wasm/sample-web-studio\""))
-        assertTrue(sampleResourcesJson.contains("\"id\": \"js/sample-web-studio\""))
-        assertTrue(sampleResourcesJson.contains("\"size\": "))
-        assertTrue(manifestJson.contains("\"app/web-icon.svg\""))
-        assertTrue(manifestJson.contains("\"app/icon-192.png\""))
-        assertTrue(manifestJson.contains("\"app/icon-512.png\""))
-        assertTrue(manifestJson.contains("\"app/favicon.ico\""))
-        assertTrue(manifestJson.contains("\"app/font/inter.woff2\""))
+        expect(sampleResourcesJson.contains("\"id\": \"wasm/sample-web-studio\"")).toBe(true)
+        expect(sampleResourcesJson.contains("\"id\": \"js/sample-web-studio\"")).toBe(true)
+        expect(sampleResourcesJson.contains("\"size\": ")).toBe(true)
+        expect(manifestJson.contains("\"app/web-icon.svg\"")).toBe(true)
+        expect(manifestJson.contains("\"app/icon-192.png\"")).toBe(true)
+        expect(manifestJson.contains("\"app/icon-512.png\"")).toBe(true)
+        expect(manifestJson.contains("\"app/favicon.ico\"")).toBe(true)
+        expect(manifestJson.contains("\"app/font/inter.woff2\"")).toBe(true)
 
         val swJs = swFile.readText()
-        assertTrue(swJs.contains("const CACHE_NAME = \"genericui-offline-"))
-        assertTrue(swJs.contains("const BUILD_HASH = "))
-        assertTrue(swJs.contains("self.skipWaiting()"))
-        assertTrue(swJs.contains("self.clients.claim()"))
-        assertTrue(swJs.contains("\"./\""))
-        assertTrue(swJs.contains("\"index.html\""))
-        assertTrue(swJs.contains("\"resources.json\""))
-        assertTrue(swJs.contains("\"app/font/inter.woff2\""))
+        expect(swJs.contains("const CACHE_NAME = \"genericui-offline-")).toBe(true)
+        expect(swJs.contains("const BUILD_HASH = ")).toBe(true)
+        expect(swJs.contains("self.skipWaiting()")).toBe(true)
+        expect(swJs.contains("self.clients.claim()")).toBe(true)
+        expect(swJs.contains("\"./\"")).toBe(true)
+        expect(swJs.contains("\"index.html\"")).toBe(true)
+        expect(swJs.contains("\"resources.json\"")).toBe(true)
+        expect(swJs.contains("\"app/font/inter.woff2\"")).toBe(true)
 
         val html = indexHtmlFile.readText()
         val loaderJs = loaderJsFile.readText()
-        assertTrue(html.contains("<link id=\"genericui-web-manifest\" rel=\"manifest\" href=\"manifest.webmanifest?"))
-        assertTrue(html.contains("<meta id=\"genericui-build-hash\""))
-        assertTrue(html.contains("<meta id=\"genericui-sw-enabled\" content=\"true\">"))
-        assertTrue(html.contains("<meta id=\"genericui-theme-color\" name=\"theme-color\" content=\"#2A80FF\">"))
-        assertTrue(html.contains("<meta id=\"genericui-mobile-web-app-capable\" name=\"mobile-web-app-capable\" content=\"yes\">"))
-        assertTrue(html.contains("<meta id=\"genericui-apple-mobile-web-app-capable\" name=\"apple-mobile-web-app-capable\" content=\"yes\">"))
-        assertTrue(html.contains("<meta id=\"genericui-application-name\" name=\"application-name\" content=\"SampleWebStudio\">"))
-        assertTrue(html.contains("<link id=\"genericui-apple-touch-icon\" rel=\"apple-touch-icon\" href=\"app/web-icon.svg\">"))
-        assertFalse(html.contains("id=\"genericui-sw-register\""), "Unified loader registers ./serviceworker.js post-preload without inline script")
-        assertTrue(loaderJs.contains("navigator.serviceWorker.register(\"./serviceworker.js\")"))
+        expect(html.contains("<link id=\"genericui-web-manifest\" rel=\"manifest\" href=\"manifest.webmanifest?")).toBe(true)
+        expect(html.contains("<meta id=\"genericui-build-hash\"")).toBe(true)
+        expect(html.contains("<meta id=\"genericui-sw-enabled\" content=\"true\">")).toBe(true)
+        expect(html.contains("<meta id=\"genericui-theme-color\" name=\"theme-color\" content=\"#2A80FF\">")).toBe(true)
+        expect(html.contains("<meta id=\"genericui-mobile-web-app-capable\" name=\"mobile-web-app-capable\" content=\"yes\">")).toBe(true)
+        expect(html.contains("<meta id=\"genericui-apple-mobile-web-app-capable\" name=\"apple-mobile-web-app-capable\" content=\"yes\">")).toBe(true)
+        expect(html.contains("<meta id=\"genericui-application-name\" name=\"application-name\" content=\"SampleWebStudio\">")).toBe(true)
+        expect(html.contains("<link id=\"genericui-apple-touch-icon\" rel=\"apple-touch-icon\" href=\"app/web-icon.svg\">")).toBe(true)
+        expect(html.contains("id=\"genericui-sw-register\"")).toBe(false)
+        expect(loaderJs.contains("navigator.serviceWorker.register(\"./serviceworker.js\")")).toBe(true)
 
         // 2. Verify Desktop Resources (Windows .rc, macOS Info.plist, Linux .desktop) receive themeColor
         val desktopResTask = project.tasks.getByName("prepareGenericUiDesktopResources") as GenericUiDesktopResourceTask
@@ -939,10 +903,10 @@ class GenericUiGradlePluginTest {
         val macPlist = java.io.File(desktopOutDir, "macos/Info.plist").readText()
         val linuxDesktop = java.io.File(desktopOutDir, "linux/sample-web-studio.desktop").readText()
 
-        assertTrue(winRc.contains("VALUE \"ThemeColor\", \"#2A80FF\\0\""))
-        assertTrue(macPlist.contains("<key>GenericUIThemeColor</key>"))
-        assertTrue(macPlist.contains("<string>#2A80FF</string>"))
-        assertTrue(linuxDesktop.contains("X-GenericUI-ThemeColor=#2A80FF"))
+        expect(winRc.contains("VALUE \"ThemeColor\", \"#2A80FF\\0\"")).toBe(true)
+        expect(macPlist.contains("<key>GenericUIThemeColor</key>")).toBe(true)
+        expect(macPlist.contains("<string>#2A80FF</string>")).toBe(true)
+        expect(linuxDesktop.contains("X-GenericUI-ThemeColor=#2A80FF")).toBe(true)
 
         // 3. Verify Resource Compiler (R.kt / RC.kt, Android colors.xml, iOS/macOS AccentColor.colorset, Web CSS vars)
         val resTask = project.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
@@ -952,28 +916,30 @@ class GenericUiGradlePluginTest {
 
         val rKtFile = ktResOut.walkTopDown().first { it.name == "R.kt" }
         val rKtText = rKtFile.readText()
-        assertTrue(rKtText.contains("val theme_color: ResourceID"))
-        assertTrue(rKtText.contains("val colorPrimary: ResourceID"))
+        expect(rKtText.contains("val theme_color: ResourceID")).toBe(true)
+        expect(rKtText.contains("val colorPrimary: ResourceID")).toBe(true)
 
         val regKtFile = ktResOut.walkTopDown().first { it.name == "GeneratedResourceRegistry.kt" }
         val regKtText = regKtFile.readText()
-        assertTrue(regKtText.contains("const val APP_NAME: String = \"Sample Web Studio\""))
-        assertTrue(regKtText.contains("GenericUI.applicationName = APP_NAME"))
+        expect(regKtText.contains("const val APP_NAME: String = \"Sample Web Studio\"")).toBe(true)
+        expect(regKtText.contains("GenericUI.applicationName = APP_NAME")).toBe(true)
 
         val androidColorsXml = java.io.File(backendResOut, "android/res/values/colors.xml").readText()
-        assertTrue(androidColorsXml.contains("<color name=\"app_color_theme_color\">#2A80FF</color>"))
-        assertTrue(androidColorsXml.contains("<color name=\"app_color_colorprimary\">#2A80FF</color>"))
+        expect(androidColorsXml.contains("<color name=\"app_color_theme_color\">#2A80FF</color>")).toBe(true)
+        expect(androidColorsXml.contains("<color name=\"app_color_colorprimary\">#2A80FF</color>")).toBe(true)
 
         val appleAccentColorJson = java.io.File(backendResOut, "ios/Assets.xcassets/AccentColor.colorset/Contents.json").readText()
-        assertTrue(appleAccentColorJson.contains("\"hex\": \"#2A80FF\""))
+        expect(appleAccentColorJson.contains("\"hex\": \"#2A80FF\"")).toBe(true)
 
         val webCssVars = java.io.File(backendResOut, "web/genericui-resource-vars.css").readText()
-        assertTrue(webCssVars.contains("--genericui-theme-color: #2A80FF;"))
-        assertTrue(webCssVars.contains("--rc-color-theme-color: #2A80FF;"))
+        expect(webCssVars.contains("--genericui-theme-color: #2A80FF;")).toBe(true)
+        expect(webCssVars.contains("--rc-color-theme-color: #2A80FF;")).toBe(true)
+
     }
 
-    @Test
-    fun `default genericui icon is used across web desktop and resources when no icons are provided by build kts`() {
+
+    it("default genericui icon is used across web desktop and resources when no icons are provided by build kts") {
+
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("com.nexustools.genericui")
         val ext = project.extensions.getByType(GenericUiExtension::class.java)
@@ -987,56 +953,56 @@ class GenericUiGradlePluginTest {
         }
 
         // Verify default icon paths across web and desktop backends
-        kotlin.test.assertEquals("icon.svg", ext.application.resolveEffectiveWebIconPath())
-        kotlin.test.assertEquals("icon.ico", ext.application.desktop.resolveEffectiveWindowsIconPath())
-        kotlin.test.assertEquals("icon.png", ext.application.desktop.resolveEffectiveMacIconPath())
-        kotlin.test.assertEquals("icon.png", ext.application.desktop.resolveEffectiveLinuxIconPath())
-        kotlin.test.assertEquals("icon.png", ext.application.desktop.resolveEffectiveCommonIconPath())
-        assertTrue(GenericUiDefaultIconProvider.loadDefaultIconIcoBytes().size > 1000, "Bundled default icon.ico should be present")
-        assertTrue(GenericUiDefaultIconProvider.loadDefaultIconPngBytes().size > 1000, "Bundled default icon.png should be present")
+        expect(ext.application.resolveEffectiveWebIconPath()).toEqual("icon.svg")
+        expect(ext.application.desktop.resolveEffectiveWindowsIconPath()).toEqual("icon.ico")
+        expect(ext.application.desktop.resolveEffectiveMacIconPath()).toEqual("icon.png")
+        expect(ext.application.desktop.resolveEffectiveLinuxIconPath()).toEqual("icon.png")
+        expect(ext.application.desktop.resolveEffectiveCommonIconPath()).toEqual("icon.png")
+        expect(GenericUiDefaultIconProvider.loadDefaultIconIcoBytes().size > 1000).toBe(true)
+        expect(GenericUiDefaultIconProvider.loadDefaultIconPngBytes().size > 1000).toBe(true)
 
         // 1. Web distribution should stage and reference the default gui/icon.svg
         val webDistTask = project.tasks.getByName("packageGenericUiWebDistribution") as GenericUiWebDistributionTask
         webDistTask.packageWebDistribution()
         val distDir = webDistTask.outputDirectory.get().asFile
         val defaultWebSvg = java.io.File(distDir, "gui/icon.svg")
-        assertTrue(defaultWebSvg.exists(), "Default GenericUI gui/icon.svg should be staged in build/dist/web/development when no icon is configured")
+        expect(defaultWebSvg.exists()).toBe(true)
         val svgContent = defaultWebSvg.readText()
-        assertTrue(svgContent.contains("macTopClip") && svgContent.contains("gtkTopClip") && svgContent.contains("winTopClip"))
+        expect(svgContent.contains("macTopClip") && svgContent.contains("gtkTopClip") && svgContent.contains("winTopClip")).toBe(true)
         val indexHtml = java.io.File(distDir, "index.html").readText()
-        assertTrue(indexHtml.contains("<link id=\"genericui-favicon\" rel=\"icon\" type=\"image/svg+xml\" href=\"gui/icon.svg\">"))
-        assertTrue(indexHtml.contains("<img id=\"genericui-splash-icon\" src=\"gui/icon.svg\""))
+        expect(indexHtml.contains("<link id=\"genericui-favicon\" rel=\"icon\" type=\"image/svg+xml\" href=\"gui/icon.svg\">")).toBe(true)
+        expect(indexHtml.contains("<img id=\"genericui-splash-icon\" src=\"gui/icon.svg\"")).toBe(true)
 
         // 2. Desktop resources should stage default icon.ico, icon.png, and icon.svg
         val desktopResTask = project.tasks.getByName("prepareGenericUiDesktopResources") as GenericUiDesktopResourceTask
         desktopResTask.generateDesktopResources()
         val desktopOutDir = desktopResTask.outputDirectory.get().asFile
-        assertTrue(java.io.File(desktopOutDir, "runtime-assets/icon.ico").exists(), "Default icon.ico should be staged in runtime-assets")
-        assertTrue(java.io.File(desktopOutDir, "runtime-assets/icon.png").exists(), "Default icon.png should be staged in runtime-assets")
-        assertTrue(java.io.File(desktopOutDir, "runtime-assets/icon.svg").exists(), "Default icon.svg should be staged in runtime-assets")
+        expect(java.io.File(desktopOutDir, "runtime-assets/icon.ico").exists()).toBe(true)
+        expect(java.io.File(desktopOutDir, "runtime-assets/icon.png").exists()).toBe(true)
+        expect(java.io.File(desktopOutDir, "runtime-assets/icon.svg").exists()).toBe(true)
         val winRc = java.io.File(desktopOutDir, "windows/app_resources.rc").readText()
-        assertTrue(winRc.contains("1 ICON"), "Windows .rc should embed primary exe icon (1 ICON)")
-        assertTrue(winRc.contains("IDI_APPICON ICON"), "Windows .rc should embed default icon.ico")
-        assertTrue(winRc.contains("icon.ico"), "Windows .rc should point to icon.ico")
+        expect(winRc.contains("1 ICON")).toBe(true)
+        expect(winRc.contains("IDI_APPICON ICON")).toBe(true)
+        expect(winRc.contains("icon.ico")).toBe(true)
 
         // 3. Resource compiler should register R.drawable.icon and stage default icon.ico / icon.png across backends
         val resTask = project.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
         resTask.compileResources()
         val rKtFile = resTask.kotlinOutputDirectory.get().asFile.walkTopDown().first { it.name == "R.kt" }
-        assertTrue(rKtFile.readText().contains("val icon: ResourceID"), "R.drawable.icon should be generated by default")
+        expect(rKtFile.readText().contains("val icon: ResourceID")).toBe(true)
         val backendResOut = resTask.backendOutputDirectory.get().asFile
-        assertTrue(java.io.File(backendResOut, "windows/icon.ico").exists(), "Windows backend resources should include icon.ico")
-        assertTrue(java.io.File(backendResOut, "android/res/drawable/app_drawable_icon.xml").exists(), "Android backend resources should include flattened app_drawable_icon.xml")
-        assertTrue(java.io.File(backendResOut, "android/res/mipmap-anydpi-v26/ic_launcher.xml").exists(), "Android backend resources should include adaptive ic_launcher.xml")
-        assertTrue(java.io.File(backendResOut, "ios/Assets.xcassets/AppIcon.appiconset/icon.png").exists(), "iOS backend resources should include icon.png")
-        assertTrue(java.io.File(backendResOut, "ios/Assets.xcassets/AppIcon.appiconset/icon.icns").exists(), "iOS backend resources should include icon.icns")
-        assertFalse(java.io.File(backendResOut, "apple/Assets.xcassets").exists(), "macOS must not emit loose/apple Assets.xcassets")
-        assertTrue(java.io.File(backendResOut, "ios/icon.icns").exists(), "iOS backend resources should include icon.icns")
-        assertTrue(java.io.File(desktopOutDir, "macos/icon.icns").exists(), "macOS desktop resources should include icon.icns")
-        assertTrue(java.io.File(backendResOut, "linux/genericui_app_resources.c").exists(), "Linux backend should embed resources into C table")
-        assertFalse(java.io.File(backendResOut, "linux/drawable/icon.png").exists(), "Linux backend must not stage loose drawable/icon.png")
-        assertTrue(java.io.File(backendResOut, "web/icon.png").exists(), "Web/Swing backend resources should include icon.png")
-        assertTrue(java.io.File(backendResOut, "web/icon.ico").exists(), "Web/Swing backend resources should include icon.ico")
+        expect(java.io.File(backendResOut, "windows/icon.ico").exists()).toBe(true)
+        expect(java.io.File(backendResOut, "android/res/drawable/app_drawable_icon.xml").exists()).toBe(true)
+        expect(java.io.File(backendResOut, "android/res/mipmap-anydpi-v26/ic_launcher.xml").exists()).toBe(true)
+        expect(java.io.File(backendResOut, "ios/Assets.xcassets/AppIcon.appiconset/icon.png").exists()).toBe(true)
+        expect(java.io.File(backendResOut, "ios/Assets.xcassets/AppIcon.appiconset/icon.icns").exists()).toBe(true)
+        expect(java.io.File(backendResOut, "apple/Assets.xcassets").exists()).toBe(false)
+        expect(java.io.File(backendResOut, "ios/icon.icns").exists()).toBe(true)
+        expect(java.io.File(desktopOutDir, "macos/icon.icns").exists()).toBe(true)
+        expect(java.io.File(backendResOut, "linux/genericui_app_resources.c").exists()).toBe(true)
+        expect(java.io.File(backendResOut, "linux/drawable/icon.png").exists()).toBe(false)
+        expect(java.io.File(backendResOut, "web/icon.png").exists()).toBe(true)
+        expect(java.io.File(backendResOut, "web/icon.ico").exists()).toBe(true)
 
         // 4. Verify non-512 viewBox SVG and SVG arc (A/a) paths rasterize and generate valid Windows .ico and Apple .icns
         val pinkTvSvg = """
@@ -1049,16 +1015,13 @@ class GenericUiGradlePluginTest {
         val genIconsDir = java.io.File(project.projectDir, "build/test-gen-icons").apply { mkdirs() }
         val genWinIco = GenericUiDefaultIconProvider.ensureWindowsIcoFromSourceOrDefault(tempSvg, project.projectDir, genIconsDir, "pink-tv.ico")
         val genMacIcns = GenericUiDefaultIconProvider.ensureAppleIcnsFromSourceOrDefault(tempSvg, project.projectDir, genIconsDir, "pink-tv.icns")
-        assertTrue(genWinIco.exists() && genWinIco.length() > 1000L, "Windows .ico should be generated from source .svg")
+        expect(genWinIco.exists() && genWinIco.length() > 1000L).toBe(true)
         val icnsBytes = genMacIcns.readBytes()
-        assertTrue(
-            icnsBytes.size > 1000 &&
+        expect(icnsBytes.size > 1000 &&
                 icnsBytes[0] == 'i'.code.toByte() &&
                 icnsBytes[1] == 'c'.code.toByte() &&
                 icnsBytes[2] == 'n'.code.toByte() &&
-                icnsBytes[3] == 's'.code.toByte(),
-            "Apple .icns should have valid 'icns' magic header when generated from source .svg"
-        )
+                icnsBytes[3] == 's'.code.toByte()).toBe(true)
         val svg128 = """
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
                 <rect x="0" y="0" width="128" height="128" fill="#FF3366"/>
@@ -1068,11 +1031,13 @@ class GenericUiGradlePluginTest {
             java.io.ByteArrayInputStream(GenericUiDefaultIconProvider.renderSvgTextToPngBytes(svg128, 256))
         )
         val bottomRightAlpha = (rendered256.getRGB(240, 240) ushr 24) and 0xFF
-        assertTrue(bottomRightAlpha > 200, "128x128 viewBox SVG should scale to fill the bottom-right quadrant of a 256x256 icon")
+        expect(bottomRightAlpha > 200).toBe(true)
+
     }
 
-    @Test
-    fun `testTarget tasks respect enabled backends and packageGenericUiWebTestDistribution stages test js and harness`() {
+
+    it("testTarget tasks respect enabled backends and packageGenericUiWebTestDistribution stages test js and harness") {
+
         val desktopOnlyProject = ProjectBuilder.builder().withName("desktop-only-app").build()
         desktopOnlyProject.pluginManager.apply("com.nexustools.genericui")
         val desktopExt = desktopOnlyProject.extensions.getByType(GenericUiExtension::class.java)
@@ -1098,10 +1063,7 @@ class GenericUiGradlePluginTest {
             "testLinuxKde",
             "testLinuxKdeX64"
         )) {
-            assertNotNull(
-                desktopOnlyProject.tasks.findByName(enabledTask),
-                "Expected '$enabledTask' to be registered when allNativeDesktop() is configured"
-            )
+            expect(desktopOnlyProject.tasks.findByName(enabledTask)).toBeNotNull()
         }
 
         // Disabled backends (web, android, ios, swing) must NOT register their test<Target> tasks
@@ -1114,10 +1076,7 @@ class GenericUiGradlePluginTest {
             "testIosArm64",
             "testSwing"
         )) {
-            assertNull(
-                desktopOnlyProject.tasks.findByName(disabledTask),
-                "Expected '$disabledTask' NOT to be registered when only native desktop backends are enabled"
-            )
+            expect(desktopOnlyProject.tasks.findByName(disabledTask)).toBeNull()
         }
 
         // Verify web test distribution packaging and auto-generated test bootstraps
@@ -1148,8 +1107,8 @@ class GenericUiGradlePluginTest {
         )
         for ((relPath, expectedCall) in expectedBootstraps) {
             val file = java.io.File(launchersRoot, relPath)
-            assertTrue(file.isFile, "Expected generated test bootstrap at $relPath")
-            assertTrue(file.readText().contains(expectedCall), "Expected $relPath to contain '$expectedCall'")
+            expect(file.isFile).toBe(true)
+            expect(file.readText().contains(expectedCall)).toBe(true)
         }
 
         // Stage main JS + test JS bundles and packageGenericUiWebTestDistribution
@@ -1163,26 +1122,25 @@ class GenericUiGradlePluginTest {
         webTestDistTask.packageWebDistribution()
 
         val testDistDir = webTestDistTask.outputDirectory.get().asFile
-        assertTrue(
-            testDistDir.invariantSeparatorsPath.endsWith("build/distributions/web/test"),
-            "packageGenericUiWebTestDistribution should output to build/distributions/web/test"
-        )
-        assertTrue(java.io.File(testDistDir, "sample-web-test-app.js").isFile, "Main JS bundle should be staged")
-        assertTrue(java.io.File(testDistDir, "sample-web-test-app_test.js").isFile, "Test JS bundle should be staged")
-        assertTrue(java.io.File(testDistDir, "web-test-harness.js").isFile, "web-test-harness.js should be staged")
+        expect(testDistDir.invariantSeparatorsPath.endsWith("build/distributions/web/test")).toBe(true)
+        expect(java.io.File(testDistDir, "sample-web-test-app.js").isFile).toBe(true)
+        expect(java.io.File(testDistDir, "sample-web-test-app_test.js").isFile).toBe(true)
+        expect(java.io.File(testDistDir, "web-test-harness.js").isFile).toBe(true)
 
         val testIndexHtml = java.io.File(testDistDir, "index.html").readText()
-        assertTrue(testIndexHtml.contains("<script type=\"loader-js\" src=\"sample-web-test-app.js?"))
-        assertTrue(testIndexHtml.contains("<script type=\"loader-js\" src=\"sample-web-test-app_test.js?"))
-        assertTrue(testIndexHtml.contains("<script type=\"loader-js\" src=\"web-test-harness.js?"))
+        expect(testIndexHtml.contains("<script type=\"loader-js\" src=\"sample-web-test-app.js?")).toBe(true)
+        expect(testIndexHtml.contains("<script type=\"loader-js\" src=\"sample-web-test-app_test.js?")).toBe(true)
+        expect(testIndexHtml.contains("<script type=\"loader-js\" src=\"web-test-harness.js?")).toBe(true)
 
         val testLoaderJs = java.io.File(testDistDir, "loader.js").readText()
-        assertTrue(testLoaderJs.contains("querySelectorAll('script[type=\"loader-js\"]')"))
-        assertTrue(testLoaderJs.contains("loadAdditionalJsScriptsSequentially"))
+        expect(testLoaderJs.contains("querySelectorAll('script[type=\"loader-js\"]')")).toBe(true)
+        expect(testLoaderJs.contains("loadAdditionalJsScriptsSequentially")).toBe(true)
+
     }
 
-    @Test
-    fun `theme DSL configures light and dark overrides and emits Android Material XML, launcher ThemeConfig, and Web genericui-theme css`() {
+
+    it("theme DSL configures light and dark overrides and emits Android Material XML, launcher ThemeConfig, and Web genericui-theme css") {
+
         val project = ProjectBuilder.builder().withName("themed-app").build()
         project.group = "com.example.themed"
         project.pluginManager.apply("com.nexustools.genericui")
@@ -1201,7 +1159,7 @@ class GenericUiGradlePluginTest {
         )
 
         val ext = project.extensions.getByType(GenericUiExtension::class.java)
-        assertFalse(ext.themeConfig.hasCustomThemeOverrides(), "Default GenericUiThemeConfig should have no custom overrides")
+        expect(ext.themeConfig.hasCustomThemeOverrides()).toBe(false)
 
         ext.app {
             id = "com.example.themed"
@@ -1235,17 +1193,17 @@ class GenericUiGradlePluginTest {
             }
         }
 
-        assertTrue(ext.themeConfig.hasCustomThemeOverrides(), "Configured GenericUiThemeConfig should report custom overrides")
-        assertTrue(ext.themeConfig.light.hasCustomOverrides())
-        assertTrue(ext.themeConfig.dark.hasCustomOverrides())
+        expect(ext.themeConfig.hasCustomThemeOverrides()).toBe(true)
+        expect(ext.themeConfig.light.hasCustomOverrides()).toBe(true)
+        expect(ext.themeConfig.dark.hasCustomOverrides()).toBe(true)
         val lightResolved = ext.themeConfig.resolveLightColors()
         val darkResolved = ext.themeConfig.resolveDarkColors()
-        assertEquals("#2563eb", lightResolved["primary"])
-        assertEquals("#7c3aed", lightResolved["accent"])
-        assertEquals("#f8fafc", lightResolved["background"])
-        assertEquals("#60a5fa", darkResolved["primary"])
-        assertEquals("#0f172a", darkResolved["background"])
-        assertEquals("#1e293b", darkResolved["surface"])
+        expect(lightResolved["primary"]).toEqual("#2563eb")
+        expect(lightResolved["accent"]).toEqual("#7c3aed")
+        expect(lightResolved["background"]).toEqual("#f8fafc")
+        expect(darkResolved["primary"]).toEqual("#60a5fa")
+        expect(darkResolved["background"]).toEqual("#0f172a")
+        expect(darkResolved["surface"]).toEqual("#1e293b")
 
         // 1. Verify Android resource compiler generates genericui_theme_colors.xml, values/themes.xml, and values-night/themes.xml
         val resTask = project.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
@@ -1254,38 +1212,35 @@ class GenericUiGradlePluginTest {
         val themeColorsXmlFile = java.io.File(androidResDir, "values/genericui_theme_colors.xml")
         val dayThemesXmlFile = java.io.File(androidResDir, "values/themes.xml")
         val nightThemesXmlFile = java.io.File(androidResDir, "values-night/themes.xml")
-        assertTrue(themeColorsXmlFile.isFile, "Expected res/values/genericui_theme_colors.xml")
-        assertTrue(dayThemesXmlFile.isFile, "Expected res/values/themes.xml")
-        assertTrue(nightThemesXmlFile.isFile, "Expected res/values-night/themes.xml")
+        expect(themeColorsXmlFile.isFile).toBe(true)
+        expect(dayThemesXmlFile.isFile).toBe(true)
+        expect(nightThemesXmlFile.isFile).toBe(true)
 
         val themeColorsXml = themeColorsXmlFile.readText()
-        assertTrue(themeColorsXml.contains("<color name=\"genericui_light_primary\">#2563eb</color>"))
-        assertTrue(themeColorsXml.contains("<color name=\"genericui_light_primary_dark\">"))
-        assertTrue(themeColorsXml.contains("<color name=\"genericui_light_accent\">#7c3aed</color>"))
-        assertTrue(themeColorsXml.contains("<color name=\"genericui_light_background\">#f8fafc</color>"))
-        assertTrue(themeColorsXml.contains("<color name=\"genericui_dark_primary\">#60a5fa</color>"))
-        assertTrue(themeColorsXml.contains("<color name=\"genericui_dark_background\">#0f172a</color>"))
-        assertTrue(themeColorsXml.contains("<color name=\"genericui_dark_surface\">#1e293b</color>"))
+        expect(themeColorsXml.contains("<color name=\"genericui_light_primary\">#2563eb</color>")).toBe(true)
+        expect(themeColorsXml.contains("<color name=\"genericui_light_primary_dark\">")).toBe(true)
+        expect(themeColorsXml.contains("<color name=\"genericui_light_accent\">#7c3aed</color>")).toBe(true)
+        expect(themeColorsXml.contains("<color name=\"genericui_light_background\">#f8fafc</color>")).toBe(true)
+        expect(themeColorsXml.contains("<color name=\"genericui_dark_primary\">#60a5fa</color>")).toBe(true)
+        expect(themeColorsXml.contains("<color name=\"genericui_dark_background\">#0f172a</color>")).toBe(true)
+        expect(themeColorsXml.contains("<color name=\"genericui_dark_surface\">#1e293b</color>")).toBe(true)
 
         val dayThemesXml = dayThemesXmlFile.readText()
-        assertTrue(dayThemesXml.contains("<style name=\"Theme.GenericUI.App\" parent=\"Theme.MaterialComponents.Light.NoActionBar\">"))
-        assertTrue(dayThemesXml.contains("<item name=\"android:colorPrimary\">@color/genericui_light_primary</item>"))
-        assertTrue(dayThemesXml.contains("<item name=\"android:colorAccent\">@color/genericui_light_accent</item>"))
-        assertTrue(dayThemesXml.contains("<item name=\"android:statusBarColor\">@color/genericui_light_primary_dark</item>"))
+        expect(dayThemesXml.contains("<style name=\"Theme.GenericUI.App\" parent=\"Theme.MaterialComponents.Light.NoActionBar\">")).toBe(true)
+        expect(dayThemesXml.contains("<item name=\"android:colorPrimary\">@color/genericui_light_primary</item>")).toBe(true)
+        expect(dayThemesXml.contains("<item name=\"android:colorAccent\">@color/genericui_light_accent</item>")).toBe(true)
+        expect(dayThemesXml.contains("<item name=\"android:statusBarColor\">@color/genericui_light_primary_dark</item>")).toBe(true)
 
         val nightThemesXml = nightThemesXmlFile.readText()
-        assertTrue(nightThemesXml.contains("<style name=\"Theme.GenericUI.App\" parent=\"Theme.MaterialComponents.NoActionBar\">"))
-        assertTrue(nightThemesXml.contains("<item name=\"android:colorPrimary\">@color/genericui_dark_primary</item>"))
-        assertTrue(nightThemesXml.contains("<item name=\"android:windowBackground\">@color/genericui_dark_background</item>"))
+        expect(nightThemesXml.contains("<style name=\"Theme.GenericUI.App\" parent=\"Theme.MaterialComponents.NoActionBar\">")).toBe(true)
+        expect(nightThemesXml.contains("<item name=\"android:colorPrimary\">@color/genericui_dark_primary</item>")).toBe(true)
+        expect(nightThemesXml.contains("<item name=\"android:windowBackground\">@color/genericui_dark_background</item>")).toBe(true)
 
         // 2. Verify AndroidManifest.xml uses @style/Theme.GenericUI.App by default
         val manifestTask = project.tasks.getByName("generateGenericUiAndroidManifest") as GenericUiGenerateAndroidManifestTask
         manifestTask.generate()
         val manifestXml = manifestTask.outputManifestFile.get().asFile.readText()
-        assertTrue(
-            manifestXml.contains("android:theme=\"@style/Theme.GenericUI.App\""),
-            "AndroidManifest.xml should default to @style/Theme.GenericUI.App"
-        )
+        expect(manifestXml.contains("android:theme=\"@style/Theme.GenericUI.App\"")).toBe(true)
 
         // 3. Verify generated launcher descriptors and Android Application emit ThemeConfig(light = ThemeColorSet.fromHex(...), dark = ThemeColorSet.fromHex(...))
         val launchersTask = project.tasks.getByName("generateGenericUiLaunchers") as GenericUiGenerateLaunchersTask
@@ -1293,50 +1248,49 @@ class GenericUiGradlePluginTest {
         val launchersRoot = launchersTask.outputDirectory.get().asFile
         val winDescriptor = java.io.File(launchersRoot, "windows/kotlin/com/example/themed/generated/GeneratedWindowsAppDescriptor.kt").readText()
         val winMain = java.io.File(launchersRoot, "windows/kotlin/com/example/themed/generated/GeneratedWindowsLauncherMain.kt").readText()
-        assertTrue(winDescriptor.contains("themeConfig = ThemeConfig("))
-        assertTrue(winDescriptor.contains("light = ThemeColorSet.fromHex("))
-        assertTrue(winDescriptor.contains("dark = ThemeColorSet.fromHex("))
-        assertTrue(winDescriptor.contains("primary = \"#2563eb\""))
-        assertTrue(winDescriptor.contains("primary = \"#60a5fa\""))
-        assertTrue(winMain.contains("GenericUI.defaultThemeConfig ="))
-        assertTrue(winMain.contains("app.setThemeConfig("))
+        expect(winDescriptor.contains("themeConfig = ThemeConfig(")).toBe(true)
+        expect(winDescriptor.contains("light = ThemeColorSet.fromHex(")).toBe(true)
+        expect(winDescriptor.contains("dark = ThemeColorSet.fromHex(")).toBe(true)
+        expect(winDescriptor.contains("primary = \"#2563eb\"")).toBe(true)
+        expect(winDescriptor.contains("primary = \"#60a5fa\"")).toBe(true)
+        expect(winMain.contains("GenericUI.defaultThemeConfig =")).toBe(true)
+        expect(winMain.contains("app.setThemeConfig(")).toBe(true)
 
         val androidActivitiesTask = project.tasks.getByName("generateGenericUiAndroidActivities") as GenericUiGenerateAndroidActivitiesTask
         androidActivitiesTask.generate()
         val androidAppKt = java.io.File(androidActivitiesTask.outputDirectory.get().asFile, "com/example/themed/GeneratedAndroidApplication.kt").readText()
-        assertTrue(androidAppKt.contains("themeConfig = ThemeConfig("))
-        assertTrue(androidAppKt.contains("light = ThemeColorSet.fromHex("))
-        assertTrue(androidAppKt.contains("dark = ThemeColorSet.fromHex("))
-        assertTrue(androidAppKt.contains("GenericUI.defaultThemeConfig ="))
-        assertTrue(androidAppKt.contains("app.setThemeConfig("))
+        expect(androidAppKt.contains("themeConfig = ThemeConfig(")).toBe(true)
+        expect(androidAppKt.contains("light = ThemeColorSet.fromHex(")).toBe(true)
+        expect(androidAppKt.contains("dark = ThemeColorSet.fromHex(")).toBe(true)
+        expect(androidAppKt.contains("GenericUI.defaultThemeConfig =")).toBe(true)
+        expect(androidAppKt.contains("app.setThemeConfig(")).toBe(true)
 
         // 4. Verify Web distribution pre-generates gui/genericui-theme.css and injects <link id="genericui-build-theme-css" ...>
         val webDistTask = project.tasks.getByName("packageGenericUiWebDistribution") as GenericUiWebDistributionTask
         webDistTask.packageWebDistribution()
         val webOutDir = webDistTask.outputDirectory.get().asFile
         val themeCssFile = java.io.File(webOutDir, "gui/genericui-theme.css")
-        assertTrue(themeCssFile.isFile, "Expected gui/genericui-theme.css to be generated when theme overrides are configured")
+        expect(themeCssFile.isFile).toBe(true)
         val themeCss = themeCssFile.readText()
-        assertTrue(themeCss.contains(":root, [data-bs-theme=\"light\"]"))
-        assertTrue(themeCss.contains("[data-bs-theme=\"dark\"]"))
-        assertTrue(themeCss.contains("--bs-primary: #2563eb;"))
-        assertTrue(themeCss.contains("--bs-primary-rgb: 37, 99, 235;"))
-        assertTrue(themeCss.contains("--bs-primary: #60a5fa;"))
-        assertTrue(themeCss.contains(".btn-primary"))
-        assertTrue(themeCss.contains(".btn-outline-primary"))
-        assertTrue(themeCss.contains(".bg-primary"))
-        assertTrue(themeCss.contains(".text-primary"))
-        assertTrue(themeCss.contains(".border-primary"))
+        expect(themeCss.contains(":root, [data-bs-theme=\"light\"]")).toBe(true)
+        expect(themeCss.contains("[data-bs-theme=\"dark\"]")).toBe(true)
+        expect(themeCss.contains("--bs-primary: #2563eb;")).toBe(true)
+        expect(themeCss.contains("--bs-primary-rgb: 37, 99, 235;")).toBe(true)
+        expect(themeCss.contains("--bs-primary: #60a5fa;")).toBe(true)
+        expect(themeCss.contains(".btn-primary")).toBe(true)
+        expect(themeCss.contains(".btn-outline-primary")).toBe(true)
+        expect(themeCss.contains(".bg-primary")).toBe(true)
+        expect(themeCss.contains(".text-primary")).toBe(true)
+        expect(themeCss.contains(".border-primary")).toBe(true)
 
         val indexHtml = java.io.File(webOutDir, "index.html").readText()
-        assertTrue(
-            indexHtml.contains("<link id=\"genericui-build-theme-css\" rel=\"stylesheet\" href=\"gui/genericui-theme.css\">"),
-            "Expected index.html to inject #genericui-build-theme-css after bootstrap.min.css and genericui.css"
-        )
+        expect(indexHtml.contains("<link id=\"genericui-build-theme-css\" rel=\"stylesheet\" href=\"gui/genericui-theme.css\">")).toBe(true)
+
     }
 
-    @Test
-    fun `configurable app copyright propagates across desktop rc macos plists ios plists and descriptor with vendor fallback`() {
+
+    it("configurable app copyright propagates across desktop rc macos plists ios plists and descriptor with vendor fallback") {
+
         fun verifyCopyrightPropagation(
             projectName: String,
             configuredPackageName: String = "com.example.copytest",
@@ -1399,14 +1353,8 @@ class GenericUiGradlePluginTest {
                 }
 
                 // Variant resolution check
-                assertEquals(
-                    expectedCopyright,
-                    GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WINDOWS).copyright
-                )
-                assertEquals(
-                    expectedCopyright,
-                    GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.MACOS).copyright
-                )
+                expect(GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WINDOWS).copyright).toEqual(expectedCopyright)
+                expect(GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.MACOS).copyright).toEqual(expectedCopyright)
 
                 // 1. Windows .rc LegalCopyright and macOS desktop-resources Info.plist
                 val desktopTask = project.tasks.getByName("prepareGenericUiDesktopResources") as GenericUiDesktopResourceTask
@@ -1414,10 +1362,10 @@ class GenericUiGradlePluginTest {
                 desktopTask.generateDesktopResources()
                 val desktopOut = desktopTask.outputDirectory.get().asFile
                 val winRc = java.io.File(desktopOut, "windows/app_resources.rc").readText(Charsets.UTF_8)
-                assertTrue(winRc.contains("VALUE \"LegalCopyright\", \"$expectedCopyright\\0\""), "Windows .rc missing LegalCopyright:\n$winRc")
+                expect(winRc.contains("VALUE \"LegalCopyright\", \"$expectedCopyright\\0\"")).toBe(true)
                 val desktopMacPlist = java.io.File(desktopOut, "macos/Info.plist").readText(Charsets.UTF_8)
-                assertTrue(desktopMacPlist.contains("<key>NSHumanReadableCopyright</key>"))
-                assertTrue(desktopMacPlist.contains("<string>$expectedCopyright</string>"))
+                expect(desktopMacPlist.contains("<key>NSHumanReadableCopyright</key>")).toBe(true)
+                expect(desktopMacPlist.contains("<string>$expectedCopyright</string>")).toBe(true)
 
                 // 2. macOS main .app Info.plist (fallback path without desktop-resources Info.plist) + Service Worker helper Info.plist
                 desktopOut.deleteRecursively()
@@ -1434,24 +1382,24 @@ class GenericUiGradlePluginTest {
                 devMac.actions.forEach { it.execute(devMac) }
                 val appBundle = java.io.File(buildDir, "dist/mac/development/CopyTest.app")
                 val mainMacPlist = java.io.File(appBundle, "Contents/Info.plist").readText(Charsets.UTF_8)
-                assertTrue(mainMacPlist.contains("<key>NSHumanReadableCopyright</key>"), "macOS main Info.plist missing copyright:\n$mainMacPlist")
-                assertTrue(mainMacPlist.contains("<string>$expectedCopyright</string>"))
+                expect(mainMacPlist.contains("<key>NSHumanReadableCopyright</key>")).toBe(true)
+                expect(mainMacPlist.contains("<string>$expectedCopyright</string>")).toBe(true)
                 val helperMacPlist = java.io.File(appBundle, "Contents/Helpers/CopyTest Service Worker.app/Contents/Info.plist").readText(Charsets.UTF_8)
-                assertTrue(helperMacPlist.contains("<key>NSHumanReadableCopyright</key>"), "macOS helper Info.plist missing copyright:\n$helperMacPlist")
-                assertTrue(helperMacPlist.contains("<string>$expectedCopyright</string>"))
+                expect(helperMacPlist.contains("<key>NSHumanReadableCopyright</key>")).toBe(true)
+                expect(helperMacPlist.contains("<string>$expectedCopyright</string>")).toBe(true)
 
                 // 3. iOS & iPadOS Info.plist
                 val iosTask = project.tasks.getByName("generateGenericUiIosApp") as GenericUiGenerateIosAppTask
                 iosTask.generateIosApp()
                 val iosPlist = java.io.File(iosTask.outputDirectory.get().asFile, "Info.plist").readText(Charsets.UTF_8)
-                assertTrue(iosPlist.contains("<key>NSHumanReadableCopyright</key>"))
-                assertTrue(iosPlist.contains("<string>$expectedCopyright</string>"))
+                expect(iosPlist.contains("<key>NSHumanReadableCopyright</key>")).toBe(true)
+                expect(iosPlist.contains("<string>$expectedCopyright</string>")).toBe(true)
 
                 val ipadosTask = project.tasks.getByName("generateGenericUiIpadosApp") as GenericUiGenerateIosAppTask
                 ipadosTask.generateIosApp()
                 val ipadosPlist = java.io.File(ipadosTask.outputDirectory.get().asFile, "Info.plist").readText(Charsets.UTF_8)
-                assertTrue(ipadosPlist.contains("<key>NSHumanReadableCopyright</key>"))
-                assertTrue(ipadosPlist.contains("<string>$expectedCopyright</string>"))
+                expect(ipadosPlist.contains("<key>NSHumanReadableCopyright</key>")).toBe(true)
+                expect(ipadosPlist.contains("<string>$expectedCopyright</string>")).toBe(true)
 
                 // 4. GenericUiAppDescriptor
                 val launchersTask = project.tasks.getByName("generateGenericUiLaunchers") as GenericUiGenerateLaunchersTask
@@ -1460,28 +1408,16 @@ class GenericUiGradlePluginTest {
                     launchersTask.outputDirectory.get().asFile,
                     "windows/kotlin/$srcRel/generated/GeneratedWindowsAppDescriptor.kt"
                 ).readText(Charsets.UTF_8)
-                assertTrue(winDescriptor.contains("copyright = \"$expectedCopyright\""))
+                expect(winDescriptor.contains("copyright = \"$expectedCopyright\"")).toBe(true)
             } finally {
                 tempDir.deleteRecursively()
             }
         }
 
-        assertEquals(
-            "Copyright (c) nexustools",
-            GenericUiVariantResolver.deriveDefaultCopyright("com.nexustools", null, "Acme")
-        )
-        assertEquals(
-            "Copyright (c) katelynslater",
-            GenericUiVariantResolver.deriveDefaultCopyright("com.katelynslater", null, "Acme")
-        )
-        assertEquals(
-            "Copyright (c) myorg",
-            GenericUiVariantResolver.deriveDefaultCopyright("myorg", null, "Acme")
-        )
-        assertEquals(
-            "Copyright (c) Acme",
-            GenericUiVariantResolver.deriveDefaultCopyright("", "", "Acme")
-        )
+        expect(GenericUiVariantResolver.deriveDefaultCopyright("com.nexustools", null, "Acme")).toEqual("Copyright (c) nexustools")
+        expect(GenericUiVariantResolver.deriveDefaultCopyright("com.katelynslater", null, "Acme")).toEqual("Copyright (c) katelynslater")
+        expect(GenericUiVariantResolver.deriveDefaultCopyright("myorg", null, "Acme")).toEqual("Copyright (c) myorg")
+        expect(GenericUiVariantResolver.deriveDefaultCopyright("", "", "Acme")).toEqual("Copyright (c) Acme")
 
         verifyCopyrightPropagation(
             projectName = "explicit-copy",
@@ -1503,33 +1439,20 @@ class GenericUiGradlePluginTest {
             configuredCopyright = null,
             expectedCopyright = "Copyright (c) katelynslater"
         )
+
     }
 
-    @Test
-    fun `configurable app version defaults to latest git tag and includes git hash across all backends with override support`() {
-        assertEquals("1.0.0-beta.1", GenericUiGitVersionResolver.normalizeTagVersion("v1.0.0-beta.1"))
-        assertEquals("2.3.4", GenericUiGitVersionResolver.normalizeTagVersion("V2.3.4"))
-        assertEquals("1.2.3", GenericUiGitVersionResolver.normalizeTagVersion("1.2.3"))
-        assertEquals(
-            "1.0.0-beta.1+abc1234",
-            GenericUiGitVersionResolver.formatVersionWithGitHash("1.0.0-beta.1", "abc1234")
-        )
-        assertEquals(
-            "1.0.0-beta.1",
-            GenericUiGitVersionResolver.formatVersionWithGitHash("1.0.0-beta.1", "")
-        )
-        assertEquals(
-            "abc1234",
-            GenericUiGitVersionResolver.resolveMacosBundleVersion("1.0.0-beta.1", "", "abc1234")
-        )
-        assertEquals(
-            "42",
-            GenericUiGitVersionResolver.resolveMacosBundleVersion("1.0.0-beta.1", "42", "abc1234")
-        )
-        assertEquals(
-            "1.0.0",
-            GenericUiGitVersionResolver.resolveNumericAppleBuildVersion("1.0.0-beta.1", "")
-        )
+
+    it("configurable app version defaults to latest git tag and includes git hash across all backends with override support") {
+
+        expect(GenericUiGitVersionResolver.normalizeTagVersion("v1.0.0-beta.1")).toEqual("1.0.0-beta.1")
+        expect(GenericUiGitVersionResolver.normalizeTagVersion("V2.3.4")).toEqual("2.3.4")
+        expect(GenericUiGitVersionResolver.normalizeTagVersion("1.2.3")).toEqual("1.2.3")
+        expect(GenericUiGitVersionResolver.formatVersionWithGitHash("1.0.0-beta.1", "abc1234")).toEqual("1.0.0-beta.1+abc1234")
+        expect(GenericUiGitVersionResolver.formatVersionWithGitHash("1.0.0-beta.1", "")).toEqual("1.0.0-beta.1")
+        expect(GenericUiGitVersionResolver.resolveMacosBundleVersion("1.0.0-beta.1", "", "abc1234")).toEqual("abc1234")
+        expect(GenericUiGitVersionResolver.resolveMacosBundleVersion("1.0.0-beta.1", "42", "abc1234")).toEqual("42")
+        expect(GenericUiGitVersionResolver.resolveNumericAppleBuildVersion("1.0.0-beta.1", "")).toEqual("1.0.0")
 
         fun runGit(dir: java.io.File, vararg args: String): String {
             val proc = ProcessBuilder(listOf("git") + args.toList())
@@ -1537,7 +1460,7 @@ class GenericUiGradlePluginTest {
                 .redirectErrorStream(true)
                 .start()
             val out = proc.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
-            assertEquals(0, proc.waitFor(), "git ${args.joinToString(" ")} failed:\n$out")
+            expect(proc.waitFor()).toEqual(0)
             return out
         }
 
@@ -1573,9 +1496,9 @@ class GenericUiGradlePluginTest {
             val expectedHash = runGit(repoDir, "rev-parse", "--short", "HEAD")
 
             val gitInfo = GenericUiGitVersionResolver.resolveFromDirectory(repoDir)
-            assertEquals(expectedHash, gitInfo.shortHash)
-            assertEquals("v2.4.0-beta.1", gitInfo.latestTag)
-            assertEquals("2.4.0-beta.1", gitInfo.normalizedTagVersion)
+            expect(gitInfo.shortHash).toEqual(expectedHash)
+            expect(gitInfo.latestTag).toEqual("v2.4.0-beta.1")
+            expect(gitInfo.normalizedTagVersion).toEqual("2.4.0-beta.1")
 
             // 1. Default consumer project inside git repo: inherits tag 2.4.0-beta.1 and git hash
             val defaultProject = ProjectBuilder.builder().withProjectDir(repoDir).withName("vertest").build()
@@ -1605,9 +1528,9 @@ class GenericUiGradlePluginTest {
                 ext,
                 GenericUiVariantScope.MACOS
             )
-            assertEquals("2.4.0-beta.1", resolvedMac.appVersion)
-            assertEquals(expectedHash, resolvedMac.gitHash)
-            assertEquals(expectedHash, resolvedMac.buildVersion)
+            expect(resolvedMac.appVersion).toEqual("2.4.0-beta.1")
+            expect(resolvedMac.gitHash).toEqual(expectedHash)
+            expect(resolvedMac.buildVersion).toEqual(expectedHash)
 
             // Desktop resources: Windows .rc, macOS Info.plist, Linux .desktop
             val desktopTask = defaultProject.tasks.getByName("prepareGenericUiDesktopResources") as GenericUiDesktopResourceTask
@@ -1615,21 +1538,21 @@ class GenericUiGradlePluginTest {
             desktopTask.generateDesktopResources()
             val desktopOut = desktopTask.outputDirectory.get().asFile
             val winRc = java.io.File(desktopOut, "windows/app_resources.rc").readText(Charsets.UTF_8)
-            assertTrue(winRc.contains("FILEVERSION 2,4,0,0"), "Windows FILEVERSION:\n$winRc")
-            assertTrue(winRc.contains("PRODUCTVERSION 2,4,0,0"))
-            assertTrue(winRc.contains("VALUE \"FileVersion\", \"2.4.0-beta.1+$expectedHash\\0\""))
-            assertTrue(winRc.contains("VALUE \"ProductVersion\", \"2.4.0-beta.1+$expectedHash\\0\""))
-            assertTrue(winRc.contains("VALUE \"GitCommit\", \"$expectedHash\\0\""))
+            expect(winRc.contains("FILEVERSION 2,4,0,0")).toBe(true)
+            expect(winRc.contains("PRODUCTVERSION 2,4,0,0")).toBe(true)
+            expect(winRc.contains("VALUE \"FileVersion\", \"2.4.0-beta.1+$expectedHash\\0\"")).toBe(true)
+            expect(winRc.contains("VALUE \"ProductVersion\", \"2.4.0-beta.1+$expectedHash\\0\"")).toBe(true)
+            expect(winRc.contains("VALUE \"GitCommit\", \"$expectedHash\\0\"")).toBe(true)
 
             val macPlist = java.io.File(desktopOut, "macos/Info.plist").readText(Charsets.UTF_8)
-            assertTrue(macPlist.contains("<key>CFBundleShortVersionString</key>\n    <string>2.4.0-beta.1</string>"))
-            assertTrue(macPlist.contains("<key>CFBundleVersion</key>\n    <string>$expectedHash</string>"))
-            assertTrue(macPlist.contains("<key>GenericUIGitCommit</key>\n    <string>$expectedHash</string>"))
+            expect(macPlist.contains("<key>CFBundleShortVersionString</key>\n    <string>2.4.0-beta.1</string>")).toBe(true)
+            expect(macPlist.contains("<key>CFBundleVersion</key>\n    <string>$expectedHash</string>")).toBe(true)
+            expect(macPlist.contains("<key>GenericUIGitCommit</key>\n    <string>$expectedHash</string>")).toBe(true)
 
             val linuxDesktop = java.io.File(desktopOut, "linux/vertest.desktop").readText(Charsets.UTF_8)
-            assertTrue(linuxDesktop.contains("Version=1.0"))
-            assertTrue(linuxDesktop.contains("X-GenericUI-AppVersion=2.4.0-beta.1"))
-            assertTrue(linuxDesktop.contains("X-GenericUI-GitCommit=$expectedHash"))
+            expect(linuxDesktop.contains("Version=1.0")).toBe(true)
+            expect(linuxDesktop.contains("X-GenericUI-AppVersion=2.4.0-beta.1")).toBe(true)
+            expect(linuxDesktop.contains("X-GenericUI-GitCommit=$expectedHash")).toBe(true)
 
             // macOS bundle + Service Worker helper Info.plist
             desktopOut.deleteRecursively()
@@ -1647,23 +1570,23 @@ class GenericUiGradlePluginTest {
                 buildDir,
                 "dist/mac/development/VerTest.app/Contents/Helpers/VerTest Service Worker.app/Contents/Info.plist"
             ).readText(Charsets.UTF_8)
-            assertTrue(helperPlist.contains("<key>CFBundleShortVersionString</key>\n    <string>2.4.0-beta.1</string>"))
-            assertTrue(helperPlist.contains("<key>CFBundleVersion</key>\n    <string>$expectedHash</string>"))
-            assertTrue(helperPlist.contains("<key>GenericUIGitCommit</key>\n    <string>$expectedHash</string>"))
+            expect(helperPlist.contains("<key>CFBundleShortVersionString</key>\n    <string>2.4.0-beta.1</string>")).toBe(true)
+            expect(helperPlist.contains("<key>CFBundleVersion</key>\n    <string>$expectedHash</string>")).toBe(true)
+            expect(helperPlist.contains("<key>GenericUIGitCommit</key>\n    <string>$expectedHash</string>")).toBe(true)
 
             // Android manifest + iOS Info.plist + Launchers descriptor + Swing MANIFEST.MF + Web index.html check
             val manifestTask = defaultProject.tasks.getByName("generateGenericUiAndroidManifest") as GenericUiGenerateAndroidManifestTask
             manifestTask.generate()
             val androidManifest = manifestTask.outputManifestFile.get().asFile.readText(Charsets.UTF_8)
-            assertTrue(androidManifest.contains("android:versionName=\"2.4.0-beta.1+$expectedHash\""), androidManifest)
-            assertTrue(androidManifest.contains("android:versionCode=\"20400\""), androidManifest)
+            expect(androidManifest.contains("android:versionName=\"2.4.0-beta.1+$expectedHash\"")).toBe(true)
+            expect(androidManifest.contains("android:versionCode=\"20400\"")).toBe(true)
 
             val iosTask = defaultProject.tasks.getByName("generateGenericUiIosApp") as GenericUiGenerateIosAppTask
             iosTask.generateIosApp()
             val iosPlist = java.io.File(iosTask.outputDirectory.get().asFile, "Info.plist").readText(Charsets.UTF_8)
-            assertTrue(iosPlist.contains("<key>CFBundleShortVersionString</key>\n    <string>2.4.0-beta.1</string>"))
-            assertTrue(iosPlist.contains("<key>CFBundleVersion</key>\n    <string>2.4.0</string>"))
-            assertTrue(iosPlist.contains("<key>GenericUIGitCommit</key>\n    <string>$expectedHash</string>"))
+            expect(iosPlist.contains("<key>CFBundleShortVersionString</key>\n    <string>2.4.0-beta.1</string>")).toBe(true)
+            expect(iosPlist.contains("<key>CFBundleVersion</key>\n    <string>2.4.0</string>")).toBe(true)
+            expect(iosPlist.contains("<key>GenericUIGitCommit</key>\n    <string>$expectedHash</string>")).toBe(true)
 
             val launchersTask = defaultProject.tasks.getByName("generateGenericUiLaunchers") as GenericUiGenerateLaunchersTask
             launchersTask.generateLaunchers()
@@ -1671,8 +1594,8 @@ class GenericUiGradlePluginTest {
                 launchersTask.outputDirectory.get().asFile,
                 "macos/kotlin/$srcRel/generated/GeneratedMacosAppDescriptor.kt"
             ).readText(Charsets.UTF_8)
-            assertTrue(macDescriptor.contains("appVersion = \"2.4.0-beta.1\""))
-            assertTrue(macDescriptor.contains("gitHash = \"$expectedHash\""))
+            expect(macDescriptor.contains("appVersion = \"2.4.0-beta.1\"")).toBe(true)
+            expect(macDescriptor.contains("gitHash = \"$expectedHash\"")).toBe(true)
 
             val swingJarOut = java.io.File(buildDir, "test-swing.jar")
             val swingTask = defaultProject.tasks.getByName("packageGenericUiSwingDevelopmentJar") as GenericUiPackageSwingJarTask
@@ -1686,13 +1609,14 @@ class GenericUiGradlePluginTest {
             )
             java.util.jar.JarFile(swingJarOut).use { jf ->
                 val attrs = jf.manifest.mainAttributes
-                assertEquals("2.4.0-beta.1+$expectedHash", attrs.getValue("Implementation-Version"))
-                assertEquals(expectedHash, attrs.getValue("Implementation-Build"))
+                expect(attrs.getValue("Implementation-Version")).toEqual("2.4.0-beta.1+$expectedHash")
+                expect(attrs.getValue("Implementation-Build")).toEqual(expectedHash)
+                Unit
             }
 
             val webTask = defaultProject.tasks.getByName("packageGenericUiWebDevelopmentDistribution") as GenericUiWebDistributionTask
-            assertEquals("2.4.0-beta.1", webTask.appVersion.orNull)
-            assertEquals(expectedHash, webTask.gitHash.orNull)
+            expect(webTask.appVersion.orNull).toEqual("2.4.0-beta.1")
+            expect(webTask.gitHash.orNull).toEqual(expectedHash)
 
             // 2. Explicit consumer override (including explicit "1.0.0") must not be clobbered by tag or project.version
             val explicitExt = GenericUiExtension().apply {
@@ -1708,8 +1632,8 @@ class GenericUiGradlePluginTest {
                 projectVersion = "0.9.0",
                 gitInfo = gitInfo
             )
-            assertEquals("1.0.0", explicitResolved.appVersion)
-            assertEquals(expectedHash, explicitResolved.gitHash)
+            expect(explicitResolved.appVersion).toEqual("1.0.0")
+            expect(explicitResolved.gitHash).toEqual(expectedHash)
 
             // Opt-out flags
             val optOutExt = GenericUiExtension().apply {
@@ -1724,25 +1648,26 @@ class GenericUiGradlePluginTest {
                 projectVersion = "0.9.0",
                 gitInfo = gitInfo
             )
-            assertEquals("0.9.0", optOutResolved.appVersion)
-            assertEquals("", optOutResolved.gitHash)
+            expect(optOutResolved.appVersion).toEqual("0.9.0")
+            expect(optOutResolved.gitHash).toEqual("")
 
             // 3. Non-git directory falls back cleanly to project.version -> "1.0.0" with empty hash
             val nonGitInfo = GenericUiGitVersionResolver.resolveFromDirectory(nonGitDir)
-            assertNull(nonGitInfo.shortHash)
-            assertNull(nonGitInfo.normalizedTagVersion)
+            expect(nonGitInfo.shortHash).toBeNull()
+            expect(nonGitInfo.normalizedTagVersion).toBeNull()
             val nonGitResolved = GenericUiVariantResolver.resolve(
                 extension = GenericUiExtension(),
                 targetScope = GenericUiVariantScope.MACOS,
                 projectVersion = null,
                 gitInfo = nonGitInfo
             )
-            assertEquals("1.0.0", nonGitResolved.appVersion)
-            assertEquals("", nonGitResolved.gitHash)
-            assertEquals("1.0.0", GenericUiGitVersionResolver.resolveMacosBundleVersion("1.0.0", "", nonGitResolved.gitHash))
+            expect(nonGitResolved.appVersion).toEqual("1.0.0")
+            expect(nonGitResolved.gitHash).toEqual("")
+            expect(GenericUiGitVersionResolver.resolveMacosBundleVersion("1.0.0", "", nonGitResolved.gitHash)).toEqual("1.0.0")
         } finally {
             repoDir.deleteRecursively()
             nonGitDir.deleteRecursively()
         }
+
     }
 }

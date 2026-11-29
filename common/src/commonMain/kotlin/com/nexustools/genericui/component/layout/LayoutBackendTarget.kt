@@ -14,6 +14,7 @@ enum class LayoutBackendTarget {
     GTK,
     KDE,
     SWING,
+    CURSES,
     ANDROID,
     IOS,
     IPADOS,
@@ -38,6 +39,7 @@ enum class LayoutBackendTarget {
         IOS -> BackendTarget.IOS
         IPADOS -> BackendTarget.IPadOS
         WEB -> BackendTarget.Web
+        CURSES -> BackendTarget.Curses
     }
 
     companion object {
@@ -51,6 +53,7 @@ enum class LayoutBackendTarget {
             BackendTarget.IOS -> IOS
             BackendTarget.IPadOS -> IPADOS
             BackendTarget.Web -> WEB
+            BackendTarget.Curses -> CURSES
         }
 
         fun fromId(id: String?): LayoutBackendTarget? {
@@ -65,6 +68,7 @@ enum class LayoutBackendTarget {
                 "ios", "uikit" -> IOS
                 "ipados" -> IPADOS
                 "web", "browser", "js", "wasm" -> WEB
+                "curses", "terminal", "tui" -> CURSES
                 else -> entries.firstOrNull { it.name.equals(normalized, ignoreCase = true) }
             }
         }

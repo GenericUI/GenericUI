@@ -167,8 +167,11 @@ object LibPngCodec {
         val compressedIdat = idatStream.toByteArray()
         if (compressedIdat.size <= 2) return out
 
-        val decompressed = runCatching { inflateZlib(compressedIdat, width * height * 4 + height * 2) }
-            .getOrNull() ?: return out
+        val decompressed = try {
+            inflateZlib(compressedIdat, width * height * 4 + height * 2)
+        } catch (_: Throwable) {
+            null
+        } ?: return out
         if (decompressed.isEmpty()) return out
 
         val targetBuffer = if (width != out.width || height != out.height) {

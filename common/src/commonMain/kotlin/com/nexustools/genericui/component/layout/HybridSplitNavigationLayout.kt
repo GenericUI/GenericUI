@@ -204,46 +204,46 @@ open class HybridSplitNavigationLayout(
 
     override fun onMount() {
         host.addClass("gui-hybrid-split-navigation")
-        host.setDisplay(DisplayMode.FLEX)
-        host.setFlexDirection(FlexDirection.COLUMN)
-        host.getStyle().apply {
-            setDisplay(com.nexustools.genericui.enums.css.CssDisplay.FLEX)
-            setFlexDirection(FlexDirection.COLUMN)
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setMinHeight(com.nexustools.genericui.style.css.CssLength.ZERO)
+        host.bootstrap.display = DisplayMode.FLEX
+        host.bootstrap.flexDirection = FlexDirection.COLUMN
+        host.style.update {
+            display = com.nexustools.genericui.enums.css.CssDisplay.FLEX
+            flexDirection = FlexDirection.COLUMN
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            minHeight = com.nexustools.genericui.style.css.CssLength.ZERO
             setFlex(1f, 1f, com.nexustools.genericui.style.css.CssLength.percent(0))
-            setOverflow(com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN)
+            overflow = com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN
         }
 
-        topTabLayout.getStyle().apply {
-            setFlexShrink(0f)
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
+        topTabLayout.style.update {
+            flexShrink = 0f
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
         }
 
-        headerSlot.getStyle().apply {
-            setFlexShrink(0f)
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
+        headerSlot.style.update {
+            flexShrink = 0f
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
         }
 
-        contentHost.setDisplay(DisplayMode.FLEX)
-        contentHost.setFlexDirection(FlexDirection.COLUMN)
-        contentHost.getStyle().apply {
-            setDisplay(com.nexustools.genericui.enums.css.CssDisplay.FLEX)
-            setFlexDirection(FlexDirection.COLUMN)
+        contentHost.bootstrap.display = DisplayMode.FLEX
+        contentHost.bootstrap.flexDirection = FlexDirection.COLUMN
+        contentHost.style.update {
+            display = com.nexustools.genericui.enums.css.CssDisplay.FLEX
+            flexDirection = FlexDirection.COLUMN
             setFlex(1f, 1f, com.nexustools.genericui.style.css.CssLength.percent(0))
-            setMinHeight(com.nexustools.genericui.style.css.CssLength.ZERO)
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setOverflow(com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN)
-            setOverflowX(com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN)
-            setOverflowY(com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN)
+            minHeight = com.nexustools.genericui.style.css.CssLength.ZERO
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            overflow = com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN
+            overflowX = com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN
+            overflowY = com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN
         }
         contentHost.addClass("flex-grow-1 overflow-hidden")
 
-        bottomNavigationBar.getStyle().apply {
-            setFlexShrink(0f)
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
+        bottomNavigationBar.style.update {
+            flexShrink = 0f
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
         }
         bottomNavigationBar.addClass("mt-auto w-100 flex-shrink-0")
 

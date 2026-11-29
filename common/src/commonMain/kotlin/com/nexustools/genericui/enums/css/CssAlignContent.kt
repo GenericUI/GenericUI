@@ -14,8 +14,6 @@ enum class CssAlignContent(val cssValue: String) : CssValue {
     SPACE_AROUND("space-around"),
     SPACE_EVENLY("space-evenly");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssAlignContent? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

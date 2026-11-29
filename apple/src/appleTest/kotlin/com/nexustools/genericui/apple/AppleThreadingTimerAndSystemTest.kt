@@ -2,17 +2,15 @@ package com.nexustools.genericui.apple
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class AppleThreadingTimerAndSystemTest {
+@JestSuite
+val appleThreadingTimerAndSystemSuite: JestSuiteNode = jestSuite("AppleThreadingTimerAndSystemTest") {
 
-    @Test
-    fun uiThreadDispatcherSeparatesUiAndLogicQueuesSafely() {
-        runBlocking {
+    it("uiThreadDispatcherSeparatesUiAndLogicQueuesSafely") {
+
         var drainCount = 0
         val dispatcher = AppleUiThreadDispatcherNativeImpl(
             isSplitDispatchActive = { true },
@@ -31,7 +29,7 @@ class AppleThreadingTimerAndSystemTest {
                 blockingUiRanOnUiThread = dispatcher.isOnUiThread() && !dispatcher.isOnLogicThread()
                 123
             }
-            assertEquals(123, value)
+            expect(value).toEqual(123)
         }
 
         dispatcher.dispatchToLogicAsync {
@@ -44,17 +42,18 @@ class AppleThreadingTimerAndSystemTest {
         }
 
         dispatcher.flushAllQueues()
-        assertTrue(coroutineDone.await())
-        assertTrue(logicWasLogicThread)
-        assertTrue(logicWasNotUiThread)
-        assertTrue(blockingUiRanOnUiThread)
-        assertTrue(asyncDispatchedRan)
-        assertTrue(drainCount >= 1)
-        }
+        expect(coroutineDone.await()).toBe(true)
+        expect(logicWasLogicThread).toBe(true)
+        expect(logicWasNotUiThread).toBe(true)
+        expect(blockingUiRanOnUiThread).toBe(true)
+        expect(asyncDispatchedRan).toBe(true)
+        expect(drainCount >= 1).toBe(true)
+
     }
 
-    @Test
-    fun gcdUiTimerFiresTimeoutsIntervalsAndCancelsCleanly() {
+
+    it("gcdUiTimerFiresTimeoutsIntervalsAndCancelsCleanly") {
+
         val timer = AppleUiTimerNativeImpl()
         try {
             var timeoutFired = false
@@ -68,40 +67,42 @@ class AppleThreadingTimerAndSystemTest {
             timer.clearTimer(toCancel)
             timer.advanceTimeBy(95)
 
-            assertTrue(timeoutFired)
-            assertFalse(cancelledFired)
-            assertTrue(intervalCount >= 2, "Expected >=2 interval ticks, got $intervalCount")
+            expect(timeoutFired).toBe(true)
+            expect(cancelledFired).toBe(false)
+            expect(intervalCount >= 2).toBe(true)
 
             val beforeClear = intervalCount
             timer.clearInterval(intervalId)
             timer.advanceTimeBy(50)
-            assertEquals(beforeClear, intervalCount)
+            expect(intervalCount).toEqual(beforeClear)
 
             var flushedOneShot = false
             timer.setTimeout(5000) { flushedOneShot = true }
-            assertEquals(1, timer.flushAll())
-            assertTrue(flushedOneShot)
+            expect(timer.flushAll()).toEqual(1)
+            expect(flushedOneShot).toBe(true)
         } finally {
             timer.dispose()
         }
+
     }
 
-    @Test
-    fun networkMonitorAndNotificationManagerOperateSafely() {
+
+    it("networkMonitorAndNotificationManagerOperateSafely") {
+
         val monitor = AppleNetworkMonitorNativeImpl()
         try {
             monitor.setOnConnectivityChanged { _ -> }
             // Must return cleanly without crashing or blocking indefinitely in headless environments.
             monitor.isOnline()
-            assertFalse(monitor.isDisposed)
+            expect(monitor.isDisposed).toBe(false)
         } finally {
             monitor.dispose()
-            assertTrue(monitor.isDisposed)
+            expect(monitor.isDisposed).toBe(true)
         }
 
         val notifications = AppleNotificationManagerNativeImpl()
         try {
-            assertFalse(notifications.isBundleNotificationCenterAvailable)
+            expect(notifications.isBundleNotificationCenterAvailable).toBe(false)
             notifications.registerChannel(
                 com.nexustools.genericui.component.system.NotificationChannel("alerts", "Alerts", highImportance = true)
             )
@@ -114,12 +115,13 @@ class AppleThreadingTimerAndSystemTest {
                     actions = listOf("open" to "Open")
                 )
             )
-            assertEquals(1, notifications.activeNotificationCount())
+            expect(notifications.activeNotificationCount()).toEqual(1)
             notifications.cancelNotification("n1")
-            assertEquals(0, notifications.activeNotificationCount())
+            expect(notifications.activeNotificationCount()).toEqual(0)
         } finally {
             notifications.dispose()
-            assertTrue(notifications.isDisposed)
+            expect(notifications.isDisposed).toBe(true)
         }
+
     }
 }

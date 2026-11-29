@@ -41,7 +41,11 @@ object GenericUiModuleResourceManifestParser {
 
         fun decodePayloadBytes(): ByteArray? {
             if (!base64Data.isNullOrEmpty()) {
-                return runCatching { Base64.getDecoder().decode(base64Data) }.getOrNull()
+                return try {
+                    Base64.getDecoder().decode(base64Data)
+                } catch (_: Throwable) {
+                    null
+                }
             }
             if (textContent != null) {
                 return textContent.toByteArray(Charsets.UTF_8)
@@ -96,7 +100,7 @@ object GenericUiModuleResourceManifestParser {
                         source.extension.equals("klib", ignoreCase = true) ||
                         source.extension.equals("zip", ignoreCase = true)
                     ) -> {
-                    runCatching {
+                    try {
                         ZipFile(source).use { zip ->
                             val entries = zip.entries()
                             val themeEntries = mutableListOf<Pair<String, String>>()
@@ -137,6 +141,8 @@ object GenericUiModuleResourceManifestParser {
                                 m.themeScssText?.let { recordTemplate(m.scopeId, it) }
                             }
                         }
+                    } catch (_: Throwable) {
+                        // Ignore corrupt or non-zip theme containers.
                     }
                 }
                 source.isDirectory -> {
@@ -211,7 +217,7 @@ object GenericUiModuleResourceManifestParser {
     fun readFromZipArchive(archiveFile: File): List<ModuleManifest> {
         if (!archiveFile.isFile) return emptyList()
         val manifests = mutableListOf<ModuleManifest>()
-        runCatching {
+        try {
             ZipFile(archiveFile).use { zip ->
                 val entries = zip.entries()
                 while (entries.hasMoreElements()) {
@@ -229,6 +235,8 @@ object GenericUiModuleResourceManifestParser {
                     }
                 }
             }
+        } catch (_: Throwable) {
+            // Ignore unreadable or non-zip archives.
         }
         return manifests
     }
@@ -323,7 +331,11 @@ object GenericUiModuleResourceManifestParser {
             ?: moduleGroupId.ifEmpty { pkgName.ifEmpty { "genericui-upstream" } }
         val themeScssB64 = headerStrings["themeScssBase64"].orEmpty()
         val themeScssText = if (themeScssB64.isNotEmpty()) {
-            runCatching { String(Base64.getDecoder().decode(themeScssB64), Charsets.UTF_8) }.getOrNull()
+            try {
+                String(Base64.getDecoder().decode(themeScssB64), Charsets.UTF_8)
+            } catch (_: Throwable) {
+                null
+            }
         } else {
             null
         }
@@ -358,12 +370,16 @@ object GenericUiModuleResourceManifestParser {
             val txtB64 = objFields.strings["textBase64"].orEmpty()
             val dataB64 = objFields.strings["base64Data"]?.takeIf { it.isNotEmpty() }
             val textContent = when {
-                svgB64.isNotEmpty() -> runCatching {
+                svgB64.isNotEmpty() -> try {
                     String(Base64.getDecoder().decode(svgB64), Charsets.UTF_8)
-                }.getOrNull()
-                txtB64.isNotEmpty() -> runCatching {
+                } catch (_: Throwable) {
+                    null
+                }
+                txtB64.isNotEmpty() -> try {
                     String(Base64.getDecoder().decode(txtB64), Charsets.UTF_8)
-                }.getOrNull()
+                } catch (_: Throwable) {
+                    null
+                }
                 else -> null
             }
             val effectiveB64 = dataB64
@@ -756,7 +772,7 @@ object GenericUiModuleResourceManifestParser {
                     source.extension.equals("jar", ignoreCase = true) ||
                     source.extension.equals("zip", ignoreCase = true))
             ) {
-                val found = runCatching {
+                val found = try {
                     ZipFile(source).use { zip ->
                         for (rel in relCandidates) {
                             val entry = zip.getEntry(rel)
@@ -766,7 +782,9 @@ object GenericUiModuleResourceManifestParser {
                         }
                         null
                     }
-                }.getOrNull()
+                } catch (_: Throwable) {
+                    null
+                }
                 if (found != null) return found
             }
         }

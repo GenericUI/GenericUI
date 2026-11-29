@@ -114,7 +114,11 @@ object SchemaExtensionContributor : GenericUiExtensionContributor {
             .sortedBy { it.canonicalPath }
 
         val parsedFiles = ktFiles.mapNotNull { file ->
-            runCatching { parseKotlinSourceFile(file, file.readText()) }.getOrNull()
+            try {
+                parseKotlinSourceFile(file, file.readText())
+            } catch (_: Throwable) {
+                null
+            }
         }
 
         val enumRegistry = LinkedHashMap<String, ParsedEnum>()
@@ -514,9 +518,9 @@ object SchemaExtensionContributor : GenericUiExtensionContributor {
                 appendLine("package ${schemaClass.packageName}")
                 appendLine()
             }
-            appendLine("import com.nexustools.genericui.component.system.PreferenceElement")
             appendLine("import com.nexustools.genericui.component.system.PreferenceStore")
             appendLine("import com.nexustools.genericui.ext.schema.*")
+            appendLine("import com.nexustools.knode.codecs.BinaryValue")
             if (usesRgbaColor) {
                 appendLine("import com.nexustools.genericui.style.color.RgbaColor")
             }
@@ -583,11 +587,11 @@ object SchemaExtensionContributor : GenericUiExtensionContributor {
             }
             appendLine("    )")
             appendLine()
-            appendLine("    override fun toPreferenceElement(instance: ${schemaClass.simpleName}): PreferenceElement =")
-            appendLine("        SchemaPreferenceCodec.toPreferenceElement(schema, toValueMap(instance))")
+            appendLine("    override fun toBinaryValue(instance: ${schemaClass.simpleName}): BinaryValue =")
+            appendLine("        SchemaPreferenceCodec.toBinaryValue(schema, toValueMap(instance))")
             appendLine()
-            appendLine("    override fun fromPreferenceElement(element: PreferenceElement): ${schemaClass.simpleName} =")
-            appendLine("        fromValueMap(SchemaPreferenceCodec.fromPreferenceElement(schema, element))")
+            appendLine("    override fun fromBinaryValue(value: BinaryValue): ${schemaClass.simpleName} =")
+            appendLine("        fromValueMap(SchemaPreferenceCodec.fromBinaryValue(schema, value))")
             appendLine()
             appendLine("    override fun toJson(instance: ${schemaClass.simpleName}): String =")
             appendLine("        SchemaJsonCodec.encodeValues(schema, toValueMap(instance))")

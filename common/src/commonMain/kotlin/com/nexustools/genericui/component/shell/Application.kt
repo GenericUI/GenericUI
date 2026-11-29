@@ -994,8 +994,8 @@ open class Application(
         mainWindow.withSuppressedExplicitTracking {
             try {
                 val saved = if (persistMainWindowState) {
-                    MainWindowSavedState.fromPreferenceElement(
-                        getPreferenceStore().getElement(MainWindowSavedState.PREF_KEY)
+                    MainWindowSavedState.fromBinaryValue(
+                        getPreferenceStore().getValue(MainWindowSavedState.PREF_KEY)
                     )
                 } else {
                     null
@@ -1161,7 +1161,7 @@ open class Application(
             fullscreen = fullscreen,
             windowState = persistedState
         )
-        store.putElement(MainWindowSavedState.PREF_KEY, saved.toPreferenceElement())
+        store.putValue(MainWindowSavedState.PREF_KEY, saved.toBinaryValue())
         store.flush()
     }
 

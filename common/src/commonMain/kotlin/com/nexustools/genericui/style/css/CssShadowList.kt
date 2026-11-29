@@ -8,11 +8,6 @@ data class CssShadowList(
     val isNone: Boolean = false
 ) : CssValue {
 
-    override fun toCssString(): String = when {
-        isNone || shadows.isEmpty() -> "none"
-        else -> shadows.joinToString(", ") { it.toCssString() }
-    }
-
     companion object {
         val NONE = CssShadowList(emptyList(), isNone = true)
 

@@ -3,15 +3,36 @@ package com.nexustools.genericui.plugin
 import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
 import java.nio.file.Files
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.expect
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class PipActivityExtensionCodegenTest {
+private fun extractActivityBlock(manifestXml: String, activityName: String): String {
+    val marker = """android:name="$activityName""""
+    val idx = manifestXml.indexOf(marker)
+    expect(idx >= 0).toBe(true)
+    val openIdx = manifestXml.lastIndexOf("<activity", idx)
+    val selfCloseIdx = manifestXml.indexOf("/>", idx)
+    val fullCloseIdx = manifestXml.indexOf("</activity>", idx)
+    val tagStartAfterOpen = manifestXml.indexOf(">", idx)
+    val endIdx = if (tagStartAfterOpen > 0 && manifestXml[tagStartAfterOpen - 1] == '/') {
+        selfCloseIdx + 2
+    } else {
+        fullCloseIdx + "</activity>".length
+    }
+    return manifestXml.substring(openIdx, endIdx)
+}
+private fun extractConfigChangesTokens(activityBlock: String): List<String> {
+    val match = Regex("""android:configChanges="([^"]*)"""").find(activityBlock) ?: return emptyList()
+    return match.groupValues[1].split('|').map { it.trim() }.filter { it.isNotEmpty() }
+}
 
-    @Test
-    fun `scanner captures PiPCompatible before and after MainAppFragment and AppFragment cleanly`() {
+@JestSuite
+val pipActivityExtensionCodegenSuite: JestSuiteNode = jestSuite("PipActivityExtensionCodegenTest") {
+
+    it("scanner captures PiPCompatible before and after MainAppFragment and AppFragment cleanly") {
+
         val discovered = GenericUiFragmentScanner.parseKotlinSource(
             """
             package com.example.pipapp
@@ -52,48 +73,47 @@ class PipActivityExtensionCodegenTest {
             """.trimIndent()
         )
 
-        assertEquals(6, discovered.size)
+        expect(discovered.size).toEqual(6)
 
         val beforeMain = discovered.first { it.simpleName == "BeforeMainPlayerFragment" }
-        assertTrue(beforeMain.isMainFragment)
-        assertTrue(beforeMain.hasAnnotation("PiPCompatible"))
-        assertTrue(beforeMain.hasAnnotation("@PiPCompatible"))
-        assertTrue(beforeMain.hasAnnotation("pipcompatible"))
-        assertTrue(beforeMain.hasAnnotation("com.nexustools.genericui.ext.pip.PiPCompatible"))
-        assertTrue(beforeMain.hasAnnotation("Suppress"))
-        assertFalse(beforeMain.hasAnnotation("Deprecated"))
-        assertFalse(beforeMain.hasAnnotation("open"))
+        expect(beforeMain.isMainFragment).toBe(true)
+        expect(beforeMain.hasAnnotation("PiPCompatible")).toBe(true)
+        expect(beforeMain.hasAnnotation("@PiPCompatible")).toBe(true)
+        expect(beforeMain.hasAnnotation("pipcompatible")).toBe(true)
+        expect(beforeMain.hasAnnotation("com.nexustools.genericui.ext.pip.PiPCompatible")).toBe(true)
+        expect(beforeMain.hasAnnotation("Suppress")).toBe(true)
+        expect(beforeMain.hasAnnotation("Deprecated")).toBe(false)
+        expect(beforeMain.hasAnnotation("open")).toBe(false)
 
         val afterApp = discovered.first { it.simpleName == "AfterAppPlayerFragment" }
-        assertFalse(afterApp.isMainFragment)
-        assertTrue(afterApp.hasAnnotation("PiPCompatible"))
-        assertFalse(afterApp.hasAnnotation("internal"))
-        assertFalse(afterApp.hasAnnotation("open"))
+        expect(afterApp.isMainFragment).toBe(false)
+        expect(afterApp.hasAnnotation("PiPCompatible")).toBe(true)
+        expect(afterApp.hasAnnotation("internal")).toBe(false)
+        expect(afterApp.hasAnnotation("open")).toBe(false)
 
         val qualifiedBefore = discovered.first { it.simpleName == "QualifiedBeforeFragment" }
-        assertTrue(qualifiedBefore.hasAnnotation("PiPCompatible"))
-        assertTrue(qualifiedBefore.hasAnnotation("com.nexustools.genericui.ext.pip.PiPCompatible"))
-        assertTrue("com.nexustools.genericui.ext.pip.PiPCompatible" in qualifiedBefore.annotations)
-        assertTrue("PiPCompatible" in qualifiedBefore.annotations)
+        expect(qualifiedBefore.hasAnnotation("PiPCompatible")).toBe(true)
+        expect(qualifiedBefore.hasAnnotation("com.nexustools.genericui.ext.pip.PiPCompatible")).toBe(true)
+        expect("com.nexustools.genericui.ext.pip.PiPCompatible" in qualifiedBefore.annotations).toBe(true)
+        expect("PiPCompatible" in qualifiedBefore.annotations).toBe(true)
 
         val qualifiedAfter = discovered.first { it.simpleName == "QualifiedAfterFragment" }
-        assertTrue(qualifiedAfter.hasAnnotation("PiPCompatible"))
-        assertTrue(qualifiedAfter.hasAnnotation("com.nexustools.genericui.ext.pip.PiPCompatible"))
+        expect(qualifiedAfter.hasAnnotation("PiPCompatible")).toBe(true)
+        expect(qualifiedAfter.hasAnnotation("com.nexustools.genericui.ext.pip.PiPCompatible")).toBe(true)
 
         val plain = discovered.first { it.simpleName == "PlainSettingsFragment" }
-        assertFalse(plain.hasAnnotation("PiPCompatible"))
+        expect(plain.hasAnnotation("PiPCompatible")).toBe(false)
 
         val appClass = discovered.first { it.simpleName == "SamplePipApp" }
-        assertTrue(appClass.isApplicationClass)
-        assertTrue(appClass.hasAnnotation("PiPCompatible"))
-        assertFalse(
-            PipAndroidActivityExtensionContributor.appliesTo(appClass, setOf(":extensions:ui:pip")),
-            "@AppApplication should never trigger Android Activity PiP contributor"
-        )
+        expect(appClass.isApplicationClass).toBe(true)
+        expect(appClass.hasAnnotation("PiPCompatible")).toBe(true)
+        expect(PipAndroidActivityExtensionContributor.appliesTo(appClass, setOf(":extensions:ui:pip"))).toBe(false)
+
     }
 
-    @Test
-    fun `generateAndroidActivities emits open PiP Activity only when pip extension is enabled`() {
+
+    it("generateAndroidActivities emits open PiP Activity only when pip extension is enabled") {
+
         val fragments = GenericUiFragmentScanner.parseKotlinSource(
             """
             package com.example.media
@@ -136,60 +156,54 @@ class PipActivityExtensionCodegenTest {
             )
 
             val playerActivitySrc = File(outWithPip, "com/example/media/PlayerHostFragmentActivity.kt").readText()
-            assertTrue(playerActivitySrc.contains("open class PlayerHostFragmentActivity : GenericUiFragmentActivity() {"))
-            assertTrue(playerActivitySrc.contains("import android.content.res.Configuration"))
-            assertTrue(playerActivitySrc.contains("import android.os.Bundle"))
-            assertTrue(playerActivitySrc.contains("import com.nexustools.genericui.ext.pip.android.AndroidPipActivityDelegate"))
-            assertTrue(playerActivitySrc.contains("val pipActivityDelegate: AndroidPipActivityDelegate = AndroidPipActivityDelegate(this)"))
-            assertTrue(playerActivitySrc.contains("val isPipSupportedOnDevice: Boolean get() = pipActivityDelegate.isPipSupportedOnDevice"))
-            assertTrue(playerActivitySrc.contains("val isCurrentlyInPipMode: Boolean get() = pipActivityDelegate.isCurrentlyInPipMode"))
-            assertTrue(playerActivitySrc.contains("override fun onCreate(savedInstanceState: Bundle?)"))
-            assertTrue(playerActivitySrc.contains("super.onCreate(savedInstanceState)"))
-            assertTrue(playerActivitySrc.contains("pipActivityDelegate.onActivityCreated(savedInstanceState)"))
-            assertTrue(playerActivitySrc.contains("override fun onDestroy()"))
-            assertTrue(playerActivitySrc.contains("pipActivityDelegate.onActivityDestroyed()"))
-            assertTrue(playerActivitySrc.contains("super.onDestroy()"))
-            assertTrue(
-                playerActivitySrc.indexOf("pipActivityDelegate.onActivityDestroyed()") <
-                    playerActivitySrc.indexOf("super.onDestroy()")
-            )
-            assertTrue(playerActivitySrc.contains("open fun enterFragmentPictureInPicture(): Boolean = pipActivityDelegate.enterFragmentPictureInPicture()"))
-            assertTrue(playerActivitySrc.contains("open fun updatePictureInPictureParams(playing: Boolean = false, width: Int = 16, height: Int = 9)"))
-            assertTrue(playerActivitySrc.contains("pipActivityDelegate.updatePictureInPictureParams(playing = playing, aspectWidth = width, aspectHeight = height)"))
-            assertTrue(playerActivitySrc.contains("override fun onPause()"))
-            assertTrue(playerActivitySrc.contains("pipActivityDelegate.onActivityPaused()"))
-            assertTrue(
-                playerActivitySrc.indexOf("pipActivityDelegate.onActivityPaused()") <
-                    playerActivitySrc.indexOf("super.onPause()")
-            )
-            assertTrue(playerActivitySrc.contains("override fun onStop()"))
-            assertTrue(playerActivitySrc.contains("pipActivityDelegate.onActivityStopped()"))
-            assertTrue(
-                playerActivitySrc.indexOf("pipActivityDelegate.onActivityStopped()") <
-                    playerActivitySrc.indexOf("super.onStop()")
-            )
-            assertTrue(playerActivitySrc.contains("override fun onUserLeaveHint()"))
-            assertTrue(playerActivitySrc.contains("super.onUserLeaveHint()"))
-            assertTrue(playerActivitySrc.contains("pipActivityDelegate.onUserLeaveHint()"))
-            assertTrue(playerActivitySrc.contains("override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration)"))
-            assertTrue(playerActivitySrc.contains("super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)"))
-            assertTrue(playerActivitySrc.contains("pipActivityDelegate.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)"))
+            expect(playerActivitySrc.contains("open class PlayerHostFragmentActivity : GenericUiFragmentActivity() {")).toBe(true)
+            expect(playerActivitySrc.contains("import android.content.res.Configuration")).toBe(true)
+            expect(playerActivitySrc.contains("import android.os.Bundle")).toBe(true)
+            expect(playerActivitySrc.contains("import com.nexustools.genericui.ext.pip.android.AndroidPipActivityDelegate")).toBe(true)
+            expect(playerActivitySrc.contains("val pipActivityDelegate: AndroidPipActivityDelegate = AndroidPipActivityDelegate(this)")).toBe(true)
+            expect(playerActivitySrc.contains("val isPipSupportedOnDevice: Boolean get() = pipActivityDelegate.isPipSupportedOnDevice")).toBe(true)
+            expect(playerActivitySrc.contains("val isCurrentlyInPipMode: Boolean get() = pipActivityDelegate.isCurrentlyInPipMode")).toBe(true)
+            expect(playerActivitySrc.contains("override fun onCreate(savedInstanceState: Bundle?)")).toBe(true)
+            expect(playerActivitySrc.contains("super.onCreate(savedInstanceState)")).toBe(true)
+            expect(playerActivitySrc.contains("pipActivityDelegate.onActivityCreated(savedInstanceState)")).toBe(true)
+            expect(playerActivitySrc.contains("override fun onDestroy()")).toBe(true)
+            expect(playerActivitySrc.contains("pipActivityDelegate.onActivityDestroyed()")).toBe(true)
+            expect(playerActivitySrc.contains("super.onDestroy()")).toBe(true)
+            expect(playerActivitySrc.indexOf("pipActivityDelegate.onActivityDestroyed()") <
+                    playerActivitySrc.indexOf("super.onDestroy()")).toBe(true)
+            expect(playerActivitySrc.contains("open fun enterFragmentPictureInPicture(): Boolean = pipActivityDelegate.enterFragmentPictureInPicture()")).toBe(true)
+            expect(playerActivitySrc.contains("open fun updatePictureInPictureParams(playing: Boolean = false, width: Int = 16, height: Int = 9)")).toBe(true)
+            expect(playerActivitySrc.contains("pipActivityDelegate.updatePictureInPictureParams(playing = playing, aspectWidth = width, aspectHeight = height)")).toBe(true)
+            expect(playerActivitySrc.contains("override fun onPause()")).toBe(true)
+            expect(playerActivitySrc.contains("pipActivityDelegate.onActivityPaused()")).toBe(true)
+            expect(playerActivitySrc.indexOf("pipActivityDelegate.onActivityPaused()") <
+                    playerActivitySrc.indexOf("super.onPause()")).toBe(true)
+            expect(playerActivitySrc.contains("override fun onStop()")).toBe(true)
+            expect(playerActivitySrc.contains("pipActivityDelegate.onActivityStopped()")).toBe(true)
+            expect(playerActivitySrc.indexOf("pipActivityDelegate.onActivityStopped()") <
+                    playerActivitySrc.indexOf("super.onStop()")).toBe(true)
+            expect(playerActivitySrc.contains("override fun onUserLeaveHint()")).toBe(true)
+            expect(playerActivitySrc.contains("super.onUserLeaveHint()")).toBe(true)
+            expect(playerActivitySrc.contains("pipActivityDelegate.onUserLeaveHint()")).toBe(true)
+            expect(playerActivitySrc.contains("override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration)")).toBe(true)
+            expect(playerActivitySrc.contains("super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)")).toBe(true)
+            expect(playerActivitySrc.contains("pipActivityDelegate.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)")).toBe(true)
 
             val miniDetailSrc = File(outWithPip, "com/example/media/MiniDetailFragmentActivity.kt").readText()
-            assertTrue(miniDetailSrc.contains("open class MiniDetailFragmentActivity : GenericUiFragmentActivity() {"))
-            assertTrue(miniDetailSrc.contains("pipActivityDelegate"))
-            assertTrue(miniDetailSrc.contains("enterFragmentPictureInPicture()"))
+            expect(miniDetailSrc.contains("open class MiniDetailFragmentActivity : GenericUiFragmentActivity() {")).toBe(true)
+            expect(miniDetailSrc.contains("pipActivityDelegate")).toBe(true)
+            expect(miniDetailSrc.contains("enterFragmentPictureInPicture()")).toBe(true)
 
             val settingsActivitySrc = File(outWithPip, "com/example/media/SettingsFragmentActivity.kt").readText()
-            assertTrue(settingsActivitySrc.contains("open class SettingsFragmentActivity : GenericUiFragmentActivity() {"))
-            assertFalse(settingsActivitySrc.contains("pipActivityDelegate"))
-            assertFalse(settingsActivitySrc.contains("enterFragmentPictureInPicture"))
-            assertFalse(settingsActivitySrc.contains("onActivityPaused"))
-            assertFalse(settingsActivitySrc.contains("onActivityStopped"))
-            assertFalse(settingsActivitySrc.contains("onUserLeaveHint"))
-            assertFalse(settingsActivitySrc.contains("onPictureInPictureModeChanged"))
-            assertFalse(settingsActivitySrc.contains("onCreate("))
-            assertFalse(settingsActivitySrc.contains("onDestroy("))
+            expect(settingsActivitySrc.contains("open class SettingsFragmentActivity : GenericUiFragmentActivity() {")).toBe(true)
+            expect(settingsActivitySrc.contains("pipActivityDelegate")).toBe(false)
+            expect(settingsActivitySrc.contains("enterFragmentPictureInPicture")).toBe(false)
+            expect(settingsActivitySrc.contains("onActivityPaused")).toBe(false)
+            expect(settingsActivitySrc.contains("onActivityStopped")).toBe(false)
+            expect(settingsActivitySrc.contains("onUserLeaveHint")).toBe(false)
+            expect(settingsActivitySrc.contains("onPictureInPictureModeChanged")).toBe(false)
+            expect(settingsActivitySrc.contains("onCreate(")).toBe(false)
+            expect(settingsActivitySrc.contains("onDestroy(")).toBe(false)
 
             // Without :extensions:ui:pip enabled, even @PiPCompatible fragments must NOT get PiP codegen
             GenericUiGenerateAndroidActivitiesTask.generateAndroidActivities(
@@ -199,21 +213,23 @@ class PipActivityExtensionCodegenTest {
                 enabledExtensionModulePaths = emptyList()
             )
             val playerWithoutPipSrc = File(outWithoutPip, "com/example/media/PlayerHostFragmentActivity.kt").readText()
-            assertTrue(playerWithoutPipSrc.contains("open class PlayerHostFragmentActivity : GenericUiFragmentActivity() {"))
-            assertFalse(playerWithoutPipSrc.contains("pipActivityDelegate"))
-            assertFalse(playerWithoutPipSrc.contains("enterFragmentPictureInPicture"))
-            assertFalse(playerWithoutPipSrc.contains("onActivityPaused"))
-            assertFalse(playerWithoutPipSrc.contains("onActivityStopped"))
-            assertFalse(playerWithoutPipSrc.contains("onUserLeaveHint"))
-            assertFalse(playerWithoutPipSrc.contains("onPictureInPictureModeChanged"))
+            expect(playerWithoutPipSrc.contains("open class PlayerHostFragmentActivity : GenericUiFragmentActivity() {")).toBe(true)
+            expect(playerWithoutPipSrc.contains("pipActivityDelegate")).toBe(false)
+            expect(playerWithoutPipSrc.contains("enterFragmentPictureInPicture")).toBe(false)
+            expect(playerWithoutPipSrc.contains("onActivityPaused")).toBe(false)
+            expect(playerWithoutPipSrc.contains("onActivityStopped")).toBe(false)
+            expect(playerWithoutPipSrc.contains("onUserLeaveHint")).toBe(false)
+            expect(playerWithoutPipSrc.contains("onPictureInPictureModeChanged")).toBe(false)
         } finally {
             outWithPip.deleteRecursively()
             outWithoutPip.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `manifest generator auto-enables supportsPictureInPicture and smallestScreenSize unless overridden false`() {
+
+    it("manifest generator auto-enables supportsPictureInPicture and smallestScreenSize unless overridden false") {
+
         val fragments = GenericUiFragmentScanner.parseKotlinSource(
             """
             package com.example.manifestpip
@@ -268,61 +284,57 @@ class PipActivityExtensionCodegenTest {
         val xml = output.manifestXml
 
         val mainBlock = extractActivityBlock(xml, "com.example.manifestpip.MainPlayerFragmentActivity")
-        assertTrue(mainBlock.contains("""android:supportsPictureInPicture="true""""))
-        assertTrue(mainBlock.contains("smallestScreenSize"))
+        expect(mainBlock.contains("""android:supportsPictureInPicture="true"""")).toBe(true)
+        expect(mainBlock.contains("smallestScreenSize")).toBe(true)
         val mainConfigTokens = extractConfigChangesTokens(mainBlock)
-        assertEquals(mainConfigTokens.size, mainConfigTokens.distinct().size, "Config changes must not contain duplicates")
-        assertTrue("smallestScreenSize" in mainConfigTokens)
-        assertTrue("orientation" in mainConfigTokens)
-        assertTrue("screenSize" in mainConfigTokens)
-        assertTrue("screenLayout" in mainConfigTokens)
+        expect(mainConfigTokens.distinct().size).toEqual(mainConfigTokens.size)
+        expect("smallestScreenSize" in mainConfigTokens).toBe(true)
+        expect("orientation" in mainConfigTokens).toBe(true)
+        expect("screenSize" in mainConfigTokens).toBe(true)
+        expect("screenLayout" in mainConfigTokens).toBe(true)
 
         val disabledBlock = extractActivityBlock(xml, "com.example.manifestpip.DisabledOverrideFragmentActivity")
-        assertTrue(disabledBlock.contains("""android:supportsPictureInPicture="false""""))
+        expect(disabledBlock.contains("""android:supportsPictureInPicture="false"""")).toBe(true)
 
         val customPrimaryBlock = extractActivityBlock(xml, "com.example.manifestpip.CustomAndroidActivity")
-        assertTrue(customPrimaryBlock.contains("""android:supportsPictureInPicture="true""""))
-        assertTrue("smallestScreenSize" in extractConfigChangesTokens(customPrimaryBlock))
+        expect(customPrimaryBlock.contains("""android:supportsPictureInPicture="true"""")).toBe(true)
+        expect("smallestScreenSize" in extractConfigChangesTokens(customPrimaryBlock)).toBe(true)
 
         val customFallbackBlock = extractActivityBlock(xml, "com.example.manifestpip.CustomHostFragmentActivity")
-        assertTrue(customFallbackBlock.contains("""android:supportsPictureInPicture="true""""))
-        assertTrue("smallestScreenSize" in extractConfigChangesTokens(customFallbackBlock))
+        expect(customFallbackBlock.contains("""android:supportsPictureInPicture="true"""")).toBe(true)
+        expect("smallestScreenSize" in extractConfigChangesTokens(customFallbackBlock)).toBe(true)
 
         val aboutBlock = extractActivityBlock(xml, "com.example.manifestpip.AboutFragmentActivity")
-        assertTrue(aboutBlock.contains("""android:supportsPictureInPicture="false""""))
-        assertFalse("smallestScreenSize" in extractConfigChangesTokens(aboutBlock))
+        expect(aboutBlock.contains("""android:supportsPictureInPicture="false"""")).toBe(true)
+        expect("smallestScreenSize" in extractConfigChangesTokens(aboutBlock)).toBe(false)
+
     }
 
-    @Test
-    fun `extensions pip enables overlay dsl modules known modules and Contract B provider installers`() {
+
+    it("extensions pip enables overlay dsl modules known modules and Contract B provider installers") {
+
         val cfg = GenericUiExtensionsConfig()
         cfg.pip()
-        assertTrue(cfg.pipEnabled)
-        assertTrue(cfg.overlayEnabled, "Enabling pip must automatically enable overlay")
-        assertEquals(
-            listOf(":extensions:ui:overlay", ":extensions:ui:pip"),
-            cfg.enabledExtensionModulePaths()
-        )
+        expect(cfg.pipEnabled).toBe(true)
+        expect(cfg.overlayEnabled).toBe(true)
+        expect(cfg.enabledExtensionModulePaths()).toEqual(listOf(":extensions:ui:overlay", ":extensions:ui:pip"))
 
         cfg.dsl(true)
-        assertEquals(
-            listOf(
+        expect(cfg.enabledExtensionModulePaths()).toEqual(listOf(
                 ":extensions:ui:overlay",
                 ":extensions:ui:pip",
                 ":extensions:ui:dsl",
                 ":extensions:ui:overlay:dsl"
-            ),
-            cfg.enabledExtensionModulePaths()
-        )
-        assertFalse(":extensions:ui:pip:dsl" in cfg.enabledExtensionModulePaths())
+            ))
+        expect(":extensions:ui:pip:dsl" in cfg.enabledExtensionModulePaths()).toBe(false)
 
         val allCfg = GenericUiExtensionsConfig()
         allCfg.enableAll()
-        assertTrue(allCfg.pipEnabled)
-        assertTrue(":extensions:ui:pip" in allCfg.enabledExtensionModulePaths())
-        assertFalse(":extensions:ui:pip:dsl" in allCfg.enabledExtensionModulePaths())
-        assertTrue(":extensions:ui:pip" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertFalse(":extensions:ui:pip:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
+        expect(allCfg.pipEnabled).toBe(true)
+        expect(":extensions:ui:pip" in allCfg.enabledExtensionModulePaths()).toBe(true)
+        expect(":extensions:ui:pip:dsl" in allCfg.enabledExtensionModulePaths()).toBe(false)
+        expect(":extensions:ui:pip" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:ui:pip:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(false)
 
         val expectedProviders = mapOf(
             GenericUiVariantScope.WINDOWS to "com.nexustools.genericui.ext.pip.windows.WindowsPipProvider.register()",
@@ -342,22 +354,21 @@ class PipActivityExtensionCodegenTest {
 
         for ((scope, expectedCall) in expectedProviders) {
             val calls = cfg.providerInstallerCallsForBackend(scope)
-            assertTrue(
-                expectedCall in calls,
-                "Expected '$expectedCall' for scope ${scope.id}, got: $calls"
-            )
+            expect(expectedCall in calls).toBe(true)
         }
+
     }
 
-    @Test
-    fun `ios Info plist emits UIBackgroundModes audio for pip and media and plugin wires tasks`() {
+
+    it("ios Info plist emits UIBackgroundModes audio for pip and media and plugin wires tasks") {
+
         val noMediaPlist = GenericUiGenerateIosAppTask.renderInfoPlist(
             appName = "PlainApp",
             appId = "com.example.plain",
             appVersion = "1.0.0",
             enabledExtensionModulePaths = emptyList()
         )
-        assertFalse(noMediaPlist.contains("<key>UIBackgroundModes</key>"))
+        expect(noMediaPlist.contains("<key>UIBackgroundModes</key>")).toBe(false)
 
         val pipPlist = GenericUiGenerateIosAppTask.renderInfoPlist(
             appName = "PipApp",
@@ -365,8 +376,8 @@ class PipActivityExtensionCodegenTest {
             appVersion = "1.0.0",
             enabledExtensionModulePaths = listOf(":extensions:ui:pip")
         )
-        assertTrue(pipPlist.contains("<key>UIBackgroundModes</key>"))
-        assertTrue(pipPlist.contains("<string>audio</string>"))
+        expect(pipPlist.contains("<key>UIBackgroundModes</key>")).toBe(true)
+        expect(pipPlist.contains("<string>audio</string>")).toBe(true)
 
         val mediaPlist = GenericUiGenerateIosAppTask.renderInfoPlist(
             appName = "MediaApp",
@@ -374,8 +385,8 @@ class PipActivityExtensionCodegenTest {
             appVersion = "1.0.0",
             enabledExtensionModulePaths = listOf(":extensions:media:media")
         )
-        assertTrue(mediaPlist.contains("<key>UIBackgroundModes</key>"))
-        assertTrue(mediaPlist.contains("<string>audio</string>"))
+        expect(mediaPlist.contains("<key>UIBackgroundModes</key>")).toBe(true)
+        expect(mediaPlist.contains("<string>audio</string>")).toBe(true)
 
         val project = ProjectBuilder.builder().withName("pip-wired-app").build()
         project.group = "com.example.pipwired"
@@ -411,31 +422,33 @@ class PipActivityExtensionCodegenTest {
         val actTask = project.tasks.getByName("generateGenericUiAndroidActivities") as GenericUiGenerateAndroidActivitiesTask
         actTask.generate()
         val actSrc = File(actTask.outputDirectory.get().asFile, "com/example/pipwired/WatchFragmentActivity.kt").readText()
-        assertTrue(actSrc.contains("open class WatchFragmentActivity : GenericUiFragmentActivity() {"))
-        assertTrue(actSrc.contains("pipActivityDelegate"))
-        assertTrue(actSrc.contains("enterFragmentPictureInPicture()"))
+        expect(actSrc.contains("open class WatchFragmentActivity : GenericUiFragmentActivity() {")).toBe(true)
+        expect(actSrc.contains("pipActivityDelegate")).toBe(true)
+        expect(actSrc.contains("enterFragmentPictureInPicture()")).toBe(true)
 
         val manifestTask = project.tasks.getByName("generateGenericUiAndroidManifest") as GenericUiGenerateAndroidManifestTask
         manifestTask.generate()
         val manifestXml = manifestTask.outputManifestFile.get().asFile.readText()
-        assertTrue(manifestXml.contains("""android:supportsPictureInPicture="true""""))
-        assertTrue(manifestXml.contains("smallestScreenSize"))
+        expect(manifestXml.contains("""android:supportsPictureInPicture="true"""")).toBe(true)
+        expect(manifestXml.contains("smallestScreenSize")).toBe(true)
 
         val iosTask = project.tasks.getByName("generateGenericUiIosApp") as GenericUiGenerateIosAppTask
         iosTask.generateIosApp()
         val iosPlist = File(iosTask.outputDirectory.get().asFile, "Info.plist").readText()
-        assertTrue(iosPlist.contains("<key>UIBackgroundModes</key>"))
-        assertTrue(iosPlist.contains("<string>audio</string>"))
+        expect(iosPlist.contains("<key>UIBackgroundModes</key>")).toBe(true)
+        expect(iosPlist.contains("<string>audio</string>")).toBe(true)
 
         val ipadosTask = project.tasks.getByName("generateGenericUiIpadosApp") as GenericUiGenerateIosAppTask
         ipadosTask.generateIosApp()
         val ipadosPlist = File(ipadosTask.outputDirectory.get().asFile, "Info.plist").readText()
-        assertTrue(ipadosPlist.contains("<key>UIBackgroundModes</key>"))
-        assertTrue(ipadosPlist.contains("<string>audio</string>"))
+        expect(ipadosPlist.contains("<key>UIBackgroundModes</key>")).toBe(true)
+        expect(ipadosPlist.contains("<string>audio</string>")).toBe(true)
+
     }
 
-    @Test
-    fun `VlcNativeBundleTask retains video_output vout d3d11 gl opengl direct3d and chroma plugins`() {
+
+    it("VlcNativeBundleTask retains video_output vout d3d11 gl opengl direct3d and chroma plugins") {
+
         val tempRoot = Files.createTempDirectory("genericui-vlc-plugins-test").toFile()
         try {
             val srcPlugins = File(tempRoot, "src/plugins").apply { mkdirs() }
@@ -479,40 +492,14 @@ class PipActivityExtensionCodegenTest {
             VlcNativeBundleTask.copyVlcPluginsFiltered(srcPlugins, dstPlugins)
 
             for (rel in expectedRetained) {
-                assertTrue(
-                    File(dstPlugins, rel).isFile,
-                    "Expected VLC plugin '$rel' to be retained in staged plugins/"
-                )
+                expect(File(dstPlugins, rel).isFile).toBe(true)
             }
             for (rel in expectedExcluded) {
-                assertFalse(
-                    File(dstPlugins, rel).exists(),
-                    "Expected heavy/excluded VLC plugin '$rel' to be omitted"
-                )
+                expect(File(dstPlugins, rel).exists()).toBe(false)
             }
         } finally {
             tempRoot.deleteRecursively()
         }
-    }
 
-    private fun extractActivityBlock(manifestXml: String, activityName: String): String {
-        val marker = """android:name="$activityName""""
-        val idx = manifestXml.indexOf(marker)
-        assertTrue(idx >= 0, "Activity '$activityName' not found in manifest:\n$manifestXml")
-        val openIdx = manifestXml.lastIndexOf("<activity", idx)
-        val selfCloseIdx = manifestXml.indexOf("/>", idx)
-        val fullCloseIdx = manifestXml.indexOf("</activity>", idx)
-        val tagStartAfterOpen = manifestXml.indexOf(">", idx)
-        val endIdx = if (tagStartAfterOpen > 0 && manifestXml[tagStartAfterOpen - 1] == '/') {
-            selfCloseIdx + 2
-        } else {
-            fullCloseIdx + "</activity>".length
-        }
-        return manifestXml.substring(openIdx, endIdx)
-    }
-
-    private fun extractConfigChangesTokens(activityBlock: String): List<String> {
-        val match = Regex("""android:configChanges="([^"]*)"""").find(activityBlock) ?: return emptyList()
-        return match.groupValues[1].split('|').map { it.trim() }.filter { it.isNotEmpty() }
     }
 }

@@ -1,10 +1,9 @@
 package com.nexustools.genericui.resources
 
 import com.nexustools.genericui.core.Disposable
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.io.Readable
-import com.nexustools.genericui.io.ReadableByteBuffer
 import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.modules.stream.KNodeStream
 
 /**
  * Platform-native resource resolver contract implemented by GenericUI backends to resolve
@@ -19,14 +18,14 @@ interface ResourceResolverNativeImpl : Disposable {
     fun resolveDimenPx(resId: ResourceID): Float?
 
     /**
-     * Asynchronously opens a [Readable] stream for [resId] without blocking the UI thread.
+     * Asynchronously opens a [KNodeReadable] stream for [resId] without blocking the UI thread.
      */
-    suspend fun openResourceStream(resId: ResourceID): Readable? =
-        resolveBytes(resId)?.let { ReadableByteBuffer(ByteBuffer.wrap(it)) }
+    suspend fun openResourceStream(resId: ResourceID): KNodeReadable? =
+        resolveBytes(resId)?.let { KNodeStream.readableFromBytes(it) }
 
     /**
-     * Asynchronously opens a [Readable] stream for [resId] without blocking the UI thread.
+     * Asynchronously opens a [KNodeReadable] stream for [resId] without blocking the UI thread.
      */
-    suspend fun openReadable(resId: ResourceID): Readable? =
+    suspend fun openReadable(resId: ResourceID): KNodeReadable? =
         openResourceStream(resId)
 }

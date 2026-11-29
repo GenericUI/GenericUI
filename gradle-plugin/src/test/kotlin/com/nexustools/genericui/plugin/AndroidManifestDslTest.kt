@@ -3,16 +3,15 @@ package com.nexustools.genericui.plugin
 import org.gradle.api.GradleException
 import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class AndroidManifestDslTest {
+@JestSuite
+val androidManifestDslSuite: JestSuiteNode = jestSuite("AndroidManifestDslTest") {
 
-    @Test
-    fun `default manifest omits optional attributes while setting adaptive icons`() {
+    it("default manifest omits optional attributes while setting adaptive icons") {
+
         val project = ProjectBuilder.builder().withName("minimal-manifest-app").build()
         project.group = "com.example.minimal"
         project.version = "1.2.3"
@@ -38,18 +37,20 @@ class AndroidManifestDslTest {
         manifestTask.generate()
 
         val xml = manifestTask.outputManifestFile.get().asFile.readText()
-        assertTrue(xml.contains("""android:icon="@mipmap/ic_launcher""""))
-        assertTrue(xml.contains("""android:roundIcon="@mipmap/ic_launcher_round""""))
-        assertTrue(xml.contains("""android:supportsRtl="true""""))
-        assertFalse(xml.contains("android:usesCleartextTraffic="))
-        assertFalse(xml.contains("android:allowBackup="))
-        assertFalse(xml.contains("android:largeHeap="))
-        assertFalse(xml.contains("android:networkSecurityConfig="))
-        assertEquals(10203, GenericUiAndroidManifestXmlGenerator.deriveVersionCode("1.2.3"))
+        expect(xml.contains("""android:icon="@mipmap/ic_launcher"""")).toBe(true)
+        expect(xml.contains("""android:roundIcon="@mipmap/ic_launcher_round"""")).toBe(true)
+        expect(xml.contains("""android:supportsRtl="true"""")).toBe(true)
+        expect(xml.contains("android:usesCleartextTraffic=")).toBe(false)
+        expect(xml.contains("android:allowBackup=")).toBe(false)
+        expect(xml.contains("android:largeHeap=")).toBe(false)
+        expect(xml.contains("android:networkSecurityConfig=")).toBe(false)
+        expect(GenericUiAndroidManifestXmlGenerator.deriveVersionCode("1.2.3")).toEqual(10203)
+
     }
 
-    @Test
-    fun `full manifest DSL generates network security config, rich components, activity precedence, and variants`() {
+
+    it("full manifest DSL generates network security config, rich components, activity precedence, and variants") {
+
         val project = ProjectBuilder.builder().withName("full-dsl-app").build()
         project.group = "com.example.fulldsl"
         project.version = "2.4.5"
@@ -196,100 +197,112 @@ class AndroidManifestDslTest {
         val manifestXml = manifestTask.outputManifestFile.get().asFile.readText()
         val resDir = manifestTask.outputResDirectory.get().asFile
 
-        assertTrue(manifestXml.contains("""xmlns:tools="http://schemas.android.com/tools""""))
-        assertTrue(manifestXml.contains("""tools:ignore="LockedOrientationActivity""""))
-        assertTrue(manifestXml.contains("""android:usesCleartextTraffic="true""""))
-        assertTrue(manifestXml.contains("""android:allowBackup="false""""))
-        assertTrue(manifestXml.contains("""android:largeHeap="true""""))
-        assertTrue(manifestXml.contains("""android:networkSecurityConfig="@xml/network_security_config""""))
-        assertTrue(manifestXml.contains("""android:fullBackupContent="@xml/backup_rules""""))
-        assertTrue(manifestXml.contains("""android:dataExtractionRules="@xml/data_extraction_rules""""))
-        assertTrue(manifestXml.contains("""android:localeConfig="@xml/locales_config""""))
-        assertTrue(manifestXml.contains("""android:banner="@drawable/tv_banner""""))
-        assertTrue(manifestXml.contains("""android:value="hello-world-com.example.fulldsl""""))
-        assertTrue(manifestXml.contains("""android:requestRawExternalStorageAccess="true""""))
-        assertTrue(manifestXml.contains("""android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK""""))
-        assertTrue(manifestXml.contains("""android:maxSdkVersion="30""""))
-        assertTrue(manifestXml.contains("""android:usesPermissionFlags="neverForLocation""""))
-        assertTrue(manifestXml.contains("""android.hardware.touchscreen"""))
-        assertTrue(manifestXml.contains("""android.software.leanback"""))
-        assertTrue(manifestXml.contains("""android:launchMode="singleTop""""))
-        assertTrue(manifestXml.contains("""PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"""))
-        assertTrue(manifestXml.contains("""android:scheme="episodecaster""""))
-        assertTrue(manifestXml.contains("""android:host="connect""""))
-        assertTrue(manifestXml.contains("""android.intent.category.LEANBACK_LAUNCHER"""))
-        assertTrue(manifestXml.contains("""android:showWhenLocked="true""""))
-        assertTrue(manifestXml.contains("""android:label="Annotation Player""""))
-        assertTrue(manifestXml.contains("""android:screenOrientation="sensorLandscape""""))
-        assertTrue(manifestXml.contains("""com.google.android.gms.car.application"""))
-        assertTrue(manifestXml.contains("""android.media.browse.MediaBrowserService"""))
-        assertTrue(manifestXml.contains("""android.app.shortcuts"""))
-        assertTrue(manifestXml.contains("""androidx.core.content.FileProvider"""))
-        assertTrue(manifestXml.contains("""android.appwidget.action.APPWIDGET_UPDATE"""))
-        assertTrue(manifestXml.contains("""androidx.media.session.MediaButtonReceiver"""))
+        expect(manifestXml.contains("""xmlns:tools="http://schemas.android.com/tools"""")).toBe(true)
+        expect(manifestXml.contains("""tools:ignore="LockedOrientationActivity"""")).toBe(true)
+        expect(manifestXml.contains("""android:usesCleartextTraffic="true"""")).toBe(true)
+        expect(manifestXml.contains("""android:allowBackup="false"""")).toBe(true)
+        expect(manifestXml.contains("""android:largeHeap="true"""")).toBe(true)
+        expect(manifestXml.contains("""android:networkSecurityConfig="@xml/network_security_config"""")).toBe(true)
+        expect(manifestXml.contains("""android:fullBackupContent="@xml/backup_rules"""")).toBe(true)
+        expect(manifestXml.contains("""android:dataExtractionRules="@xml/data_extraction_rules"""")).toBe(true)
+        expect(manifestXml.contains("""android:localeConfig="@xml/locales_config"""")).toBe(true)
+        expect(manifestXml.contains("""android:banner="@drawable/tv_banner"""")).toBe(true)
+        expect(manifestXml.contains("""android:value="hello-world-com.example.fulldsl"""")).toBe(true)
+        expect(manifestXml.contains("""android:requestRawExternalStorageAccess="true"""")).toBe(true)
+        expect(manifestXml.contains("""android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"""")).toBe(true)
+        expect(manifestXml.contains("""android:maxSdkVersion="30"""")).toBe(true)
+        expect(manifestXml.contains("""android:usesPermissionFlags="neverForLocation"""")).toBe(true)
+        expect(manifestXml.contains("""android.hardware.touchscreen""")).toBe(true)
+        expect(manifestXml.contains("""android.software.leanback""")).toBe(true)
+        expect(manifestXml.contains("""android:launchMode="singleTop"""")).toBe(true)
+        expect(manifestXml.contains("""PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY""")).toBe(true)
+        expect(manifestXml.contains("""android:scheme="episodecaster"""")).toBe(true)
+        expect(manifestXml.contains("""android:host="connect"""")).toBe(true)
+        expect(manifestXml.contains("""android.intent.category.LEANBACK_LAUNCHER""")).toBe(true)
+        expect(manifestXml.contains("""android:showWhenLocked="true"""")).toBe(true)
+        expect(manifestXml.contains("""android:label="Annotation Player"""")).toBe(true)
+        expect(manifestXml.contains("""android:screenOrientation="sensorLandscape"""")).toBe(true)
+        expect(manifestXml.contains("""com.google.android.gms.car.application""")).toBe(true)
+        expect(manifestXml.contains("""android.media.browse.MediaBrowserService""")).toBe(true)
+        expect(manifestXml.contains("""android.app.shortcuts""")).toBe(true)
+        expect(manifestXml.contains("""androidx.core.content.FileProvider""")).toBe(true)
+        expect(manifestXml.contains("""android.appwidget.action.APPWIDGET_UPDATE""")).toBe(true)
+        expect(manifestXml.contains("""androidx.media.session.MediaButtonReceiver""")).toBe(true)
 
         val netSecXml = File(resDir, "xml/network_security_config.xml").readText()
-        assertTrue(netSecXml.contains("""<domain>10.0.0.233</domain>"""))
-        assertTrue(netSecXml.contains("""<domain includeSubdomains="true">api.example.com</domain>"""))
-        assertTrue(netSecXml.contains("""<pin-set expiration="2027-12-31">"""))
-        assertTrue(netSecXml.contains("""<debug-overrides>"""))
-        assertTrue(File(resDir, "xml/automotive_app_desc.xml").readText().contains("""<uses name="media" />"""))
-        assertTrue(File(resDir, "xml/locales_config.xml").readText().contains("""android:name="fr""""))
-        assertTrue(File(resDir, "xml/backup_rules.xml").readText().contains("""sharedpref"""))
-        assertTrue(File(resDir, "xml/data_extraction_rules.xml").readText().contains("""cloud-backup"""))
-        assertTrue(File(resDir, "xml/file_paths.xml").readText().contains("""<cache-path name="offline_music" path="offline-music/" />"""))
-        assertTrue(File(resDir, "xml/shortcuts.xml").readText().contains("""android:shortcutId="music""""))
+        expect(netSecXml.contains("""<domain>10.0.0.233</domain>""")).toBe(true)
+        expect(netSecXml.contains("""<domain includeSubdomains="true">api.example.com</domain>""")).toBe(true)
+        expect(netSecXml.contains("""<pin-set expiration="2027-12-31">""")).toBe(true)
+        expect(netSecXml.contains("""<debug-overrides>""")).toBe(true)
+        expect(File(resDir, "xml/automotive_app_desc.xml").readText().contains("""<uses name="media" />""")).toBe(true)
+        expect(File(resDir, "xml/locales_config.xml").readText().contains("""android:name="fr"""")).toBe(true)
+        expect(File(resDir, "xml/backup_rules.xml").readText().contains("""sharedpref""")).toBe(true)
+        expect(File(resDir, "xml/data_extraction_rules.xml").readText().contains("""cloud-backup""")).toBe(true)
+        expect(File(resDir, "xml/file_paths.xml").readText().contains("""<cache-path name="offline_music" path="offline-music/" />""")).toBe(true)
+        expect(File(resDir, "xml/shortcuts.xml").readText().contains("""android:shortcutId="music"""")).toBe(true)
 
         // Variant output
         val devManifest = File(manifestTask.outputDirectory.get().asFile, "variants/development/AndroidManifest.xml").readText()
-        assertTrue(devManifest.contains("""package="com.example.fulldsl.dev""""))
-        assertTrue(devManifest.contains("""android:value="hello-world-com.example.fulldsl.dev""""))
+        expect(devManifest.contains("""package="com.example.fulldsl.dev"""")).toBe(true)
+        expect(devManifest.contains("""android:value="hello-world-com.example.fulldsl.dev"""")).toBe(true)
+
     }
 
-    @Test
-    fun `manifest validation rejects CIDR domains, invalid versionCode, launchMode, and softInputMode`() {
-        val cidrEx = assertFailsWith<GradleException> {
-            GenericUiAndroidManifestConfig().apply {
+
+    it("manifest validation rejects CIDR domains, invalid versionCode, launchMode, and softInputMode") {
+
+        val cidrEx = (run { var caughtFailure1: GradleException? = null; try { GenericUiAndroidManifestConfig().apply {
                 networkSecurity {
                     cleartextDomain("10.0.0.0/8")
                 }
-            }
-        }
-        assertTrue(cidrEx.message!!.contains("CIDR"))
+            } } catch (t: GradleException) { caughtFailure1 = t }; expect(caughtFailure1).toBeNotNull(); caughtFailure1!! })
+        expect(cidrEx.message!!.contains("CIDR")).toBe(true)
 
-        val cidrFromModelEx = assertFailsWith<GradleException> {
-            GenericUiAndroidNetworkSecurityConfig().apply {
+        val cidrFromModelEx = (run { var caughtFailure2: GradleException? = null; try { GenericUiAndroidNetworkSecurityConfig().apply {
                 domainConfigs.add(
                     GenericUiAndroidNetworkDomainConfigSpec().apply {
                         domains.add("10.0.0.0/8")
                     }
                 )
-            }.validate()
-        }
-        assertTrue(cidrFromModelEx.message!!.contains("CIDR"))
+            }.validate() } catch (t: GradleException) { caughtFailure2 = t }; expect(caughtFailure2).toBeNotNull(); caughtFailure2!! })
+        expect(cidrFromModelEx.message!!.contains("CIDR")).toBe(true)
 
         val badVersion = GenericUiAndroidManifestModel(versionCode = 0)
-        assertFailsWith<GradleException> {
+        var caughtFailure3: Throwable? = null
+        try {
             GenericUiAndroidManifestXmlGenerator.validate(badVersion, "1.0.0")
+        } catch (t: Throwable) {
+            caughtFailure3 = t
         }
+        expect(caughtFailure3 is GradleException).toBe(true)
 
         val badLaunchMode = GenericUiAndroidManifestModel(
             activityDefaults = GenericUiAndroidActivityDefaultsSpec().apply { launchMode = "invalidMode" }
         )
-        assertFailsWith<GradleException> {
+        var caughtFailure4: Throwable? = null
+        try {
             GenericUiAndroidManifestXmlGenerator.validate(badLaunchMode, "1.0.0")
+        } catch (t: Throwable) {
+            caughtFailure4 = t
         }
+        expect(caughtFailure4 is GradleException).toBe(true)
 
         val badSoftInput = GenericUiAndroidManifestModel(
             activityDefaults = GenericUiAndroidActivityDefaultsSpec().apply { windowSoftInputMode = "stateHidden|adjustBogus" }
         )
-        assertFailsWith<GradleException> {
+        var caughtFailure5: Throwable? = null
+        try {
             GenericUiAndroidManifestXmlGenerator.validate(badSoftInput, "1.0.0")
+        } catch (t: Throwable) {
+            caughtFailure5 = t
         }
+        expect(caughtFailure5 is GradleException).toBe(true)
+
     }
 
-    @Test
-    fun `ManifestMerger2 merges src androidMain AndroidManifest overlay with tools replace and meta-data`() {
+
+    it("ManifestMerger2 merges src androidMain AndroidManifest overlay with tools replace and meta-data") {
+
         val project = ProjectBuilder.builder().withName("overlay-app").build()
         project.group = "com.example.overlay"
         project.pluginManager.apply("com.nexustools.genericui")
@@ -334,13 +347,15 @@ class AndroidManifestDslTest {
         manifestTask.generate()
 
         val mergedXml = manifestTask.outputManifestFile.get().asFile.readText()
-        assertTrue(mergedXml.contains("""android:theme="@style/CustomOverlayTheme""""), "ManifestMerger2 should replace theme:\n$mergedXml")
-        assertTrue(mergedXml.contains("""com.example.overlay.EXTRA"""), "ManifestMerger2 should merge overlay meta-data:\n$mergedXml")
-        assertTrue(mergedXml.contains("""from-overlay"""))
+        expect(mergedXml.contains("""android:theme="@style/CustomOverlayTheme"""")).toBe(true)
+        expect(mergedXml.contains("""com.example.overlay.EXTRA""")).toBe(true)
+        expect(mergedXml.contains("""from-overlay""")).toBe(true)
+
     }
 
-    @Test
-    fun `mainActivity custom activityClass emits single LAUNCHER activity and non-exported fallback`() {
+
+    it("mainActivity custom activityClass emits single LAUNCHER activity and non-exported fallback") {
+
         val project = ProjectBuilder.builder().withName("custom-main-activity-app").build()
         project.group = "com.example.custommain"
         project.version = "1.0.0"
@@ -386,11 +401,12 @@ class AndroidManifestDslTest {
         manifestTask.generate()
 
         val xml = manifestTask.outputManifestFile.get().asFile.readText()
-        assertTrue(xml.contains("""android:name="com.example.custommain.CustomMainActivity""""))
-        assertTrue(xml.contains("""android:name="com.example.custommain.HostFragmentActivity""""))
-        assertTrue(xml.contains("""android:exported="false""""))
-        assertEquals(1, Regex("""android\.intent\.category\.LAUNCHER""").findAll(xml).count(), "Expected exactly 1 LAUNCHER intent-filter:\n$xml")
-        assertEquals(1, Regex("""android:launchMode="singleTop"""").findAll(xml).count())
-        assertEquals(1, Regex("""android:windowSoftInputMode="adjustResize"""").findAll(xml).count())
+        expect(xml.contains("""android:name="com.example.custommain.CustomMainActivity"""")).toBe(true)
+        expect(xml.contains("""android:name="com.example.custommain.HostFragmentActivity"""")).toBe(true)
+        expect(xml.contains("""android:exported="false"""")).toBe(true)
+        expect(Regex("""android\.intent\.category\.LAUNCHER""").findAll(xml).count()).toEqual(1)
+        expect(Regex("""android:launchMode="singleTop"""").findAll(xml).count()).toEqual(1)
+        expect(Regex("""android:windowSoftInputMode="adjustResize"""").findAll(xml).count()).toEqual(1)
+
     }
 }

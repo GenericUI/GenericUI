@@ -77,7 +77,7 @@ open class AdaptiveCardLayout(
     var cardMaxWidthPx: Int = cardMaxWidthPx
         set(value) {
             field = value
-            cardContainer.maxWidthPx = value
+            cardContainer.style.maxWidth = com.nexustools.genericui.style.css.CssLength.px(value)
             if (isMounted) {
                 impl.syncLayout(lastViewportWidthDp, lastViewportHeightDp, lastSmallestScreenWidthDp)
             }
@@ -113,7 +113,7 @@ open class AdaptiveCardLayout(
         if (!cardSubtitle.isNullOrBlank()) {
             cardContainer.setAttribute("data-card-subtitle", cardSubtitle)
         }
-        cardContainer.maxWidthPx = cardMaxWidthPx
+        cardContainer.style.maxWidth = com.nexustools.genericui.style.css.CssLength.px(cardMaxWidthPx)
         ensureMounted()
     }
 
@@ -181,16 +181,18 @@ open class AdaptiveCardLayout(
         if (active) {
             host.addClass("gui-adaptive-card-active")
             host.removeClass("gui-adaptive-card-inline")
-            host.getBootstrap().apply {
+            host.bootstrap.apply {
                 display = DisplayMode.FLEX
                 flexDirection = FlexDirection.COLUMN
                 alignItems = AlignItems.CENTER
                 justifyContent = JustifyContent.CENTER
                 padding = outerPadding
             }
-            cardContainer.setPaddingAll(cardPadding)
-            cardContainer.maxWidthPx = cardMaxWidthPx
-            cardContainer.getBootstrap().width = BootstrapWidth.W_100
+            cardContainer.bootstrap.apply {
+                padding = cardPadding
+                width = BootstrapWidth.W_100
+            }
+            cardContainer.style.maxWidth = com.nexustools.genericui.style.css.CssLength.px(cardMaxWidthPx)
 
             inlineContentStack.clearChildren()
             for (item in _contentItems) {
@@ -204,14 +206,14 @@ open class AdaptiveCardLayout(
         } else {
             host.addClass("gui-adaptive-card-inline")
             host.removeClass("gui-adaptive-card-active")
-            host.getBootstrap().apply {
+            host.bootstrap.apply {
                 display = DisplayMode.FLEX
                 flexDirection = FlexDirection.COLUMN
                 alignItems = AlignItems.STRETCH
                 justifyContent = JustifyContent.START
                 padding = outerPadding
             }
-            inlineContentStack.getBootstrap().width = BootstrapWidth.W_100
+            inlineContentStack.bootstrap.width = BootstrapWidth.W_100
 
             cardContainer.clearChildren()
             for (item in _contentItems) {

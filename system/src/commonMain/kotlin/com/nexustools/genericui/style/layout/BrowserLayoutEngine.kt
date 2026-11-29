@@ -26,6 +26,7 @@ import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssResolveContext
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -39,7 +40,9 @@ import kotlin.math.roundToInt
  */
 class BrowserLayoutEngine<N>(
     private val adapter: LayoutNodeAdapter<N>,
-    private val measurer: IntrinsicSizeMeasurer<N>
+    private val measurer: IntrinsicSizeMeasurer<N>,
+    private val densityScale: Float = 1f,
+    private val fontScale: Float = 1f
 ) {
 
     /**
@@ -134,7 +137,7 @@ class BrowserLayoutEngine<N>(
                 padding = style.padding,
                 border = style.border,
                 clipRect = clip,
-                scrollExtent = Size(contentBox.width, contentBox.height),
+                scrollExtent = Size(paddingBox.width, paddingBox.height),
                 effectiveZIndex = effectiveZIndex,
                 isVisibleInLayout = visibleInLayout,
                 children = emptyList()
@@ -228,17 +231,17 @@ class BrowserLayoutEngine<N>(
             box ?: createHiddenBoxTree(rawChildren[idx])
         }
 
-        var maxRight = contentBox.right
-        var maxBottom = contentBox.bottom
+        var maxRight = paddingBox.right
+        var maxBottom = paddingBox.bottom
         for (childBox in finalChildren) {
             if (childBox.isVisibleInLayout) {
-                maxRight = max(maxRight, childBox.borderBox.right)
-                maxBottom = max(maxBottom, childBox.borderBox.bottom)
+                maxRight = max(maxRight, childBox.borderBox.right + childBox.margin.right)
+                maxBottom = max(maxBottom, childBox.borderBox.bottom + childBox.margin.bottom)
             }
         }
         val scrollExtent = Size(
-            width = (maxRight - contentBox.x).coerceAtLeast(contentBox.width),
-            height = (maxBottom - contentBox.y).coerceAtLeast(contentBox.height)
+            width = (maxRight - paddingBox.x).coerceAtLeast(paddingBox.width),
+            height = (maxBottom - paddingBox.y).coerceAtLeast(paddingBox.height)
         )
         val clipRect = if (style.overflowX != OverflowBehavior.VISIBLE || style.overflowY != OverflowBehavior.VISIBLE) {
             paddingBox
@@ -1215,9 +1218,13 @@ class BrowserLayoutEngine<N>(
     ): Float? {
         if (length == null || length.isAuto || length.isNone) return null
         return length.resolvePx(
-            referencePx = parentSizePx.toFloat(),
-            viewportWidthPx = viewportRect.width.toFloat(),
-            viewportHeightPx = viewportRect.height.toFloat()
+            CssResolveContext(
+                referenceBasisPx = parentSizePx.toFloat(),
+                viewportWidthPx = viewportRect.width.toFloat(),
+                viewportHeightPx = viewportRect.height.toFloat(),
+                densityScale = densityScale,
+                fontScale = fontScale
+            )
         )
     }
 
@@ -1245,21 +1252,36 @@ class BrowserLayoutEngine<N>(
          * Creates a [BrowserLayoutEngine] configured for GenericUI [AbstractComponent] hierarchies.
          */
         fun forComponents(
-            measurer: IntrinsicSizeMeasurer<AbstractComponent> = defaultComponentMeasurer()
+            measurer: IntrinsicSizeMeasurer<AbstractComponent>? = null,
+            densityScale: Float = 1f,
+            fontScale: Float = 1f
         ): BrowserLayoutEngine<AbstractComponent> = BrowserLayoutEngine(
-            adapter = ComponentLayoutNodeAdapter(),
-            measurer = measurer
+            adapter = ComponentLayoutNodeAdapter(densityScale = densityScale, fontScale = fontScale),
+            measurer = measurer ?: defaultComponentMeasurer(densityScale = densityScale, fontScale = fontScale),
+            densityScale = densityScale,
+            fontScale = fontScale
         )
 
         /**
          * Default [IntrinsicSizeMeasurer] for [AbstractComponent] instances when no platform-specific
          * font/widget measurer is supplied.
          */
-        fun defaultComponentMeasurer(): IntrinsicSizeMeasurer<AbstractComponent> =
+        fun defaultComponentMeasurer(
+            densityScale: Float = 1f,
+            fontScale: Float = 1f
+        ): IntrinsicSizeMeasurer<AbstractComponent> =
             IntrinsicSizeMeasurer { component, availableWidthPx, availableHeightPx ->
-                val explicitW = component.widthPx
-                val explicitH = component.heightPx
-                val pref = component.getPreferredSize()
+                val eff = if (component.computedStyle != null) component.resolveEffectiveStyle() else null
+                val wCtx = CssResolveContext(
+                    referenceBasisPx = availableWidthPx.toFloat(),
+                    viewportWidthPx = availableWidthPx.toFloat(),
+                    viewportHeightPx = availableHeightPx.toFloat(),
+                    densityScale = densityScale,
+                    fontScale = fontScale
+                )
+                val hCtx = wCtx.copy(referenceBasisPx = availableHeightPx.toFloat())
+                val explicitW = (component.style.width ?: eff?.width)?.resolvePx(wCtx)?.roundToInt()
+                val explicitH = (component.style.height ?: eff?.height)?.resolvePx(hCtx)?.roundToInt()
                 val baseSize = when (component) {
                     is Navbar -> Size(availableWidthPx.coerceAtLeast(320), 56)
                     is BottomNavigationBar -> Size(availableWidthPx.coerceAtLeast(320), 56)
@@ -1274,11 +1296,11 @@ class BrowserLayoutEngine<N>(
                         availableWidthPx.coerceAtLeast(240),
                         (component.totalItemCount * component.estimatedItemExtentPx.roundToInt()).coerceAtLeast(240)
                     )
-                    else -> Size(pref?.width ?: 0, pref?.height ?: 0)
+                    else -> Size(0, 0)
                 }
                 Size(
-                    width = explicitW ?: pref?.width?.takeIf { it > 0 } ?: baseSize.width,
-                    height = explicitH ?: pref?.height?.takeIf { it > 0 } ?: baseSize.height
+                    width = explicitW ?: baseSize.width,
+                    height = explicitH ?: baseSize.height
                 )
             }
     }

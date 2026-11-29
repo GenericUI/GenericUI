@@ -166,12 +166,14 @@ open class DockWorkspace(
     private var pointerStartY: Float = 0f
 
     val backgroundContainer: Container = Container("div", "dock-workspace-background").apply {
-        positionMode = PositionMode.ABSOLUTE
-        leftOffset = "0px"
-        topOffset = "0px"
-        getStyle().setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-        getStyle().setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-        zIndex = 0
+        bootstrap.position = PositionMode.ABSOLUTE
+        style.update {
+            left = com.nexustools.genericui.style.css.CssLength.ZERO
+            top = com.nexustools.genericui.style.css.CssLength.ZERO
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            zIndex = 0
+        }
         isVisible = false
     }
 
@@ -190,20 +192,24 @@ open class DockWorkspace(
         private set
 
     val mobileDrawerScrim: Container = Container("div", "gui-dock-mobile-scrim").apply {
-        positionMode = PositionMode.ABSOLUTE
-        leftOffset = "0px"
-        topOffset = "0px"
-        getStyle().setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-        getStyle().setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-        zIndex = 25
+        bootstrap.position = PositionMode.ABSOLUTE
+        style.update {
+            left = com.nexustools.genericui.style.css.CssLength.ZERO
+            top = com.nexustools.genericui.style.css.CssLength.ZERO
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            zIndex = 25
+        }
         isVisible = false
     }
 
     private val _leftEdgeHandle: Container = Container("div", "gui-dock-edge-handle gui-dock-edge-handle-left").apply {
-        positionMode = PositionMode.ABSOLUTE
-        leftOffset = "0px"
-        topOffset = "50%"
-        zIndex = 20
+        bootstrap.position = PositionMode.ABSOLUTE
+        style.update {
+            left = com.nexustools.genericui.style.css.CssLength.ZERO
+            top = com.nexustools.genericui.style.css.CssLength.PERCENT_50
+            zIndex = 20
+        }
         isVisible = false
     }
     val leftEdgeHandle: Container
@@ -213,10 +219,12 @@ open class DockWorkspace(
         }
 
     private val _rightEdgeHandle: Container = Container("div", "gui-dock-edge-handle gui-dock-edge-handle-right").apply {
-        positionMode = PositionMode.ABSOLUTE
-        getStyle().setRight(com.nexustools.genericui.style.css.CssLength.ZERO)
-        topOffset = "50%"
-        zIndex = 20
+        bootstrap.position = PositionMode.ABSOLUTE
+        style.update {
+            right = com.nexustools.genericui.style.css.CssLength.ZERO
+            top = com.nexustools.genericui.style.css.CssLength.PERCENT_50
+            zIndex = 20
+        }
         isVisible = false
     }
     val rightEdgeHandle: Container
@@ -226,10 +234,12 @@ open class DockWorkspace(
         }
 
     private val _topEdgeHandle: Container = Container("div", "gui-dock-edge-handle gui-dock-edge-handle-top").apply {
-        positionMode = PositionMode.ABSOLUTE
-        leftOffset = "50%"
-        topOffset = "0px"
-        zIndex = 20
+        bootstrap.position = PositionMode.ABSOLUTE
+        style.update {
+            left = com.nexustools.genericui.style.css.CssLength.PERCENT_50
+            top = com.nexustools.genericui.style.css.CssLength.ZERO
+            zIndex = 20
+        }
         isVisible = false
     }
     val topEdgeHandle: Container
@@ -239,10 +249,12 @@ open class DockWorkspace(
         }
 
     private val _bottomEdgeHandle: Container = Container("div", "gui-dock-edge-handle gui-dock-edge-handle-bottom").apply {
-        positionMode = PositionMode.ABSOLUTE
-        leftOffset = "50%"
-        getStyle().setBottom(com.nexustools.genericui.style.css.CssLength.ZERO)
-        zIndex = 20
+        bootstrap.position = PositionMode.ABSOLUTE
+        style.update {
+            left = com.nexustools.genericui.style.css.CssLength.PERCENT_50
+            bottom = com.nexustools.genericui.style.css.CssLength.ZERO
+            zIndex = 20
+        }
         isVisible = false
     }
     val bottomEdgeHandle: Container
@@ -273,7 +285,7 @@ open class DockWorkspace(
 
     init {
         htmlTag = "genericui:dockworkspace"
-        positionMode = PositionMode.RELATIVE
+        bootstrap.position = PositionMode.RELATIVE
         addChild(backgroundContainer)
         addChild(topArea)
         addChild(leftArea)
@@ -606,11 +618,11 @@ open class DockWorkspace(
 
         val drawerSpanPx = when (pos) {
             DockPosition.LEFT, DockPosition.RIGHT -> {
-                area.widthPx?.takeIf { it > 0 }?.toFloat()
+                area.style.width?.resolvePx()?.takeIf { it > 0f }
                     ?: minOf(240f, (effectiveWidthPx * 0.6f).coerceAtLeast(100f))
             }
             DockPosition.TOP, DockPosition.BOTTOM -> {
-                area.heightPx?.takeIf { it > 0 }?.toFloat()
+                area.style.height?.resolvePx()?.takeIf { it > 0f }
                     ?: minOf(240f, (effectiveHeightPx * 0.5f).coerceAtLeast(100f))
             }
             else -> 240f
@@ -731,39 +743,41 @@ open class DockWorkspace(
                 if (!area.hasClass("gui-dock-mobile-drawer")) area.addClass("gui-dock-mobile-drawer")
                 if (!area.hasClass(sideClass)) area.addClass(sideClass)
 
-                area.positionMode = PositionMode.ABSOLUTE
-                area.zIndex = 30
-                area.pointerEventsEnabled = true
-                when (pos) {
-                    DockPosition.LEFT -> {
-                        area.leftOffset = "0px"
-                        area.topOffset = "0px"
-                        area.getStyle().setRight(null)
-                        area.getStyle().setBottom(null)
-                        area.getStyle().setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
+                area.bootstrap.position = PositionMode.ABSOLUTE
+                area.style.update {
+                    zIndex = 30
+                    pointerEvents = com.nexustools.genericui.enums.css.CssPointerEvents.AUTO
+                    when (pos) {
+                        DockPosition.LEFT -> {
+                            left = com.nexustools.genericui.style.css.CssLength.ZERO
+                            top = com.nexustools.genericui.style.css.CssLength.ZERO
+                            right = null
+                            bottom = null
+                            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                        }
+                        DockPosition.RIGHT -> {
+                            left = null
+                            right = com.nexustools.genericui.style.css.CssLength.ZERO
+                            top = com.nexustools.genericui.style.css.CssLength.ZERO
+                            bottom = null
+                            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                        }
+                        DockPosition.TOP -> {
+                            left = com.nexustools.genericui.style.css.CssLength.ZERO
+                            top = com.nexustools.genericui.style.css.CssLength.ZERO
+                            right = null
+                            bottom = null
+                            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                        }
+                        DockPosition.BOTTOM -> {
+                            left = com.nexustools.genericui.style.css.CssLength.ZERO
+                            top = null
+                            right = null
+                            bottom = com.nexustools.genericui.style.css.CssLength.ZERO
+                            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                        }
+                        else -> {}
                     }
-                    DockPosition.RIGHT -> {
-                        area.leftOffset = null
-                        area.getStyle().setRight(com.nexustools.genericui.style.css.CssLength.ZERO)
-                        area.topOffset = "0px"
-                        area.getStyle().setBottom(null)
-                        area.getStyle().setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-                    }
-                    DockPosition.TOP -> {
-                        area.leftOffset = "0px"
-                        area.topOffset = "0px"
-                        area.getStyle().setRight(null)
-                        area.getStyle().setBottom(null)
-                        area.getStyle().setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-                    }
-                    DockPosition.BOTTOM -> {
-                        area.leftOffset = "0px"
-                        area.topOffset = null
-                        area.getStyle().setRight(null)
-                        area.getStyle().setBottom(com.nexustools.genericui.style.css.CssLength.ZERO)
-                        area.getStyle().setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-                    }
-                    else -> {}
                 }
 
                 val isOpen = (activeMobileDrawerPosition == pos && activeMobileDrawerOpenFraction > 0f && hasDockedPanelsAt(pos))
@@ -772,27 +786,42 @@ open class DockWorkspace(
                     if (!area.hasClass("gui-dock-mobile-drawer-open")) area.addClass("gui-dock-mobile-drawer-open")
                     area.isVisible = true
                     val fraction = activeMobileDrawerOpenFraction.coerceIn(0f, 1f)
-                    area.transform = if (fraction >= 1f) {
-                        "translate(0%, 0%)"
+                    area.style.transform = if (fraction >= 1f) {
+                        com.nexustools.genericui.style.css.CssTransform.translate(
+                            com.nexustools.genericui.style.css.CssLength.ZERO,
+                            com.nexustools.genericui.style.css.CssLength.ZERO
+                        )
                     } else {
-                        val offsetPct = ((1f - fraction) * 100f).toInt()
+                        val offsetPct = ((1f - fraction) * 100f)
                         when (pos) {
-                            DockPosition.LEFT -> "translateX(-${offsetPct}%)"
-                            DockPosition.RIGHT -> "translateX(${offsetPct}%)"
-                            DockPosition.TOP -> "translateY(-${offsetPct}%)"
-                            DockPosition.BOTTOM -> "translateY(${offsetPct}%)"
-                            else -> "translate(0%, 0%)"
+                            DockPosition.LEFT -> com.nexustools.genericui.style.css.CssTransform.translate(x = com.nexustools.genericui.style.css.CssLength.percent(-offsetPct))
+                            DockPosition.RIGHT -> com.nexustools.genericui.style.css.CssTransform.translate(x = com.nexustools.genericui.style.css.CssLength.percent(offsetPct))
+                            DockPosition.TOP -> com.nexustools.genericui.style.css.CssTransform.translate(
+                                x = com.nexustools.genericui.style.css.CssLength.ZERO,
+                                y = com.nexustools.genericui.style.css.CssLength.percent(-offsetPct)
+                            )
+                            DockPosition.BOTTOM -> com.nexustools.genericui.style.css.CssTransform.translate(
+                                x = com.nexustools.genericui.style.css.CssLength.ZERO,
+                                y = com.nexustools.genericui.style.css.CssLength.percent(offsetPct)
+                            )
+                            else -> com.nexustools.genericui.style.css.CssTransform.IDENTITY
                         }
                     }
                 } else {
                     if (area.hasClass("gui-dock-mobile-drawer-open")) area.removeClass("gui-dock-mobile-drawer-open")
                     if (!area.hasClass("gui-dock-mobile-drawer-closed")) area.addClass("gui-dock-mobile-drawer-closed")
                     area.isVisible = false
-                    area.transform = when (pos) {
-                        DockPosition.LEFT -> "translateX(-100%)"
-                        DockPosition.RIGHT -> "translateX(100%)"
-                        DockPosition.TOP -> "translateY(-100%)"
-                        DockPosition.BOTTOM -> "translateY(100%)"
+                    area.style.transform = when (pos) {
+                        DockPosition.LEFT -> com.nexustools.genericui.style.css.CssTransform.translate(x = com.nexustools.genericui.style.css.CssLength.percent(-100f))
+                        DockPosition.RIGHT -> com.nexustools.genericui.style.css.CssTransform.translate(x = com.nexustools.genericui.style.css.CssLength.PERCENT_100)
+                        DockPosition.TOP -> com.nexustools.genericui.style.css.CssTransform.translate(
+                            x = com.nexustools.genericui.style.css.CssLength.ZERO,
+                            y = com.nexustools.genericui.style.css.CssLength.percent(-100f)
+                        )
+                        DockPosition.BOTTOM -> com.nexustools.genericui.style.css.CssTransform.translate(
+                            x = com.nexustools.genericui.style.css.CssLength.ZERO,
+                            y = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                        )
                         else -> null
                     }
                 }
@@ -802,7 +831,7 @@ open class DockWorkspace(
                 activeMobileDrawerOpenFraction > 0f &&
                 hasDockedPanelsAt(activeMobileDrawerPosition!!)
             mobileDrawerScrim.isVisible = openDrawerActive
-            mobileDrawerScrim.opacity = if (openDrawerActive) activeMobileDrawerOpenFraction.coerceIn(0f, 1f) else 0f
+            mobileDrawerScrim.style.opacity = if (openDrawerActive) activeMobileDrawerOpenFraction.coerceIn(0f, 1f) else 0f
 
             syncEdgeHandlesVisibility()
         } else {
@@ -823,34 +852,44 @@ open class DockWorkspace(
                 if (area.hasClass(sideClass)) area.removeClass(sideClass)
                 if (area.hasClass("gui-dock-mobile-drawer-open")) area.removeClass("gui-dock-mobile-drawer-open")
                 if (area.hasClass("gui-dock-mobile-drawer-closed")) area.removeClass("gui-dock-mobile-drawer-closed")
-                area.transform = null
+                area.style.update {
+                    transform = null
+                    width = null
+                    height = null
+                    right = null
+                    bottom = null
+                    left = null
+                    top = null
+                }
                 area.isVisible = true
-                area.getStyle().setWidth(null)
-                area.getStyle().setHeight(null)
-                area.getStyle().setRight(null)
-                area.getStyle().setBottom(null)
-                area.leftOffset = null
-                area.topOffset = null
             }
 
             if (overlayMode) {
                 for ((_, area) in peripheralAreas) {
-                    area.positionMode = PositionMode.ABSOLUTE
-                    area.zIndex = 10
-                    area.pointerEventsEnabled = true
+                    area.bootstrap.position = PositionMode.ABSOLUTE
+                    area.style.zIndex = 10
+                    area.style.pointerEvents = com.nexustools.genericui.enums.css.CssPointerEvents.AUTO
                 }
-                topArea.leftOffset = "0px"
-                topArea.topOffset = "0px"
-                leftArea.leftOffset = "0px"
-                leftArea.topOffset = "48px"
-                rightArea.getStyle().setRight(com.nexustools.genericui.style.css.CssLength.ZERO)
-                rightArea.topOffset = "48px"
-                bottomArea.leftOffset = "0px"
-                bottomArea.getStyle().setBottom(com.nexustools.genericui.style.css.CssLength.ZERO)
+                topArea.style.update {
+                    left = com.nexustools.genericui.style.css.CssLength.ZERO
+                    top = com.nexustools.genericui.style.css.CssLength.ZERO
+                }
+                leftArea.style.update {
+                    left = com.nexustools.genericui.style.css.CssLength.ZERO
+                    top = com.nexustools.genericui.style.css.CssLength.px(48)
+                }
+                rightArea.style.update {
+                    right = com.nexustools.genericui.style.css.CssLength.ZERO
+                    top = com.nexustools.genericui.style.css.CssLength.px(48)
+                }
+                bottomArea.style.update {
+                    left = com.nexustools.genericui.style.css.CssLength.ZERO
+                    bottom = com.nexustools.genericui.style.css.CssLength.ZERO
+                }
             } else {
                 for ((_, area) in peripheralAreas) {
-                    area.positionMode = PositionMode.RELATIVE
-                    area.zIndex = null
+                    area.bootstrap.position = PositionMode.RELATIVE
+                    area.style.zIndex = null
                 }
             }
 

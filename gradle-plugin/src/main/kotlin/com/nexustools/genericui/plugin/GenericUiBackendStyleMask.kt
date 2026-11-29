@@ -17,11 +17,13 @@ internal object GenericUiBackendStyleMask {
     const val IOS: Int = 1 shl 6
     const val IPADOS: Int = 1 shl 7
     const val WEB: Int = 1 shl 8
-    const val ALL: Int = 0x1FF
+    const val CURSES: Int = 1 shl 9
+    const val ALL: Int = 0x3FF
 
     const val SYSTEM: Int = ALL and WEB.inv()
     const val DESKTOP: Int = WINDOWS or MACOS or GTK or KDE or SWING
     const val NATIVE_DESKTOP: Int = WINDOWS or MACOS or GTK or KDE
+    const val TERMINAL: Int = CURSES
     const val LINUX: Int = GTK or KDE
     const val MOBILE: Int = ANDROID or IOS or IPADOS
     const val APPLE: Int = MACOS or IOS or IPADOS
@@ -42,7 +44,8 @@ internal object GenericUiBackendStyleMask {
         ANDROID to "android",
         IOS to "ios",
         IPADOS to "ipados",
-        WEB to "web"
+        WEB to "web",
+        CURSES to "curses"
     )
 
     private val STANDARD_CSS_AT_KEYWORDS: Set<String> = setOf(
@@ -79,6 +82,8 @@ internal object GenericUiBackendStyleMask {
         "gtk" -> GTK
         "kde", "qt" -> KDE
         "swing", "desktop-jvm", "desktop_jvm" -> SWING
+        "curses", "tui", "tty" -> CURSES
+        "terminal" -> TERMINAL
         "android" -> ANDROID
         "ios" -> IOS
         "ipados" -> IPADOS
@@ -266,6 +271,7 @@ internal object GenericUiBackendStyleMask {
         GTK -> "@gtk"
         KDE -> "@kde"
         SWING -> "@swing"
+        CURSES -> "@curses"
         ANDROID -> "@android"
         IOS -> "@ios"
         IPADOS -> "@ipados"
@@ -296,6 +302,7 @@ internal object GenericUiBackendStyleMask {
         GTK -> "BackendStyleMask.GTK"
         KDE -> "BackendStyleMask.KDE"
         SWING -> "BackendStyleMask.SWING"
+        CURSES -> "BackendStyleMask.CURSES"
         ANDROID -> "BackendStyleMask.ANDROID"
         IOS -> "BackendStyleMask.IOS"
         IPADOS -> "BackendStyleMask.IPADOS"

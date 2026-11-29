@@ -69,10 +69,10 @@ open class ResponsiveBentoGridLayout(
 
     override fun onMount() {
         host.addClass("gui-responsive-bento-grid")
-        host.setDisplay(DisplayMode.FLEX)
-        host.setFlexDirection(FlexDirection.COLUMN)
+        host.bootstrap.display = DisplayMode.FLEX
+        host.bootstrap.flexDirection = FlexDirection.COLUMN
 
-        gridRow.setFlexWrap(FlexWrap.WRAP)
+        gridRow.bootstrap.flexWrap = FlexWrap.WRAP
         gridRow.addClass("gui-bento-grid-row")
         if (!host.children.contains(gridRow)) {
             host.addChild(gridRow)
@@ -90,7 +90,7 @@ open class ResponsiveBentoGridLayout(
         val span = spec.resolveColSpan(lastViewportWidthDp, isSingleColumnFeed)
         val cell = Column(span = span).apply {
             addClass("gui-bento-grid-item")
-            spec.minHeightPx?.let { minHeightPx = it }
+            spec.minHeightPx?.let { style.minHeight = com.nexustools.genericui.style.css.CssLength.px(it) }
             addChild(component)
         }
         val entry = BentoCardEntry(
@@ -226,7 +226,7 @@ open class ResponsiveBentoGridLayout(
             entry.activeColSpan = span
             entry.cellCol.span = span
             entry.cellCol.setClass("col-$span gui-bento-grid-item")
-            entry.spec.minHeightPx?.let { entry.cellCol.minHeightPx = it }
+            entry.spec.minHeightPx?.let { entry.cellCol.style.minHeight = com.nexustools.genericui.style.css.CssLength.px(it) }
         }
     }
 }

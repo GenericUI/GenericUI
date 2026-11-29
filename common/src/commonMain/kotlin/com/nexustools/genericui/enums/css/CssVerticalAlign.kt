@@ -15,8 +15,6 @@ enum class CssVerticalAlign(val cssValue: String) : CssValue {
     SUB("sub"),
     SUPER("super");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssVerticalAlign? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

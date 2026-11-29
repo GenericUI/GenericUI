@@ -20,7 +20,7 @@ open class EditableTab(
     iconRes: ResourceID? = null,
     image: Image? = null,
     tintImageToTheme: Boolean? = null,
-    iconSizePx: Int = image?.widthPx ?: image?.heightPx ?: 20,
+    iconSizePx: Int = image?.style?.width?.resolvePx()?.toInt() ?: image?.style?.height?.resolvePx()?.toInt() ?: 20,
     iconPlacement: TabIconPlacement = TabIconPlacement.START,
     var onTitleEdited: ((String) -> Unit)? = null,
     onCloseRequested: (() -> Boolean)? = null

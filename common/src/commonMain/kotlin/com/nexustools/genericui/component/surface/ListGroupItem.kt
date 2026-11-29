@@ -17,7 +17,7 @@ open class ListGroupItem(
     init {
         htmlTag = tagName
         if (type != BootstrapType.NONE) {
-            this.type = type
+            bootstrap.type = type
         }
     }
 

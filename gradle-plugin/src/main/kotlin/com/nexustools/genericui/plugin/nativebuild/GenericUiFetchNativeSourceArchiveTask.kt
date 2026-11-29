@@ -54,7 +54,11 @@ abstract class GenericUiFetchNativeSourceArchiveTask : DefaultTask() {
                     val markerFile = File(targetDir, MARKER_FILE_NAME)
                     val alreadyCached = targetDir.isDirectory &&
                         markerFile.isFile &&
-                        runCatching { markerFile.readText(StandardCharsets.UTF_8) }.getOrNull() == expectedMarker
+                        try {
+                            markerFile.readText(StandardCharsets.UTF_8) == expectedMarker
+                        } catch (_: Throwable) {
+                            false
+                        }
 
                     if (!alreadyCached) {
                         val stagingDir = File(cacheRoot, "$safeName-$sha12.tmp.${ProcessHandle.current().pid()}")

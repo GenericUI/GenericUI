@@ -609,7 +609,11 @@ object GenericUiJniToolchainResolver {
         for (file in candidates) {
             if (!file.isFile) continue
             val props = Properties()
-            runCatching { FileInputStream(file).use { props.load(it) } }
+            try {
+                FileInputStream(file).use { props.load(it) }
+            } catch (_: Throwable) {
+                // Ignore unreadable local.properties.
+            }
             val v = props.getProperty(key)?.trim()
             if (!v.isNullOrEmpty()) return v
         }
@@ -730,11 +734,13 @@ object GenericUiJniToolchainResolver {
         return null
     }
 
-    private fun runProcessOutputOrNull(command: List<String>): String? = runCatching {
+    private fun runProcessOutputOrNull(command: List<String>): String? = try {
         val proc = ProcessBuilder(command).redirectErrorStream(true).start()
         val out = proc.inputStream.bufferedReader(StandardCharsets.UTF_8).readText()
         if (proc.waitFor() == 0) out else null
-    }.getOrNull()
+    } catch (_: Throwable) {
+        null
+    }
 
     private fun compareVersionStrings(a: String, b: String): Int {
         val aParts = a.split('.', '-', '_').map { it.toIntOrNull() ?: 0 }

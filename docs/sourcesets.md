@@ -19,6 +19,7 @@ common (commonMain / commonTest — rank 0)
 └── systemCommon (systemCommon / systemMain / systemTest — rank 1)
     ├── jvmCommon (jvmCommon / jvmCommonTest — rank 2)      [JVM Swing + Android]
     ├── appleCommon (appleMain / appleTest — rank 2)        [macOS + iOS + iPadOS]
+    ├── curses (cursesMain / cursesTest — rank 6)           [VT100/Win32 Console TUI]
     ├── desktopCommon (desktopCommon / desktopMain — rank 3)
     │   ├── swing (swingMain / swingTest -> jvmMain / jvmTest — rank 6)
     │   └── nativeDesktopCommon (nativeDesktopCommon / nativeDesktopMain — rank 4)
@@ -43,6 +44,7 @@ flowchart TD
     systemCommon["systemCommon (rank 1)<br/>systemMain / systemTest"]
     appleCommon["appleCommon (rank 2)<br/>appleMain / appleTest"]
     jvmCommon["jvmCommon (rank 2)<br/>jvmCommon"]
+    curses["curses (rank 6)<br/>cursesMain (VT100/Win32)"]
     desktopCommon["desktopCommon (rank 3)<br/>desktopMain"]
     mobileCommon["mobileCommon (rank 3)<br/>mobileMain"]
     swing["swing (rank 6)<br/>jvmMain"]
@@ -61,6 +63,7 @@ flowchart TD
     common --> systemCommon
     systemCommon --> jvmCommon
     systemCommon --> appleCommon
+    systemCommon --> curses
     systemCommon --> desktopCommon
     systemCommon --> mobileCommon
     jvmCommon --> swing
@@ -85,12 +88,12 @@ flowchart TD
 ## 2. SourceSet Tier, `AppTarget`, & GenericUI Consolidated Module Mapping
 
 > [!NOTE]
-> **Framework Modules vs. Consumer SourceSets**: Inside the **54-project** GenericUI repository (`52` `GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES` plus `:gradle-plugin` & `:idea-plugin`, alongside `lib/NJS`), core implementations are organized into consolidated KMP modules (`:common`, `:system`, `:jvm`, `:apple`, `:desktop`, `:mobile`, `:web`) with multi-target source sets (`nativeDesktopMain`, `linuxMain`, `mingwMain`, `macosMain`, `jvmMain`, `androidMain`, `iosMain`). Consumer applications use **source sets inside their own single Gradle project** (`src/commonMain`, and optionally `src/appleMain`, `src/androidMain`, `src/ipadosMain`, etc.).
+> **Framework Modules vs. Consumer SourceSets**: Inside the **65-project** GenericUI repository (`62` `GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES` plus `:gradle-plugin`, `:idea-plugin`, and `:tools:alien-parity-harness`, alongside composite builds `lib/knode` and `lib/NJS`), core implementations are organized into consolidated KMP modules (`:common`, `:system`, `:jvm`, `:apple`, `:desktop`, `:curses`, `:mobile`, `:web`) with multi-target source sets (`nativeDesktopMain`, `linuxMain`, `mingwMain`, `macosMain`, `jvmMain`, `androidMain`, `iosMain`, plus `:curses` `jvmMain`/`posixMain`/`mingwX64Main`). Consumer applications use **source sets inside their own single Gradle project** (`src/commonMain`, and optionally `src/appleMain`, `src/androidMain`, `src/cursesMain`, `src/ipadosMain`, etc.).
 
 | Variant Scope (`GenericUiSourceSetsConfig`) | `AppTarget` Enum (`specificityRank`) | Backing GenericUI Module / SourceSet | Consumer Source Directories (Optional except `commonMain`) | Target Scope & Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| **`common`** | `AppTarget.COMMON` (`0`) | **`:common`** | `src/commonMain/kotlin`<br/>`src/commonTest/kotlin`<br/>`src/commonMain/resources` | **100% Cross-Platform Code**: `@MainAppFragment`, `@AppFragment`, UI components, layouts, `PreferenceStore`, `Resource` access, and tests shared across all 9 backends. |
-| **`systemCommon`** | `AppTarget.SYSTEM_COMMON` (`1`) | **`:system`** | `src/systemCommon/kotlin`<br/>`src/systemMain/kotlin` | **All 8 Non-Web OS Targets**: Blink style/layout engines, pure-Kotlin system utilities, filesystem/socket logic (`Windows`, `MacOS`, `Gtk`, `Kde`, `Swing`, `Android`, `IOS`, `IPadOS`). |
+| **`common`** | `AppTarget.COMMON` (`0`) | **`:common`** | `src/commonMain/kotlin`<br/>`src/commonTest/kotlin`<br/>`src/commonMain/resources` | **100% Cross-Platform Code**: `@MainAppFragment`, `@AppFragment`, UI components, layouts, `PreferenceStore`, `Resource` access, and tests shared across all 10 backends. |
+| **`systemCommon`** | `AppTarget.SYSTEM_COMMON` (`1`) | **`:system`** | `src/systemCommon/kotlin`<br/>`src/systemMain/kotlin` | **All 9 Non-Web OS Targets**: Blink style/layout engines, pure-Kotlin system utilities, filesystem/socket logic (`Windows`, `MacOS`, `Gtk`, `Kde`, `Swing`, `Curses`, `Android`, `IOS`, `IPadOS`). |
 | **`appleCommon`** | `AppTarget.APPLE_COMMON` (`2`) | **`:apple`** | `src/appleMain/kotlin`<br/>`src/appleCommon/kotlin` | **All 3 Apple Darwin Targets (`MacOS`, `IOS`, `IPadOS`)**: `AppleStyledSurfaceHelper`, `AppleBackdropFilterController`, `Foundation`, `CoreFoundation`, `Security`, `Network`, `ImageIO`, `CoreGraphics`, `UniformTypeIdentifiers`, `UserNotifications`, and `libsqlite3` shared code. |
 | **`jvmCommon`** | `AppTarget.JVM_COMMON` (`2`) | **`:jvm`** | `src/jvmCommon/kotlin` | **Both JVM Targets (`Swing` + `Android`)**: Shared Java/JDK 11 NIO, HTTP, RFC 6455 WebSockets, JDBC/SQLite, `JvmIoExecutor`, `JvmBackdropCapturePlanner`, and pixel-tinting helpers. |
 | **`desktopCommon`** | `AppTarget.DESKTOP_COMMON` (`3`) | **`:desktop`** (`commonMain`) | `src/desktopCommon/kotlin`<br/>`src/desktopMain/kotlin` | **All 5 Desktop Targets (`Windows`, `MacOS`, `Gtk`, `Kde`, `Swing`)**: Multi-window workflows, desktop file browser helpers, lazy viewport engines, and system tray logic. |
@@ -103,6 +106,7 @@ flowchart TD
 | **`gtk`** | `AppTarget.GTK` (`6`) | **`:desktop`** (`linuxMain`) | `src/gtkMain/kotlin` | **Linux GTK4 (`linuxX64`, `linuxArm64`)**: GTK4 / Libadwaita / GSK / Cairo (`libgenericui-gtk.so`). |
 | **`kde`** | `AppTarget.KDE` (`6`) | **`:desktop`** (`linuxMain`) | `src/kdeMain/kotlin` | **Linux KDE (`linuxX64`, `linuxArm64`)**: `KF6` + `Breeze` on `Qt6` alien `QWidget*` (`libgenericui-kde.so`). |
 | **`swing`** | `AppTarget.SWING` (`6`) | **`:desktop`** (`jvmMain`) | `src/swingMain/kotlin`<br/>`src/jvmMain/kotlin` | **JVM Swing (`jvm`)**: AWT/Swing, Java2D, optional LWJGL 3 OpenGL ES & Vulkan. |
+| **`curses`** | `AppTarget.CURSES` (`6`) | **`:curses`** (`commonMain`, `systemMain`, `jvmMain`, `posixMain`, `mingwX64Main`) | `src/cursesMain/kotlin` | **Terminal TUI (`curses`)**: VT100/ANSI & Win32 Console TUI + pixel surface modes across JVM, Linux, macOS, and Windows. |
 | **`android`** | `AppTarget.ANDROID` (`6`) | **`:mobile`** (`androidMain`) | `src/androidMain/kotlin` | **Android**: Android-only code such as background `Service` subclasses (`android { services { ... } }`), MediaSession, or Cast SDK integration. |
 | **`ios`** | `AppTarget.IOS` (`6`) | **`:mobile`** (`iosMain`) | `src/iosMain/kotlin` | **iOS iPhone (`iosArm64`, `iosSimulatorArm64`; `UIDeviceFamily = 1`)**: iPhone-specific UIKit tuning. |
 | **`ipados`** (`ipad`) | `AppTarget.IPADOS` (`6`) | **`:mobile`** (`iosMain`) | `src/ipadosMain/kotlin` | **iPadOS iPad (`iosArm64`, `iosSimulatorArm64`; `UIDeviceFamily = 2`)**: Stage Manager / Split View scenes, `UIMenuSystem`, and trackpad/keyboard integration. |
@@ -127,7 +131,7 @@ genericui {
     }
 
     backends {
-        all() // Enables all 9 targets including Windows, macOS, GTK, KDE, Swing, Android, iOS, iPadOS, and Web
+        all() // Enables all 10 targets including Windows, macOS, GTK, KDE, Swing, Curses, Android, iOS, iPadOS, and Web
     }
 
     sourceSets {
@@ -136,7 +140,7 @@ genericui {
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
         }
 
-        // Shared across all 8 OS targets (excludes Web)
+        // Shared across all 9 OS targets (excludes Web)
         systemCommon {
             implementation("com.squareup.okio:okio:3.9.1")
         }

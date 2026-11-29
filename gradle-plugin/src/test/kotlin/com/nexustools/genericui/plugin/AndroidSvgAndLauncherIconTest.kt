@@ -4,18 +4,34 @@ import org.gradle.api.GradleException
 import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
 import javax.imageio.ImageIO
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class AndroidSvgAndLauncherIconTest {
+private fun findHostAapt2Executable(): File? {
+    val candidates = listOfNotNull(
+        System.getenv("ANDROID_HOME"),
+        System.getenv("ANDROID_SDK_ROOT"),
+        System.getProperty("user.home")?.let { "$it/AppData/Local/Android/Sdk" }
+    ).map { File(it) }.filter { it.isDirectory }
+    val exeName = if (System.getProperty("os.name").lowercase().contains("win")) "aapt2.exe" else "aapt2"
+    for (sdkDir in candidates) {
+        val btDir = File(sdkDir, "build-tools")
+        if (!btDir.isDirectory) continue
+        val versions = btDir.listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.name }.orEmpty()
+        for (v in versions) {
+            val exe = File(v, exeName)
+            if (exe.isFile) return exe
+        }
+    }
+    return null
+}
 
-    @Test
-    fun `builtin and official converters handle stroke-only currentColor icons and shapes without black fill blobs`() {
+@JestSuite
+val androidSvgAndLauncherIconSuite: JestSuiteNode = jestSuite("AndroidSvgAndLauncherIconTest") {
+
+    it("builtin and official converters handle stroke-only currentColor icons and shapes without black fill blobs") {
+
         val strokeIconSvg = """
             <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"
@@ -31,17 +47,17 @@ class AndroidSvgAndLauncherIconTest {
 
         // 1. Offline built-in DOM converter
         val builtinResult = GenericUiBuiltinSvgToVectorConverter.convert(strokeIconSvg, "ic_cast.svg")
-        assertFalse(builtinResult.usedOfficialTool)
-        assertFalse(builtinResult.fellBackToRaster)
-        assertTrue(builtinResult.warnings.isEmpty(), "Expected no warnings: ${builtinResult.warnings}")
-        val builtinXml = assertNotNull(builtinResult.vectorXml)
-        assertTrue(builtinXml.contains("android:width=\"24dp\""))
-        assertTrue(builtinXml.contains("android:height=\"24dp\""))
-        assertTrue(builtinXml.contains("android:strokeColor=\"#FF000000\""), "currentColor stroke should resolve to #FF000000")
-        assertFalse(builtinXml.contains("android:fillColor="), "Stroke-only paths with fill=\"none\" must omit android:fillColor")
-        assertTrue(builtinXml.contains("android:strokeLineCap=\"round\""))
-        assertTrue(builtinXml.contains("android:strokeLineJoin=\"round\""))
-        assertTrue(builtinXml.contains("M6,6"), "Group transform translate(2,2) should shift polygon coordinates")
+        expect(builtinResult.usedOfficialTool).toBe(false)
+        expect(builtinResult.fellBackToRaster).toBe(false)
+        expect(builtinResult.warnings.isEmpty()).toBe(true)
+        val builtinXml = (builtinResult.vectorXml).also { expect(it).toBeNotNull() }!!
+        expect(builtinXml.contains("android:width=\"24dp\"")).toBe(true)
+        expect(builtinXml.contains("android:height=\"24dp\"")).toBe(true)
+        expect(builtinXml.contains("android:strokeColor=\"#FF000000\"")).toBe(true)
+        expect(builtinXml.contains("android:fillColor=")).toBe(false)
+        expect(builtinXml.contains("android:strokeLineCap=\"round\"")).toBe(true)
+        expect(builtinXml.contains("android:strokeLineJoin=\"round\"")).toBe(true)
+        expect(builtinXml.contains("M6,6")).toBe(true)
 
         // 2. Official Svg2Vector via isolated URLClassLoader (or clean fallback if cache missing)
         val project = ProjectBuilder.builder().build()
@@ -53,16 +69,18 @@ class AndroidSvgAndLauncherIconTest {
             project = project,
             allowNetworkDownload = false
         )
-        assertTrue(officialResult.usedOfficialTool, "Expected official Android Svg2Vector tool to be resolved and executed")
-        assertFalse(officialResult.fellBackToRaster)
-        assertTrue(officialResult.warnings.isEmpty())
-        val officialXml = assertNotNull(officialResult.vectorXml)
-        assertTrue(officialXml.contains("android:strokeColor=\"#FF000000\""), "currentColor stroke should resolve to #FF000000")
-        assertFalse(officialXml.contains("android:fillColor="), "Stroke-only icon must omit android:fillColor even when fill=\"none\" is only on <svg>")
+        expect(officialResult.usedOfficialTool).toBe(true)
+        expect(officialResult.fellBackToRaster).toBe(false)
+        expect(officialResult.warnings.isEmpty()).toBe(true)
+        val officialXml = (officialResult.vectorXml).also { expect(it).toBeNotNull() }!!
+        expect(officialXml.contains("android:strokeColor=\"#FF000000\"")).toBe(true)
+        expect(officialXml.contains("android:fillColor=")).toBe(false)
+
     }
 
-    @Test
-    fun `oversized 512x512 and rectangular SVGs clamp dp dimensions proportionally to 108dp and cache results`() {
+
+    it("oversized 512x512 and rectangular SVGs clamp dp dimensions proportionally to 108dp and cache results") {
+
         val wideSvg = """
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256">
               <ellipse cx="256" cy="128" rx="200" ry="90" fill="#2563EB" fill-opacity="0.8" />
@@ -71,11 +89,11 @@ class AndroidSvgAndLauncherIconTest {
         """.trimIndent()
 
         val builtin = GenericUiBuiltinSvgToVectorConverter.convert(wideSvg, "wide.svg")
-        val builtinXml = assertNotNull(builtin.vectorXml)
-        assertTrue(builtinXml.contains("android:width=\"108dp\""), "Expected width clamped to 108dp: $builtinXml")
-        assertTrue(builtinXml.contains("android:height=\"54dp\""), "Expected proportional height 54dp: $builtinXml")
-        assertTrue(builtinXml.contains("android:viewportWidth=\"512\""))
-        assertTrue(builtinXml.contains("android:viewportHeight=\"256\""))
+        val builtinXml = (builtin.vectorXml).also { expect(it).toBeNotNull() }!!
+        expect(builtinXml.contains("android:width=\"108dp\"")).toBe(true)
+        expect(builtinXml.contains("android:height=\"54dp\"")).toBe(true)
+        expect(builtinXml.contains("android:viewportWidth=\"512\"")).toBe(true)
+        expect(builtinXml.contains("android:viewportHeight=\"256\"")).toBe(true)
 
         val project = ProjectBuilder.builder().build()
         val cacheDir = File(project.projectDir, "build/svg-cache")
@@ -86,10 +104,10 @@ class AndroidSvgAndLauncherIconTest {
             project = project,
             allowNetworkDownload = false
         )
-        assertNotNull(first.vectorXml)
-        assertTrue(first.vectorXml!!.contains("android:width=\"108dp\""))
-        assertTrue(first.vectorXml!!.contains("android:height=\"54dp\""))
-        assertTrue(cacheDir.listFiles()?.any { it.name.endsWith(".cache") } == true, "Expected content-hash cache file")
+        expect(first.vectorXml).toBeNotNull()
+        expect(first.vectorXml!!.contains("android:width=\"108dp\"")).toBe(true)
+        expect(first.vectorXml!!.contains("android:height=\"54dp\"")).toBe(true)
+        expect(cacheDir.listFiles()?.any { it.name.endsWith(".cache") } == true).toBe(true)
 
         val second = GenericUiAndroidSvgConverter.convertSvgText(
             svgText = wideSvg,
@@ -98,11 +116,13 @@ class AndroidSvgAndLauncherIconTest {
             project = project,
             allowNetworkDownload = false
         )
-        assertEquals(first.vectorXml, second.vectorXml)
+        expect(second.vectorXml).toEqual(first.vectorXml)
+
     }
 
-    @Test
-    fun `unsupported SVG elements trigger raster fallback preserving folder qualifiers or fail when strict`() {
+
+    it("unsupported SVG elements trigger raster fallback preserving folder qualifiers or fail when strict") {
+
         val project = ProjectBuilder.builder().withName("svg-fallback-app").build()
         project.group = "com.example.fallback"
         project.pluginManager.apply("com.nexustools.genericui")
@@ -139,25 +159,31 @@ class AndroidSvgAndLauncherIconTest {
         resTask.compileResources()
 
         val androidResDir = File(resTask.backendOutputDirectory.get().asFile, "android/res")
-        assertTrue(File(androidResDir, "drawable/app_drawable_ic_play.xml").isFile, "Default drawable/app_drawable_ic_play.xml should be emitted")
-        assertTrue(File(androidResDir, "drawable-night/app_drawable_ic_play.xml").isFile, "Qualified drawable-night/app_drawable_ic_play.xml should preserve base flatName")
-        assertTrue(File(androidResDir, "mipmap-anydpi/app_mipmap_anydpi_badge_logo.xml").isFile, "Qualified mipmap-anydpi/app_mipmap_anydpi_badge_logo.xml should be preserved")
+        expect(File(androidResDir, "drawable/app_drawable_ic_play.xml").isFile).toBe(true)
+        expect(File(androidResDir, "drawable-night/app_drawable_ic_play.xml").isFile).toBe(true)
+        expect(File(androidResDir, "mipmap-anydpi/app_mipmap_anydpi_badge_logo.xml").isFile).toBe(true)
 
         for (density in listOf("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")) {
             val png = File(androidResDir, "drawable-night-$density/app_drawable_night_hero_text_badge.png")
-            assertTrue(png.isFile && png.length() > 100L, "Expected multi-density raster fallback at drawable-night-$density/app_drawable_night_hero_text_badge.png")
+            expect(png.isFile && png.length() > 100L).toBe(true)
         }
-        assertFalse(File(androidResDir, "drawable-night/app_drawable_night_hero_text_badge.xml").exists())
+        expect(File(androidResDir, "drawable-night/app_drawable_night_hero_text_badge.xml").exists()).toBe(false)
 
         // Strict mode must fail with GradleException on warnings
         resTask.failOnSvgConversionWarnings.set(true)
-        assertFailsWith<GradleException> {
+        var caughtFailure1: Throwable? = null
+        try {
             resTask.compileResources()
+        } catch (t: Throwable) {
+            caughtFailure1 = t
         }
+        expect(caughtFailure1 is GradleException).toBe(true)
+
     }
 
-    @Test
-    fun `launcher icon generator emits vector icon, adaptive layers, outlined monochrome, legacy mipmaps, and Material theme`() {
+
+    it("launcher icon generator emits vector icon, adaptive layers, outlined monochrome, legacy mipmaps, and Material theme") {
+
         val project = ProjectBuilder.builder().withName("launcher-app").build()
         project.group = "com.example.launcher"
         project.pluginManager.apply("com.nexustools.genericui")
@@ -185,13 +211,13 @@ class AndroidSvgAndLauncherIconTest {
             legacyPngs = true
         }
         val roundTripped = GenericUiAndroidLauncherIconConfig.fromSerializedString(launcherConfig.toSerializedString())
-        assertEquals(launcherConfig.enabled, roundTripped.enabled)
-        assertEquals(launcherConfig.backgroundColor, roundTripped.backgroundColor)
-        assertEquals(launcherConfig.backgroundColorNight, roundTripped.backgroundColorNight)
-        assertEquals(launcherConfig.foregroundInsetPercent, roundTripped.foregroundInsetPercent)
-        assertEquals(launcherConfig.monochrome, roundTripped.monochrome)
-        assertEquals(launcherConfig.roundIcon, roundTripped.roundIcon)
-        assertEquals(launcherConfig.legacyPngs, roundTripped.legacyPngs)
+        expect(roundTripped.enabled).toEqual(launcherConfig.enabled)
+        expect(roundTripped.backgroundColor).toEqual(launcherConfig.backgroundColor)
+        expect(roundTripped.backgroundColorNight).toEqual(launcherConfig.backgroundColorNight)
+        expect(roundTripped.foregroundInsetPercent).toEqual(launcherConfig.foregroundInsetPercent)
+        expect(roundTripped.monochrome).toEqual(launcherConfig.monochrome)
+        expect(roundTripped.roundIcon).toEqual(launcherConfig.roundIcon)
+        expect(roundTripped.legacyPngs).toEqual(launcherConfig.legacyPngs)
 
         val resTask = project.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
         resTask.androidLauncherIconConfig.set(launcherConfig.toSerializedString())
@@ -201,35 +227,35 @@ class AndroidSvgAndLauncherIconTest {
 
         // Vector drawable icon.xml without stale icon.png
         val iconXml = File(androidRes, "drawable/icon.xml")
-        assertTrue(iconXml.isFile, "Expected vector drawable/icon.xml")
-        assertFalse(File(androidRes, "drawable/icon.png").exists(), "Stale drawable/icon.png must not coexist with drawable/icon.xml")
+        expect(iconXml.isFile).toBe(true)
+        expect(File(androidRes, "drawable/icon.png").exists()).toBe(false)
         val iconXmlText = iconXml.readText()
-        assertTrue(iconXmlText.contains("android:width=\"108dp\""))
-        assertTrue(iconXmlText.contains("android:viewportWidth=\"512\""))
+        expect(iconXmlText.contains("android:width=\"108dp\"")).toBe(true)
+        expect(iconXmlText.contains("android:viewportWidth=\"512\"")).toBe(true)
 
         // Foreground inset drawable
         val fgXml = File(androidRes, "drawable/ic_launcher_foreground.xml").readText()
-        assertTrue(fgXml.contains("android:drawable=\"@drawable/icon\""))
-        assertTrue(fgXml.contains("android:inset=\"18%\""))
+        expect(fgXml.contains("android:drawable=\"@drawable/icon\"")).toBe(true)
+        expect(fgXml.contains("android:inset=\"18%\"")).toBe(true)
 
         // Day & night background colors
-        assertTrue(File(androidRes, "values/ic_launcher_background.xml").readText().contains("#121826"))
-        assertTrue(File(androidRes, "values-night/ic_launcher_background.xml").readText().contains("#05070B"))
+        expect(File(androidRes, "values/ic_launcher_background.xml").readText().contains("#121826")).toBe(true)
+        expect(File(androidRes, "values-night/ic_launcher_background.xml").readText().contains("#05070B")).toBe(true)
 
         // Intelligent monochrome derivation: dual fill+stroke keeps stroke=#FFFFFFFF & fill=#00000000, fill-only gets #FFFFFFFF
         val monoXml = File(androidRes, "drawable/ic_launcher_monochrome.xml").readText()
-        assertTrue(monoXml.contains("android:strokeColor=\"#FFFFFFFF\""))
-        assertTrue(monoXml.contains("android:fillColor=\"#00000000\""))
-        assertTrue(monoXml.contains("android:fillColor=\"#FFFFFFFF\""))
+        expect(monoXml.contains("android:strokeColor=\"#FFFFFFFF\"")).toBe(true)
+        expect(monoXml.contains("android:fillColor=\"#00000000\"")).toBe(true)
+        expect(monoXml.contains("android:fillColor=\"#FFFFFFFF\"")).toBe(true)
 
         // Adaptive launcher icon XMLs
         val adaptiveMain = File(androidRes, "mipmap-anydpi-v26/ic_launcher.xml").readText()
         val adaptiveRound = File(androidRes, "mipmap-anydpi-v26/ic_launcher_round.xml").readText()
         for (xml in listOf(adaptiveMain, adaptiveRound)) {
-            assertTrue(xml.contains("<adaptive-icon"))
-            assertTrue(xml.contains("<background android:drawable=\"@color/ic_launcher_background\""))
-            assertTrue(xml.contains("<foreground android:drawable=\"@drawable/ic_launcher_foreground\""))
-            assertTrue(xml.contains("<monochrome android:drawable=\"@drawable/ic_launcher_monochrome\""))
+            expect(xml.contains("<adaptive-icon")).toBe(true)
+            expect(xml.contains("<background android:drawable=\"@color/ic_launcher_background\"")).toBe(true)
+            expect(xml.contains("<foreground android:drawable=\"@drawable/ic_launcher_foreground\"")).toBe(true)
+            expect(xml.contains("<monochrome android:drawable=\"@drawable/ic_launcher_monochrome\"")).toBe(true)
         }
 
         // Legacy mipmaps at exact pixel sizes with masked corners
@@ -243,32 +269,34 @@ class AndroidSvgAndLauncherIconTest {
         for ((density, px) in expectedSizes) {
             val sqFile = File(androidRes, "mipmap-$density/ic_launcher.png")
             val rdFile = File(androidRes, "mipmap-$density/ic_launcher_round.png")
-            assertTrue(sqFile.isFile, "Expected mipmap-$density/ic_launcher.png")
-            assertTrue(rdFile.isFile, "Expected mipmap-$density/ic_launcher_round.png")
+            expect(sqFile.isFile).toBe(true)
+            expect(rdFile.isFile).toBe(true)
             val sqImg = ImageIO.read(sqFile)
             val rdImg = ImageIO.read(rdFile)
-            assertEquals(px, sqImg.width)
-            assertEquals(px, sqImg.height)
-            assertEquals(px, rdImg.width)
-            assertEquals(px, rdImg.height)
+            expect(sqImg.width).toEqual(px)
+            expect(sqImg.height).toEqual(px)
+            expect(rdImg.width).toEqual(px)
+            expect(rdImg.height).toEqual(px)
             val cornerAlpha = (rdImg.getRGB(0, 0) ushr 24) and 0xFF
-            assertEquals(0, cornerAlpha, "Round launcher icon corner (0,0) must be transparent")
+            expect(cornerAlpha).toEqual(0)
             val centerAlpha = (rdImg.getRGB(px / 2, px / 2) ushr 24) and 0xFF
-            assertTrue(centerAlpha > 200, "Round launcher icon center must be opaque")
+            expect(centerAlpha > 200).toBe(true)
         }
 
         // Material Components themes
         val dayTheme = File(androidRes, "values/themes.xml").readText()
         val nightTheme = File(androidRes, "values-night/themes.xml").readText()
-        assertTrue(dayTheme.contains("parent=\"Theme.MaterialComponents.Light.NoActionBar\""))
-        assertTrue(nightTheme.contains("parent=\"Theme.MaterialComponents.NoActionBar\""))
+        expect(dayTheme.contains("parent=\"Theme.MaterialComponents.Light.NoActionBar\"")).toBe(true)
+        expect(nightTheme.contains("parent=\"Theme.MaterialComponents.NoActionBar\"")).toBe(true)
         for (itemName in listOf("colorPrimary", "colorPrimaryDark", "colorAccent", "colorPrimaryVariant", "colorSecondary")) {
-            assertTrue(dayTheme.contains("name=\"$itemName\""), "Expected Material theme attribute $itemName")
+            expect(dayTheme.contains("name=\"$itemName\"")).toBe(true)
         }
+
     }
 
-    @Test
-    fun `launcher icon supports custom backgroundDrawable, explicit monochromeSource, and toggle flags`() {
+
+    it("launcher icon supports custom backgroundDrawable, explicit monochromeSource, and toggle flags") {
+
         val project = ProjectBuilder.builder().withName("custom-launcher-app").build()
         project.pluginManager.apply("com.nexustools.genericui")
 
@@ -293,19 +321,21 @@ class AndroidSvgAndLauncherIconTest {
         resTask.compileResources()
 
         val androidRes = File(resTask.backendOutputDirectory.get().asFile, "android/res")
-        assertTrue(File(androidRes, "drawable/ic_launcher_background_layer.xml").isFile)
+        expect(File(androidRes, "drawable/ic_launcher_background_layer.xml").isFile).toBe(true)
         val adaptiveXml = File(androidRes, "mipmap-anydpi-v26/ic_launcher.xml").readText()
-        assertTrue(adaptiveXml.contains("<background android:drawable=\"@drawable/ic_launcher_background_layer\""))
-        assertFalse(File(androidRes, "mipmap-anydpi-v26/ic_launcher_round.xml").exists())
-        assertFalse(File(androidRes, "mipmap-xhdpi/ic_launcher.png").exists())
+        expect(adaptiveXml.contains("<background android:drawable=\"@drawable/ic_launcher_background_layer\"")).toBe(true)
+        expect(File(androidRes, "mipmap-anydpi-v26/ic_launcher_round.xml").exists()).toBe(false)
+        expect(File(androidRes, "mipmap-xhdpi/ic_launcher.png").exists()).toBe(false)
 
         val monoXml = File(androidRes, "drawable/ic_launcher_monochrome.xml").readText()
-        assertTrue(monoXml.contains("android:strokeColor=\"#FFFFFFFF\""))
-        assertNull(File(androidRes, "values/ic_launcher_background.xml").takeIf { it.exists() })
+        expect(monoXml.contains("android:strokeColor=\"#FFFFFFFF\"")).toBe(true)
+        expect(File(androidRes, "values/ic_launcher_background.xml").takeIf { it.exists() }).toBeNull()
+
     }
 
-    @Test
-    fun `real Episode Caster SVG artwork converts cleanly and passes aapt2 compile`() {
+
+    it("real Episode Caster SVG artwork converts cleanly and passes aapt2 compile") {
+
         val project = ProjectBuilder.builder().withName("ec-svg-test").build()
         project.group = "com.example.ecsvg"
         project.pluginManager.apply("com.nexustools.genericui")
@@ -342,17 +372,17 @@ class AndroidSvgAndLauncherIconTest {
 
         val androidRes = File(resTask.backendOutputDirectory.get().asFile, "android/res")
         val icCastXml = File(androidRes, "drawable/app_drawable_ic_cast.xml").readText()
-        assertFalse(icCastXml.contains("android:fillColor="), "ic_cast.xml must preserve fill=\"none\" and omit fillColor:\n$icCastXml")
-        assertTrue(icCastXml.contains("android:strokeColor=\"#FF000000\""), "ic_cast.xml must resolve currentColor stroke:\n$icCastXml")
-        assertTrue(icCastXml.contains("android:strokeWidth=\"2\""), "ic_cast.xml must preserve stroke-width=2:\n$icCastXml")
-        assertTrue(icCastXml.contains("android:strokeLineCap=\"round\""), "ic_cast.xml must preserve lineCap=round:\n$icCastXml")
-        assertTrue(icCastXml.contains("android:strokeLineJoin=\"round\""), "ic_cast.xml must preserve lineJoin=round:\n$icCastXml")
+        expect(icCastXml.contains("android:fillColor=")).toBe(false)
+        expect(icCastXml.contains("android:strokeColor=\"#FF000000\"")).toBe(true)
+        expect(icCastXml.contains("android:strokeWidth=\"2\"")).toBe(true)
+        expect(icCastXml.contains("android:strokeLineCap=\"round\"")).toBe(true)
+        expect(icCastXml.contains("android:strokeLineJoin=\"round\"")).toBe(true)
 
         val appIconXml = File(androidRes, "drawable/app_icon.xml").readText()
-        assertTrue(appIconXml.contains("android:viewportWidth=\"512\""), "icon.xml must keep 512 viewport")
-        assertTrue(appIconXml.contains("#FFFF7E96") || appIconXml.contains("#ff7e96", ignoreCase = true), "icon.xml must preserve TV pink fill:\n$appIconXml")
-        assertTrue(appIconXml.contains("#FFBEDAFF") || appIconXml.contains("#bedaff", ignoreCase = true), "icon.xml must preserve screen blue fill:\n$appIconXml")
-        assertTrue(appIconXml.contains("#FFFFC135") || appIconXml.contains("#ffc135", ignoreCase = true), "icon.xml must preserve star gold fill:\n$appIconXml")
+        expect(appIconXml.contains("android:viewportWidth=\"512\"")).toBe(true)
+        expect(appIconXml.contains("#FFFF7E96") || appIconXml.contains("#ff7e96", ignoreCase = true)).toBe(true)
+        expect(appIconXml.contains("#FFBEDAFF") || appIconXml.contains("#bedaff", ignoreCase = true)).toBe(true)
+        expect(appIconXml.contains("#FFFFC135") || appIconXml.contains("#ffc135", ignoreCase = true)).toBe(true)
 
         val aapt2 = findHostAapt2Executable()
         if (aapt2 != null) {
@@ -366,27 +396,9 @@ class AndroidSvgAndLauncherIconTest {
                 flataOut.absolutePath
             ).redirectErrorStream(true).start()
             val output = proc.inputStream.bufferedReader().use { it.readText() }
-            assertEquals(0, proc.waitFor(), "aapt2 compile failed on generated android/res:\n$output")
-            assertTrue(flataOut.isFile && flataOut.length() > 0L)
+            expect(proc.waitFor()).toEqual(0)
+            expect(flataOut.isFile && flataOut.length() > 0L).toBe(true)
         }
-    }
 
-    private fun findHostAapt2Executable(): File? {
-        val candidates = listOfNotNull(
-            System.getenv("ANDROID_HOME"),
-            System.getenv("ANDROID_SDK_ROOT"),
-            System.getProperty("user.home")?.let { "$it/AppData/Local/Android/Sdk" }
-        ).map { File(it) }.filter { it.isDirectory }
-        val exeName = if (System.getProperty("os.name").lowercase().contains("win")) "aapt2.exe" else "aapt2"
-        for (sdkDir in candidates) {
-            val btDir = File(sdkDir, "build-tools")
-            if (!btDir.isDirectory) continue
-            val versions = btDir.listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.name }.orEmpty()
-            for (v in versions) {
-                val exe = File(v, exeName)
-                if (exe.isFile) return exe
-            }
-        }
-        return null
     }
 }

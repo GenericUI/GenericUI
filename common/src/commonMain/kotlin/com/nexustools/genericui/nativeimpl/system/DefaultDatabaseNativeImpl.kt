@@ -1,14 +1,16 @@
 package com.nexustools.genericui.nativeimpl.system
 
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.nativeimpl.io.DatabaseReadableNativeImpl
-import com.nexustools.genericui.nativeimpl.io.DatabaseWritableNativeImpl
-import com.nexustools.genericui.nativeimpl.io.DefaultDatabaseReadableNativeImpl
-import com.nexustools.genericui.nativeimpl.io.DefaultDatabaseWritableNativeImpl
 import com.nexustools.genericui.util.db.DatabaseQuery
 import com.nexustools.genericui.util.db.DatabaseRecord
 import com.nexustools.genericui.util.db.DatabaseTableSchema
 import com.nexustools.genericui.util.db.DatabaseValue
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.io.KNodeWritable
+import com.nexustools.knode.modules.stream.KNodeStream
+import com.nexustools.knode.promise.KNodePromise
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 
 /**
  * Cross-platform in-memory fallback implementation of [DatabaseNativeImpl] used when no native
@@ -91,21 +93,21 @@ open class DefaultDatabaseNativeImpl(
         return matchingKeys.size
     }
 
-    override suspend fun read(table: String, key: String): ByteBuffer? {
+    override suspend fun read(table: String, key: String): KNodeBuffer? {
         val record = getRecord(table, key) ?: return null
         return record.getBuffer("value")
     }
 
-    override suspend fun write(table: String, key: String, buffer: ByteBuffer, append: Boolean): Boolean {
+    override suspend fun write(table: String, key: String, buffer: KNodeBuffer, append: Boolean): Boolean {
         if (isDisposed) return false
+        val existingRecord = if (append) getRecord(table, key) else null
         val payload = if (append) {
-            val existing = read(table, key)?.toByteArray() ?: ByteArray(0)
+            val existing = existingRecord?.getBuffer("value")?.toByteArray() ?: ByteArray(0)
             val incoming = buffer.toByteArray()
-            ByteBuffer.wrap(if (existing.isEmpty()) incoming else existing + incoming)
+            KNodeBuffer.wrap(if (existing.isEmpty()) incoming else existing + incoming)
         } else {
-            buffer.copy()
+            KNodeBuffer.from(buffer)
         }
-        val existingRecord = getRecord(table, key)
         val nextValues = LinkedHashMap<String, DatabaseValue>()
         if (existingRecord != null) {
             nextValues.putAll(existingRecord.values)
@@ -116,26 +118,18 @@ open class DefaultDatabaseNativeImpl(
         return putRecord(table, DatabaseRecord(key = key, values = nextValues))
     }
 
-    override suspend fun openReadable(table: String, key: String): DatabaseReadableNativeImpl? {
+    override suspend fun openReadable(table: String, key: String): KNodeReadable? {
         val buf = read(table, key) ?: return null
-        return DefaultDatabaseReadableNativeImpl(
-            table = table,
-            key = key,
-            initialBytes = buf.toByteArray()
-        )
+        return KNodeStream.readableFromBuffer(buf)
     }
 
-    override suspend fun openWritable(table: String, key: String, append: Boolean): DatabaseWritableNativeImpl {
-        val initial = if (append) read(table, key)?.toByteArray() ?: ByteArray(0) else ByteArray(0)
-        return DefaultDatabaseWritableNativeImpl(
-            table = table,
-            key = key,
-            appendMode = append,
-            initialBytes = initial
-        ) { committed ->
-            write(table, key, ByteBuffer.wrap(committed), append = false)
+    override suspend fun openWritable(table: String, key: String, append: Boolean): KNodeWritable =
+        KNodeStream.createMemoryWritable { committed ->
+            KNodePromise.async(CoroutineScope(Dispatchers.Default)) {
+                write(table, key, committed, append)
+                Unit
+            }
         }
-    }
 
     override suspend fun exists(table: String, key: String): Boolean {
         if (isDisposed) return false
@@ -144,7 +138,7 @@ open class DefaultDatabaseNativeImpl(
     }
 
     override suspend fun byteSize(table: String, key: String): Long =
-        read(table, key)?.size?.toLong() ?: 0L
+        read(table, key)?.length?.toLong() ?: 0L
 
     override suspend fun delete(table: String, key: String): Boolean {
         if (isDisposed) return false
@@ -190,7 +184,7 @@ open class DefaultDatabaseNativeImpl(
         val store = tableRecords[norm] ?: return 0L
         var total = 0L
         for (rec in store.values) {
-            total += rec.getBuffer("value")?.size?.toLong() ?: 0L
+            total += rec.getBuffer("value")?.length?.toLong() ?: 0L
         }
         return total
     }

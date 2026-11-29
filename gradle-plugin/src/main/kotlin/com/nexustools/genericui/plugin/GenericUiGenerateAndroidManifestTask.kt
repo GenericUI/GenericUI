@@ -268,7 +268,11 @@ abstract class GenericUiGenerateAndroidManifestTask : DefaultTask() {
                 logger = logger
             )
         } finally {
-            runCatching { stagingBaseFile.delete() }
+            try {
+                stagingBaseFile.delete()
+            } catch (_: Throwable) {
+                // Ignore temp file cleanup failures.
+            }
         }
     }
 

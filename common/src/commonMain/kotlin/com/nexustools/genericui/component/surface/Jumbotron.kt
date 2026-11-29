@@ -14,7 +14,7 @@ class Jumbotron(
     init {
         htmlTag = "genericui:jumbotron"
         if (type != BootstrapType.NONE) {
-            this.type = type
+            bootstrap.type = type
         }
     }
 

@@ -94,7 +94,7 @@ open class AspectRatioLayout(
         factory.createAspectRatioLayout(this)
 
     override fun onMount() {
-        host.getBootstrap().apply {
+        host.bootstrap.apply {
             position = PositionMode.RELATIVE
             width = BootstrapWidth.W_100
         }
@@ -125,15 +125,15 @@ open class AspectRatioLayout(
     }
 
     fun formatAspectChild(component: AbstractComponent) {
-        if (component.positionMode == PositionMode.RELATIVE) {
-            component.positionMode = null
+        if (component.bootstrap.position == PositionMode.RELATIVE) {
+            component.bootstrap.position = null
         }
-        component.getStyle().apply {
-            setPosition(com.nexustools.genericui.enums.css.CssPosition.ABSOLUTE)
-            setTop(com.nexustools.genericui.style.css.CssLength.ZERO)
-            setLeft(com.nexustools.genericui.style.css.CssLength.ZERO)
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
+        component.style.update {
+            position = com.nexustools.genericui.enums.css.CssPosition.ABSOLUTE
+            top = com.nexustools.genericui.style.css.CssLength.ZERO
+            left = com.nexustools.genericui.style.css.CssLength.ZERO
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
         }
     }
 
@@ -149,7 +149,7 @@ open class AspectRatioLayout(
             host.addClass(activeRatio.cssClass)
         }
         val numericRatio = effectiveAspectRatio
-        host.aspectRatio = numericRatio
+        val aspectValue = com.nexustools.genericui.style.css.CssAspectRatio.of(numericRatio, 1f)
         val scaled = ((1f / numericRatio) * 10000f).roundToInt()
         val percentStr = if (scaled % 100 == 0) {
             "${scaled / 100}%"
@@ -157,7 +157,10 @@ open class AspectRatioLayout(
             "${scaled / 100f}%"
         }
         host.setAttribute("data-bs-aspect-ratio", percentStr)
-        host.getStyle().setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
+        host.style.update {
+            aspectRatio = aspectValue
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+        }
         for (child in host.children) {
             formatAspectChild(child)
         }

@@ -3,22 +3,21 @@ package com.nexustools.genericui.event
 import com.nexustools.genericui.component.layout.Container
 import com.nexustools.genericui.enums.css.CssCursor
 import com.nexustools.genericui.style.css.CssCursorValue
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class PointerDragManagerCursorLockTest {
+@JestSuite
+val pointerDragManagerCursorLockSuite: JestSuiteNode = jestSuite("PointerDragManagerCursorLockTest") {
+    afterEach {
 
-    @AfterTest
-    fun tearDown() {
         PointerDragManager.cancelActiveDrag()
+
     }
 
-    @Test
-    fun testStartDragDefaultAndOptOutCursorLocking() {
+
+    it("testStartDragDefaultAndOptOutCursorLocking") {
+
         val target = Container("drag-target")
         val events = mutableListOf<Triple<Boolean, CssCursorValue?, PointerDragKind?>>()
         val listener: (Boolean, CssCursorValue?, PointerDragKind?) -> Unit = { locked, cursor, kind ->
@@ -33,30 +32,24 @@ class PointerDragManagerCursorLockTest {
                 lockedCursor = CssCursor.POINTER,
                 onDragMove = {}
             )
-            assertTrue(defaultSession.lockCursor)
-            assertEquals(PointerDragKind.COMPONENT, defaultSession.kind)
-            assertEquals(CssCursor.POINTER, defaultSession.lockedCursor)
-            assertTrue(PointerDragManager.isDragging(target))
-            assertTrue(PointerDragManager.isCursorLocked)
-            assertEquals(CssCursor.POINTER, PointerDragManager.lockedCursor)
-            assertEquals(PointerDragKind.COMPONENT, PointerDragManager.activeKind)
-            assertEquals(
-                listOf(Triple<Boolean, CssCursorValue?, PointerDragKind?>(true, CssCursor.POINTER, PointerDragKind.COMPONENT)),
-                events
-            )
+            expect(defaultSession.lockCursor).toBe(true)
+            expect(defaultSession.kind).toEqual(PointerDragKind.COMPONENT)
+            expect(defaultSession.lockedCursor).toEqual(CssCursor.POINTER)
+            expect(PointerDragManager.isDragging(target)).toBe(true)
+            expect(PointerDragManager.isCursorLocked).toBe(true)
+            expect(PointerDragManager.lockedCursor).toEqual(CssCursor.POINTER)
+            expect(PointerDragManager.activeKind).toEqual(PointerDragKind.COMPONENT)
+            expect(events).toEqual(listOf(Triple<Boolean, CssCursorValue?, PointerDragKind?>(true, CssCursor.POINTER, PointerDragKind.COMPONENT)))
 
-            assertTrue(PointerDragManager.notifyGlobalPointerUp(PointerEvent(30f, 40f)))
-            assertFalse(PointerDragManager.isDragging)
-            assertFalse(PointerDragManager.isCursorLocked)
-            assertNull(PointerDragManager.lockedCursor)
-            assertNull(PointerDragManager.activeKind)
-            assertEquals(
-                listOf(
+            expect(PointerDragManager.notifyGlobalPointerUp(PointerEvent(30f, 40f))).toBe(true)
+            expect(PointerDragManager.isDragging).toBe(false)
+            expect(PointerDragManager.isCursorLocked).toBe(false)
+            expect(PointerDragManager.lockedCursor).toBeNull()
+            expect(PointerDragManager.activeKind).toBeNull()
+            expect(events).toEqual(listOf(
                     Triple<Boolean, CssCursorValue?, PointerDragKind?>(true, CssCursor.POINTER, PointerDragKind.COMPONENT),
                     Triple<Boolean, CssCursorValue?, PointerDragKind?>(false, null, null)
-                ),
-                events
-            )
+                ))
 
             events.clear()
             val unlockedSession = PointerDragManager.startDrag(
@@ -66,24 +59,26 @@ class PointerDragManagerCursorLockTest {
                 lockCursor = false,
                 onDragMove = {}
             )
-            assertFalse(unlockedSession.lockCursor)
-            assertTrue(PointerDragManager.isDragging(target))
-            assertFalse(PointerDragManager.isCursorLocked)
-            assertNull(PointerDragManager.lockedCursor)
-            assertEquals(PointerDragKind.COMPONENT, PointerDragManager.activeKind)
-            assertTrue(events.isEmpty())
+            expect(unlockedSession.lockCursor).toBe(false)
+            expect(PointerDragManager.isDragging(target)).toBe(true)
+            expect(PointerDragManager.isCursorLocked).toBe(false)
+            expect(PointerDragManager.lockedCursor).toBeNull()
+            expect(PointerDragManager.activeKind).toEqual(PointerDragKind.COMPONENT)
+            expect(events.isEmpty()).toBe(true)
 
-            assertTrue(PointerDragManager.cancelActiveDrag())
-            assertFalse(PointerDragManager.isDragging)
-            assertTrue(events.isEmpty())
+            expect(PointerDragManager.cancelActiveDrag()).toBe(true)
+            expect(PointerDragManager.isDragging).toBe(false)
+            expect(events.isEmpty()).toBe(true)
         } finally {
             PointerDragManager.removeCursorLockListener(listener)
             target.dispose()
         }
+
     }
 
-    @Test
-    fun testWindowMoveResizeSessionTransitionsAndListenerRemoval() {
+
+    it("testWindowMoveResizeSessionTransitionsAndListenerRemoval") {
+
         val target = Container("window-drag-target")
         val events = mutableListOf<Triple<Boolean, CssCursorValue?, PointerDragKind?>>()
         val listener: (Boolean, CssCursorValue?, PointerDragKind?) -> Unit = { locked, cursor, kind ->
@@ -98,15 +93,15 @@ class PointerDragManagerCursorLockTest {
                 initialEvent = PointerEvent(100f, 12f),
                 onDragEnd = { _, cancelled -> moveEndedCancelled = cancelled }
             )
-            assertNull(moveSession.target)
-            assertEquals(PointerDragKind.WINDOW_MOVE, moveSession.kind)
-            assertTrue(moveSession.lockCursor)
-            assertTrue(PointerDragManager.isDragging)
-            assertFalse(PointerDragManager.isDragging(target))
-            assertTrue(PointerDragManager.isCursorLocked)
-            assertEquals(CssCursor.DEFAULT, PointerDragManager.lockedCursor)
-            assertEquals(PointerDragKind.WINDOW_MOVE, PointerDragManager.activeKind)
-            assertTrue(PointerDragManager.notifyGlobalPointerMove(PointerEvent(115f, 18f)))
+            expect(moveSession.target).toBeNull()
+            expect(moveSession.kind).toEqual(PointerDragKind.WINDOW_MOVE)
+            expect(moveSession.lockCursor).toBe(true)
+            expect(PointerDragManager.isDragging).toBe(true)
+            expect(PointerDragManager.isDragging(target)).toBe(false)
+            expect(PointerDragManager.isCursorLocked).toBe(true)
+            expect(PointerDragManager.lockedCursor).toEqual(CssCursor.DEFAULT)
+            expect(PointerDragManager.activeKind).toEqual(PointerDragKind.WINDOW_MOVE)
+            expect(PointerDragManager.notifyGlobalPointerMove(PointerEvent(115f, 18f))).toBe(true)
 
             // Replacing active window move drag with window resize drag ends previous session cleanly
             var resizeEndedCancelled: Boolean? = null
@@ -116,29 +111,26 @@ class PointerDragManagerCursorLockTest {
                 lockedCursor = CssCursor.NWSE_RESIZE,
                 onDragEnd = { _, cancelled -> resizeEndedCancelled = cancelled }
             )
-            assertEquals(true, moveEndedCancelled)
-            assertFalse(moveSession.isActive)
-            assertTrue(resizeSession.isActive)
-            assertEquals(PointerDragKind.WINDOW_RESIZE, PointerDragManager.activeKind)
-            assertEquals(CssCursor.NWSE_RESIZE, PointerDragManager.lockedCursor)
-            assertTrue(PointerDragManager.isCursorLocked)
+            expect(moveEndedCancelled).toEqual(true)
+            expect(moveSession.isActive).toBe(false)
+            expect(resizeSession.isActive).toBe(true)
+            expect(PointerDragManager.activeKind).toEqual(PointerDragKind.WINDOW_RESIZE)
+            expect(PointerDragManager.lockedCursor).toEqual(CssCursor.NWSE_RESIZE)
+            expect(PointerDragManager.isCursorLocked).toBe(true)
 
             // Cancelling active resize drag notifies unlock
-            assertTrue(PointerDragManager.cancelActiveDrag())
-            assertEquals(true, resizeEndedCancelled)
-            assertFalse(PointerDragManager.isCursorLocked)
-            assertNull(PointerDragManager.lockedCursor)
-            assertNull(PointerDragManager.activeKind)
+            expect(PointerDragManager.cancelActiveDrag()).toBe(true)
+            expect(resizeEndedCancelled).toEqual(true)
+            expect(PointerDragManager.isCursorLocked).toBe(false)
+            expect(PointerDragManager.lockedCursor).toBeNull()
+            expect(PointerDragManager.activeKind).toBeNull()
 
-            assertEquals(
-                listOf(
+            expect(events).toEqual(listOf(
                     Triple<Boolean, CssCursorValue?, PointerDragKind?>(true, CssCursor.DEFAULT, PointerDragKind.WINDOW_MOVE),
                     Triple<Boolean, CssCursorValue?, PointerDragKind?>(false, null, null),
                     Triple<Boolean, CssCursorValue?, PointerDragKind?>(true, CssCursor.NWSE_RESIZE, PointerDragKind.WINDOW_RESIZE),
                     Triple<Boolean, CssCursorValue?, PointerDragKind?>(false, null, null)
-                ),
-                events
-            )
+                ))
 
             // Removing listener stops further notifications
             events.clear()
@@ -148,17 +140,19 @@ class PointerDragManagerCursorLockTest {
                 lockedCursor = CssCursor.MOVE,
                 onDragMove = {}
             )
-            assertTrue(PointerDragManager.isCursorLocked)
+            expect(PointerDragManager.isCursorLocked).toBe(true)
             PointerDragManager.cancelActiveDrag()
-            assertTrue(events.isEmpty())
+            expect(events.isEmpty()).toBe(true)
         } finally {
             PointerDragManager.removeCursorLockListener(listener)
             target.dispose()
         }
+
     }
 
-    @Test
-    fun testDisposedTargetAutoCancelsAndUnlocksCursor() {
+
+    it("testDisposedTargetAutoCancelsAndUnlocksCursor") {
+
         val target = Container("disposable-target")
         val events = mutableListOf<Triple<Boolean, CssCursorValue?, PointerDragKind?>>()
         val listener: (Boolean, CssCursorValue?, PointerDragKind?) -> Unit = { locked, cursor, kind ->
@@ -174,21 +168,19 @@ class PointerDragManagerCursorLockTest {
                 onDragMove = {},
                 onDragEnd = { _, cancelled -> endedCancelled = cancelled }
             )
-            assertTrue(PointerDragManager.isCursorLocked)
+            expect(PointerDragManager.isCursorLocked).toBe(true)
             target.dispose()
-            assertFalse(PointerDragManager.isDragging)
-            assertEquals(true, endedCancelled)
-            assertFalse(PointerDragManager.isCursorLocked)
-            assertEquals(
-                listOf(
+            expect(PointerDragManager.isDragging).toBe(false)
+            expect(endedCancelled).toEqual(true)
+            expect(PointerDragManager.isCursorLocked).toBe(false)
+            expect(events).toEqual(listOf(
                     Triple<Boolean, CssCursorValue?, PointerDragKind?>(true, CssCursor.EW_RESIZE, PointerDragKind.COMPONENT),
                     Triple<Boolean, CssCursorValue?, PointerDragKind?>(false, null, null)
-                ),
-                events
-            )
+                ))
         } finally {
             PointerDragManager.removeCursorLockListener(listener)
             if (!target.isDisposed) target.dispose()
         }
+
     }
 }

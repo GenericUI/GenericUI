@@ -13,13 +13,6 @@ data class CssCornerRadii(
     val isUniform: Boolean
         get() = topLeft == topRight && topRight == bottomRight && bottomRight == bottomLeft
 
-    override fun toCssString(): String = when {
-        isUniform -> topLeft.toCssString()
-        topLeft == bottomRight && topRight == bottomLeft -> "${topLeft.toCssString()} ${topRight.toCssString()}"
-        topRight == bottomLeft -> "${topLeft.toCssString()} ${topRight.toCssString()} ${bottomRight.toCssString()}"
-        else -> "${topLeft.toCssString()} ${topRight.toCssString()} ${bottomRight.toCssString()} ${bottomLeft.toCssString()}"
-    }
-
     companion object {
         val ZERO = all(CssLength.ZERO)
 

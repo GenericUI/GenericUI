@@ -1,49 +1,50 @@
 package com.nexustools.genericui.component.system
 
 import com.nexustools.genericui.core.GenericUI
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.codecs.BinaryValue
+import com.nexustools.knode.codecs.BinarySerializableObject
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class PreferenceStoreTest {
+private data class EditorUserSettings(
+    val theme: String,
+    val fontSize: Int,
+    val autoSaveIntervalMs: Long,
+    val uiScale: Float,
+    val hardwareAcceleration: Boolean,
+    val pinnedPanels: List<String>
+) : BinarySerializableObject {
+    override fun toBinaryMap(): Map<String, Any?> = linkedMapOf(
+        "theme" to theme,
+        "fontSize" to fontSize,
+        "autoSaveIntervalMs" to autoSaveIntervalMs,
+        "uiScale" to uiScale,
+        "hardwareAcceleration" to hardwareAcceleration,
+        "pinnedPanels" to pinnedPanels
+    )
 
-    private data class EditorUserSettings(
-        val theme: String,
-        val fontSize: Int,
-        val autoSaveIntervalMs: Long,
-        val uiScale: Float,
-        val hardwareAcceleration: Boolean,
-        val pinnedPanels: List<String>
-    ) : PreferenceSerializable {
-        override fun toPreferenceMap(): Map<String, Any?> = linkedMapOf(
-            "theme" to theme,
-            "fontSize" to fontSize,
-            "autoSaveIntervalMs" to autoSaveIntervalMs,
-            "uiScale" to uiScale,
-            "hardwareAcceleration" to hardwareAcceleration,
-            "pinnedPanels" to pinnedPanels
-        )
+    override fun fromBinaryFields(fields: Map<String, BinaryValue>): Any = EditorUserSettings(
+        theme = fields["theme"]?.asString() ?: theme,
+        fontSize = fields["fontSize"]?.asInt(fontSize) ?: fontSize,
+        autoSaveIntervalMs = fields["autoSaveIntervalMs"]?.asLong(autoSaveIntervalMs) ?: autoSaveIntervalMs,
+        uiScale = fields["uiScale"]?.asFloat(uiScale) ?: uiScale,
+        hardwareAcceleration = fields["hardwareAcceleration"]?.asBoolean(hardwareAcceleration) ?: hardwareAcceleration,
+        pinnedPanels = fields["pinnedPanels"]?.arrayElements?.mapNotNull { it.asString() } ?: pinnedPanels
+    )
+}
 
-        override fun fromPreferenceElements(fields: Map<String, PreferenceElement>): Any = EditorUserSettings(
-            theme = fields["theme"]?.asString() ?: theme,
-            fontSize = fields["fontSize"]?.asInt(fontSize) ?: fontSize,
-            autoSaveIntervalMs = fields["autoSaveIntervalMs"]?.asLong(autoSaveIntervalMs) ?: autoSaveIntervalMs,
-            uiScale = fields["uiScale"]?.asFloat(uiScale) ?: uiScale,
-            hardwareAcceleration = fields["hardwareAcceleration"]?.asBoolean(hardwareAcceleration) ?: hardwareAcceleration,
-            pinnedPanels = fields["pinnedPanels"]?.arrayElements?.mapNotNull { it.asString() } ?: pinnedPanels
-        )
-    }
+@JestSuite
+val preferenceStoreSuite: JestSuiteNode = jestSuite("PreferenceStoreTest") {
 
-    @Test
-    fun `PreferenceStore saves and loads objects primitives and notifies listeners`() {
+    it("PreferenceStore saves and loads objects primitives and notifies listeners") {
+
         val previousAppName = GenericUI.applicationName
         try {
             GenericUI.applicationName = "TestStudioApp"
         val store = PreferenceStore.open()
-        assertEquals("TestStudioApp", store.appName)
-        assertTrue(store.usesNativeChangeListener)
+        expect(store.appName).toEqual("TestStudioApp")
+        expect(store.usesNativeChangeListener).toBe(true)
 
         val events = mutableListOf<Triple<String, String?, Any?>>()
         val listener = PreferenceChangeListener { storeName, key, newValue ->
@@ -60,13 +61,13 @@ class PreferenceStoreTest {
             pinnedPanels = listOf("layers", "timeline", "inspector")
         )
         store.put("editor_settings", settings)
-        assertTrue(store.contains("editor_settings"))
+        expect(store.contains("editor_settings")).toBe(true)
 
         val loaded = store.getOrDefault(
             "editor_settings",
             EditorUserSettings("light", 12, 5000L, 1.0f, false, emptyList())
         )
-        assertEquals(settings, loaded)
+        expect(loaded).toEqual(settings)
 
         store.edit {
             putString("username", "taylor")
@@ -78,28 +79,29 @@ class PreferenceStoreTest {
             putStringSet("recent_workspaces", linkedSetOf("/work/a", "/work/b"))
         }
 
-        assertEquals("taylor", store.getString("username"))
-        assertEquals(17, store.getInt("launch_count"))
-        assertEquals(1700000000000L, store.getLong("last_opened"))
-        assertEquals(0.85f, store.getFloat("master_volume"))
-        assertEquals(1.75, store.getDouble("zoom_ratio"))
-        assertTrue(store.getBoolean("first_run_completed"))
-        assertEquals(setOf("/work/a", "/work/b"), store.getStringSet("recent_workspaces"))
+        expect(store.getString("username")).toEqual("taylor")
+        expect(store.getInt("launch_count")).toEqual(17)
+        expect(store.getLong("last_opened")).toEqual(1700000000000L)
+        expect(store.getFloat("master_volume")).toEqual(0.85f)
+        expect(store.getDouble("zoom_ratio")).toEqual(1.75)
+        expect(store.getBoolean("first_run_completed")).toBe(true)
+        expect(store.getStringSet("recent_workspaces")).toEqual(setOf("/work/a", "/work/b"))
 
         store.remove("username")
-        assertFalse(store.contains("username"))
-        assertNull(store.getString("username"))
+        expect(store.contains("username")).toBe(false)
+        expect(store.getString("username")).toBeNull()
 
         store.clear()
-        assertTrue(store.keys().isEmpty())
-        assertTrue(events.isNotEmpty())
-        assertEquals(null, events.last().second)
+        expect(store.keys().isEmpty()).toBe(true)
+        expect(events.isNotEmpty()).toBe(true)
+        expect(events.last().second).toEqual(null)
 
         store.removeChangeListener(listener)
         store.dispose()
-        assertTrue(store.isDisposed)
+        expect(store.isDisposed).toBe(true)
         } finally {
             GenericUI.applicationName = previousAppName
         }
+
     }
 }

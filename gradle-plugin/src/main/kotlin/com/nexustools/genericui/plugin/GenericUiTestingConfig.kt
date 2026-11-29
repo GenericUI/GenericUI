@@ -1,25 +1,27 @@
 package com.nexustools.genericui.plugin
 
+import com.nexustools.knode.gradle.KNodeTestingConfig
+
 /**
- * Configuration block (`genericUi { testing { ... } }`) for the **`JestElectricRunner`**
- * cross-platform UI testing suite in GenericUI.
+ * Configuration block (`genericui { testing { ... } }`) for GenericUI's **`knode:jest`** and
+ * cross-platform visual UI testing integration, extending [KNodeTestingConfig].
  */
-open class GenericUiTestingConfig {
+open class GenericUiTestingConfig : KNodeTestingConfig() {
 
     /**
-     * When `true` (default), automatically wires `:tests:common` and the matching platform
-     * `:tests:*` modules into the project's test source sets.
+     * When `true` (default), automatically wires `com.nexustools.knode.jest:core`, `:tests`, and
+     * the matching platform test configuration into the project's test source sets.
      */
-    var enabled: Boolean = true
+    override var enabled: Boolean = true
 
     /**
-     * When `true` (default), running `windowsVisualTest` on `:desktop:windows` launches the real
+     * When `true` (default), running `windowsVisualTest` on `:desktop` / Windows launches the real
      * Win32 native window on screen so developers can watch the automated UI tests execute live.
      */
     var visualOnWindows: Boolean = true
 
     /**
-     * Delay in milliseconds pumped between visual UI interactions on `:desktop:windows`.
+     * Delay in milliseconds pumped between visual UI interactions on Windows.
      */
     var visualStepDelayMs: Long = 24L
 
@@ -30,13 +32,12 @@ open class GenericUiTestingConfig {
 
     /**
      * Maximum duration in seconds allowed for any Gradle test task (`jvmTest`, `jsTest`, `jsNodeTest`,
-     * `jsBrowserTest`, `wasmJsTest`, `mingwX64Test`, `test`, etc.) before it times out instead of hanging.
+     * `jsBrowserTest`, `wasmJsTest`, `mingwX64Test`, `kjestTest`, etc.) before it times out.
      */
-    var testTimeoutSeconds: Long = 120L
+    override var testTimeoutSeconds: Long = 120L
 
     /**
-     * Maximum duration in milliseconds allowed for an individual test case in `JestElectricRunner`
-     * and JS/Wasm Mocha/Karma test runners.
+     * Maximum duration in milliseconds allowed for an individual test case in `knode:jest`.
      */
-    var perTestTimeoutMs: Long = 15_000L
+    override var perTestTimeoutMs: Long = 15_000L
 }

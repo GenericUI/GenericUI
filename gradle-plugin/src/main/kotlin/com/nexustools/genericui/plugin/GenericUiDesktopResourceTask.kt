@@ -724,20 +724,17 @@ abstract class GenericUiDesktopResourceTask : DefaultTask() {
             if (resFile.exists() && resFile.length() == 0L) {
                 resFile.delete()
             }
-            val result = runCatching {
+            try {
                 val process = ProcessBuilder(cmd)
                     .redirectErrorStream(true)
                     .start()
                 val output = process.inputStream.bufferedReader(Charsets.UTF_8).readText()
                 val exit = process.waitFor()
-                exit to output
-            }
-            result.onSuccess { (exit, output) ->
                 if (exit == 0 && resFile.isFile && resFile.length() > 0L) {
                     return
                 }
                 lastError = "exit=$exit output=${output.trim()}"
-            }.onFailure { err ->
+            } catch (err: Throwable) {
                 lastError = err.message ?: err.javaClass.simpleName
             }
         }

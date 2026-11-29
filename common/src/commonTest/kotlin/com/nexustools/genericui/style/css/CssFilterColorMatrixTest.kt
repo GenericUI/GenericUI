@@ -1,18 +1,24 @@
 package com.nexustools.genericui.style.css
 
 import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.jest.dsl.expect
 
-class CssFilterColorMatrixTest {
+private fun assertClose(expected: Float, actual: Float, tol: Float = 0.001f) {
+    expect(abs(expected - actual) <= tol).toBe(true)
+}
 
-    @Test
-    fun testIdentityAndMonocolorOrder() {
+@JestSuite
+val cssFilterColorMatrixSuite: JestSuiteNode = jestSuite("CssFilterColorMatrixTest") {
+
+    it("testIdentityAndMonocolorOrder") {
+
         val out = FloatArray(4)
 
         val identity = CssFilterColorMatrix.buildMatrix4x5(CssFilter.NONE)
-        assertEquals(20, identity.size)
+        expect(identity.size).toEqual(20)
         CssFilterColorMatrix.applyToRgba(identity, 0.25f, 0.5f, 0.75f, 0.8f, out)
         assertClose(0.25f, out[0])
         assertClose(0.5f, out[1])
@@ -34,15 +40,17 @@ class CssFilterColorMatrixTest {
         assertClose(0.25f, out[1])
         assertClose(0f, out[2])
         assertClose(1f, out[3])
+
     }
 
-    @Test
-    fun testParityWithFastBackdropBlurKernel() {
+
+    it("testParityWithFastBackdropBlurKernel") {
+
         val filters = listOf(
             CssFilter(grayscale = 1f),
             CssFilter(sepia = 0.7f),
             CssFilter(saturate = 1.6f),
-            CssFilter(hueRotateDeg = 90f),
+            CssFilter(hueRotate = com.nexustools.genericui.style.css.CssLength.deg(90f)),
             CssFilter(invert = 0.75f),
             CssFilter(brightness = 1.2f),
             CssFilter(contrast = 1.3f),
@@ -51,7 +59,7 @@ class CssFilterColorMatrixTest {
                 grayscale = 0.25f,
                 sepia = 0.1f,
                 saturate = 1.2f,
-                hueRotateDeg = 45f,
+                hueRotate = com.nexustools.genericui.style.css.CssLength.deg(45f),
                 invert = 0.15f,
                 brightness = 1.05f,
                 contrast = 1.15f,
@@ -84,16 +92,10 @@ class CssFilterColorMatrixTest {
                 )
                 for (c in 0 until 4) {
                     val cpuChan = (cpuOut[c].toInt() and 0xFF) / 255f
-                    assertTrue(
-                        abs(cpuChan - matOut[c]) <= 0.02f,
-                        "Mismatch on channel $c for $filter: cpu=$cpuChan matrix=${matOut[c]}"
-                    )
+                    expect(abs(cpuChan - matOut[c]) <= 0.02f).toBe(true)
                 }
             }
         }
-    }
 
-    private fun assertClose(expected: Float, actual: Float, tol: Float = 0.001f) {
-        assertTrue(abs(expected - actual) <= tol, "Expected $expected +- $tol, got $actual")
     }
 }

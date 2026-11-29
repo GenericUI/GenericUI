@@ -5,46 +5,46 @@ import com.nexustools.genericui.component.tabs.TabContainer
 import com.nexustools.genericui.nativeimpl.system.DefaultAnimationNativeImpl
 import com.nexustools.genericui.style.transition.CssTimingFunction
 import kotlin.math.abs
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class AnimatorAndTransitionTest {
+private class RecordingAnimationScheduler : DefaultAnimationNativeImpl() {
+    val vblankActiveTransitions = mutableListOf<Boolean>()
+    var nativeFrameRequests: Int = 0
+        private set
 
-    private class RecordingAnimationScheduler : DefaultAnimationNativeImpl() {
-        val vblankActiveTransitions = mutableListOf<Boolean>()
-        var nativeFrameRequests: Int = 0
-            private set
-
-        override fun onActiveVBlankWorkChanged(hasActiveWork: Boolean) {
-            vblankActiveTransitions.add(hasActiveWork)
-        }
-
-        override fun onRequestNativeFrame() {
-            nativeFrameRequests++
-        }
+    override fun onActiveVBlankWorkChanged(hasActiveWork: Boolean) {
+        vblankActiveTransitions.add(hasActiveWork)
     }
 
-    private lateinit var scheduler: RecordingAnimationScheduler
+    override fun onRequestNativeFrame() {
+        nativeFrameRequests++
+    }
+}
 
-    @BeforeTest
-    fun setUp() {
+@JestSuite
+val animatorAndTransitionSuite: JestSuiteNode = jestSuite("AnimatorAndTransitionTest") {
+    lateinit var scheduler: RecordingAnimationScheduler
+
+    beforeEach {
+
         scheduler = RecordingAnimationScheduler()
         Animator.customScheduler = scheduler
+
     }
 
-    @AfterTest
-    fun tearDown() {
+    afterEach {
+
         Animator.cancelAllAnimations()
         Animator.customScheduler = null
         scheduler.dispose()
+
     }
 
-    @Test
-    fun testAnimateAndAnimateFloatProgressWithCompletionAndIdleVBlankToggle() {
+
+    it("testAnimateAndAnimateFloatProgressWithCompletionAndIdleVBlankToggle") {
+
         val values = mutableListOf<Float>()
         var completed = false
         var wasCancelled: Boolean? = null
@@ -61,24 +61,26 @@ class AnimatorAndTransitionTest {
             }
         )
 
-        assertTrue(handle.isRunning)
-        assertTrue(scheduler.vblankActiveTransitions.contains(true))
+        expect(handle.isRunning).toBe(true)
+        expect(scheduler.vblankActiveTransitions.contains(true)).toBe(true)
 
         Animator.advanceTimeBy(100.0)
-        assertTrue(values.isNotEmpty())
-        assertTrue(abs(values.last() - 60f) < 0.01f, "Expected ~60f at midpoint, got ${values.last()}")
-        assertFalse(completed)
+        expect(values.isNotEmpty()).toBe(true)
+        expect(abs(values.last() - 60f) < 0.01f).toBe(true)
+        expect(completed).toBe(false)
 
         Animator.advanceTimeBy(100.0)
-        assertEquals(110f, values.last())
-        assertTrue(completed)
-        assertEquals(false, wasCancelled)
-        assertFalse(handle.isRunning)
-        assertEquals(false, scheduler.vblankActiveTransitions.last())
+        expect(values.last()).toEqual(110f)
+        expect(completed).toBe(true)
+        expect(wasCancelled).toEqual(false)
+        expect(handle.isRunning).toBe(false)
+        expect(scheduler.vblankActiveTransitions.last()).toEqual(false)
+
     }
 
-    @Test
-    fun testCancelAnimationStopsWithoutJumpingToFinalValue() {
+
+    it("testCancelAnimationStopsWithoutJumpingToFinalValue") {
+
         val values = mutableListOf<Float>()
         var wasCancelled: Boolean? = null
 
@@ -93,25 +95,27 @@ class AnimatorAndTransitionTest {
 
         Animator.advanceTimeBy(50.0)
         val atQuarter = values.last()
-        assertTrue(abs(atQuarter - 0.25f) < 0.01f, "Expected ~0.25f, got $atQuarter")
+        expect(abs(atQuarter - 0.25f) < 0.01f).toBe(true)
 
         handle.cancel()
-        assertFalse(handle.isRunning)
-        assertEquals(true, wasCancelled)
-        assertEquals(atQuarter, values.last())
-        assertEquals(false, scheduler.vblankActiveTransitions.last())
+        expect(handle.isRunning).toBe(false)
+        expect(wasCancelled).toEqual(true)
+        expect(values.last()).toEqual(atQuarter)
+        expect(scheduler.vblankActiveTransitions.last()).toEqual(false)
 
         val countAfterCancel = values.size
         Animator.advanceTimeBy(200.0)
-        assertEquals(countAfterCancel, values.size)
+        expect(values.size).toEqual(countAfterCancel)
+
     }
 
-    @Test
-    fun testRequestAnimationFrameCancelAndWatchVBlank() {
+
+    it("testRequestAnimationFrameCancelAndWatchVBlank") {
+
         val rafTimestamps = mutableListOf<Double>()
         val raf1 = Animator.requestAnimationFrame { ts -> rafTimestamps.add(ts) }
         val raf2 = Animator.requestAnimationFrame { ts -> rafTimestamps.add(ts + 1000.0) }
-        assertTrue(raf1 > 0 && raf2 > 0)
+        expect(raf1 > 0 && raf2 > 0).toBe(true)
         Animator.cancelAnimationFrame(raf2)
 
         val watcherDeltas = mutableListOf<Double>()
@@ -122,23 +126,25 @@ class AnimatorAndTransitionTest {
         }
 
         Animator.stepFrame(16.0)
-        assertEquals(listOf(16.0), rafTimestamps)
-        assertEquals(listOf(16.0), watcherDeltas)
-        assertEquals(listOf(1L), watcherFrames)
+        expect(rafTimestamps).toEqual(listOf(16.0))
+        expect(watcherDeltas).toEqual(listOf(16.0))
+        expect(watcherFrames).toEqual(listOf(1L))
 
         Animator.stepFrame(8.0)
-        assertEquals(1, rafTimestamps.size, "One-shot requestAnimationFrame must fire only once")
-        assertEquals(listOf(16.0, 8.0), watcherDeltas)
-        assertEquals(listOf(1L, 2L), watcherFrames)
+        expect(rafTimestamps.size).toEqual(1)
+        expect(watcherDeltas).toEqual(listOf(16.0, 8.0))
+        expect(watcherFrames).toEqual(listOf(1L, 2L))
 
         Animator.unwatchVBlank(watcherId)
         Animator.stepFrame(16.0)
-        assertEquals(2, watcherDeltas.size)
-        assertEquals(false, scheduler.vblankActiveTransitions.last())
+        expect(watcherDeltas.size).toEqual(2)
+        expect(scheduler.vblankActiveTransitions.last()).toEqual(false)
+
     }
 
-    @Test
-    fun testAbstractComponentAnimateAutoCancelsOnDispose() {
+
+    it("testAbstractComponentAnimateAutoCancelsOnDispose") {
+
         val comp = Container()
         val progressUpdates = mutableListOf<Float>()
         var cancelledFlag: Boolean? = null
@@ -149,46 +155,47 @@ class AnimatorAndTransitionTest {
             onUpdate = { p -> progressUpdates.add(p) },
             onComplete = { cancelled -> cancelledFlag = cancelled }
         )
-        assertTrue(handle.isRunning)
+        expect(handle.isRunning).toBe(true)
 
         Animator.advanceTimeBy(40.0)
-        assertTrue(progressUpdates.isNotEmpty())
-        assertTrue(abs(progressUpdates.last() - 0.2f) < 0.01f)
+        expect(progressUpdates.isNotEmpty()).toBe(true)
+        expect(abs(progressUpdates.last() - 0.2f) < 0.01f).toBe(true)
 
         comp.dispose()
-        assertFalse(handle.isRunning)
-        assertEquals(true, cancelledFlag)
+        expect(handle.isRunning).toBe(false)
+        expect(cancelledFlag).toEqual(true)
 
         val updatesAtDispose = progressUpdates.size
         Animator.advanceTimeBy(200.0)
-        assertEquals(updatesAtDispose, progressUpdates.size)
+        expect(progressUpdates.size).toEqual(updatesAtDispose)
+
     }
 
-    @Test
-    fun testCssTransitionControllerAutoVBlankSteppingForOpacity() {
+
+    it("testCssTransitionControllerAutoVBlankSteppingForOpacity") {
+
         val comp = Container()
         comp.transitionController.updateTransitionCss("opacity 200ms linear")
-        comp.opacity = 1f
-        comp.opacity = 0f
+        comp.style.opacity = 1f
+        comp.style.opacity = 0f
 
-        assertTrue(
-            comp.transitionController.hasActiveSoftwareTransition("opacity"),
-            "Setting opacity with an active transition spec should start software VBlank transition"
-        )
-        assertEquals(true, scheduler.vblankActiveTransitions.last())
+        expect(comp.transitionController.hasActiveSoftwareTransition("opacity")).toBe(true)
+        expect(scheduler.vblankActiveTransitions.last()).toEqual(true)
 
         Animator.advanceTimeBy(100.0)
         val midOpacity = comp.transitionController.currentFrameState.opacity
-        assertTrue(midOpacity in 0.45f..0.55f, "Expected ~0.5f mid-transition opacity, got $midOpacity")
+        expect(midOpacity in 0.45f..0.55f).toBe(true)
 
         Animator.flushAll()
-        assertEquals(0f, comp.transitionController.currentFrameState.opacity)
-        assertFalse(comp.transitionController.hasActiveSoftwareTransition("opacity"))
-        assertEquals(false, scheduler.vblankActiveTransitions.last())
+        expect(comp.transitionController.currentFrameState.opacity).toEqual(0f)
+        expect(comp.transitionController.hasActiveSoftwareTransition("opacity")).toBe(false)
+        expect(scheduler.vblankActiveTransitions.last()).toEqual(false)
+
     }
 
-    @Test
-    fun testTabContainerFadeTransitionUsesAnimator() {
+
+    it("testTabContainerFadeTransitionUsesAnimator") {
+
         val tabs = TabContainer(fadeTransition = true)
         val content0 = Container()
         val content1 = Container()
@@ -196,15 +203,14 @@ class AnimatorAndTransitionTest {
         tabs.addTab(title = "Tab 1", content = content1)
 
         tabs.selectedIndex = 1
-        assertEquals(0f, content1.opacity)
+        expect(content1.style.opacity).toEqual(0f)
 
         Animator.advanceTimeBy(90.0)
-        assertTrue(
-            content1.opacity > 0.05f && content1.opacity < 0.99f,
-            "Expected TabContainer fade-in to be partially progressed at 90ms, got ${content1.opacity}"
-        )
+        val midTabOpacity = content1.style.opacity ?: 0f
+        expect(midTabOpacity > 0.05f && midTabOpacity < 0.99f).toBe(true)
 
         Animator.flushAll()
-        assertEquals(1f, content1.opacity)
+        expect(content1.style.opacity).toEqual(1f)
+
     }
 }

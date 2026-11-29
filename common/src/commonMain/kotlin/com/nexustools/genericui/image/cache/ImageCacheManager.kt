@@ -8,10 +8,10 @@ import com.nexustools.genericui.image.ImageDecodeOptions
 import com.nexustools.genericui.image.ImageFormat
 import com.nexustools.genericui.image.ImageLoader
 import com.nexustools.genericui.image.ImageSource
-import com.nexustools.genericui.io.ByteBuffer
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.util.CacheDirectory
 import com.nexustools.genericui.util.WeakReference
+import com.nexustools.knode.buffer.KNodeBuffer
 import kotlin.concurrent.atomics.AtomicInt
 
 /**
@@ -244,16 +244,16 @@ object ImageCacheManager {
     }
 
     /**
-     * Asynchronously resolves or downloads the encoded image [ByteBuffer] for [url], reading from and writing
-     * to the OS [CacheDirectory] via its non-blocking `suspend` `IFileSystem` methods on system targets.
+     * Asynchronously resolves or downloads the encoded image [KNodeBuffer] for [url], reading from and writing
+     * to the OS [CacheDirectory] via its non-blocking `suspend` methods on system targets.
      */
-    suspend fun fetchAndCacheBuffer(url: String): ByteBuffer? {
+    suspend fun fetchAndCacheBuffer(url: String): KNodeBuffer? {
         if (isWebBrowserManaged) return null
         val cleanUrl = url.trim()
         if (cleanUrl.isEmpty()) return null
 
         cacheDirectory.getCached(cleanUrl)?.let { cached ->
-            if (cached.isNotEmpty()) {
+            if (cached.length > 0) {
                 val cachedBytes = cached.toByteArray()
                 if (!isPoisonedRemoteDrawableEntry(cleanUrl, cachedBytes)) {
                     return cached
@@ -264,7 +264,7 @@ object ImageCacheManager {
 
         val resolvedBytes = resolveBytesWithoutDiskCache(cleanUrl, preferAsync = true) ?: return null
         if (resolvedBytes.isEmpty()) return null
-        val buffer = ByteBuffer.wrap(resolvedBytes)
+        val buffer = KNodeBuffer.wrap(resolvedBytes)
         cacheDirectory.putCached(cleanUrl, buffer)
         return buffer
     }

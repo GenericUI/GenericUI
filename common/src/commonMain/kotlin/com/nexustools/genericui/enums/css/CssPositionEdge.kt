@@ -12,8 +12,6 @@ enum class CssPositionEdge(val cssValue: String) : CssValue {
     TOP("top"),
     BOTTOM("bottom");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssPositionEdge? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

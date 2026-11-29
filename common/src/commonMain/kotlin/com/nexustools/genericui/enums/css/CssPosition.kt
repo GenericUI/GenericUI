@@ -12,8 +12,6 @@ enum class CssPosition(val cssValue: String) : CssValue {
     FIXED("fixed"),
     STICKY("sticky");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssPosition? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

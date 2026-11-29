@@ -1,14 +1,14 @@
 package com.nexustools.genericui.resources
 
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.io.Readable
-import com.nexustools.genericui.io.ReadableByteBuffer
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.modules.stream.KNodeStream
 
 /**
  * Default cross-platform [ResourceResolverNativeImpl] resolving values, binary payloads,
- * and asynchronous [Readable] streams from [Resources.activeTable].
+ * and asynchronous [KNodeReadable] streams from [Resources.activeTable].
  */
 open class DefaultResourceResolverNativeImpl : ResourceResolverNativeImpl {
 
@@ -30,16 +30,16 @@ open class DefaultResourceResolverNativeImpl : ResourceResolverNativeImpl {
     override fun resolveDimenPx(resId: ResourceID): Float? =
         Resources.activeTable.getDimenOrNull(resId)
 
-    override suspend fun openResourceStream(resId: ResourceID): Readable? {
+    override suspend fun openResourceStream(resId: ResourceID): KNodeReadable? {
         val rawBytes = resolveBytes(resId)
         if (rawBytes != null) {
-            return ReadableByteBuffer(ByteBuffer.wrap(rawBytes))
+            return KNodeStream.readableFromBytes(rawBytes)
         }
         val rawText = Resources.activeTable.getRawText(resId)
             ?: Resources.activeTable.getStringOrNull(resId)
             ?: Resources.activeTable.getDrawable(resId)?.svgSource
         if (rawText != null) {
-            return ReadableByteBuffer(ByteBuffer.fromString(rawText, "utf8"))
+            return KNodeStream.readableFromBuffer(KNodeBuffer.from(rawText))
         }
         return null
     }

@@ -79,7 +79,12 @@ abstract class JvmImageCodecBase(
         val bytes = resolveSourceBytes(source) ?: return null
         if (bytes.isEmpty()) return null
         val detected = ImageFormat.detectFromHeader(bytes)
-        runCatching { probeMetadataPlatform(bytes, detected) }.getOrNull()?.let { return it }
+        val probe = try {
+            probeMetadataPlatform(bytes, detected)
+        } catch (_: Throwable) {
+            null
+        }
+        if (probe != null) return probe
         return when (detected) {
             ImageFormat.JPEG -> LibJpegCodec.probeJpegMetadata(bytes)
             ImageFormat.PNG -> LibPngCodec.probePngMetadata(bytes)
@@ -99,7 +104,12 @@ abstract class JvmImageCodecBase(
             return null
         }
 
-        runCatching { decodePlatform(bytes, detected, options) }.getOrNull()?.let { return it }
+        val decoded = try {
+            decodePlatform(bytes, detected, options)
+        } catch (_: Throwable) {
+            null
+        }
+        if (decoded != null) return decoded
 
         return when (detected) {
             ImageFormat.JPEG -> LibJpegCodec.decode(bytes)
@@ -110,7 +120,12 @@ abstract class JvmImageCodecBase(
     }
 
     override fun decodeAnimated(source: ImageSource, options: ImageDecodeOptions): AnimatedImage? {
-        runCatching { decodeAnimatedPlatform(source, options) }.getOrNull()?.let { return it }
+        val animated = try {
+            decodeAnimatedPlatform(source, options)
+        } catch (_: Throwable) {
+            null
+        }
+        if (animated != null) return animated
         val frame = decode(source, options) ?: return null
         return AnimatedImage(
             width = frame.width,
@@ -127,10 +142,12 @@ abstract class JvmImageCodecBase(
             return buffer.toRgba8888().bytes
         }
 
-        runCatching { encodePlatform(buffer, options) }
-            .getOrNull()
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { return it }
+        val encoded = try {
+            encodePlatform(buffer, options)
+        } catch (_: Throwable) {
+            null
+        }
+        if (encoded != null && encoded.isNotEmpty()) return encoded
 
         return when (options.format) {
             ImageFormat.JPEG -> LibJpegCodec.encode(buffer, options.quality)

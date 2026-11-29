@@ -12,26 +12,24 @@ import com.nexustools.genericui.image.cache.ImageCacheManager
 import com.nexustools.genericui.image.codec.LibPngCodec
 import com.nexustools.genericui.style.color.RgbaColor
 import java.io.File
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class JvmImageSourceAndCodecTest {
+@JestSuite
+val jvmImageSourceAndCodecSuite: JestSuiteNode = jestSuite("JvmImageSourceAndCodecTest") {
+    afterEach {
 
-    @AfterTest
-    fun tearDown() {
         ImageCacheManager.localResourceReaderHook = null
         ImageCacheManager.urlFetcherHook = null
         JvmImageSourceResolver.platformResourceReaderHook = null
         ImageCacheManager.clearCache()
+
     }
 
-    @Test
-    fun imageSourceResolverReadsLocalFilesFileUrisAndExtraHook() {
+
+    it("imageSourceResolverReadsLocalFilesFileUrisAndExtraHook") {
+
         val tempDir = File(System.getProperty("java.io.tmpdir", "."), "gui_img_res_${System.nanoTime()}").apply {
             mkdirs()
         }
@@ -45,32 +43,34 @@ class JvmImageSourceAndCodecTest {
             imgFile.writeBytes(pngBytes)
 
             val direct = JvmImageSourceResolver.readLocalOrResourceBytes(imgFile.absolutePath)
-            assertNotNull(direct)
-            assertContentEquals(pngBytes, direct)
+            expect(direct).toBeNotNull(); if (direct == null) throw AssertionError("Expected direct to be non-null")
+            expect(direct).toEqual(pngBytes)
 
             val viaUri = JvmImageSourceResolver.readLocalOrResourceBytes(imgFile.toURI().toString() + "?cache=1#frag")
-            assertNotNull(viaUri)
-            assertContentEquals(pngBytes, viaUri)
+            expect(viaUri).toBeNotNull(); if (viaUri == null) throw AssertionError("Expected viaUri to be non-null")
+            expect(viaUri).toEqual(pngBytes)
 
             val tripleSlash = "file://" + imgFile.toURI().rawPath
             val viaTripleSlash = JvmImageSourceResolver.readLocalOrResourceBytes(tripleSlash)
-            assertNotNull(viaTripleSlash)
-            assertContentEquals(pngBytes, viaTripleSlash)
+            expect(viaTripleSlash).toBeNotNull(); if (viaTripleSlash == null) throw AssertionError("Expected viaTripleSlash to be non-null")
+            expect(viaTripleSlash).toEqual(pngBytes)
 
             val customPayload = byteArrayOf(7, 8, 9)
             val viaHook = JvmImageSourceResolver.readLocalOrResourceBytes(
                 uriOrPath = "content://media/external/images/42",
                 extraReader = { uri -> if (uri == "content://media/external/images/42") customPayload else null }
             )
-            assertNotNull(viaHook)
-            assertContentEquals(customPayload, viaHook)
+            expect(viaHook).toBeNotNull(); if (viaHook == null) throw AssertionError("Expected viaHook to be non-null")
+            expect(viaHook).toEqual(customPayload)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun imageCodecBaseHandlesMemoryPngJpegRawAndBmpDeferral() {
+
+    it("imageCodecBaseHandlesMemoryPngJpegRawAndBmpDeferral") {
+
         var platformDecodeCalled = false
         var platformEncodeCalled = false
         val codec = object : JvmImageCodecBase(installResolverHooks = true) {
@@ -113,54 +113,55 @@ class JvmImageSourceAndCodecTest {
         // Memory buffer probe & decode
         val memSrc = ImageSource.fromBuffer(srcBuf)
         val memMeta = codec.probeMetadata(memSrc)
-        assertNotNull(memMeta)
-        assertEquals(4, memMeta.width)
-        assertEquals(3, memMeta.height)
-        assertEquals(ImageFormat.RAW_RGBA, memMeta.format)
-        assertEquals(4, codec.decode(memSrc, ImageDecodeOptions())?.width)
+        expect(memMeta).toBeNotNull(); if (memMeta == null) throw AssertionError("Expected memMeta to be non-null")
+        expect(memMeta.width).toEqual(4)
+        expect(memMeta.height).toEqual(3)
+        expect(memMeta.format).toEqual(ImageFormat.RAW_RGBA)
+        expect(codec.decode(memSrc, ImageDecodeOptions())?.width).toEqual(4)
 
         // Encode PNG & RAW_RGBA, defer BMP/PPM
         val encodedPng = codec.encode(srcBuf, ImageEncodeOptions(format = ImageFormat.PNG))
-        assertNotNull(encodedPng)
-        assertTrue(platformEncodeCalled)
-        assertEquals(ImageFormat.PNG, ImageFormat.detectFromHeader(encodedPng))
-        assertNull(codec.encode(srcBuf, ImageEncodeOptions(format = ImageFormat.BMP)))
-        assertNull(codec.encode(srcBuf, ImageEncodeOptions(format = ImageFormat.PPM)))
-        assertContentEquals(srcBuf.bytes, codec.encode(srcBuf, ImageEncodeOptions(format = ImageFormat.RAW_RGBA)))
+        expect(encodedPng).toBeNotNull(); if (encodedPng == null) throw AssertionError("Expected encodedPng to be non-null")
+        expect(platformEncodeCalled).toBe(true)
+        expect(ImageFormat.detectFromHeader(encodedPng)).toEqual(ImageFormat.PNG)
+        expect(codec.encode(srcBuf, ImageEncodeOptions(format = ImageFormat.BMP))).toBeNull()
+        expect(codec.encode(srcBuf, ImageEncodeOptions(format = ImageFormat.PPM))).toBeNull()
+        expect(codec.encode(srcBuf, ImageEncodeOptions(format = ImageFormat.RAW_RGBA))).toEqual(srcBuf.bytes)
 
         // Probe & decode PNG fallback via LibPngCodec
         val pngSrc = ImageSource.fromBytes(encodedPng)
         val pngMeta = codec.probeMetadata(pngSrc)
-        assertNotNull(pngMeta)
-        assertEquals(4, pngMeta.width)
-        assertEquals(3, pngMeta.height)
-        assertEquals(ImageFormat.PNG, pngMeta.format)
+        expect(pngMeta).toBeNotNull(); if (pngMeta == null) throw AssertionError("Expected pngMeta to be non-null")
+        expect(pngMeta.width).toEqual(4)
+        expect(pngMeta.height).toEqual(3)
+        expect(pngMeta.format).toEqual(ImageFormat.PNG)
         val decoded = codec.decode(pngSrc, ImageDecodeOptions())
-        assertNotNull(decoded)
-        assertTrue(platformDecodeCalled)
-        assertEquals(40, decoded.getPixel(1, 1).r)
-        assertEquals(120, decoded.getPixel(1, 1).g)
-        assertEquals(200, decoded.getPixel(1, 1).b)
+        expect(decoded).toBeNotNull(); if (decoded == null) throw AssertionError("Expected decoded to be non-null")
+        expect(platformDecodeCalled).toBe(true)
+        expect(decoded.getPixel(1, 1).r).toEqual(40)
+        expect(decoded.getPixel(1, 1).g).toEqual(120)
+        expect(decoded.getPixel(1, 1).b).toEqual(200)
 
         // Animated fallback wrapper
         val anim = codec.decodeAnimated(pngSrc, ImageDecodeOptions())
-        assertNotNull(anim)
-        assertEquals(1, anim.frames.size)
-        assertEquals(50, anim.frames[0].durationMs)
+        expect(anim).toBeNotNull(); if (anim == null) throw AssertionError("Expected anim to be non-null")
+        expect(anim.frames.size).toEqual(1)
+        expect(anim.frames[0].durationMs).toEqual(50)
 
         // BMP header defers decode to ImageLoader
         val bmpHeader = byteArrayOf('B'.code.toByte(), 'M'.code.toByte(), 0, 0, 0, 0)
-        assertNull(codec.decode(ImageSource.fromBytes(bmpHeader), ImageDecodeOptions()))
+        expect(codec.decode(ImageSource.fromBytes(bmpHeader), ImageDecodeOptions())).toBeNull()
 
         // JPEG encode/decode roundtrip via LibJpegCodec fallback
         val encodedJpeg = codec.encode(srcBuf, ImageEncodeOptions(format = ImageFormat.JPEG, quality = 90))
-        assertNotNull(encodedJpeg)
-        assertEquals(ImageFormat.JPEG, ImageFormat.detectFromHeader(encodedJpeg))
+        expect(encodedJpeg).toBeNotNull(); if (encodedJpeg == null) throw AssertionError("Expected encodedJpeg to be non-null")
+        expect(ImageFormat.detectFromHeader(encodedJpeg)).toEqual(ImageFormat.JPEG)
         val jpegMeta = codec.probeMetadata(ImageSource.fromBytes(encodedJpeg))
-        assertNotNull(jpegMeta)
-        assertEquals(4, jpegMeta.width)
-        assertEquals(3, jpegMeta.height)
-        assertNotNull(ImageCacheManager.localResourceReaderHook)
-        assertNotNull(ImageCacheManager.urlFetcherHook)
+        expect(jpegMeta).toBeNotNull(); if (jpegMeta == null) throw AssertionError("Expected jpegMeta to be non-null")
+        expect(jpegMeta.width).toEqual(4)
+        expect(jpegMeta.height).toEqual(3)
+        expect(ImageCacheManager.localResourceReaderHook).toBeNotNull()
+        expect(ImageCacheManager.urlFetcherHook).toBeNotNull()
+
     }
 }

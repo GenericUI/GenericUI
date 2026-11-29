@@ -126,16 +126,18 @@ open class DialogWindow(
     var fitToContent: Boolean = true
     private var hasExplicitSize: Boolean = false
 
-    override fun setPreferredSize(size: Size?) {
+    fun setPreferredSize(size: Size?) {
         if (size != null) {
             hasExplicitSize = true
             fitToContent = false
             windowBoundsState = Rect(windowBoundsState.x, windowBoundsState.y, size.width, size.height)
-            super.setPreferredSize(size)
+            style.width = com.nexustools.genericui.style.css.CssLength.px(size.width)
+            style.height = com.nexustools.genericui.style.css.CssLength.px(size.height)
         } else {
             hasExplicitSize = false
             fitToContent = true
-            super.setPreferredSize(null)
+            style.width = null
+            style.height = null
         }
     }
 
@@ -145,8 +147,8 @@ open class DialogWindow(
         hasExplicitSize = true
         fitToContent = false
         windowBoundsState = Rect(windowBoundsState.x, windowBoundsState.y, size.width, size.height)
-        widthPx = size.width
-        heightPx = size.height
+        style.width = com.nexustools.genericui.style.css.CssLength.px(size.width)
+        style.height = com.nexustools.genericui.style.css.CssLength.px(size.height)
         typedNative<DialogWindowNativeImpl<*>>()?.setBounds(windowBoundsState.x, windowBoundsState.y, size.width, size.height)
         onResizeListener?.invoke(
             WindowConfiguration(
@@ -186,8 +188,8 @@ open class DialogWindow(
             fitToContent = false
             val sizeChanged = value.width != windowBoundsState.width || value.height != windowBoundsState.height
             windowBoundsState = value
-            widthPx = value.width
-            heightPx = value.height
+            style.width = com.nexustools.genericui.style.css.CssLength.px(value.width)
+            style.height = com.nexustools.genericui.style.css.CssLength.px(value.height)
             typedNative<DialogWindowNativeImpl<*>>()?.setBounds(value.x, value.y, value.width, value.height)
             if (sizeChanged) {
                 onResizeListener?.invoke(
@@ -259,17 +261,17 @@ open class DialogWindow(
     var onCloseHandler: (() -> Unit)? = null
 
     val leftButtonBarGroup: HStack = HStack(SpacingScale.S2).apply {
-        alignItems = AlignItems.CENTER
+        bootstrap.alignItems = AlignItems.CENTER
     }
 
     val rightButtonBarGroup: HStack = HStack(SpacingScale.S2).apply {
-        alignItems = AlignItems.CENTER
+        bootstrap.alignItems = AlignItems.CENTER
     }
 
     val buttonBar: HStack = HStack(SpacingScale.S2).apply {
         addClass("modal-footer")
-        alignItems = AlignItems.CENTER
-        justifyContent = JustifyContent.BETWEEN
+        bootstrap.alignItems = AlignItems.CENTER
+        bootstrap.justifyContent = JustifyContent.BETWEEN
         isVisible = false
         addChild(leftButtonBarGroup)
         addChild(Spacer.fill())
@@ -476,9 +478,6 @@ open class DialogWindow(
         }
         if (hasExplicitSize) {
             impl.setBounds(windowBoundsState.x, windowBoundsState.y, windowBoundsState.width, windowBoundsState.height)
-            impl.setPreferredSize(Size(windowBoundsState.width, windowBoundsState.height))
-        } else {
-            impl.setPreferredSize(null)
         }
         impl.showDialog(ownerNative)
         fragmentContainer?.ensureActiveFragmentStartedAndResumed()
@@ -664,9 +663,6 @@ open class DialogWindow(
         impl.setFullscreen(isFullscreen)
         if (hasExplicitSize) {
             impl.setBounds(windowBoundsState.x, windowBoundsState.y, windowBoundsState.width, windowBoundsState.height)
-            impl.setPreferredSize(Size(windowBoundsState.width, windowBoundsState.height))
-        } else {
-            impl.setPreferredSize(null)
         }
         impl.setOnDialogClosed {
             finalizeDialogClose()

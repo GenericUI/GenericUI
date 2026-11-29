@@ -26,12 +26,12 @@ open class OptionsDialog(
 
     val bodyStack: VStack = VStack().apply {
         addClass("options-dialog-body")
-        getBootstrap().width = BootstrapWidth.W_100
+        bootstrap.width = BootstrapWidth.W_100
     }
 
     val optionsStack: VStack = VStack().apply {
         addClass("options-dialog-list")
-        getBootstrap().width = BootstrapWidth.W_100
+        bootstrap.width = BootstrapWidth.W_100
     }
 
     var defaultBottomButton: Button? = null
@@ -64,7 +64,7 @@ open class OptionsDialog(
             outline = item.outline
         ).apply {
             addClass("options-dialog-btn")
-            getBootstrap().width = BootstrapWidth.W_100
+            bootstrap.width = BootstrapWidth.W_100
             onClick = {
                 item.onClick()
                 if (item.closeOnClick) {

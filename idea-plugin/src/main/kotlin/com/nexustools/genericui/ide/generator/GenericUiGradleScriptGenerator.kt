@@ -3,20 +3,23 @@ package com.nexustools.genericui.ide.generator
 import com.nexustools.genericui.ide.model.GenericUiExtensionModule
 import com.nexustools.genericui.ide.model.GenericUiProjectConfig
 import com.nexustools.genericui.ide.model.GenericUiTargetBackend
+import com.nexustools.knode.idea.generator.KNodeGradleScriptGenerator
+import com.nexustools.knode.idea.model.KNodeProjectConfig
 
 /**
  * Generates `settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, and live
- * `genericui { ... }` DSL blocks based on the user's checkbox selections in IntelliJ IDEA.
+ * `genericui { ... }` DSL blocks (including embedded `knode { modules { ... }; extensions { ... } }`
+ * via [KNodeGradleScriptGenerator]) based on checkbox selections in IntelliJ IDEA.
  *
  * Projects applying `id("com.nexustools.genericui")` rely entirely on the `genericui { ... }`
- * DSL block (`application`, `backends`, `graphics`, `extensions`, `styles`, `sourceSets`)
+ * DSL block (`application`, `backends`, `graphics`, `extensions`, `knode`, `styles`, `testing`)
  * without redundant `kotlin { ... }` target boilerplate.
  */
-class GenericUiGradleScriptGenerator {
+open class GenericUiGradleScriptGenerator : KNodeGradleScriptGenerator() {
 
     /**
-     * Generates `settings.gradle.kts` linking the `lib/GenericUI` composite build
-     * both in `pluginManagement` (for `id("com.nexustools.genericui")`) and at the root level.
+     * Generates `settings.gradle.kts` linking the `lib/GenericUI` (and optional `lib/knode`) composite
+     * builds both in `pluginManagement` and at the root level.
      */
     fun generateSettingsGradleKts(config: GenericUiProjectConfig): String = buildString {
         appendLine("rootProject.name = \"${config.projectName}\"")
@@ -28,6 +31,9 @@ class GenericUiGradleScriptGenerator {
         appendLine("        gradlePluginPortal()")
         appendLine("    }")
         appendLine("    includeBuild(\"lib/GenericUI\")")
+        if (config.knodeLibPath.isNotBlank()) {
+            appendLine("    includeBuild(\"lib/knode\")")
+        }
         appendLine("}")
         appendLine()
         appendLine("plugins {")
@@ -43,6 +49,10 @@ class GenericUiGradleScriptGenerator {
         appendLine()
         appendLine("// Composite build link to GenericUI multiplatform UI framework")
         appendLine("includeBuild(\"lib/GenericUI\")")
+        if (config.knodeLibPath.isNotBlank()) {
+            appendLine("// Composite build link to KNode underlying runtime")
+            appendLine("includeBuild(\"lib/knode\")")
+        }
     }
 
     /**
@@ -61,13 +71,9 @@ class GenericUiGradleScriptGenerator {
 
     /**
      * Generates the `genericui { ... }` Gradle DSL block configuring `app`, `application`,
-     * optional `window`, `theme`, `backends`, per-target Apple icons, `graphics`, `extensions`
-     * (including `ipc()`, `svg()`, `webView()`, and `:alien` / `:dsl` companion wiring),
-     * `styles`, and `testing` (`JestElectricRunner` via `:tests`).
-     *
-     * `id("com.nexustools.genericui")` automatically configures the Kotlin Multiplatform
-     * targets, the consolidated GenericUI module hierarchy (`:common`, `:system`, `:jvm`,
-     * `:apple`, `:desktop`, `:mobile`, `:web`, `:tests`), and Development/Production build target tasks.
+     * optional `window`, `theme`, `backends`, per-target Apple icons, `graphics`, `extensions`,
+     * embedded `knode { modules { ... }; extensions { ... } }` (via [KNodeGradleScriptGenerator]),
+     * `styles`, and `testing` (`knode:jest` + `JestElectricRunner` via `:tests`).
      */
     fun generateGenericUiDslBlock(config: GenericUiProjectConfig): String = buildString {
         val backends = config.selectedBackends
@@ -160,6 +166,22 @@ class GenericUiGradleScriptGenerator {
             appendLine("    }")
         }
 
+        val knodeModulesBlock = renderModulesBlock(
+            modules = config.selectedExtraKNodeModules,
+            lazyLoadModules = false,
+            indent = "        "
+        )
+        val knodeExtensionsBlock = renderExtensionsBlock(
+            extensions = config.selectedExtraKNodeExtensions,
+            indent = "        "
+        )
+        appendLine("    knode {")
+        appendLine(knodeModulesBlock)
+        if (knodeExtensionsBlock.isNotEmpty()) {
+            appendLine(knodeExtensionsBlock)
+        }
+        appendLine("    }")
+
         appendLine("    styles {")
         appendLine("        compileSass = ${config.compileSass}")
         if (config.compileSass && config.globalStyleSheet.isNotBlank()) {
@@ -188,4 +210,7 @@ class GenericUiGradleScriptGenerator {
         appendLine()
         appendLine(generateGenericUiDslBlock(config))
     }
+
+    override fun generateSettingsGradleKts(config: KNodeProjectConfig): String =
+        super.generateSettingsGradleKts(config)
 }

@@ -1,8 +1,8 @@
 package com.nexustools.genericui.window
 
-import com.nexustools.genericui.component.system.PreferenceElement
 import com.nexustools.genericui.enums.window.WindowState
 import com.nexustools.genericui.geometry.Rect
+import com.nexustools.knode.codecs.BinaryValue
 import kotlin.math.max
 import kotlin.math.min
 
@@ -30,18 +30,18 @@ data class MainWindowSavedState(
         return Rect(posX, posY, width, height)
     }
 
-    fun toPreferenceElement(): PreferenceElement {
-        val entries = linkedMapOf<String, PreferenceElement>(
-            FIELD_WIDTH to PreferenceElement.ofInt(width),
-            FIELD_HEIGHT to PreferenceElement.ofInt(height),
-            FIELD_FULLSCREEN to PreferenceElement.ofBoolean(fullscreen),
-            FIELD_WINDOW_STATE to PreferenceElement.ofString(windowState.name)
+    fun toBinaryValue(): BinaryValue {
+        val entries = linkedMapOf<String, BinaryValue>(
+            FIELD_WIDTH to BinaryValue.ofInt(width),
+            FIELD_HEIGHT to BinaryValue.ofInt(height),
+            FIELD_FULLSCREEN to BinaryValue.ofBoolean(fullscreen),
+            FIELD_WINDOW_STATE to BinaryValue.ofString(windowState.name)
         )
         if (x != null && y != null) {
-            entries[FIELD_X] = PreferenceElement.ofInt(x)
-            entries[FIELD_Y] = PreferenceElement.ofInt(y)
+            entries[FIELD_X] = BinaryValue.ofInt(x)
+            entries[FIELD_Y] = BinaryValue.ofInt(y)
         }
-        return PreferenceElement.ofMap(entries)
+        return BinaryValue.ofMap(entries)
     }
 
     companion object {
@@ -55,28 +55,28 @@ data class MainWindowSavedState(
         private const val FIELD_WINDOW_STATE = "windowState"
         private const val MIN_VISIBLE_OVERLAP_PX = 48
 
-        fun fromPreferenceElement(element: PreferenceElement?): MainWindowSavedState? {
-            if (element == null || (!element.isMap && !element.isObject)) {
+        fun fromBinaryValue(value: BinaryValue?): MainWindowSavedState? {
+            if (value == null || (!value.isMap && !value.isObject)) {
                 return null
             }
-            val hasKnownField = element[FIELD_WIDTH] != null ||
-                element[FIELD_HEIGHT] != null ||
-                element[FIELD_FULLSCREEN] != null ||
-                element[FIELD_WINDOW_STATE] != null ||
-                element[FIELD_X] != null ||
-                element[FIELD_Y] != null
+            val hasKnownField = value[FIELD_WIDTH] != null ||
+                value[FIELD_HEIGHT] != null ||
+                value[FIELD_FULLSCREEN] != null ||
+                value[FIELD_WINDOW_STATE] != null ||
+                value[FIELD_X] != null ||
+                value[FIELD_Y] != null
             if (!hasKnownField) {
                 return null
             }
-            val width = (element[FIELD_WIDTH]?.asInt(0) ?: 0).coerceAtLeast(0)
-            val height = (element[FIELD_HEIGHT]?.asInt(0) ?: 0).coerceAtLeast(0)
+            val width = (value[FIELD_WIDTH]?.asInt(0) ?: 0).coerceAtLeast(0)
+            val height = (value[FIELD_HEIGHT]?.asInt(0) ?: 0).coerceAtLeast(0)
             val validSize = width > 0 && height > 0
-            val xElem = element[FIELD_X]
-            val yElem = element[FIELD_Y]
+            val xElem = value[FIELD_X]
+            val yElem = value[FIELD_Y]
             val x = if (validSize && xElem != null && !xElem.isNull) xElem.asInt() else null
             val y = if (validSize && yElem != null && !yElem.isNull) yElem.asInt() else null
-            val fullscreen = element[FIELD_FULLSCREEN]?.asBoolean(false) ?: false
-            val stateName = element[FIELD_WINDOW_STATE]?.asString()
+            val fullscreen = value[FIELD_FULLSCREEN]?.asBoolean(false) ?: false
+            val stateName = value[FIELD_WINDOW_STATE]?.asString()
             val parsedState = WindowState.entries.firstOrNull { it.name == stateName } ?: WindowState.NORMAL
             val normalizedState = when (parsedState) {
                 WindowState.FULLSCREEN,

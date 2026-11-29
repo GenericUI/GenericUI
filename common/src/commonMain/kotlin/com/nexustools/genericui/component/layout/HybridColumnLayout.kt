@@ -50,8 +50,8 @@ open class HybridColumnLayout(
     private class ColumnRegistration(
         var spec: HybridColumnSpec,
         val component: AbstractComponent,
-        val originalHeightPx: Int? = component.heightPx,
-        val originalAspectRatio: Float? = component.aspectRatio,
+        val originalHeight: com.nexustools.genericui.style.css.CssLength? = component.style.height,
+        val originalAspectRatio: com.nexustools.genericui.style.css.CssAspectRatio? = component.style.aspectRatio,
         val appliedGridClasses: MutableSet<String> = linkedSetOf(),
         var compactSizingApplied: Boolean = false
     )
@@ -207,27 +207,27 @@ open class HybridColumnLayout(
     val headerSlot: Container = Container("div", "gui-hybrid-header-slot").apply { isVisible = false }
     val columnsRow: HStack = HStack(gapPx = 0).apply {
         addClass("gui-hybrid-columns-row")
-        alignItems = AlignItems.STRETCH
-        getStyle().apply {
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setFlexWrap(com.nexustools.genericui.enums.bootstrap.FlexWrap.NOWRAP)
-            setMinHeight(com.nexustools.genericui.style.css.CssLength.ZERO)
-            setOverflow(com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN)
+        bootstrap.alignItems = AlignItems.STRETCH
+        style.update {
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            flexWrap = com.nexustools.genericui.enums.bootstrap.FlexWrap.NOWRAP
+            minHeight = com.nexustools.genericui.style.css.CssLength.ZERO
+            overflow = com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN
         }
     }
     val singleStack: VStack = VStack(gapPx = 0).apply {
         addClass("gui-hybrid-single-stack")
-        getStyle().apply {
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setMinHeight(com.nexustools.genericui.style.css.CssLength.ZERO)
-            setOverflow(com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN)
+        style.update {
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            minHeight = com.nexustools.genericui.style.css.CssLength.ZERO
+            overflow = com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN
         }
     }
     val rightTabbedColumn: VStack = VStack(gapPx = 0).apply {
         addClass("col gui-hybrid-tabbed-column")
-        getStyle().setMinWidth(com.nexustools.genericui.style.css.CssLength.ZERO)
+        style.minWidth = com.nexustools.genericui.style.css.CssLength.ZERO
     }
     val topTabBar: TabContainer = TabContainer().apply { addClass("gui-hybrid-top-tabs") }
     val bottomNavBar: BottomNavigationBar = BottomNavigationBar().apply { addClass("gui-hybrid-bottom-nav") }
@@ -248,14 +248,14 @@ open class HybridColumnLayout(
 
     override fun onMount() {
         host.addClass("hybrid-column-layout")
-        host.setDisplay(DisplayMode.FLEX)
-        host.setFlexDirection(FlexDirection.COLUMN)
-        host.getStyle().apply {
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setMinHeight(com.nexustools.genericui.style.css.CssLength.ZERO)
-            setFlexGrow(1f)
-            setOverflow(com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN)
+        host.bootstrap.display = DisplayMode.FLEX
+        host.bootstrap.flexDirection = FlexDirection.COLUMN
+        host.style.update {
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            minHeight = com.nexustools.genericui.style.css.CssLength.ZERO
+            flexGrow = 1f
+            overflow = com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN
         }
         fullscreenController?.let { wireFullscreenController(it) }
 
@@ -343,8 +343,8 @@ open class HybridColumnLayout(
         val entry = ColumnRegistration(
             spec = spec,
             component = component,
-            originalHeightPx = component.heightPx,
-            originalAspectRatio = component.aspectRatio
+            originalHeight = component.style.height,
+            originalAspectRatio = component.style.aspectRatio
         )
         if (existingIdx >= 0) {
             val old = registrations[existingIdx]
@@ -631,12 +631,13 @@ open class HybridColumnLayout(
                 val targetReg = visibleRegs.getOrNull(fullscreenTargetColumnIndex) ?: visibleRegs.firstOrNull()
                 if (targetReg != null) {
                     targetReg.component.isVisible = true
-                    targetReg.component.heightPx = null
-                    targetReg.component.aspectRatio = null
                     targetReg.compactSizingApplied = true
-                    targetReg.component.getStyle().setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-                    targetReg.component.getStyle().setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-                    targetReg.component.setFlexGrow(1f)
+                    targetReg.component.style.update {
+                        aspectRatio = null
+                        width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                        height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                        flexGrow = 1f
+                    }
                     host.addChild(targetReg.component)
                 }
             } else if (nextMode == HybridLayoutMode.COLUMNS) {
@@ -661,7 +662,7 @@ open class HybridColumnLayout(
                         StackConstraint(
                             weight = primaryReg.spec.weight,
                             flexShrink = 1f,
-                            flexBasis = "0%",
+                            flexBasis = com.nexustools.genericui.style.css.CssLength.percent(0),
                             minWidthPx = primaryReg.spec.minWidthPx ?: 0,
                             maxWidthPx = primaryReg.spec.maxWidthPx,
                             fillCrossAxis = true
@@ -706,7 +707,7 @@ open class HybridColumnLayout(
                             StackConstraint(
                                 weight = reg.spec.weight,
                                 flexShrink = 1f,
-                                flexBasis = "0%",
+                                flexBasis = com.nexustools.genericui.style.css.CssLength.percent(0),
                                 minWidthPx = reg.spec.minWidthPx ?: 0,
                                 maxWidthPx = reg.spec.maxWidthPx,
                                 fillCrossAxis = true
@@ -722,13 +723,12 @@ open class HybridColumnLayout(
                 mountHeaderIfPresent()
                 columnsRow.isVisible = false
                 singleStack.isVisible = true
-                singleStack.setFlexGrow(1f)
-                singleStack.getStyle().apply {
+                singleStack.style.update {
                     setFlex(1f, 1f, com.nexustools.genericui.style.css.CssLength.percent(0))
-                    setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-                    setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-                    setMinHeight(com.nexustools.genericui.style.css.CssLength.ZERO)
-                    setOverflow(com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN)
+                    width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                    height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                    minHeight = com.nexustools.genericui.style.css.CssLength.ZERO
+                    overflow = com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN
                 }
                 host.addChild(singleStack)
 
@@ -943,21 +943,22 @@ open class HybridColumnLayout(
 
         // Ensure .w-100 (width: 100% !important) and .flex-grow-1 (flex-grow: 1 !important)
         // are removed when entering side-by-side column mode so weighted column ratios apply cleanly
-        if (comp.getBootstrap().width == com.nexustools.genericui.enums.bootstrap.BootstrapWidth.W_100) {
-            comp.getBootstrap().width = null
+        if (comp.bootstrap.width == com.nexustools.genericui.enums.bootstrap.BootstrapWidth.W_100) {
+            comp.bootstrap.width = null
         }
-        comp.getBootstrap().flexGrow = null
+        comp.bootstrap.flexGrow = null
         comp.removeClass("w-100")
         comp.removeClass("flex-grow-1")
-        comp.getStyle().setWidth(null)
-
-        comp.setFlexGrow(spec.weight)
-        comp.getStyle().setFlexShrink(1f)
-        comp.getStyle().setFlexBasis(com.nexustools.genericui.style.css.CssLength.percent(0))
-        comp.getStyle().setMinWidth(com.nexustools.genericui.style.css.CssLength.ZERO)
-        comp.getStyle().setMinHeight(com.nexustools.genericui.style.css.CssLength.ZERO)
-        spec.minWidthPx?.let { comp.minWidthPx = it }
-        spec.maxWidthPx?.let { comp.maxWidthPx = it }
+        comp.style.update {
+            width = null
+            flexGrow = spec.weight
+            flexShrink = 1f
+            flexBasis = com.nexustools.genericui.style.css.CssLength.percent(0)
+            minWidth = spec.minWidthPx?.let { com.nexustools.genericui.style.css.CssLength.px(it) }
+                ?: com.nexustools.genericui.style.css.CssLength.ZERO
+            minHeight = com.nexustools.genericui.style.css.CssLength.ZERO
+            maxWidth = spec.maxWidthPx?.let { com.nexustools.genericui.style.css.CssLength.px(it) }
+        }
     }
 
     private fun updateInPlaceViewportFormatting(mode: HybridLayoutMode) {
@@ -988,7 +989,7 @@ open class HybridColumnLayout(
                     val ratio = firstReg.spec.compactAspectRatio ?: (16f / 9f)
                     if (ratio > 0f) {
                         val computedHeight = (viewportWidthDp / ratio).roundToInt()
-                        firstReg.component.heightPx = computedHeight
+                        firstReg.component.style.height = com.nexustools.genericui.style.css.CssLength.px(computedHeight)
                         singleStack.setChildConstraint(
                             firstReg.component,
                             buildPinnedTopStackConstraint(firstReg)
@@ -1006,7 +1007,7 @@ open class HybridColumnLayout(
         return StackConstraint(
             weight = 0f,
             flexShrink = 0f,
-            flexBasis = "auto",
+            flexBasis = com.nexustools.genericui.style.css.CssLength.AUTO,
             aspectRatio = ratio,
             heightPx = height,
             fillCrossAxis = true
@@ -1017,7 +1018,7 @@ open class HybridColumnLayout(
         return StackConstraint(
             weight = reg.spec.weight.coerceAtLeast(1f),
             flexShrink = 1f,
-            flexBasis = "0%",
+            flexBasis = com.nexustools.genericui.style.css.CssLength.percent(0),
             minHeightPx = 0,
             fillCrossAxis = true
         )
@@ -1027,19 +1028,19 @@ open class HybridColumnLayout(
         val spec = reg.spec
         val comp = reg.component
         val effectiveRatio = spec.compactAspectRatio ?: if (spec.compactHeightPx == null) (16f / 9f) else null
-        comp.getStyle().apply {
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setFlexGrow(0f)
-            setFlexShrink(0f)
-            setFlexBasis(com.nexustools.genericui.style.css.CssLength.AUTO)
-        }
-        if (spec.compactHeightPx != null) {
-            comp.heightPx = spec.compactHeightPx
-            reg.compactSizingApplied = true
-        } else if (effectiveRatio != null && effectiveRatio > 0f) {
-            comp.aspectRatio = effectiveRatio
-            comp.heightPx = (viewportWidthDp / effectiveRatio).roundToInt()
-            reg.compactSizingApplied = true
+        comp.style.update {
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            flexGrow = 0f
+            flexShrink = 0f
+            flexBasis = com.nexustools.genericui.style.css.CssLength.AUTO
+            if (spec.compactHeightPx != null) {
+                height = com.nexustools.genericui.style.css.CssLength.px(spec.compactHeightPx)
+                reg.compactSizingApplied = true
+            } else if (effectiveRatio != null && effectiveRatio > 0f) {
+                aspectRatio = com.nexustools.genericui.style.css.CssAspectRatio.of(effectiveRatio, 1f)
+                height = com.nexustools.genericui.style.css.CssLength.px((viewportWidthDp / effectiveRatio).roundToInt())
+                reg.compactSizingApplied = true
+            }
         }
     }
 
@@ -1047,12 +1048,12 @@ open class HybridColumnLayout(
         val spec = reg.spec
         val comp = reg.component
         val weight = spec.weight.coerceAtLeast(1f)
-        comp.setFlexGrow(weight)
-        comp.getStyle().apply {
-            setFlexShrink(1f)
-            setFlexBasis(com.nexustools.genericui.style.css.CssLength.percent(0))
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setMinHeight(com.nexustools.genericui.style.css.CssLength.ZERO)
+        comp.style.update {
+            flexGrow = weight
+            flexShrink = 1f
+            flexBasis = com.nexustools.genericui.style.css.CssLength.percent(0)
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            minHeight = com.nexustools.genericui.style.css.CssLength.ZERO
         }
         if (spec.scrollableInSingleMode) {
             comp.addClass("overflow-auto")
@@ -1066,22 +1067,23 @@ open class HybridColumnLayout(
             comp.removeClass(cls)
         }
         reg.appliedGridClasses.clear()
+        val restoreHeight = reg.compactSizingApplied
+        val prevHeight = reg.originalHeight
+        val prevAspect = reg.originalAspectRatio
         if (reg.compactSizingApplied) {
-            comp.heightPx = reg.originalHeightPx
-            comp.aspectRatio = reg.originalAspectRatio
             reg.compactSizingApplied = false
         }
         singleStack.clearChildConstraint(comp)
         columnsRow.clearChildConstraint(comp)
-        comp.getStyle().apply {
-            setWidth(null)
-            setHeight(null)
-            setFlexGrow(null)
-            setFlexShrink(null)
-            setFlexBasis(null)
-            setAspectRatio(null)
-            setMinWidth(null)
-            setMinHeight(null)
+        comp.style.update {
+            width = null
+            height = if (restoreHeight) prevHeight else null
+            flexGrow = null
+            flexShrink = null
+            flexBasis = null
+            aspectRatio = if (restoreHeight) prevAspect else null
+            minWidth = null
+            minHeight = null
         }
     }
 
@@ -1090,6 +1092,6 @@ open class HybridColumnLayout(
     }
 
     private fun AbstractComponent.setFlexGrow(weight: Float) {
-        getStyle().setFlexGrow(weight)
+        style.flexGrow = weight
     }
 }

@@ -2,6 +2,7 @@ package com.nexustools.genericui.threading
 
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
+import com.nexustools.knode.loop.KNodeEventLoop
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 
@@ -43,6 +44,7 @@ object GenericUiThreading {
         }
 
     internal fun onFactoryInitialized(factory: NativeFactory) {
+        factory.configureKNodeRuntime(KNodeEventLoop.default)
         if (cachedFactory !== factory || cachedFactoryDispatcher == null) {
             cachedFactory = factory
             cachedFactoryDispatcher = factory.createUiThreadDispatcher()

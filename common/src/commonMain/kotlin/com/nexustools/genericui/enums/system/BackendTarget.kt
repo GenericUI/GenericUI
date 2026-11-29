@@ -23,18 +23,27 @@ enum class BackendTarget(
     Gtk("gtk", "Linux (GTK4 / Libadwaita)", "Linux"),
     Kde("kde", "Linux (KDE Plasma)", "Linux"),
     Swing("swing", "Java Swing (AWT / Java2D)", "JVM Desktop"),
+    Curses("curses", "Terminal (ANSI / Curses)", "Terminal"),
     Android("android", "Android", "Android"),
     IOS("ios", "iOS (UIKit)", "iOS"),
     IPadOS("ipados", "iPadOS (UIKit)", "iPadOS"),
     Web("web", "Web (HTML5 / JS / Wasm)", "Web Browser");
 
-    /** `true` for all installed OS/system targets (`Windows`, `MacOS`, `Gtk`, `Kde`, `Swing`, `Android`, `IOS`, `IPadOS`); `false` for `Web`. */
+    /** `true` for all installed OS/system targets (`Windows`, `MacOS`, `Gtk`, `Kde`, `Swing`, `Curses`, `Android`, `IOS`, `IPadOS`); `false` for `Web`. */
     val isSystem: Boolean
         get() = this != Web
+
+    /** `true` for interactive terminal text/TUI backend (`Curses`). */
+    val isTerminal: Boolean
+        get() = this == Curses
 
     /** `true` for all desktop targets (`Windows`, `MacOS`, `Gtk`, `Kde`, `Swing`). */
     val isDesktop: Boolean
         get() = this == Windows || this == MacOS || this == Gtk || this == Kde || this == Swing
+
+    /** `true` for desktop GUI and terminal TUI targets. */
+    val isDesktopOrTerminal: Boolean
+        get() = isDesktop || isTerminal
 
     /** `true` for native C/C++/Win32/ObjC desktop targets (`Windows`, `MacOS`, `Gtk`, `Kde`), excluding JVM `Swing`. */
     val isNativeDesktop: Boolean
@@ -93,6 +102,7 @@ enum class BackendTarget(
                 "gtk" -> Gtk
                 "kde" -> Kde
                 "swing" -> Swing
+                "curses", "terminal", "tui" -> Curses
                 "android" -> Android
                 "ios" -> IOS
                 "ipados" -> IPadOS

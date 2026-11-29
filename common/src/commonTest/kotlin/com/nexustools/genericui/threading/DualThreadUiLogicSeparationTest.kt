@@ -2,82 +2,83 @@ package com.nexustools.genericui.threading
 
 import com.nexustools.genericui.component.action.Button
 import com.nexustools.genericui.core.UiTimerScheduler
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class DualThreadUiLogicSeparationTest {
+@JestSuite
+val dualThreadUiLogicSeparationSuite: JestSuiteNode = jestSuite("DualThreadUiLogicSeparationTest") {
+    beforeEach {
 
-    @BeforeTest
-    fun setUp() {
         GenericUiThreading.customDispatcherOverride = DefaultUiThreadDispatcherNativeImpl(isSplitThreadingEnabled = true)
+
     }
 
-    @AfterTest
-    fun tearDown() {
+    afterEach {
+
         GenericUiThreading.customDispatcherOverride = null
+
     }
 
-    @Test
-    fun logicCallbackRunsOnLogicThreadAndQueuesUiUpdatesToUiThread() {
-        assertTrue(GenericUiThreading.isSplitThreadingEnabled)
-        assertTrue(GenericUiThreading.isOnUiThread())
-        assertFalse(GenericUiThreading.isOnLogicThread())
+
+    it("logicCallbackRunsOnLogicThreadAndQueuesUiUpdatesToUiThread") {
+
+        expect(GenericUiThreading.isSplitThreadingEnabled).toBe(true)
+        expect(GenericUiThreading.isOnUiThread()).toBe(true)
+        expect(GenericUiThreading.isOnLogicThread()).toBe(false)
 
         val executionOrder = mutableListOf<String>()
 
         GenericUiThreading.runOnLogic {
-            assertTrue(GenericUiThreading.isOnLogicThread())
-            assertFalse(GenericUiThreading.isOnUiThread())
+            expect(GenericUiThreading.isOnLogicThread()).toBe(true)
+            expect(GenericUiThreading.isOnUiThread()).toBe(false)
             executionOrder.add("logic-start:ui=${GenericUiThreading.isOnUiThread()},logic=${GenericUiThreading.isOnLogicThread()}")
 
             GenericUiThreading.runOnUi {
-                assertTrue(GenericUiThreading.isOnUiThread())
-                assertFalse(GenericUiThreading.isOnLogicThread())
+                expect(GenericUiThreading.isOnUiThread()).toBe(true)
+                expect(GenericUiThreading.isOnLogicThread()).toBe(false)
                 executionOrder.add("ui-callback:ui=${GenericUiThreading.isOnUiThread()},logic=${GenericUiThreading.isOnLogicThread()}")
             }
 
             // Still on the Logic Thread; the UI callback must be queued until the logic frame finishes.
-            assertTrue(GenericUiThreading.isOnLogicThread())
-            assertFalse(GenericUiThreading.isOnUiThread())
+            expect(GenericUiThreading.isOnLogicThread()).toBe(true)
+            expect(GenericUiThreading.isOnUiThread()).toBe(false)
             executionOrder.add("logic-end:ui=${GenericUiThreading.isOnUiThread()},logic=${GenericUiThreading.isOnLogicThread()}")
         }
 
-        assertEquals(
-            listOf(
+        expect(executionOrder).toEqual(listOf(
                 "logic-start:ui=false,logic=true",
                 "logic-end:ui=false,logic=true",
                 "ui-callback:ui=true,logic=false"
-            ),
-            executionOrder
-        )
+            ))
+
     }
 
-    @Test
-    fun runOnUiSyncExecutesWithUiThreadContextAndRestoresLogicThreadContext() {
+
+    it("runOnUiSyncExecutesWithUiThreadContextAndRestoresLogicThreadContext") {
+
         var syncResult = ""
         GenericUiThreading.runOnLogic {
-            assertTrue(GenericUiThreading.isOnLogicThread())
-            assertFalse(GenericUiThreading.isOnUiThread())
+            expect(GenericUiThreading.isOnLogicThread()).toBe(true)
+            expect(GenericUiThreading.isOnUiThread()).toBe(false)
 
             syncResult = GenericUiThreading.runOnUiSync {
-                assertTrue(GenericUiThreading.isOnUiThread())
-                assertFalse(GenericUiThreading.isOnLogicThread())
+                expect(GenericUiThreading.isOnUiThread()).toBe(true)
+                expect(GenericUiThreading.isOnLogicThread()).toBe(false)
                 "measured-on-ui"
             }
 
-            assertTrue(GenericUiThreading.isOnLogicThread())
-            assertFalse(GenericUiThreading.isOnUiThread())
+            expect(GenericUiThreading.isOnLogicThread()).toBe(true)
+            expect(GenericUiThreading.isOnUiThread()).toBe(false)
         }
 
-        assertEquals("measured-on-ui", syncResult)
+        expect(syncResult).toEqual("measured-on-ui")
+
     }
 
-    @Test
-    fun componentEventsAndTimersRunOnLogicThreadAndFlushUiMutations() {
+
+    it("componentEventsAndTimersRunOnLogicThreadAndFlushUiMutations") {
+
         val events = mutableListOf<String>()
         val button = Button("Run Action")
         button.onClick = {
@@ -97,26 +98,25 @@ class DualThreadUiLogicSeparationTest {
         }
         UiTimerScheduler.advanceTimeBy(50)
 
-        assertEquals(
-            listOf(
+        expect(events).toEqual(listOf(
                 "click-logic:ui=false,logic=true",
                 "click-ui:ui=true,logic=false",
                 "timer-logic:ui=false,logic=true",
                 "timer-ui:ui=true,logic=false"
-            ),
-            events
-        )
+            ))
+
     }
 
-    @Test
-    fun webSingleLoopModeExecutesDirectlyWhenSplitThreadingDisabled() {
+
+    it("webSingleLoopModeExecutesDirectlyWhenSplitThreadingDisabled") {
+
         GenericUiThreading.customDispatcherOverride = DefaultUiThreadDispatcherNativeImpl(isSplitThreadingEnabled = false)
-        assertFalse(GenericUiThreading.isSplitThreadingEnabled)
+        expect(GenericUiThreading.isSplitThreadingEnabled).toBe(false)
 
         val order = mutableListOf<String>()
         GenericUiThreading.runOnLogic {
-            assertTrue(GenericUiThreading.isOnUiThread())
-            assertTrue(GenericUiThreading.isOnLogicThread())
+            expect(GenericUiThreading.isOnUiThread()).toBe(true)
+            expect(GenericUiThreading.isOnLogicThread()).toBe(true)
             order.add("logic-before")
             GenericUiThreading.runOnUi {
                 order.add("ui-inline")
@@ -124,11 +124,13 @@ class DualThreadUiLogicSeparationTest {
             order.add("logic-after")
         }
 
-        assertEquals(listOf("logic-before", "ui-inline", "logic-after"), order)
+        expect(order).toEqual(listOf("logic-before", "ui-inline", "logic-after"))
+
     }
 
-    @Test
-    fun drainUiQueueNeverDrainsLogicTaskQueue() {
+
+    it("drainUiQueueNeverDrainsLogicTaskQueue") {
+
         val dispatcher = object : DefaultUiThreadDispatcherNativeImpl(isSplitThreadingEnabled = true) {
             fun queueLogic(block: () -> Unit) = enqueueLogicTask(block)
             fun queueUi(block: () -> Unit) = enqueueUiTask(block)
@@ -140,13 +142,14 @@ class DualThreadUiLogicSeparationTest {
         dispatcher.queueLogic { order.add("logic-task") }
 
         val uiCount = dispatcher.drainUiQueue()
-        assertEquals(1, uiCount)
-        assertEquals(listOf("ui-task"), order)
-        assertFalse(dispatcher.pendingUi())
-        assertTrue(dispatcher.pendingLogic(), "drainUiQueue must NOT execute logicTaskQueue")
+        expect(uiCount).toEqual(1)
+        expect(order).toEqual(listOf("ui-task"))
+        expect(dispatcher.pendingUi()).toBe(false)
+        expect(dispatcher.pendingLogic()).toBe(true)
 
         dispatcher.flushAllQueues()
-        assertEquals(listOf("ui-task", "logic-task"), order)
-        assertFalse(dispatcher.pendingLogic())
+        expect(order).toEqual(listOf("ui-task", "logic-task"))
+        expect(dispatcher.pendingLogic()).toBe(false)
+
     }
 }

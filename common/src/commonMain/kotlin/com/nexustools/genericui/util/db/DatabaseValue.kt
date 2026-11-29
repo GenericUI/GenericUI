@@ -1,6 +1,7 @@
 package com.nexustools.genericui.util.db
 
-import com.nexustools.genericui.io.ByteBuffer
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.buffer.KNodeBufferEncoding
 
 /**
  * Typed column value stored in a [DatabaseRecord] or bound as a parameter in a [DatabaseFilter].
@@ -11,7 +12,7 @@ class DatabaseValue private constructor(
     val longValue: Long? = null,
     val doubleValue: Double? = null,
     val booleanValue: Boolean? = null,
-    val blobValue: ByteBuffer? = null
+    val blobValue: KNodeBuffer? = null
 ) : Comparable<DatabaseValue> {
 
     val isNull: Boolean
@@ -22,7 +23,7 @@ class DatabaseValue private constructor(
         DatabaseColumnType.INT64 -> longValue?.toString()
         DatabaseColumnType.FLOAT64 -> doubleValue?.toString()
         DatabaseColumnType.BOOLEAN -> booleanValue?.toString()
-        DatabaseColumnType.BLOB -> blobValue?.toString("utf8")
+        DatabaseColumnType.BLOB -> blobValue?.toString(KNodeBufferEncoding.UTF8)
         null -> null
     }
 
@@ -58,9 +59,9 @@ class DatabaseValue private constructor(
         else -> null
     }
 
-    fun asBuffer(): ByteBuffer? = when (type) {
-        DatabaseColumnType.BLOB -> blobValue?.copy()
-        DatabaseColumnType.STRING -> stringValue?.let { ByteBuffer.fromString(it) }
+    fun asBuffer(): KNodeBuffer? = when (type) {
+        DatabaseColumnType.BLOB -> blobValue?.let { KNodeBuffer.from(it) }
+        DatabaseColumnType.STRING -> stringValue?.let { KNodeBuffer.from(it) }
         else -> null
     }
 
@@ -136,7 +137,7 @@ class DatabaseValue private constructor(
         DatabaseColumnType.INT64 -> (longValue ?: 0L).toString()
         DatabaseColumnType.FLOAT64 -> (doubleValue ?: 0.0).toString()
         DatabaseColumnType.BOOLEAN -> (booleanValue ?: false).toString()
-        DatabaseColumnType.BLOB -> "BLOB(${blobValue?.size ?: 0} bytes)"
+        DatabaseColumnType.BLOB -> "BLOB(${blobValue?.length ?: 0} bytes)"
     }
 
     companion object {
@@ -161,10 +162,10 @@ class DatabaseValue private constructor(
             if (value == null) Null else DatabaseValue(DatabaseColumnType.BOOLEAN, booleanValue = value)
 
         fun of(value: ByteArray?): DatabaseValue =
-            if (value == null) Null else DatabaseValue(DatabaseColumnType.BLOB, blobValue = ByteBuffer.wrap(value))
+            if (value == null) Null else DatabaseValue(DatabaseColumnType.BLOB, blobValue = KNodeBuffer.from(value))
 
-        fun of(value: ByteBuffer?): DatabaseValue =
-            if (value == null) Null else DatabaseValue(DatabaseColumnType.BLOB, blobValue = value.copy())
+        fun of(value: KNodeBuffer?): DatabaseValue =
+            if (value == null) Null else DatabaseValue(DatabaseColumnType.BLOB, blobValue = KNodeBuffer.from(value))
 
         fun fromAny(value: Any?): DatabaseValue = when (value) {
             null -> Null
@@ -178,7 +179,7 @@ class DatabaseValue private constructor(
             is Float -> of(value)
             is Boolean -> of(value)
             is ByteArray -> of(value)
-            is ByteBuffer -> of(value)
+            is KNodeBuffer -> of(value)
             else -> of(value.toString())
         }
     }

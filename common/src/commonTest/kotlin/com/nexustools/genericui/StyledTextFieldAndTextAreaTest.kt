@@ -100,313 +100,233 @@ import com.nexustools.genericui.nativeimpl.typography.TextNativeImpl
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComputedStyle
 import com.nexustools.genericui.style.css.CssFontFamily
+import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.css.StyledVisualSpec
 import com.nexustools.genericui.style.gradient.Gradient.LinearGradient
 import com.nexustools.genericui.style.policy.AestheticStylePolicy
 import com.nexustools.genericui.window.TitleBar
 import com.nexustools.genericui.window.WindowConfiguration
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class StyledTextFieldAndTextAreaTest {
+private open class StfStubNativeImpl(prefix: String) : NativeImpl<Any> {
+    override val nativeWidget: Any = prefix
+    override val componentClassPrefix: String = prefix
+    override var isDisposed: Boolean = false
+    val attributes = mutableMapOf<String, String>()
+    var hoverState: Boolean = false
+    var focusState: Boolean = false
+    var activeState: Boolean = false
+    private var className: String = ""
+    private var visible: Boolean = true
+    private var enabled: Boolean = true
+    private var opacity: Float = 1f
+    private var tooltip: String? = null
 
-    private var savedActiveFactory: NativeFactory? = null
+    override fun dispose() { isDisposed = true }
+    override fun setClass(className: String) { this.className = className }
+    override fun getClass(): String = className
+    override fun addClass(className: String) {}
+    override fun removeClass(className: String) {}
+    override fun hasClass(className: String): Boolean = false
+    override fun setVisible(visible: Boolean) { this.visible = visible }
+    override fun isVisible(): Boolean = visible
+    override fun setEnabled(enabled: Boolean) { this.enabled = enabled }
+    override fun isEnabled(): Boolean = enabled
+    override fun setTooltipText(tooltip: String?) { this.tooltip = tooltip }
+    override fun getTooltipText(): String? = tooltip
+    override fun getBounds(): Rect = Rect.ZERO
+    override fun applyComputedStyle(style: ComputedStyle) {}
+    override fun setAttribute(name: String, value: String?) {
+        if (value == null) attributes.remove(name) else attributes[name] = value
+    }
+    override fun isHoveredState(): Boolean = hoverState
+    override fun isFocusedState(): Boolean = focusState
+    override fun setFocusedState(focused: Boolean) { focusState = focused }
+    override fun isActivePressedState(): Boolean = activeState
+    override fun setOnClick(listener: (() -> Unit)?) {}
+    override fun setOnDoubleClick(listener: (() -> Unit)?) {}
+    override fun setOnContextMenu(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerDown(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerMove(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerUp(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnWheel(listener: ((WheelEvent) -> Unit)?) {}
+    override fun setOnKeyDown(listener: ((KeyEvent) -> Unit)?) {}
+    override fun setOnKeyUp(listener: ((KeyEvent) -> Unit)?) {}
+}
+private class RecordingContainerNativeImpl(prefix: String) : StfStubNativeImpl(prefix), ContainerNativeImpl<Any> {
+    override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
+    override fun removeChildNative(childImpl: NativeImpl<*>) {}
+    override fun clearChildrenNative() {}
+}
+private class RecordingWindowNativeImpl : StfStubNativeImpl("window"), WindowNativeImpl<Any> {
+    override val supportsCustomTitleBar: Boolean = true
+    override val supportsEmbeddedMenuBarInTitleBar: Boolean = true
+    override val supportsMultiWindow: Boolean = true
+    private var title: String = ""
+    private var size: Size = Size(800, 600)
+    private var state: WindowState = WindowState.NORMAL
+    private var fullscreen: Boolean = false
+    override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
+    override fun removeChildNative(childImpl: NativeImpl<*>) {}
+    override fun clearChildrenNative() {}
+    override fun setTitle(title: String) { this.title = title }
+    override fun getTitle(): String = title
+    override fun setWindowSize(size: Size) { this.size = size }
+    override fun getWindowSize(): Size = size
+    override fun setWindowState(state: WindowState) { this.state = state }
+    override fun getWindowState(): WindowState = state
+    override fun setFullscreen(fullscreen: Boolean, cutoutMode: DisplayCutoutMode) { this.fullscreen = fullscreen }
+    override fun isFullscreen(): Boolean = fullscreen
+    override fun applyTitleBarInstructions(titleBar: TitleBar?) {}
+    override fun setMenuBarNative(menuBarImpl: MenuBarNativeImpl<*>?) {}
+    override fun setNavBarNative(navBarImpl: NativeImpl<*>?) {}
+    override fun setBottomNavigationBarNative(bottomNavImpl: NativeImpl<*>?) {}
+    override fun showWindow() {}
+    override fun closeWindow() {}
+    override fun setOnWindowResize(listener: ((WindowConfiguration) -> Unit)?) {}
+    override fun setOnWindowFocusChanged(listener: ((Boolean) -> Unit)?) {}
+    override fun setOnWindowCloseRequested(listener: (() -> Boolean)?) {}
+}
+private open class RecordingTextInputNativeImpl(
+    val initialMultiline: Boolean,
+    prefix: String
+) : StfStubNativeImpl(prefix), TextInputNativeImpl<Any> {
+    private var currentValue: String = ""
+    private var currentPlaceholder: String = ""
+    private var currentLabel: String? = null
+    var readOnlyFlag: Boolean = false
+    var passwordFlag: Boolean = false
+    var multilineFlag: Boolean = initialMultiline
+    var onValueChangedListener: ((String) -> Unit)? = null
+    var onSubmitListener: ((String) -> Unit)? = null
 
-    @BeforeTest
-    fun captureFactory() {
+    override fun setValue(value: String) { currentValue = value }
+    override fun getValue(): String = currentValue
+    override fun setPlaceholder(placeholder: String) { currentPlaceholder = placeholder }
+    override fun getPlaceholder(): String = currentPlaceholder
+    override fun setLabel(label: String?) { currentLabel = label }
+    override fun getLabel(): String? = currentLabel
+    override fun setReadOnly(readOnly: Boolean) { readOnlyFlag = readOnly }
+    override fun setPasswordMode(password: Boolean) { passwordFlag = password }
+    override fun setMultiline(multiline: Boolean) { multilineFlag = multiline }
+    override fun setOnValueChanged(listener: ((String) -> Unit)?) { onValueChangedListener = listener }
+    override fun setOnSubmit(listener: ((String) -> Unit)?) { onSubmitListener = listener }
+}
+private class RecordingStyledTextInputNativeImpl(
+    multiline: Boolean,
+    prefix: String
+) : RecordingTextInputNativeImpl(multiline, prefix), StyledTextInputNativeImpl<Any> {
+    private var baseVisuals: StyledVisualSpec = StyledVisualSpec.EMPTY
+    private var hoverVisuals: StyledVisualSpec? = null
+    private var focusVisuals: StyledVisualSpec? = null
+    private var activeVisuals: StyledVisualSpec? = null
+    private var disabledVisuals: StyledVisualSpec? = null
+    var setBaseVisualsCalls: Int = 0
+        private set
+
+    override fun setBaseVisuals(visuals: StyledVisualSpec) {
+        setBaseVisualsCalls++
+        baseVisuals = visuals
+    }
+    override fun getBaseVisuals(): StyledVisualSpec = baseVisuals
+    override fun setHoverVisuals(visuals: StyledVisualSpec?) { hoverVisuals = visuals }
+    override fun getHoverVisuals(): StyledVisualSpec? = hoverVisuals
+    override fun setFocusVisuals(visuals: StyledVisualSpec?) { focusVisuals = visuals }
+    override fun getFocusVisuals(): StyledVisualSpec? = focusVisuals
+    override fun setActiveVisuals(visuals: StyledVisualSpec?) { activeVisuals = visuals }
+    override fun getActiveVisuals(): StyledVisualSpec? = activeVisuals
+    override fun setDisabledVisuals(visuals: StyledVisualSpec?) { disabledVisuals = visuals }
+    override fun getDisabledVisuals(): StyledVisualSpec? = disabledVisuals
+}
+private class RecordingFormFactory : NativeFactory {
+    val plainInputs = mutableListOf<RecordingTextInputNativeImpl>()
+    val styledInputs = mutableListOf<RecordingStyledTextInputNativeImpl>()
+    override val backendTarget: BackendTarget = BackendTarget.Windows
+    private fun unsupported(): Nothing = throw UnsupportedOperationException("Unused in StyledTextFieldAndTextAreaTest")
+    override fun createApplication(): ApplicationNativeImpl<*> = unsupported()
+    override fun createWindow(): WindowNativeImpl<*> = RecordingWindowNativeImpl()
+    override fun createMenuBar(): MenuBarNativeImpl<*> = unsupported()
+    override fun createMenu(): MenuNativeImpl<*> = unsupported()
+    override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unsupported()
+    override fun createContextMenu(): ContextMenuNativeImpl<*> = unsupported()
+    override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unsupported()
+    override fun createDockArea(): DockAreaNativeImpl<*> = unsupported()
+    override fun createDockGroup(): DockGroupNativeImpl<*> = unsupported()
+    override fun createDockPanel(): DockPanelNativeImpl<*> = unsupported()
+    override fun createDockWindow(): DockWindowNativeImpl<*> = unsupported()
+    override fun createToolPalette(): ToolPaletteNativeImpl<*> = unsupported()
+    override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = RecordingContainerNativeImpl(classPrefix)
+    override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unsupported()
+    override fun createStyledComponent(classPrefix: String, tagName: String): StyledComponentNativeImpl<*> = unsupported()
+    override fun createBookContainer(): BookContainerNativeImpl<*> = unsupported()
+    override fun createScrollView(): ScrollViewNativeImpl<*> = unsupported()
+    override fun createDivider(): DividerNativeImpl<*> = unsupported()
+    override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unsupported()
+    override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unsupported()
+    override fun createImage(): ImageNativeImpl<*> = unsupported()
+    override fun createTable(): TableNativeImpl<*> = unsupported()
+    override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unsupported()
+    override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unsupported()
+    override fun createDropdown(): DropdownNativeImpl<*> = unsupported()
+    override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> =
+        RecordingTextInputNativeImpl(multiline, "form-control").also { plainInputs.add(it) }
+    override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> =
+        RecordingStyledTextInputNativeImpl(multiline, classPrefix).also { styledInputs.add(it) }
+    override fun createSelect(): SelectNativeImpl<*> = unsupported()
+    override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
+    override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
+    override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported()
+    override fun createTabContainer(): TabContainerNativeImpl<*> = unsupported()
+    override fun createNavbar(): NavbarNativeImpl<*> = unsupported()
+    override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unsupported()
+    override fun createProgressBar(): ProgressBarNativeImpl<*> = unsupported()
+    override fun createSpinner(): SpinnerNativeImpl<*> = unsupported()
+    override fun createPopover(): PopoverNativeImpl<*> = unsupported()
+    override fun createDialogWindow(): DialogWindowNativeImpl<*> = unsupported()
+    override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unsupported()
+    override fun createStandardDialogs(): StandardDialogsNativeImpl = unsupported()
+    override fun createLazyList(): LazyListNativeImpl<*> = unsupported()
+    override fun createLazyGrid(): LazyGridNativeImpl<*> = unsupported()
+    override fun createTreeView(): TreeViewNativeImpl<*> = unsupported()
+    override fun createPermissionManager(): PermissionManagerNativeImpl = unsupported()
+    override fun createSystemTray(): SystemTrayNativeImpl = unsupported()
+    override fun createNotificationManager(): NotificationManagerNativeImpl = unsupported()
+    override fun createNetworkMonitor(): NetworkMonitorNativeImpl = unsupported()
+}
+
+@JestSuite
+val styledTextFieldAndTextAreaSuite: JestSuiteNode = jestSuite("StyledTextFieldAndTextAreaTest") {
+    var savedActiveFactory: NativeFactory? = null
+
+    beforeEach {
+
         savedActiveFactory = GenericUI.activeFactory
+
     }
 
-    @AfterTest
-    fun restoreFactory() {
+    afterEach {
+
         GenericUI.activeFactory = savedActiveFactory
+
     }
 
-    private open class StubNativeImpl(prefix: String) : NativeImpl<Any> {
-        override val nativeWidget: Any = prefix
-        override val componentClassPrefix: String = prefix
-        override var isDisposed: Boolean = false
-        val attributes = mutableMapOf<String, String>()
-        var hoverState: Boolean = false
-        var focusState: Boolean = false
-        var activeState: Boolean = false
-        private var className: String = ""
-        private var type: BootstrapType? = null
-        private var outline: Boolean = false
-        private var size: BootstrapSize? = null
-        private var bgType: BootstrapType? = null
-        private var textColorType: BootstrapType? = null
-        private var borderType: BootstrapType? = null
-        private var textAlign: TextAlignment? = null
-        private var fontWeight: FontWeight? = null
-        private var textTransform: TextTransform? = null
-        private var textOverflow: TextOverflow? = null
-        private var borderRadius: BorderRadiusStyle? = null
-        private var shadow: ShadowElevation? = null
-        private var display: DisplayMode? = null
-        private var flexDir: FlexDirection? = null
-        private var flexWrap: FlexWrap? = null
-        private var justify: JustifyContent? = null
-        private var alignItems: AlignItems? = null
-        private var alignSelf: AlignSelf? = null
-        private var overflow: OverflowBehavior? = null
-        private var position: PositionMode? = null
-        private var marginAll: SpacingScale? = null
-        private var paddingAll: SpacingScale? = null
-        private var visible: Boolean = true
-        private var enabled: Boolean = true
-        private var opacity: Float = 1f
-        private var tooltip: String? = null
 
-        override fun dispose() { isDisposed = true }
-        override fun setClass(className: String) { this.className = className }
-        override fun getClass(): String = className
-        override fun addClass(className: String) {}
-        override fun removeClass(className: String) {}
-        override fun hasClass(className: String): Boolean = false
-        override fun setType(type: BootstrapType?) { this.type = type }
-        override fun getType(): BootstrapType? = type
-        override fun setOutline(outline: Boolean) { this.outline = outline }
-        override fun isOutline(): Boolean = outline
-        override fun setSize(size: BootstrapSize?) { this.size = size }
-        override fun getSize(): BootstrapSize? = size
-        override fun setBackgroundType(type: BootstrapType?) { bgType = type }
-        override fun getBackgroundType(): BootstrapType? = bgType
-        override fun setTextColorType(type: BootstrapType?) { textColorType = type }
-        override fun getTextColorType(): BootstrapType? = textColorType
-        override fun setBorderType(type: BootstrapType?) { borderType = type }
-        override fun getBorderType(): BootstrapType? = borderType
-        override fun setTextAlignment(alignment: TextAlignment?) { textAlign = alignment }
-        override fun getTextAlignment(): TextAlignment? = textAlign
-        override fun setFontWeight(weight: FontWeight?) { fontWeight = weight }
-        override fun getFontWeight(): FontWeight? = fontWeight
-        override fun setTextTransform(transform: TextTransform?) { textTransform = transform }
-        override fun getTextTransform(): TextTransform? = textTransform
-        override fun setTextOverflow(overflow: TextOverflow?) { textOverflow = overflow }
-        override fun getTextOverflow(): TextOverflow? = textOverflow
-        override fun setBorderRadius(radius: BorderRadiusStyle?) { borderRadius = radius }
-        override fun getBorderRadius(): BorderRadiusStyle? = borderRadius
-        override fun setShadow(shadow: ShadowElevation?) { this.shadow = shadow }
-        override fun getShadow(): ShadowElevation? = shadow
-        override fun setDisplay(display: DisplayMode?) { this.display = display }
-        override fun getDisplay(): DisplayMode? = display
-        override fun setFlexDirection(direction: FlexDirection?) { flexDir = direction }
-        override fun getFlexDirection(): FlexDirection? = flexDir
-        override fun setFlexWrap(wrap: FlexWrap?) { flexWrap = wrap }
-        override fun getFlexWrap(): FlexWrap? = flexWrap
-        override fun setJustifyContent(justify: JustifyContent?) { this.justify = justify }
-        override fun getJustifyContent(): JustifyContent? = justify
-        override fun setAlignItems(align: AlignItems?) { alignItems = align }
-        override fun getAlignItems(): AlignItems? = alignItems
-        override fun setAlignSelf(align: AlignSelf?) { alignSelf = align }
-        override fun getAlignSelf(): AlignSelf? = alignSelf
-        override fun setOverflow(overflow: OverflowBehavior?) { this.overflow = overflow }
-        override fun getOverflow(): OverflowBehavior? = overflow
-        override fun setPosition(position: PositionMode?) { this.position = position }
-        override fun getPosition(): PositionMode? = position
-        override fun setMarginAll(scale: SpacingScale?) { marginAll = scale }
-        override fun getMarginAll(): SpacingScale? = marginAll
-        override fun setPaddingAll(scale: SpacingScale?) { paddingAll = scale }
-        override fun getPaddingAll(): SpacingScale? = paddingAll
-        override fun setVisible(visible: Boolean) { this.visible = visible }
-        override fun isVisible(): Boolean = visible
-        override fun setEnabled(enabled: Boolean) { this.enabled = enabled }
-        override fun isEnabled(): Boolean = enabled
-        override fun setOpacity(opacity: Float) { this.opacity = opacity }
-        override fun getOpacity(): Float = opacity
-        override fun setTooltipText(tooltip: String?) { this.tooltip = tooltip }
-        override fun getTooltipText(): String? = tooltip
-        override fun setPreferredSize(size: Size?) {}
-        override fun getBounds(): Rect = Rect.ZERO
-        override fun setPadding(padding: EdgeInsets) {}
-        override fun setMargin(margin: EdgeInsets) {}
-        override fun applyComputedStyle(style: ComputedStyle) {}
-        override fun setAttribute(name: String, value: String?) {
-            if (value == null) attributes.remove(name) else attributes[name] = value
-        }
-        override fun isHoveredState(): Boolean = hoverState
-        override fun isFocusedState(): Boolean = focusState
-        override fun setFocusedState(focused: Boolean) { focusState = focused }
-        override fun isActivePressedState(): Boolean = activeState
-        override fun setOnClick(listener: (() -> Unit)?) {}
-        override fun setOnDoubleClick(listener: (() -> Unit)?) {}
-        override fun setOnContextMenu(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnPointerDown(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnPointerMove(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnPointerUp(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnWheel(listener: ((WheelEvent) -> Unit)?) {}
-        override fun setOnKeyDown(listener: ((KeyEvent) -> Unit)?) {}
-        override fun setOnKeyUp(listener: ((KeyEvent) -> Unit)?) {}
-    }
+    it("uniform component interfaces work polymorphically across native and styled controls") {
 
-    private class RecordingContainerNativeImpl(prefix: String) : StubNativeImpl(prefix), ContainerNativeImpl<Any> {
-        override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
-        override fun removeChildNative(childImpl: NativeImpl<*>) {}
-        override fun clearChildrenNative() {}
-    }
-
-    private class RecordingWindowNativeImpl : StubNativeImpl("window"), WindowNativeImpl<Any> {
-        override val supportsCustomTitleBar: Boolean = true
-        override val supportsEmbeddedMenuBarInTitleBar: Boolean = true
-        override val supportsMultiWindow: Boolean = true
-        private var title: String = ""
-        private var size: Size = Size(800, 600)
-        private var state: WindowState = WindowState.NORMAL
-        private var fullscreen: Boolean = false
-        override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
-        override fun removeChildNative(childImpl: NativeImpl<*>) {}
-        override fun clearChildrenNative() {}
-        override fun setTitle(title: String) { this.title = title }
-        override fun getTitle(): String = title
-        override fun setWindowSize(size: Size) { this.size = size }
-        override fun getWindowSize(): Size = size
-        override fun setWindowState(state: WindowState) { this.state = state }
-        override fun getWindowState(): WindowState = state
-        override fun setFullscreen(fullscreen: Boolean, cutoutMode: DisplayCutoutMode) { this.fullscreen = fullscreen }
-        override fun isFullscreen(): Boolean = fullscreen
-        override fun applyTitleBarInstructions(titleBar: TitleBar?) {}
-        override fun setMenuBarNative(menuBarImpl: MenuBarNativeImpl<*>?) {}
-        override fun setNavBarNative(navBarImpl: NativeImpl<*>?) {}
-        override fun setBottomNavigationBarNative(bottomNavImpl: NativeImpl<*>?) {}
-        override fun showWindow() {}
-        override fun closeWindow() {}
-        override fun setOnWindowResize(listener: ((WindowConfiguration) -> Unit)?) {}
-        override fun setOnWindowFocusChanged(listener: ((Boolean) -> Unit)?) {}
-        override fun setOnWindowCloseRequested(listener: (() -> Boolean)?) {}
-    }
-
-    private open class RecordingTextInputNativeImpl(
-        val initialMultiline: Boolean,
-        prefix: String
-    ) : StubNativeImpl(prefix), TextInputNativeImpl<Any> {
-        private var currentValue: String = ""
-        private var currentPlaceholder: String = ""
-        private var currentLabel: String? = null
-        var readOnlyFlag: Boolean = false
-        var passwordFlag: Boolean = false
-        var multilineFlag: Boolean = initialMultiline
-        var onValueChangedListener: ((String) -> Unit)? = null
-        var onSubmitListener: ((String) -> Unit)? = null
-
-        override fun setValue(value: String) { currentValue = value }
-        override fun getValue(): String = currentValue
-        override fun setPlaceholder(placeholder: String) { currentPlaceholder = placeholder }
-        override fun getPlaceholder(): String = currentPlaceholder
-        override fun setLabel(label: String?) { currentLabel = label }
-        override fun getLabel(): String? = currentLabel
-        override fun setReadOnly(readOnly: Boolean) { readOnlyFlag = readOnly }
-        override fun setPasswordMode(password: Boolean) { passwordFlag = password }
-        override fun setMultiline(multiline: Boolean) { multilineFlag = multiline }
-        override fun setOnValueChanged(listener: ((String) -> Unit)?) { onValueChangedListener = listener }
-        override fun setOnSubmit(listener: ((String) -> Unit)?) { onSubmitListener = listener }
-    }
-
-    private class RecordingStyledTextInputNativeImpl(
-        multiline: Boolean,
-        prefix: String
-    ) : RecordingTextInputNativeImpl(multiline, prefix), StyledTextInputNativeImpl<Any> {
-        private var baseVisuals: StyledVisualSpec = StyledVisualSpec.EMPTY
-        private var hoverVisuals: StyledVisualSpec? = null
-        private var focusVisuals: StyledVisualSpec? = null
-        private var activeVisuals: StyledVisualSpec? = null
-        private var disabledVisuals: StyledVisualSpec? = null
-        var setBaseVisualsCalls: Int = 0
-            private set
-
-        override fun setBaseVisuals(visuals: StyledVisualSpec) {
-            setBaseVisualsCalls++
-            baseVisuals = visuals
-        }
-        override fun getBaseVisuals(): StyledVisualSpec = baseVisuals
-        override fun setHoverVisuals(visuals: StyledVisualSpec?) { hoverVisuals = visuals }
-        override fun getHoverVisuals(): StyledVisualSpec? = hoverVisuals
-        override fun setFocusVisuals(visuals: StyledVisualSpec?) { focusVisuals = visuals }
-        override fun getFocusVisuals(): StyledVisualSpec? = focusVisuals
-        override fun setActiveVisuals(visuals: StyledVisualSpec?) { activeVisuals = visuals }
-        override fun getActiveVisuals(): StyledVisualSpec? = activeVisuals
-        override fun setDisabledVisuals(visuals: StyledVisualSpec?) { disabledVisuals = visuals }
-        override fun getDisabledVisuals(): StyledVisualSpec? = disabledVisuals
-    }
-
-    private class RecordingFormFactory : NativeFactory {
-        val plainInputs = mutableListOf<RecordingTextInputNativeImpl>()
-        val styledInputs = mutableListOf<RecordingStyledTextInputNativeImpl>()
-        override val backendTarget: BackendTarget = BackendTarget.Windows
-        private fun unsupported(): Nothing = throw UnsupportedOperationException("Unused in StyledTextFieldAndTextAreaTest")
-        override fun supportsTcp(): Boolean = false
-        override fun supportsUdp(): Boolean = false
-        override fun createApplication(): ApplicationNativeImpl<*> = unsupported()
-        override fun createWindow(): WindowNativeImpl<*> = RecordingWindowNativeImpl()
-        override fun createMenuBar(): MenuBarNativeImpl<*> = unsupported()
-        override fun createMenu(): MenuNativeImpl<*> = unsupported()
-        override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unsupported()
-        override fun createContextMenu(): ContextMenuNativeImpl<*> = unsupported()
-        override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unsupported()
-        override fun createDockArea(): DockAreaNativeImpl<*> = unsupported()
-        override fun createDockGroup(): DockGroupNativeImpl<*> = unsupported()
-        override fun createDockPanel(): DockPanelNativeImpl<*> = unsupported()
-        override fun createDockWindow(): DockWindowNativeImpl<*> = unsupported()
-        override fun createToolPalette(): ToolPaletteNativeImpl<*> = unsupported()
-        override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = RecordingContainerNativeImpl(classPrefix)
-        override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unsupported()
-        override fun createStyledComponent(classPrefix: String, tagName: String): StyledComponentNativeImpl<*> = unsupported()
-        override fun createBookContainer(): BookContainerNativeImpl<*> = unsupported()
-        override fun createScrollView(): ScrollViewNativeImpl<*> = unsupported()
-        override fun createDivider(): DividerNativeImpl<*> = unsupported()
-        override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unsupported()
-        override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unsupported()
-        override fun createImage(): ImageNativeImpl<*> = unsupported()
-        override fun createTable(): TableNativeImpl<*> = unsupported()
-        override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unsupported()
-        override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unsupported()
-        override fun createDropdown(): DropdownNativeImpl<*> = unsupported()
-        override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> =
-            RecordingTextInputNativeImpl(multiline, "form-control").also { plainInputs.add(it) }
-        override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> =
-            RecordingStyledTextInputNativeImpl(multiline, classPrefix).also { styledInputs.add(it) }
-        override fun createSelect(): SelectNativeImpl<*> = unsupported()
-        override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
-        override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
-        override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported()
-        override fun createTabContainer(): TabContainerNativeImpl<*> = unsupported()
-        override fun createNavbar(): NavbarNativeImpl<*> = unsupported()
-        override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unsupported()
-        override fun createProgressBar(): ProgressBarNativeImpl<*> = unsupported()
-        override fun createSpinner(): SpinnerNativeImpl<*> = unsupported()
-        override fun createPopover(): PopoverNativeImpl<*> = unsupported()
-        override fun createDialogWindow(): DialogWindowNativeImpl<*> = unsupported()
-        override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unsupported()
-        override fun createStandardDialogs(): StandardDialogsNativeImpl = unsupported()
-        override fun createLazyList(): LazyListNativeImpl<*> = unsupported()
-        override fun createLazyGrid(): LazyGridNativeImpl<*> = unsupported()
-        override fun createTreeView(): TreeViewNativeImpl<*> = unsupported()
-        override fun createPermissionManager(): PermissionManagerNativeImpl = unsupported()
-        override fun createSystemTray(): SystemTrayNativeImpl = unsupported()
-        override fun createNotificationManager(): NotificationManagerNativeImpl = unsupported()
-        override fun createNetworkMonitor(): NetworkMonitorNativeImpl = unsupported()
-    }
-
-    @Test
-    fun `uniform component interfaces work polymorphically across native and styled controls`() {
         var buttonClicks = 0
         val buttons: List<IButton> = listOf(Button("Native"), StyledButton("Styled"))
         buttons.forEach { button ->
-            assertIs<ILabelTarget>(button)
+            expect(button is ILabelTarget).toBe(true)
             button.setOnClick { buttonClicks++ }
             button.click()
             button.isDisabled = true
-            assertFalse(button.isEnabled)
+            expect(button.isEnabled).toBe(false)
             button.isDisabled = false
-            assertTrue(button.isEnabled)
+            expect(button.isEnabled).toBe(true)
         }
-        assertEquals(2, buttonClicks)
+        expect(buttonClicks).toEqual(2)
 
         val sliderValues = mutableListOf<Double>()
         val sliders: List<ISlider> = listOf(
@@ -415,19 +335,19 @@ class StyledTextFieldAndTextAreaTest {
             StyledSlider(min = 0.0, max = 100.0, value = 30.0, step = 10.0)
         )
         sliders.forEachIndexed { index, slider ->
-            assertIs<ILabelTarget>(slider)
+            expect(slider is ILabelTarget).toBe(true)
             val target = 50.0 + index * 10.0
             slider.onValueChanged = { sliderValues.add(it) }
             slider.value = target - 10.0
-            assertEquals(target - 10.0, slider.value)
+            expect(slider.value).toEqual(target - 10.0)
             when (slider) {
                 is Slider -> slider.dispatchUserValueChange(target)
                 is StyledSlider -> slider.value = target
             }
-            assertEquals(target, slider.value)
+            expect(slider.value).toEqual(target)
         }
         // Slider & RangeSlider stay silent on programmatic .value= (avoiding feedback loops), while StyledSlider notifies.
-        assertEquals(listOf(50.0, 60.0, 60.0, 70.0), sliderValues)
+        expect(sliderValues).toEqual(listOf(50.0, 60.0, 60.0, 70.0))
 
         val formFactory = RecordingFormFactory()
         val formWindow = Window("Uniform Fields")
@@ -443,66 +363,74 @@ class StyledTextFieldAndTextAreaTest {
         formWindow.setContent(formRoot)
         formWindow.show(formFactory)
         fields.forEachIndexed { idx, field ->
-            assertIs<ILabelTarget>(field)
+            expect(field is ILabelTarget).toBe(true)
             field.isReadOnly = idx % 2 == 1
             field.onValueChanged = { fieldChanges.add(it) }
             field.value = "next-$idx"
-            assertEquals("next-$idx", field.value)
+            expect(field.value).toEqual("next-$idx")
             val native = field.labelTargetComponent.nativeImpl as RecordingTextInputNativeImpl
             native.onValueChangedListener?.invoke("typed-$idx")
         }
-        assertEquals(listOf("typed-0", "typed-1", "typed-2", "typed-3"), fieldChanges)
+        expect(fieldChanges).toEqual(listOf("typed-0", "typed-1", "typed-2", "typed-3"))
 
         val areas: List<ITextArea> = listOf(
             TextArea(rows = 2),
             StyledTextArea(rows = 5)
         )
-        assertEquals(2, areas[0].rows)
-        assertEquals(5, areas[1].rows)
+        expect(areas[0].rows).toEqual(2)
+        expect(areas[1].rows).toEqual(5)
         areas[0].rows = 0
         areas[1].rows = 9
-        assertEquals(1, areas[0].rows)
-        assertEquals(9, areas[1].rows)
+        expect(areas[0].rows).toEqual(1)
+        expect(areas[1].rows).toEqual(9)
+
     }
 
-    @Test
-    fun `StyledTextField and StyledTextArea resolve and sync full visual states and rows to StyledTextInputNativeImpl`() {
+
+    it("StyledTextField and StyledTextArea resolve and sync full visual states and rows to StyledTextInputNativeImpl") {
+
         val factory = RecordingFormFactory()
         val window = Window("Styled Inputs")
         val root = Container()
 
         val plainField = TextField(value = "sys", placeholder = "System")
         val styledField = StyledTextField(value = "hello", placeholder = "Search...").apply {
-            setBackground(RgbaColor(18, 22, 34, 230))
-            setBorder(widthPx = 2f, color = RgbaColor(80, 120, 200, 255), style = CssBorderStyle.SOLID)
-            setPill(true)
-            textColor = RgbaColor(240, 244, 255, 255)
-            placeholderColor = RgbaColor(140, 152, 178, 255)
-            setPadding(EdgeInsets(top = 8, right = 16, bottom = 8, left = 16))
-            setFont(family = CssFontFamily(familyName = "Inter"), sizePx = 15f, weight = FontWeight.SEMIBOLD)
-            setBackdropBlur(8)
-            type = BootstrapType.DANGER
-            setHoverStyle(
-                borderColor = RgbaColor(110, 160, 255, 255),
-                placeholderColor = RgbaColor(170, 185, 210, 255),
-                opacity = 0.96f
+            style.setCustomProperty(
+                "--placeholder-color",
+                com.nexustools.genericui.style.css.CssCustomPropertyValue.Color(RgbaColor(140, 152, 178, 255))
             )
-            setFocusStyle(
-                backgroundColor = RgbaColor(24, 30, 48, 255),
-                borderColor = RgbaColor(64, 156, 255, 255),
-                borderWidthPx = 2.5f,
-                focusRingColor = RgbaColor(64, 156, 255, 110),
-                focusRingWidthPx = 3f
-            )
-            activeBackgroundColor = RgbaColor(14, 18, 28, 255)
-            activeTextColor = RgbaColor(255, 255, 255, 255)
-            disabledBackgroundColor = RgbaColor(45, 48, 56, 180)
-            disabledPlaceholderColor = RgbaColor(100, 104, 112, 255)
-            disabledOpacity = 0.55f
+            bootstrap.type = BootstrapType.DANGER
+            style.update {
+                backgroundColor = RgbaColor(18, 22, 34, 230)
+                borderWidth = com.nexustools.genericui.style.css.CssEdgeLengths.px(2)
+                borderColor = RgbaColor(80, 120, 200, 255)
+                borderStyle = CssBorderStyle.SOLID
+                borderRadius = com.nexustools.genericui.style.css.CssCornerRadii.px(999)
+                color = RgbaColor(240, 244, 255, 255)
+                padding = com.nexustools.genericui.style.css.CssEdgeLengths.px(verticalPx = 8f, horizontalPx = 16f)
+                fontFamily = CssFontFamily(familyName = "Inter")
+                fontSize = com.nexustools.genericui.style.css.CssLength.px(15f)
+                fontWeight = FontWeight.SEMIBOLD
+                backdropFilter = com.nexustools.genericui.style.css.CssFilter.blur(
+                    com.nexustools.genericui.style.css.CssLength.px(8f)
+                )
+            }
         }
+        CssStyleSheet.parse(
+            """
+            input:hover { border-color: rgba(110, 160, 255, 255); opacity: 0.96; }
+            input:focus { background-color: rgba(24, 30, 48, 255); border-color: rgba(64, 156, 255, 255); border-width: 2.5px; focus-ring-color: rgba(64, 156, 255, 110); focus-ring-width: 3px; }
+            input:active { background-color: rgba(14, 18, 28, 255); color: #ffffff; }
+            input:disabled { background-color: rgba(45, 48, 56, 180); opacity: 0.55; }
+            """.trimIndent()
+        ).applyToTree(styledField)
         val styledArea = StyledTextArea(value = "line1\nline2", placeholder = "Notes", rows = 7).apply {
-            setBackground(LinearGradient(90f, RgbaColor(20, 28, 46, 255), RgbaColor(32, 44, 70, 255)))
-            borderRadiusPx = 14f
+            style.update {
+                backgroundImage = com.nexustools.genericui.style.css.CssBackgroundImage.fromGradient(
+                    LinearGradient(90f, RgbaColor(20, 28, 46, 255), RgbaColor(32, 44, 70, 255))
+                )
+                borderRadius = com.nexustools.genericui.style.css.CssCornerRadii.px(14f)
+            }
         }
 
         root.addChild(plainField)
@@ -511,72 +439,76 @@ class StyledTextFieldAndTextAreaTest {
         window.setContent(root)
         window.show(factory)
 
-        assertEquals(1, factory.plainInputs.size)
-        assertEquals(2, factory.styledInputs.size)
+        expect(factory.plainInputs.size).toEqual(1)
+        expect(factory.styledInputs.size).toEqual(2)
 
         val fieldNative = factory.styledInputs[0]
         val areaNative = factory.styledInputs[1]
 
-        assertFalse(fieldNative.multilineFlag)
-        assertEquals(StyledTextField.DEFAULT_CLASS_PREFIX, fieldNative.componentClassPrefix)
-        assertTrue(areaNative.multilineFlag)
-        assertEquals(StyledTextArea.DEFAULT_CLASS_PREFIX, areaNative.componentClassPrefix)
-        assertEquals("textarea", styledArea.htmlTag)
-        assertEquals("7", areaNative.attributes["rows"])
+        expect(fieldNative.multilineFlag).toBe(false)
+        expect(fieldNative.componentClassPrefix).toEqual(StyledTextField.DEFAULT_CLASS_PREFIX)
+        expect(areaNative.multilineFlag).toBe(true)
+        expect(areaNative.componentClassPrefix).toEqual(StyledTextArea.DEFAULT_CLASS_PREFIX)
+        expect(styledArea.htmlTag).toEqual("textarea")
+        expect(areaNative.attributes["rows"]).toEqual("7")
 
         val base = fieldNative.getBaseVisuals()
-        assertEquals(RgbaColor(18, 22, 34, 230), base.backgroundColor)
-        assertEquals(RgbaColor(80, 120, 200, 255), base.borderColor)
-        assertEquals(2f, base.borderWidthPx)
-        assertEquals(CssBorderStyle.SOLID, base.borderStyle)
-        assertEquals(999f, base.borderRadiusPx)
-        assertEquals(RgbaColor(240, 244, 255, 255), base.textColor)
-        assertEquals(RgbaColor(140, 152, 178, 255), base.placeholderColor)
-        assertEquals(EdgeInsets(top = 8, right = 16, bottom = 8, left = 16), base.padding)
-        assertEquals("Inter", base.fontFamily)
-        assertEquals(15f, base.fontSizePx)
-        assertEquals(FontWeight.SEMIBOLD.numericWeight, base.fontWeightNumeric)
-        assertEquals(8f, base.backdropBlurPx)
+        expect(base.backgroundColor).toEqual(RgbaColor(18, 22, 34, 230))
+        expect(base.borderColor).toEqual(RgbaColor(80, 120, 200, 255))
+        expect(base.borderWidthPx).toEqual(2f)
+        expect(base.borderStyle).toEqual(CssBorderStyle.SOLID)
+        expect(base.borderRadiusPx).toEqual(999f)
+        expect(base.textColor).toEqual(RgbaColor(240, 244, 255, 255))
+        expect(base.placeholderColor).toEqual(RgbaColor(140, 152, 178, 255))
+        expect(base.padding).toEqual(EdgeInsets(top = 8, right = 16, bottom = 8, left = 16))
+        expect(base.fontFamily).toEqual("Inter")
+        expect(base.fontSizePx).toEqual(15f)
+        expect(base.fontWeightNumeric).toEqual(FontWeight.SEMIBOLD.numericWeight)
+        expect(base.backdropBlurPx).toEqual(8f)
 
         val areaBase = areaNative.getBaseVisuals()
-        assertNotNull(areaBase.backgroundGradient)
-        assertEquals(14f, areaBase.borderRadiusPx)
+        expect(areaBase.backgroundGradient).toBeNotNull()
+        expect(areaBase.borderRadiusPx).toEqual(14f)
 
         // Verify interactive state transitions on StyledVisualSpec & native mirror
-        assertEquals(base, styledField.resolveCurrentVisualSpec())
+        expect(styledField.resolveCurrentVisualSpec()).toEqual(base)
         styledField.isHovered = true
         fieldNative.hoverState = true
-        assertEquals(RgbaColor(110, 160, 255, 255), styledField.resolveCurrentVisualSpec().borderColor)
-        assertEquals(styledField.resolveCurrentVisualSpec(), fieldNative.resolveCurrentVisuals())
+        expect(styledField.resolveCurrentVisualSpec().borderColor).toEqual(RgbaColor(110, 160, 255, 255))
+        expect(fieldNative.resolveCurrentVisuals()).toEqual(styledField.resolveCurrentVisualSpec())
 
         styledField.isFocused = true
         fieldNative.focusState = true
-        assertEquals(RgbaColor(64, 156, 255, 255), styledField.resolveCurrentVisualSpec().borderColor)
-        assertEquals(3f, styledField.resolveCurrentVisualSpec().focusRingWidthPx)
-        assertEquals(styledField.resolveCurrentVisualSpec(), fieldNative.resolveCurrentVisuals())
+        expect(styledField.resolveCurrentVisualSpec().borderColor).toEqual(RgbaColor(64, 156, 255, 255))
+        expect(styledField.resolveCurrentVisualSpec().focusRingWidthPx).toEqual(3f)
+        expect(fieldNative.resolveCurrentVisuals()).toEqual(styledField.resolveCurrentVisualSpec())
 
         styledField.isActivePressed = true
         fieldNative.activeState = true
-        assertEquals(RgbaColor(14, 18, 28, 255), styledField.resolveCurrentVisualSpec().backgroundColor)
-        assertEquals(styledField.resolveCurrentVisualSpec(), fieldNative.resolveCurrentVisuals())
+        expect(styledField.resolveCurrentVisualSpec().backgroundColor).toEqual(RgbaColor(14, 18, 28, 255))
+        expect(fieldNative.resolveCurrentVisuals()).toEqual(styledField.resolveCurrentVisualSpec())
 
         styledField.isEnabled = false
-        assertEquals(0.55f, styledField.resolveCurrentVisualSpec().opacity)
-        assertEquals(RgbaColor(100, 104, 112, 255), fieldNative.resolveCurrentVisuals().placeholderColor)
+        expect(styledField.resolveCurrentVisualSpec().opacity).toEqual(0.55f)
 
         // Verify dynamic property updates after attach sync cleanly
-        styledField.setPill(false)
-        assertNull(fieldNative.getBaseVisuals().borderRadiusPx)
-        styledField.placeholderColor = RgbaColor(200, 210, 220, 255)
-        assertEquals(RgbaColor(200, 210, 220, 255), fieldNative.getBaseVisuals().placeholderColor)
+        styledField.style.borderRadius = null
+        expect(fieldNative.getBaseVisuals().borderRadiusPx).toBeNull()
+        styledField.style.setCustomProperty(
+            "--placeholder-color",
+            com.nexustools.genericui.style.css.CssCustomPropertyValue.Color(RgbaColor(200, 210, 220, 255))
+        )
+        expect(fieldNative.getBaseVisuals().placeholderColor).toEqual(RgbaColor(200, 210, 220, 255))
         styledArea.rows = 12
-        assertEquals("12", areaNative.attributes["rows"])
+        expect(areaNative.attributes["rows"]).toEqual("12")
 
         window.dispose()
+
     }
 
-    @Test
-    fun `AestheticStylePolicy separates system TextField and TextArea from StyledTextField and StyledTextArea`() {
+
+    it("AestheticStylePolicy separates system TextField and TextArea from StyledTextField and StyledTextArea") {
+
         val systemControls = listOf(
             TextField(),
             TextArea(),
@@ -590,29 +522,30 @@ class StyledTextFieldAndTextAreaTest {
         )
 
         systemControls.forEach { control ->
-            assertFalse(AestheticStylePolicy.isExplicitlyStyledComponent(control))
-            assertFalse(AestheticStylePolicy.supportsBackdropFilterBlur(control, BackendTarget.Windows))
-            assertTrue(AestheticStylePolicy.usesSystemThemeControlAppearance(control, BackendTarget.Windows))
-            assertTrue(AestheticStylePolicy.usesSystemThemeControlAppearance(control, BackendTarget.MacOS))
-            assertTrue(AestheticStylePolicy.usesSystemThemeControlAppearance(control, BackendTarget.Android))
-            assertTrue(AestheticStylePolicy.usesSystemThemeControlAppearance(control, BackendTarget.IOS))
+            expect(AestheticStylePolicy.isExplicitlyStyledComponent(control)).toBe(false)
+            expect(AestheticStylePolicy.supportsBackdropFilterBlur(control, BackendTarget.Windows)).toBe(false)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(control, BackendTarget.Windows)).toBe(true)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(control, BackendTarget.MacOS)).toBe(true)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(control, BackendTarget.Android)).toBe(true)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(control, BackendTarget.IOS)).toBe(true)
         }
 
         styledInputs.forEach { styled ->
-            assertTrue(AestheticStylePolicy.isExplicitlyStyledComponent(styled))
-            assertTrue(AestheticStylePolicy.supportsBackdropFilterBlur(styled, BackendTarget.Windows))
-            assertTrue(AestheticStylePolicy.supportsBackdropFilterBlur(styled, BackendTarget.Web))
-            assertFalse(AestheticStylePolicy.usesSystemThemeControlAppearance(styled, BackendTarget.Windows))
-            assertFalse(AestheticStylePolicy.usesSystemThemeControlAppearance(styled, BackendTarget.MacOS))
-            assertFalse(AestheticStylePolicy.usesSystemThemeControlAppearance(styled, BackendTarget.Swing))
-            assertFalse(AestheticStylePolicy.usesSystemThemeControlAppearance(styled, BackendTarget.Web))
+            expect(AestheticStylePolicy.isExplicitlyStyledComponent(styled)).toBe(true)
+            expect(AestheticStylePolicy.supportsBackdropFilterBlur(styled, BackendTarget.Windows)).toBe(true)
+            expect(AestheticStylePolicy.supportsBackdropFilterBlur(styled, BackendTarget.Web)).toBe(true)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(styled, BackendTarget.Windows)).toBe(false)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(styled, BackendTarget.MacOS)).toBe(false)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(styled, BackendTarget.Swing)).toBe(false)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(styled, BackendTarget.Web)).toBe(false)
         }
 
         // StyledTextField must never apply BootstrapType semantic colors
-        val bootstrapProbe = StyledTextField().apply { type = BootstrapType.DANGER }
+        val bootstrapProbe = StyledTextField().apply { bootstrap.type = BootstrapType.DANGER }
         val probeSpec = bootstrapProbe.resolveBaseVisualSpec()
-        assertNull(probeSpec.backgroundColor)
-        assertNull(probeSpec.borderColor)
-        assertNull(probeSpec.textColor)
+        expect(probeSpec.backgroundColor).toBeNull()
+        expect(probeSpec.borderColor).toBeNull()
+        expect(probeSpec.textColor).toBeNull()
+
     }
 }

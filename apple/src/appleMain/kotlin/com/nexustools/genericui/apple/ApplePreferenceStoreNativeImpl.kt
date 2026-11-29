@@ -3,11 +3,11 @@
 package com.nexustools.genericui.apple
 
 import com.nexustools.genericui.component.system.PreferenceChangeListener
-import com.nexustools.genericui.component.system.PreferenceElement
 import com.nexustools.genericui.nativeimpl.system.PreferenceStoreNativeImpl
 import com.nexustools.genericui.nativeimpl.system.UserDirectoryNativeImpl
-import com.nexustools.genericui.util.BinaryPlist
 import com.nexustools.genericui.util.UserDirectory
+import com.nexustools.knode.codecs.BinaryPlist
+import com.nexustools.knode.codecs.BinaryValue
 import platform.Foundation.NSData
 import platform.Foundation.NSUserDefaults
 
@@ -17,7 +17,7 @@ class ApplePreferenceStoreNativeImpl(
     private val suiteName: String? = "com.nexustools.genericui.${UserDirectory.sanitizeFileName(appName)}"
 ) : PreferenceStoreNativeImpl {
     private val lock = AppleReentrantLock()
-    private val entries = LinkedHashMap<String, PreferenceElement>()
+    private val entries = LinkedHashMap<String, BinaryValue>()
     private val dirtyKeys = LinkedHashSet<String>()
     private val listeners = ArrayList<PreferenceChangeListener>()
     private val userDefaults: NSUserDefaults? = suiteName?.takeIf { it.isNotBlank() }?.let { NSUserDefaults(suiteName = it) }
@@ -41,16 +41,16 @@ class ApplePreferenceStoreNativeImpl(
     fun backupFileNameForKey(key: String): String =
         "${fileNameForKey(key)}.old"
 
-    override fun writeElement(key: String, element: PreferenceElement) {
-        if (element.isNull) {
+    override fun writeValue(key: String, value: BinaryValue) {
+        if (value.isNull) {
             remove(key)
             return
         }
-        val encoded = BinaryPlist.encodeElement(element)
+        val encoded = BinaryPlist.encodeValue(value)
         val listenersSnapshot = lock.withLock {
             if (disposedState) return
             val persisted = writePlistWithOldBackup(key, encoded)
-            entries[key] = element
+            entries[key] = value
             if (persisted) {
                 dirtyKeys.remove(key)
             } else {
@@ -62,13 +62,13 @@ class ApplePreferenceStoreNativeImpl(
             )
             listeners.toList()
         }
-        val plain = element.toPlainValue()
+        val plain = value.toPlainValue()
         for (listener in listenersSnapshot) {
             listener.onPreferenceChanged(appName, key, plain)
         }
     }
 
-    override fun readElement(key: String): PreferenceElement? {
+    override fun readValue(key: String): BinaryValue? {
         return lock.withLock {
             if (disposedState) return@withLock null
             val primaryName = fileNameForKey(key)
@@ -78,7 +78,7 @@ class ApplePreferenceStoreNativeImpl(
 
             if (primaryExists) {
                 val primaryBytes = userDirectory.readBytes(primaryName)
-                val decodedPrimary = primaryBytes?.let { BinaryPlist.decodeElementOrNull(it) }
+                val decodedPrimary = primaryBytes?.let { BinaryPlist.decodeValueOrNull(it) }
                 if (decodedPrimary != null) {
                     if (backupExists) {
                         userDirectory.delete(backupName)
@@ -90,13 +90,13 @@ class ApplePreferenceStoreNativeImpl(
 
             if (backupExists) {
                 val backupBytes = userDirectory.readBytes(backupName)
-                val decodedBackup = backupBytes?.let { BinaryPlist.decodeElementOrNull(it) }
+                val decodedBackup = backupBytes?.let { BinaryPlist.decodeValueOrNull(it) }
                 if (decodedBackup != null) {
                     if (userDirectory.writeBytes(primaryName, backupBytes)) {
                         val verified = userDirectory.readBytes(primaryName)
                         if (verified != null &&
                             verified.size == backupBytes.size &&
-                            BinaryPlist.decodeElementOrNull(verified) != null
+                            BinaryPlist.decodeValueOrNull(verified) != null
                         ) {
                             userDirectory.delete(backupName)
                         }
@@ -114,7 +114,7 @@ class ApplePreferenceStoreNativeImpl(
             val defaultsData = userDefaults?.objectForKey(defaultKeyFor(key)) as? NSData
             if (defaultsData != null) {
                 val bytes = AppleDataBridge.nsDataToByteArray(defaultsData)
-                val decoded = BinaryPlist.decodeElementOrNull(bytes)
+                val decoded = BinaryPlist.decodeValueOrNull(bytes)
                 if (decoded != null) {
                     entries[key] = decoded
                     return@withLock decoded
@@ -139,13 +139,13 @@ class ApplePreferenceStoreNativeImpl(
 
             if (primaryExists) {
                 val bytes = userDirectory.readBytes(primaryName)
-                if (bytes != null && BinaryPlist.decodeElementOrNull(bytes) != null) {
+                if (bytes != null && BinaryPlist.decodeValueOrNull(bytes) != null) {
                     return@withLock true
                 }
             }
             if (backupExists) {
                 val bytes = userDirectory.readBytes(backupName)
-                if (bytes != null && BinaryPlist.decodeElementOrNull(bytes) != null) {
+                if (bytes != null && BinaryPlist.decodeValueOrNull(bytes) != null) {
                     return@withLock true
                 }
             }
@@ -156,7 +156,7 @@ class ApplePreferenceStoreNativeImpl(
             val defaultsData = userDefaults?.objectForKey(defaultKeyFor(key)) as? NSData
             if (defaultsData != null) {
                 val bytes = AppleDataBridge.nsDataToByteArray(defaultsData)
-                if (BinaryPlist.decodeElementOrNull(bytes) != null) {
+                if (BinaryPlist.decodeValueOrNull(bytes) != null) {
                     return@withLock true
                 }
             }
@@ -247,7 +247,7 @@ class ApplePreferenceStoreNativeImpl(
             userDirectory.ensureDirectoryExists()
             for (k in dirtyKeys.toList()) {
                 val elem = entries[k] ?: continue
-                if (writePlistWithOldBackup(k, BinaryPlist.encodeElement(elem))) {
+                if (writePlistWithOldBackup(k, BinaryPlist.encodeValue(elem))) {
                     dirtyKeys.remove(k)
                 }
             }
@@ -277,7 +277,7 @@ class ApplePreferenceStoreNativeImpl(
                 userDirectory.ensureDirectoryExists()
                 for (k in dirtyKeys.toList()) {
                     val elem = entries[k] ?: continue
-                    if (writePlistWithOldBackup(k, BinaryPlist.encodeElement(elem))) {
+                    if (writePlistWithOldBackup(k, BinaryPlist.encodeValue(elem))) {
                         dirtyKeys.remove(k)
                     }
                 }
@@ -306,9 +306,9 @@ class ApplePreferenceStoreNativeImpl(
 
         if (userDirectory.exists(primaryName)) {
             val primaryValid = userDirectory.readBytes(primaryName)
-                ?.let { BinaryPlist.decodeElementOrNull(it) != null } == true
+                ?.let { BinaryPlist.decodeValueOrNull(it) != null } == true
             val backupValid = userDirectory.exists(backupName) &&
-                (userDirectory.readBytes(backupName)?.let { BinaryPlist.decodeElementOrNull(it) != null } == true)
+                (userDirectory.readBytes(backupName)?.let { BinaryPlist.decodeValueOrNull(it) != null } == true)
             if (!primaryValid && backupValid) {
                 userDirectory.delete(primaryName)
             } else {
@@ -325,7 +325,7 @@ class ApplePreferenceStoreNativeImpl(
         val written = userDirectory.readBytes(primaryName)
         val verified = written != null &&
             written.size == encoded.size &&
-            BinaryPlist.decodeElementOrNull(written) != null
+            BinaryPlist.decodeValueOrNull(written) != null
         if (!verified) {
             return false
         }
@@ -360,7 +360,7 @@ class ApplePreferenceStoreNativeImpl(
             val backupKey = decodeKeyFromPlistFileName(fileName, ".plist.old")
             if (backupKey != null) {
                 val bytes = userDirectory.readBytes(fileName)
-                if (bytes != null && BinaryPlist.decodeElementOrNull(bytes) != null) {
+                if (bytes != null && BinaryPlist.decodeValueOrNull(bytes) != null) {
                     out.add(backupKey)
                 }
                 continue
@@ -381,7 +381,7 @@ class ApplePreferenceStoreNativeImpl(
         for (fileName in files) {
             val key = decodeKeyFromPlistFileName(fileName, ".plist.old") ?: continue
             val bytes = userDirectory.readBytes(fileName) ?: continue
-            val decoded = BinaryPlist.decodeElementOrNull(bytes) ?: continue
+            val decoded = BinaryPlist.decodeValueOrNull(bytes) ?: continue
             if (!entries.containsKey(key)) {
                 entries[key] = decoded
             }
@@ -389,7 +389,7 @@ class ApplePreferenceStoreNativeImpl(
         for (fileName in files) {
             val key = decodeKeyFromPlistFileName(fileName, ".plist") ?: continue
             val bytes = userDirectory.readBytes(fileName) ?: continue
-            val decoded = BinaryPlist.decodeElementOrNull(bytes) ?: continue
+            val decoded = BinaryPlist.decodeValueOrNull(bytes) ?: continue
             entries[key] = decoded
         }
     }
@@ -397,7 +397,7 @@ class ApplePreferenceStoreNativeImpl(
     private fun migrateLegacyBundles() {
         val defaultsSnapshot = userDefaults?.objectForKey("__genericui_bplist_snapshot__") as? NSData
         val snapshotBundle = defaultsSnapshot?.let {
-            BinaryPlist.decodeElementOrNull(AppleDataBridge.nsDataToByteArray(it))
+            BinaryPlist.decodeValueOrNull(AppleDataBridge.nsDataToByteArray(it))
         }
         val existingFiles = userDirectory.listFiles()
         val hasOtherPerKeyPlists = existingFiles.any {
@@ -408,19 +408,19 @@ class ApplePreferenceStoreNativeImpl(
             for (legacyName in legacyNames) {
                 if (!userDirectory.exists(legacyName)) continue
                 val bytes = userDirectory.readBytes(legacyName) ?: continue
-                val decoded = BinaryPlist.decodeElementOrNull(bytes) ?: continue
+                val decoded = BinaryPlist.decodeValueOrNull(bytes) ?: continue
                 if (!(decoded.isMap || decoded.isObject) || decoded.mapEntries.isEmpty()) continue
                 val legacyStem = legacyName.removeSuffix(".plist")
                 val containsSelfKey = decoded.mapEntries.containsKey(legacyStem)
                 if (snapshotBundle == null && containsSelfKey && decoded.mapEntries.size == 1) continue
 
-                val extracted = LinkedHashMap<String, PreferenceElement>(decoded.mapEntries)
+                val extracted = LinkedHashMap<String, BinaryValue>(decoded.mapEntries)
                 userDirectory.delete(legacyName)
                 for ((k, v) in extracted) {
                     if (v.isNull) continue
                     val targetFile = fileNameForKey(k)
                     if (!userDirectory.exists(targetFile)) {
-                        writePlistWithOldBackup(k, BinaryPlist.encodeElement(v))
+                        writePlistWithOldBackup(k, BinaryPlist.encodeValue(v))
                     }
                 }
             }
@@ -431,7 +431,7 @@ class ApplePreferenceStoreNativeImpl(
                 if (v.isNull) continue
                 val targetFile = fileNameForKey(k)
                 if (!userDirectory.exists(targetFile)) {
-                    writePlistWithOldBackup(k, BinaryPlist.encodeElement(v))
+                    writePlistWithOldBackup(k, BinaryPlist.encodeValue(v))
                 }
             }
             userDefaults.removeObjectForKey("__genericui_bplist_snapshot__")

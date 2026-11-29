@@ -193,7 +193,11 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
         if (project.tasks.findByName("assembleDebug") == null && project.tasks.findByName("assembleRelease") == null) {
             val legacyOutputsApk = File(buildDir, "outputs/apk")
             if (legacyOutputsApk.exists()) {
-                runCatching { legacyOutputsApk.deleteRecursively() }
+                try {
+                    legacyOutputsApk.deleteRecursively()
+                } catch (_: Throwable) {
+                    // Ignore stale legacy APK cleanup errors.
+                }
             }
         }
 
@@ -388,7 +392,11 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
         val keystoreFile = ensureDebugKeystore(workDir)
         outDir.listFiles()?.forEach { f ->
             if (f.isFile && (f.name.endsWith(".apk", ignoreCase = true) || f.name.endsWith(".idsig", ignoreCase = true))) {
-                runCatching { f.delete() }
+                try {
+                    f.delete()
+                } catch (_: Throwable) {
+                    // Ignore old APK cleanup failures.
+                }
             }
         }
         val apkFileName = "$resolvedBaseName-$variant.apk"
@@ -442,7 +450,11 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
             secondaryDir.mkdirs()
             secondaryDir.listFiles()?.forEach { f ->
                 if (f.isFile && (f.name.endsWith(".apk", ignoreCase = true) || f.name.endsWith(".idsig", ignoreCase = true))) {
-                    runCatching { f.delete() }
+                    try {
+                        f.delete()
+                    } catch (_: Throwable) {
+                        // Ignore old secondary APK cleanup failures.
+                    }
                 }
             }
             val secondaryApk = File(secondaryDir, apkFileName)
@@ -469,8 +481,10 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
         for (propsFile in localPropsCandidates) {
             if (propsFile.isFile) {
                 val props = Properties()
-                runCatching {
+                try {
                     FileInputStream(propsFile).use { props.load(it) }
+                } catch (_: Throwable) {
+                    // Ignore unreadable local.properties.
                 }
                 val sdkDirStr = props.getProperty("sdk.dir")?.trim().orEmpty()
                 if (sdkDirStr.isNotEmpty()) {
@@ -579,7 +593,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
             }
 
             for (jarFile in candidateJars) {
-                runCatching {
+                try {
                     JarFile(jarFile).use { jf ->
                         val entries = jf.entries()
                         while (entries.hasMoreElements()) {
@@ -596,6 +610,8 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                             }
                         }
                     }
+                } catch (_: Throwable) {
+                    // Ignore unreadable intermediate classes JAR.
                 }
             }
         }
@@ -632,15 +648,17 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
 
         val artifactTypeAttr = Attribute.of("artifactType", String::class.java)
         for (cfg in resolvableConfigs) {
-            runCatching {
+            try {
                 cfg.incoming.artifactView {
                     lenient(true)
                 }.files.forEach { file ->
                     resolveExistingOrSiblingArtifact(file)?.let { rawFiles.add(it) }
                 }
+            } catch (_: Throwable) {
+                // Ignore unresolvable artifact view.
             }
             for (artType in listOf("android-classes-jar", "classes-jar", "jar", "aar")) {
-                runCatching {
+                try {
                     cfg.incoming.artifactView {
                         lenient(true)
                         attributes {
@@ -649,9 +667,11 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                     }.files.forEach { file ->
                         resolveExistingOrSiblingArtifact(file)?.let { rawFiles.add(it) }
                     }
+                } catch (_: Throwable) {
+                    // Ignore unresolvable typed artifact view.
                 }
             }
-            runCatching {
+            try {
                 cfg.incoming.resolutionResult.allComponents.forEach { comp ->
                     when (val id = comp.id) {
                         is ModuleComponentIdentifier -> {
@@ -667,6 +687,8 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                         }
                     }
                 }
+            } catch (_: Throwable) {
+                // Ignore incomplete resolution graphs.
             }
         }
 
@@ -683,7 +705,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
         // ModuleComponentIdentifier in the resolved graph so external Android libraries (AppCompat, Material,
         // AndroidX Core/Fragment/Activity/Lifecycle/RecyclerView) provide their full .aar (res/ + AndroidManifest.xml + classes.jar).
         if (moduleCoords.isNotEmpty()) {
-            runCatching {
+            try {
                 val deps = moduleCoords.map { coord -> project.dependencies.create(coord) }.toTypedArray()
                 val detached = project.configurations.detachedConfiguration(*deps)
                 detached.isTransitive = false
@@ -694,6 +716,8 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                         rawFiles.add(file)
                     }
                 }
+            } catch (_: Throwable) {
+                // Ignore offline or missing detached dependency resolution.
             }
         }
 
@@ -703,7 +727,11 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
 
         for (file in rawFiles) {
             if (!file.isFile || file.length() == 0L) continue
-            val canonical = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+            val canonical = try {
+                file.canonicalPath
+            } catch (_: Throwable) {
+                file.absolutePath
+            }
             if (!seenCanonical.add(canonical)) continue
             when (file.extension.lowercase()) {
                 "aar" -> aarFiles.add(file)
@@ -724,12 +752,14 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
             val f = File(path)
             if (f.isDirectory) candidateGenericUiRoots.add(f)
         }
-        runCatching {
+        try {
             project.gradle.includedBuilds.forEach { ib ->
                 if (ib.projectDir.isDirectory) {
                     candidateGenericUiRoots.add(ib.projectDir)
                 }
             }
+        } catch (_: Throwable) {
+            // Ignore composite builds without projectDir metadata.
         }
         listOfNotNull(
             File(project.rootProject.projectDir, "lib/GenericUI"),
@@ -746,7 +776,11 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
         }
 
         val resolvedModuleDirs = LinkedHashMap<String, Pair<String, File>>()
-        val currentProjectCanonical = runCatching { project.projectDir.canonicalPath }.getOrElse { project.projectDir.absolutePath }
+        val currentProjectCanonical = try {
+            project.projectDir.canonicalPath
+        } catch (_: Throwable) {
+            project.projectDir.absolutePath
+        }
 
         for (rawPath in modulePaths) {
             val trimmed = rawPath.trim()
@@ -759,11 +793,13 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
             }
 
             val candidateDirs = mutableListOf<File>()
-            runCatching {
+            try {
                 project.rootProject.findProject(trimmed)?.projectDir?.let { candidateDirs.add(it) }
                 if (normalizedPath != trimmed) {
                     project.rootProject.findProject(normalizedPath)?.projectDir?.let { candidateDirs.add(it) }
                 }
+            } catch (_: Throwable) {
+                // Ignore cross-build lookup errors.
             }
             val relSubPath = normalizedPath.removePrefix(":").replace(':', '/')
             if (relSubPath.isNotEmpty()) {
@@ -775,7 +811,11 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
 
             for (dir in candidateDirs) {
                 if (!dir.isDirectory) continue
-                val canonical = runCatching { dir.canonicalPath }.getOrElse { dir.absolutePath }
+                val canonical = try {
+                    dir.canonicalPath
+                } catch (_: Throwable) {
+                    dir.absolutePath
+                }
                 if (canonical == currentProjectCanonical) continue
                 resolvedModuleDirs.putIfAbsent(canonical, normalizedPath to dir)
             }
@@ -998,7 +1038,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
             val extractDir = File(aarsExtractRoot, "${index.toString().padStart(3, '0')}-$safeName")
             extractDir.mkdirs()
 
-            runCatching {
+            try {
                 ZipFile(aarFile).use { zip ->
                     val entries = zip.entries()
                     while (entries.hasMoreElements()) {
@@ -1017,6 +1057,8 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                         }
                     }
                 }
+            } catch (_: Throwable) {
+                // Ignore corrupt or partial AAR extraction entries.
             }
 
             val aarManifest = File(extractDir, "AndroidManifest.xml")
@@ -1152,7 +1194,11 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                                 existing.nameWithoutExtension.equals(sanitizedStem, ignoreCase = true) &&
                                 !existing.name.equals(targetFileName, ignoreCase = true)
                             ) {
-                                runCatching { existing.delete() }
+                                try {
+                                    existing.delete()
+                                } catch (_: Throwable) {
+                                    // Ignore duplicate resource cleanup errors.
+                                }
                             }
                         }
                     }
@@ -1265,7 +1311,11 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                 if (baseType == "values") {
                     for (xmlFile in files) {
                         if (!xmlFile.extension.equals("xml", ignoreCase = true)) continue
-                        val content = runCatching { xmlFile.readText() }.getOrNull().orEmpty()
+                        val content = try {
+                            xmlFile.readText()
+                        } catch (_: Throwable) {
+                            ""
+                        }
                         for (m in valuesTagRegex.findAll(content)) {
                             definedValueResources.add("${m.groupValues[1].lowercase()}/${m.groupValues[2].trim()}")
                         }
@@ -1525,7 +1575,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
         JarOutputStream(BufferedOutputStream(FileOutputStream(mergedJarFile))).use { jos ->
             for (jarFile in inputJars) {
                 if (!jarFile.isFile || jarFile.length() == 0L) continue
-                runCatching {
+                try {
                     JarFile(jarFile).use { jf ->
                         val entries = jf.entries()
                         while (entries.hasMoreElements()) {
@@ -1543,6 +1593,8 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                             jos.closeEntry()
                         }
                     }
+                } catch (_: Throwable) {
+                    // Ignore unreadable JAR inputs during program merge.
                 }
             }
         }
@@ -1668,7 +1720,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
             // 4. Add Kotlin .kotlin_builtins and collect META-INF/services/** from runtime/AAR jars
             for (jarFile in allInputJars) {
                 if (!jarFile.isFile || jarFile.length() == 0L) continue
-                runCatching {
+                try {
                     JarFile(jarFile).use { jf ->
                         val entries = jf.entries()
                         while (entries.hasMoreElements()) {
@@ -1692,6 +1744,8 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                             }
                         }
                     }
+                } catch (_: Throwable) {
+                    // Ignore unreadable input JAR entries during APK packaging.
                 }
             }
 
@@ -1836,10 +1890,12 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
             return defaultKeystore
         }
 
-        val targetKeystore = runCatching {
+        val targetKeystore = try {
             defaultKeystore.parentFile?.mkdirs()
             defaultKeystore
-        }.getOrElse { File(workDir, "debug.keystore") }
+        } catch (_: Throwable) {
+            File(workDir, "debug.keystore")
+        }
 
         if (!targetKeystore.isFile || targetKeystore.length() == 0L) {
             val keytool = resolveKeytoolExecutable()

@@ -322,7 +322,7 @@ object LibJpegCodec {
                         val scanDataStart = segEnd
 
                         if (sofMarker == 0xC0 || sofMarker == 0xC1) {
-                            val decodedOk = runCatching {
+                            val decodedOk = try {
                                 decodeBaselineScan(
                                     bytes = bytes,
                                     scanStart = scanDataStart,
@@ -335,7 +335,9 @@ object LibJpegCodec {
                                     restartInterval = restartInterval,
                                     dst = out
                                 )
-                            }.getOrDefault(false)
+                            } catch (_: Throwable) {
+                                false
+                            }
                             if (decodedOk) return out
                             fillFallbackFromEntropy(bytes, scanDataStart, out)
                             return out

@@ -77,8 +77,8 @@ open class AdaptiveNavigationScaffoldLayout(
 
     override fun onMount() {
         host.addClass("gui-adaptive-navigation-scaffold")
-        host.setDisplay(DisplayMode.FLEX)
-        host.setFlexDirection(FlexDirection.COLUMN)
+        host.bootstrap.display = DisplayMode.FLEX
+        host.bootstrap.flexDirection = FlexDirection.COLUMN
 
         sidebar.addClass("gui-adaptive-sidebar")
         navigationRail.addClass("gui-adaptive-navigation-rail")

@@ -6,6 +6,8 @@ import com.nexustools.genericui.ide.generator.GenericUiStarterSourceGenerator
 import com.nexustools.genericui.ide.model.GenericUiExtensionModule
 import com.nexustools.genericui.ide.model.GenericUiProjectConfig
 import com.nexustools.genericui.ide.model.GenericUiTargetBackend
+import com.nexustools.knode.idea.model.KNodeExtensionModule
+import com.nexustools.knode.idea.service.KNodeProjectManagerService
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -13,14 +15,19 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 /**
- * High-level IntelliJ IDEA project service that scaffolds new `GenericUI` projects
- * and updates existing projects' `build.gradle.kts` target backends and extensions.
+ * High-level IntelliJ IDEA project service extending [KNodeProjectManagerService] that scaffolds
+ * new `GenericUI` projects (including optional `lib/GenericUI` and `lib/knode` symlinks) and updates
+ * existing projects' `build.gradle.kts` target backends, GenericUI extensions, and embedded KNode extensions.
  */
-class GenericUiProjectManagerService(
-    private val scriptGenerator: GenericUiGradleScriptGenerator = GenericUiGradleScriptGenerator(),
-    private val sourceGenerator: GenericUiStarterSourceGenerator = GenericUiStarterSourceGenerator(),
-    private val buildInspector: GenericUiBuildFileInspector = GenericUiBuildFileInspector(scriptGenerator),
+open class GenericUiProjectManagerService(
+    override val scriptGenerator: GenericUiGradleScriptGenerator = GenericUiGradleScriptGenerator(),
+    val sourceGenerator: GenericUiStarterSourceGenerator = GenericUiStarterSourceGenerator(),
+    override val buildInspector: GenericUiBuildFileInspector = GenericUiBuildFileInspector(scriptGenerator),
     private val createSymlinkOnDisk: Boolean = false
+) : KNodeProjectManagerService(
+    scriptGenerator = scriptGenerator,
+    buildInspector = buildInspector,
+    starterGenerator = sourceGenerator
 ) {
 
     /**
@@ -30,11 +37,11 @@ class GenericUiProjectManagerService(
      * - `settings.gradle.kts`
      * - `build.gradle.kts`
      * - `gradle.properties`
-     * - `lib/` directory
+     * - `lib/` directory (plus `lib/GenericUI` and `lib/knode` symlinks when [createSymlinkOnDisk] is enabled)
      * - `src/commonMain/kotlin/<packagePath>/MainFragment.kt`
      * - `src/commonMain/kotlin/<packagePath>/AppServiceWorker.kt` (when [GenericUiExtensionModule.SERVICE_WORKER] is enabled)
      * - `src/commonMain/resources/styles/main.scss`
-     * - `src/commonTest/kotlin/<packagePath>/MainFragmentTest.kt` (when [GenericUiProjectConfig.enableTesting] is `true`)
+     * - `src/commonTest/kotlin/<packagePath>/MainFragmentTest.kt` (when [GenericUiProjectConfig.enableTesting] is `true`, using `knode:jest`)
      */
     fun createProject(config: GenericUiProjectConfig): Path {
         val rootDir = Paths.get(config.projectRootPath).toAbsolutePath().normalize()
@@ -42,8 +49,13 @@ class GenericUiProjectManagerService(
 
         val libDir = rootDir.resolve("lib")
         Files.createDirectories(libDir)
-        if (createSymlinkOnDisk && config.genericUiLibPath.isNotBlank()) {
-            tryCreateGenericUiLink(libDir.resolve("GenericUI"), Paths.get(config.genericUiLibPath))
+        if (createSymlinkOnDisk) {
+            if (config.genericUiLibPath.isNotBlank()) {
+                tryCreateDirectoryLink(libDir.resolve("GenericUI"), Paths.get(config.genericUiLibPath))
+            }
+            if (config.knodeLibPath.isNotBlank()) {
+                tryCreateDirectoryLink(libDir.resolve("knode"), Paths.get(config.knodeLibPath))
+            }
         }
 
         Files.writeString(
@@ -134,13 +146,14 @@ class GenericUiProjectManagerService(
 
     /**
      * Updates an existing project's `build.gradle.kts` with the newly checked
-     * [updatedBackends] and [updatedExtensions] (plus optional window, testing, and Apple icon settings)
-     * from the Manage GenericUI Targets dialog.
+     * [updatedBackends], [updatedExtensions], and optional [updatedExtraKNodeExtensions]
+     * (plus window, testing, and Apple icon settings) from the Manage GenericUI Targets dialog.
      */
     fun updateProjectTargetsAndExtensions(
         projectDir: Path,
         updatedBackends: Set<GenericUiTargetBackend>,
         updatedExtensions: Set<GenericUiExtensionModule>,
+        updatedExtraKNodeExtensions: Set<KNodeExtensionModule>? = null,
         swingUseLwjglGL: Boolean = true,
         swingUseVulkan: Boolean = true,
         compileSass: Boolean = true,
@@ -155,9 +168,17 @@ class GenericUiProjectManagerService(
         ipadosIcon: String? = null
     ): Path {
         val currentConfig = loadProjectConfig(projectDir)
+        val resolvedGuiExtensions = GenericUiExtensionModule.resolveTransitive(updatedExtensions, updatedBackends)
+        val autoRequiredKNode = resolvedGuiExtensions
+            .flatMapTo(linkedSetOf()) { it.autoRequiredKNodeExtensions() } +
+            KNodeExtensionModule.BINARY_CODECS
+        val resolvedExtraKNode = (updatedExtraKNodeExtensions ?: currentConfig.selectedExtraKNodeExtensions)
+            .filterTo(LinkedHashSet()) { it !in autoRequiredKNode }
+
         val newConfig = currentConfig.copy(
             selectedBackends = updatedBackends,
-            selectedExtensions = GenericUiExtensionModule.resolveTransitive(updatedExtensions, updatedBackends),
+            selectedExtensions = resolvedGuiExtensions,
+            selectedExtraKNodeExtensions = resolvedExtraKNode,
             swingUseLwjglGL = swingUseLwjglGL,
             swingUseVulkan = swingUseVulkan,
             compileSass = compileSass,
@@ -183,7 +204,7 @@ class GenericUiProjectManagerService(
         return buildFile
     }
 
-    private fun tryCreateGenericUiLink(linkPath: Path, targetPath: Path) {
+    private fun tryCreateDirectoryLink(linkPath: Path, targetPath: Path) {
         if (Files.exists(linkPath, LinkOption.NOFOLLOW_LINKS) || !Files.exists(targetPath)) return
         try {
             Files.createSymbolicLink(linkPath, targetPath.toAbsolutePath().normalize())

@@ -31,7 +31,10 @@ abstract class JvmUiThreadDispatcherBase(
 
     private val logicExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread({
-            runCatching { onLogicThreadStarted() }
+            try {
+                onLogicThreadStarted()
+            } catch (_: Throwable) {
+            }
             runnable.run()
         }, logicThreadName).apply {
             isDaemon = true

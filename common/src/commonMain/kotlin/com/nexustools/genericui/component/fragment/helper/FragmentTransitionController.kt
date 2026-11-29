@@ -6,6 +6,7 @@ import com.nexustools.genericui.component.layout.LayerConstraint
 import com.nexustools.genericui.component.layout.LayeredContainer
 import com.nexustools.genericui.component.layout.LayeredLayout
 import com.nexustools.genericui.core.Disposable
+import com.nexustools.genericui.enums.css.CssPointerEvents
 import com.nexustools.genericui.enums.fragment.FragmentState
 
 /**
@@ -96,8 +97,10 @@ class FragmentTransitionController(
                 } else {
                     outgoing.removeClass("created")
                     outgoing.addClass("destroyed")
-                    outgoing.pointerEventsEnabled = false
-                    outgoing.zIndex = 0
+                    outgoing.style.update {
+                        pointerEvents = CssPointerEvents.NONE
+                        zIndex = 0
+                    }
                     outgoing.onBeginExitTransition(spec.durationMs)
                 }
                 applyStylesTo(outgoing)
@@ -141,7 +144,7 @@ class FragmentTransitionController(
         if (!hasAnimatedTransition) {
             incoming.removeClass("created")
             incoming.removeClass("destroyed")
-            incoming.pointerEventsEnabled = true
+            incoming.style.pointerEvents = CssPointerEvents.AUTO
             mountIncoming(incoming)
             stageLayout.setLayerConstraint(
                 incoming,
@@ -156,8 +159,10 @@ class FragmentTransitionController(
             } else {
                 incoming.removeClass("destroyed")
                 incoming.addClass("created")
-                incoming.pointerEventsEnabled = false
-                incoming.zIndex = 0
+                incoming.style.update {
+                    pointerEvents = CssPointerEvents.NONE
+                    zIndex = 0
+                }
                 incoming.onBeginEnterTransition(spec.durationMs)
             }
 
@@ -190,8 +195,10 @@ class FragmentTransitionController(
                         activateHook(incoming, spec.durationMs)
                     } else {
                         incoming.removeClass("created")
-                        incoming.pointerEventsEnabled = true
-                        incoming.zIndex = 5
+                        incoming.style.update {
+                            pointerEvents = CssPointerEvents.AUTO
+                            zIndex = 5
+                        }
                         incoming.onActivateEnterTransition(spec.durationMs)
                     }
                     applyStylesTo(incoming)

@@ -1,17 +1,25 @@
 package com.nexustools.genericui.ide.model
 
+import com.nexustools.knode.idea.model.KNodeExtensionModule
+import com.nexustools.knode.idea.model.KNodeProjectConfig
+import com.nexustools.knode.idea.model.KNodeProjectTemplateType
+
 /**
  * Immutable configuration model representing a new or existing `GenericUI` project,
- * its selected target backends, extension modules, Swing GPU options, SASS settings,
- * window defaults (`alwaysOnTop`, `aspectRatio`), Apple icon overrides, and `:tests` (`JestElectricRunner`) config.
+ * its selected target backends, extension modules, embedded KNode extensions/modules,
+ * Swing GPU options, SASS settings, window defaults (`alwaysOnTop`, `aspectRatio`), Apple icon
+ * overrides, and `:tests` (`knode:jest` + `JestElectricRunner`) config.
  */
 data class GenericUiProjectConfig(
     val projectName: String,
     val packageName: String,
     val projectRootPath: String,
     val genericUiLibPath: String = "D:/IdeaProjects/GenericUI",
+    val knodeLibPath: String = "D:/IdeaProjects/knode",
     val selectedBackends: Set<GenericUiTargetBackend> = GenericUiTargetBackend.defaultSelectedSet(),
     val selectedExtensions: Set<GenericUiExtensionModule> = emptySet(),
+    val selectedExtraKNodeExtensions: Set<KNodeExtensionModule> = emptySet(),
+    val selectedExtraKNodeModules: Set<String> = emptySet(),
     val templateType: GenericUiProjectTemplateType = GenericUiProjectTemplateType.STANDARD_FRAGMENT,
     val compileSass: Boolean = true,
     val swingUseLwjglGL: Boolean = true,
@@ -49,6 +57,72 @@ data class GenericUiProjectConfig(
     /** Returns the ordered categorized Gradle module paths (including `:alien` when [GenericUiExtensionModule.ALIEN] is enabled and `:dsl` submodules when [GenericUiExtensionModule.DSL] is enabled). */
     fun resolvedExtensionModulePaths(): List<String> =
         GenericUiExtensionModule.resolveModulePaths(selectedExtensions, selectedBackends)
+
+    /**
+     * Returns the map of KNode extension modules automatically required by GenericUI core and the
+     * currently enabled [GenericUiExtensionModule]s to human-readable requirement reasons.
+     */
+    fun autoRequiredKNodeExtensionReasons(): Map<KNodeExtensionModule, Set<String>> {
+        val reasons = linkedMapOf<KNodeExtensionModule, LinkedHashSet<String>>()
+        fun addReason(ext: KNodeExtensionModule, reason: String) {
+            reasons.getOrPut(ext) { linkedSetOf() }.add(reason)
+        }
+        addReason(KNodeExtensionModule.BINARY_CODECS, "GenericUI Core (:common)")
+        for (ext in resolvedExtensions()) {
+            for (knodeExt in ext.autoRequiredKNodeExtensions()) {
+                addReason(knodeExt, "GenericUI ${ext.displayName}")
+            }
+        }
+        return reasons
+    }
+
+    /**
+     * Returns the set of [KNodeExtensionModule]s automatically required by GenericUI core
+     * (`BINARY_CODECS`) and enabled GenericUI extensions (`SVG` -> `HTMLPARSER`,
+     * `SERVICE_WORKER` -> `IPC`, `WEB_VIEW` -> `IPC`, `HTMLPARSER`, `WEBSOCKETS`).
+     */
+    fun autoRequiredKNodeExtensions(): Set<KNodeExtensionModule> =
+        KNodeExtensionModule.expandDependencies(autoRequiredKNodeExtensionReasons().keys)
+
+    /**
+     * Returns all active KNode extensions combining [autoRequiredKNodeExtensions] and user-selected
+     * [selectedExtraKNodeExtensions].
+     */
+    fun resolvedKNodeExtensions(): Set<KNodeExtensionModule> =
+        KNodeExtensionModule.expandDependencies(autoRequiredKNodeExtensions() + selectedExtraKNodeExtensions)
+
+    /**
+     * Returns all active built-in Node.js modules combining GenericUI's core modules (`fs`, `path`,
+     * `http`, `https`, `dgram`, `net`, `tls`, `crypto`, `zlib`, `dns`, `url`) with
+     * [selectedExtraKNodeModules].
+     */
+    fun resolvedKNodeModules(): Set<String> =
+        (CORE_KNODE_MODULES + selectedExtraKNodeModules).toCollection(LinkedHashSet())
+
+    /**
+     * Bridges this GenericUI configuration into an equivalent [KNodeProjectConfig] with
+     * `lazyLoadModules = false` enforced for consumer applications.
+     */
+    fun toKNodeConfig(): KNodeProjectConfig = KNodeProjectConfig(
+        projectName = projectName,
+        appId = packageName,
+        appName = projectName,
+        appVersion = "1.0.0",
+        baseName = projectName,
+        packageName = packageName,
+        knodeVersion = "0.1.0-SNAPSHOT",
+        templateType = if (selectedBackends.any { it.isMobile } && selectedBackends.none { it.isDesktop }) {
+            KNodeProjectTemplateType.MOBILE_BRIDGE
+        } else {
+            KNodeProjectTemplateType.MULTIPLATFORM_SERVER
+        },
+        selectedBackends = selectedBackends.map { it.toKNodeBackend() }.toCollection(LinkedHashSet()),
+        selectedModules = resolvedKNodeModules(),
+        selectedExtensions = resolvedKNodeExtensions(),
+        lazyLoadModules = false,
+        useLocalCompositeKNode = knodeLibPath.isNotBlank(),
+        localKNodePath = "lib/knode"
+    )
 
     /** True if any non-web system backend is selected (requiring `:system`). */
     fun requiresSystemModule(): Boolean =
@@ -97,4 +171,20 @@ data class GenericUiProjectConfig(
     /** True if all 9 backends are selected (`all()`). */
     fun isAllBackendsSelected(): Boolean =
         selectedBackends == GenericUiTargetBackend.allSet()
+
+    companion object {
+        val CORE_KNODE_MODULES: Set<String> = linkedSetOf(
+            "fs",
+            "path",
+            "http",
+            "https",
+            "dgram",
+            "net",
+            "tls",
+            "crypto",
+            "zlib",
+            "dns",
+            "url"
+        )
+    }
 }

@@ -1,5 +1,7 @@
 package com.nexustools.genericui.ide.model
 
+import com.nexustools.knode.idea.model.KNodeTargetBackend
+
 /**
  * Enum of all 9 target platform backends supported by the `GenericUI` framework across the
  * consolidated core modules (`:common`, `:system`, `:jvm`, `:apple`, `:desktop`, `:mobile`, `:web`, `:tests`).
@@ -116,6 +118,18 @@ enum class GenericUiTargetBackend(
     /** True if this backend targets JVM or Android ART bytecode sharing `:jvm` (`swing`, `android`). */
     val isJvm: Boolean
         get() = this == SWING || this == ANDROID
+
+    /** Maps this GenericUI target backend to its underlying [KNodeTargetBackend]. */
+    fun toKNodeBackend(): KNodeTargetBackend = when (this) {
+        WINDOWS -> KNodeTargetBackend.WINDOWS
+        MACOS -> KNodeTargetBackend.MACOS
+        GTK, KDE -> KNodeTargetBackend.LINUX
+        SWING -> KNodeTargetBackend.JVM
+        ANDROID -> KNodeTargetBackend.ANDROID
+        IOS -> KNodeTargetBackend.IOS
+        IPADOS -> KNodeTargetBackend.IPADOS
+        WEB -> KNodeTargetBackend.WEB
+    }
 
     /** Returns the consolidated core Gradle module paths required by this backend. */
     fun requiredCoreModules(): Set<String> = buildSet {

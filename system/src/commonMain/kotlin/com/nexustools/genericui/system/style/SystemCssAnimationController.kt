@@ -3,13 +3,23 @@ package com.nexustools.genericui.system.style
 import com.nexustools.genericui.animation.AnimationHandle
 import com.nexustools.genericui.animation.Animator
 import com.nexustools.genericui.core.AbstractComponent
+import com.nexustools.genericui.enums.css.CalcFunctionKind
+import com.nexustools.genericui.enums.css.CalcOperator
+import com.nexustools.genericui.enums.css.CssAnimationDirection
+import com.nexustools.genericui.enums.css.CssAnimationFillMode
 import com.nexustools.genericui.enums.css.CssUnit
 import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.genericui.style.css.CalcExpression
 import com.nexustools.genericui.style.css.ComputedStyle
 import com.nexustools.genericui.style.css.CssAnimationSpec
+import com.nexustools.genericui.style.css.CssIterationCount
 import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssProperty
+import com.nexustools.genericui.style.css.CssResolveContext
 import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.css.CssTransform
+import com.nexustools.genericui.style.css.CssTransformOp
+import com.nexustools.genericui.style.css.CssTransitionProperty
 import com.nexustools.genericui.style.css.StyleSheetRegistry
 import com.nexustools.genericui.style.theme.ThemeStyleSheetRegistry
 import com.nexustools.genericui.style.transition.CssTimingFunction
@@ -133,9 +143,7 @@ object SystemCssAnimationController {
             }
             cancelForComponent(component)
             if (previous != null) {
-                val transSpecs = current.transitions
-                    ?: current.transition?.let { CssTransitionSpec.parseList(it) }
-                    ?: emptyList()
+                val transSpecs = current.resolveEffectiveTransitions()
                 if (transSpecs.isNotEmpty()) {
                     return startTransitionTracks(
                         component = component,
@@ -196,7 +204,7 @@ object SystemCssAnimationController {
             if (stops.isEmpty()) continue
             val initialDelay = if (spec.delayMs < 0f) 0f else spec.delayMs
             val initialElapsed = if (spec.delayMs < 0f) -spec.delayMs else 0f
-            val finishedImmediately = spec.durationMs <= 0f || spec.iterationCount == 0f
+            val finishedImmediately = spec.durationMs <= 0f || finiteIterationCount(spec) == 0f
             val track = ComponentAnimationTrack(
                 component = component,
                 spec = spec,
@@ -256,7 +264,7 @@ object SystemCssAnimationController {
         }
         if (hasLayoutTransition || includeOpacityWithLayout || !component.transitionController.hasActiveSoftwareTransition("opacity")) {
             CssTransitionSpec.findMatching(transSpecs, "opacity")?.takeIf { it.durationMs > 0f }?.let { spec ->
-                if (hasLayoutTransition || spec.property == "opacity") {
+                if (hasLayoutTransition || spec.property == CssTransitionProperty.Property(CssProperty.OPACITY)) {
                     val fromOp = resolveBasePropertyValueString("opacity", previous)
                     val toOp = resolveBasePropertyValueString("opacity", current)
                     if (fromOp != null && toOp != null && fromOp != toOp) {
@@ -279,12 +287,12 @@ object SystemCssAnimationController {
                     component = component,
                     spec = CssAnimationSpec(
                         name = "__transition_$idx",
-                        durationMs = key.first,
+                        duration = CssLength.ms(key.first),
                         timingFunction = key.third,
-                        delayMs = key.second,
-                        iterationCount = 1f,
-                        direction = CssAnimationSpec.DIRECTION_NORMAL,
-                        fillMode = CssAnimationSpec.FILL_NONE
+                        delay = CssLength.ms(key.second),
+                        iterationCount = CssIterationCount.ONCE,
+                        direction = CssAnimationDirection.NORMAL,
+                        fillMode = CssAnimationFillMode.NONE
                     ),
                     signature = "__transition:$idx:${key.first}:${key.second}",
                     stops = listOf(
@@ -325,7 +333,7 @@ object SystemCssAnimationController {
     private fun startTrackDriver(track: ComponentAnimationTrack) {
         val spec = trackLock.withLock {
             if (track.component.isDisposed || track.finished || track.spec.isPaused) return
-            if (track.spec.durationMs <= 0f || track.spec.iterationCount == 0f) {
+            if (track.spec.durationMs <= 0f || finiteIterationCount(track.spec) == 0f) {
                 track.finished = true
                 return
             }
@@ -385,7 +393,8 @@ object SystemCssAnimationController {
         } else {
             val (totalMs, startElapsed, delayMsInt, animSpanMs) = trackLock.withLock {
                 val curSpec = track.spec
-                val total = (curSpec.durationMs * curSpec.iterationCount).coerceAtLeast(1f)
+                val ic = finiteIterationCount(curSpec).let { if (it.isFinite()) it else 1f }
+                val total = (curSpec.durationMs * ic).coerceAtLeast(1f)
                 val remaining = (total - track.elapsedActiveMs).coerceAtLeast(1f)
                 val delayInt = track.delayRemainingMs.roundToInt().coerceAtLeast(0)
                 val spanInt = remaining.roundToInt().coerceAtLeast(1)
@@ -425,8 +434,8 @@ object SystemCssAnimationController {
                         val activeList = activeTracksByComponent[track.component]
                         if (activeList == null || track !in activeList) return@withLock null
                         val curSpec = track.spec
-                        val keepForwards = curSpec.fillMode == CssAnimationSpec.FILL_FORWARDS ||
-                            curSpec.fillMode == CssAnimationSpec.FILL_BOTH
+                        val keepForwards = curSpec.fillMode == CssAnimationFillMode.FORWARDS ||
+                            curSpec.fillMode == CssAnimationFillMode.BOTH
                         if (keepForwards) {
                             val eased = evaluateFinalProgress(curSpec)
                             buildTracksFrameLocked(activeList, track.baseStyleSnapshot, track, eased)
@@ -470,15 +479,21 @@ object SystemCssAnimationController {
         val animSpanMs: Int
     )
 
+    private fun finiteIterationCount(spec: CssAnimationSpec): Float = when (val ic = spec.iterationCount) {
+        is CssIterationCount.Finite -> ic.count
+        CssIterationCount.Infinite -> Float.POSITIVE_INFINITY
+    }
+
     private fun evaluateActiveProgress(elapsedMs: Float, spec: CssAnimationSpec): Float {
         if (spec.durationMs <= 0f) return spec.timingFunction.evaluate(applyDirection(1f, 0, spec.direction))
+        val ic = finiteIterationCount(spec)
         val cyclePos = if (spec.isInfinite) {
             elapsedMs / spec.durationMs
         } else {
-            (elapsedMs / spec.durationMs).coerceIn(0f, spec.iterationCount)
+            (elapsedMs / spec.durationMs).coerceIn(0f, ic)
         }
         val rawIndex = floor(cyclePos.toDouble()).toInt().coerceAtLeast(0)
-        val atExactEnd = !spec.isInfinite && kotlin.math.abs(cyclePos - spec.iterationCount) < 1e-4f
+        val atExactEnd = !spec.isInfinite && kotlin.math.abs(cyclePos - ic) < 1e-4f
         val iterIndex = if (atExactEnd && cyclePos > 0f && cyclePos == floor(cyclePos.toDouble()).toFloat()) {
             (rawIndex - 1).coerceAtLeast(0)
         } else {
@@ -494,25 +509,26 @@ object SystemCssAnimationController {
     }
 
     private fun evaluateFinalProgress(spec: CssAnimationSpec): Float {
-        val finalIterIndex = if (spec.iterationCount > 0f && !spec.isInfinite) {
-            (kotlin.math.ceil(spec.iterationCount.toDouble()).toInt() - 1).coerceAtLeast(0)
+        val ic = finiteIterationCount(spec)
+        val finalIterIndex = if (ic > 0f && !spec.isInfinite) {
+            (kotlin.math.ceil(ic.toDouble()).toInt() - 1).coerceAtLeast(0)
         } else {
             0
         }
-        val frac = spec.iterationCount - floor(spec.iterationCount.toDouble()).toFloat()
-        val endIterT = if (spec.durationMs <= 0f || spec.iterationCount == 0f || frac <= 1e-4f) 1f else frac
+        val frac = if (ic.isFinite()) ic - floor(ic.toDouble()).toFloat() else 0f
+        val endIterT = if (spec.durationMs <= 0f || ic == 0f || frac <= 1e-4f) 1f else frac
         val directed = applyDirection(endIterT, finalIterIndex, spec.direction)
         return spec.timingFunction.evaluate(directed)
     }
 
     private fun evaluateTrackEasedT(track: ComponentAnimationTrack): Float? {
         val spec = track.spec
-        val hasBackwards = spec.fillMode == CssAnimationSpec.FILL_BACKWARDS || spec.fillMode == CssAnimationSpec.FILL_BOTH
-        val hasForwards = spec.fillMode == CssAnimationSpec.FILL_FORWARDS || spec.fillMode == CssAnimationSpec.FILL_BOTH
+        val hasBackwards = spec.fillMode == CssAnimationFillMode.BACKWARDS || spec.fillMode == CssAnimationFillMode.BOTH
+        val hasForwards = spec.fillMode == CssAnimationFillMode.FORWARDS || spec.fillMode == CssAnimationFillMode.BOTH
         if (track.delayRemainingMs > 0f && track.elapsedActiveMs <= 0f && !hasBackwards) {
             return null
         }
-        if (spec.durationMs <= 0f || spec.iterationCount == 0f || (track.finished && !spec.isInfinite)) {
+        if (spec.durationMs <= 0f || finiteIterationCount(spec) == 0f || (track.finished && !spec.isInfinite)) {
             return if (hasForwards) evaluateFinalProgress(spec) else null
         }
         return evaluateActiveProgress(track.elapsedActiveMs, spec)
@@ -536,13 +552,13 @@ object SystemCssAnimationController {
         return acc
     }
 
-    private fun applyDirection(iterFraction: Float, iterationIndex: Int, direction: String): Float {
+    private fun applyDirection(iterFraction: Float, iterationIndex: Int, direction: CssAnimationDirection): Float {
         val f = iterFraction.coerceIn(0f, 1f)
-        return when (direction.lowercase()) {
-            CssAnimationSpec.DIRECTION_REVERSE -> 1f - f
-            CssAnimationSpec.DIRECTION_ALTERNATE -> if (iterationIndex % 2 == 1) 1f - f else f
-            CssAnimationSpec.DIRECTION_ALTERNATE_REVERSE -> if (iterationIndex % 2 == 0) 1f - f else f
-            else -> f
+        return when (direction) {
+            CssAnimationDirection.REVERSE -> 1f - f
+            CssAnimationDirection.ALTERNATE -> if (iterationIndex % 2 == 1) 1f - f else f
+            CssAnimationDirection.ALTERNATE_REVERSE -> if (iterationIndex % 2 == 0) 1f - f else f
+            CssAnimationDirection.NORMAL -> f
         }
     }
 
@@ -639,25 +655,83 @@ object SystemCssAnimationController {
 
     private fun resolveBasePropertyValueString(prop: String, base: ComputedStyle): String? = when (prop) {
         "opacity" -> base.opacity.toString()
-        "transform" -> base.transform ?: "none"
-        "width" -> base.width ?: "0px"
-        "height" -> base.height ?: "0px"
-        "min-width" -> base.minWidth ?: "0px"
-        "min-height" -> base.minHeight ?: "0px"
-        "max-width" -> base.maxWidth
-        "max-height" -> base.maxHeight
-        "left" -> base.left ?: "0px"
-        "top" -> base.top ?: "0px"
-        "right" -> base.right
-        "bottom" -> base.bottom
-        "margin-left" -> base.marginLeft?.toCssString() ?: "0px"
-        "margin-right" -> base.marginRight?.toCssString() ?: "0px"
-        "margin-top" -> base.marginTop?.toCssString() ?: "0px"
-        "margin-bottom" -> base.marginBottom?.toCssString() ?: "0px"
+        "transform" -> base.transform?.let(::formatTransformForAnimation) ?: "none"
+        "width" -> base.width?.let(::formatLengthForAnimation) ?: "0px"
+        "height" -> base.height?.let(::formatLengthForAnimation) ?: "0px"
+        "min-width" -> base.minWidth?.let(::formatLengthForAnimation) ?: "0px"
+        "min-height" -> base.minHeight?.let(::formatLengthForAnimation) ?: "0px"
+        "max-width" -> base.maxWidth?.let(::formatLengthForAnimation)
+        "max-height" -> base.maxHeight?.let(::formatLengthForAnimation)
+        "left" -> base.left?.let(::formatLengthForAnimation) ?: "0px"
+        "top" -> base.top?.let(::formatLengthForAnimation) ?: "0px"
+        "right" -> base.right?.let(::formatLengthForAnimation)
+        "bottom" -> base.bottom?.let(::formatLengthForAnimation)
+        "margin-left" -> base.marginLeft?.let(::formatLengthForAnimation) ?: "0px"
+        "margin-right" -> base.marginRight?.let(::formatLengthForAnimation) ?: "0px"
+        "margin-top" -> base.marginTop?.let(::formatLengthForAnimation) ?: "0px"
+        "margin-bottom" -> base.marginBottom?.let(::formatLengthForAnimation) ?: "0px"
         "background-color" -> base.backgroundColor?.toCssRgbaString() ?: RgbaColor.TRANSPARENT.toCssRgbaString()
         "color" -> base.textColor?.toCssRgbaString()
         "border-color" -> base.borderColor?.toCssRgbaString() ?: RgbaColor.TRANSPARENT.toCssRgbaString()
         else -> null
+    }
+
+    private fun formatCalcInnerForAnimation(expr: CalcExpression): String = when (expr) {
+        is CalcExpression.Literal -> formatLengthForAnimation(expr.length)
+        is CalcExpression.BinaryOp -> {
+            val opSym = when (expr.op) {
+                CalcOperator.ADD -> "+"
+                CalcOperator.SUBTRACT -> "-"
+                CalcOperator.MULTIPLY -> "*"
+                CalcOperator.DIVIDE -> "/"
+            }
+            "(${formatCalcInnerForAnimation(expr.left)} $opSym ${formatCalcInnerForAnimation(expr.right)})"
+        }
+        is CalcExpression.Func -> {
+            val fnName = when (expr.fn) {
+                CalcFunctionKind.MIN -> "min"
+                CalcFunctionKind.MAX -> "max"
+                CalcFunctionKind.CLAMP -> "clamp"
+            }
+            "$fnName(${expr.args.joinToString(", ") { formatCalcInnerForAnimation(it) }})"
+        }
+    }
+
+    private fun formatLengthForAnimation(length: CssLength): String {
+        val calcExpr = length.calc
+        if (calcExpr != null) {
+            return when (calcExpr) {
+                is CalcExpression.Literal -> formatLengthForAnimation(calcExpr.length)
+                is CalcExpression.Func -> formatCalcInnerForAnimation(calcExpr)
+                is CalcExpression.BinaryOp -> "calc(${formatCalcInnerForAnimation(calcExpr)})"
+            }
+        }
+        return when (length.unit) {
+            CssUnit.AUTO -> "auto"
+            CssUnit.NONE -> "none"
+            CssUnit.NORMAL -> "normal"
+            CssUnit.MIN_CONTENT -> "min-content"
+            CssUnit.MAX_CONTENT -> "max-content"
+            CssUnit.FIT_CONTENT -> "fit-content"
+            CssUnit.NUMBER -> length.value.toString()
+            else -> "${length.value}${length.unit.symbol}"
+        }
+    }
+
+    private fun formatTransformForAnimation(transform: CssTransform): String {
+        if (transform.operations.isEmpty()) return "none"
+        return transform.operations.joinToString(" ") { op ->
+            when (op) {
+                is CssTransformOp.Translate ->
+                    "translate(${formatLengthForAnimation(op.x)}, ${formatLengthForAnimation(op.y)})"
+                is CssTransformOp.Scale -> "scale(${op.x}, ${op.y})"
+                is CssTransformOp.Rotate -> "rotate(${formatLengthForAnimation(op.angle)})"
+                is CssTransformOp.Skew ->
+                    "skew(${formatLengthForAnimation(op.x)}, ${formatLengthForAnimation(op.y)})"
+                is CssTransformOp.Matrix ->
+                    "matrix(${op.a}, ${op.b}, ${op.c}, ${op.d}, ${op.e}, ${op.f})"
+            }
+        }
     }
 
     private fun applyInterpolatedProperty(
@@ -677,63 +751,58 @@ object SystemCssAnimationController {
             val fromTf = CssTransform.parse(fromRaw) ?: CssTransform.IDENTITY
             val toTf = CssTransform.parse(toRaw) ?: CssTransform.IDENTITY
             val interp = fromTf.interpolateTo(toTf, localT)
-            style.copy(transform = interp.toCssString(), transform2D = interp.toTransform2D())
+            style.copy(transform = interp)
         }
-        "width" -> style.copy(width = interpolateCssLengthString(fromRaw, toRaw, localT))
-        "height" -> style.copy(height = interpolateCssLengthString(fromRaw, toRaw, localT))
-        "min-width" -> style.copy(minWidth = interpolateCssLengthString(fromRaw, toRaw, localT))
-        "min-height" -> style.copy(minHeight = interpolateCssLengthString(fromRaw, toRaw, localT))
-        "max-width" -> style.copy(maxWidth = interpolateCssLengthString(fromRaw, toRaw, localT))
-        "max-height" -> style.copy(maxHeight = interpolateCssLengthString(fromRaw, toRaw, localT))
-        "left" -> style.copy(left = interpolateCssLengthString(fromRaw, toRaw, localT))
-        "top" -> style.copy(top = interpolateCssLengthString(fromRaw, toRaw, localT))
-        "right" -> style.copy(right = interpolateCssLengthString(fromRaw, toRaw, localT))
-        "bottom" -> style.copy(bottom = interpolateCssLengthString(fromRaw, toRaw, localT))
-        "margin-left" -> style.copy(marginLeft = CssLength.parse(interpolateCssLengthString(fromRaw, toRaw, localT)))
-        "margin-right" -> style.copy(marginRight = CssLength.parse(interpolateCssLengthString(fromRaw, toRaw, localT)))
-        "margin-top" -> style.copy(marginTop = CssLength.parse(interpolateCssLengthString(fromRaw, toRaw, localT)))
-        "margin-bottom" -> style.copy(marginBottom = CssLength.parse(interpolateCssLengthString(fromRaw, toRaw, localT)))
+        "width" -> style.copy(width = interpolateCssLength(fromRaw, toRaw, localT))
+        "height" -> style.copy(height = interpolateCssLength(fromRaw, toRaw, localT))
+        "min-width" -> style.copy(minWidth = interpolateCssLength(fromRaw, toRaw, localT))
+        "min-height" -> style.copy(minHeight = interpolateCssLength(fromRaw, toRaw, localT))
+        "max-width" -> style.copy(maxWidth = interpolateCssLength(fromRaw, toRaw, localT))
+        "max-height" -> style.copy(maxHeight = interpolateCssLength(fromRaw, toRaw, localT))
+        "left" -> style.copy(left = interpolateCssLength(fromRaw, toRaw, localT))
+        "top" -> style.copy(top = interpolateCssLength(fromRaw, toRaw, localT))
+        "right" -> style.copy(right = interpolateCssLength(fromRaw, toRaw, localT))
+        "bottom" -> style.copy(bottom = interpolateCssLength(fromRaw, toRaw, localT))
+        "margin-left" -> style.copy(marginLeft = interpolateCssLength(fromRaw, toRaw, localT))
+        "margin-right" -> style.copy(marginRight = interpolateCssLength(fromRaw, toRaw, localT))
+        "margin-top" -> style.copy(marginTop = interpolateCssLength(fromRaw, toRaw, localT))
+        "margin-bottom" -> style.copy(marginBottom = interpolateCssLength(fromRaw, toRaw, localT))
         "background-color", "background" -> {
-            val fromCol = CssStyleSheet.resolveCssColorValue(fromRaw, false) ?: RgbaColor.TRANSPARENT
-            val toCol = CssStyleSheet.resolveCssColorValue(toRaw, false) ?: fromCol
+            val fromCol = RgbaColor.fromCss(fromRaw) ?: RgbaColor.TRANSPARENT
+            val toCol = RgbaColor.fromCss(toRaw) ?: fromCol
             style.copy(backgroundColor = interpolateRgba(fromCol, toCol, localT))
         }
         "color" -> {
-            val fromCol = CssStyleSheet.resolveCssColorValue(fromRaw, false)
-            val toCol = CssStyleSheet.resolveCssColorValue(toRaw, false)
+            val fromCol = RgbaColor.fromCss(fromRaw)
+            val toCol = RgbaColor.fromCss(toRaw)
             if (fromCol != null && toCol != null) {
                 style.copy(textColor = interpolateRgba(fromCol, toCol, localT))
             } else style
         }
         "border-color" -> {
-            val fromCol = CssStyleSheet.resolveCssColorValue(fromRaw, false) ?: RgbaColor.TRANSPARENT
-            val toCol = CssStyleSheet.resolveCssColorValue(toRaw, false) ?: fromCol
+            val fromCol = RgbaColor.fromCss(fromRaw) ?: RgbaColor.TRANSPARENT
+            val toCol = RgbaColor.fromCss(toRaw) ?: fromCol
             style.copy(borderColor = interpolateRgba(fromCol, toCol, localT))
         }
         else -> style
     }
 
-    private fun interpolateCssLengthString(fromRaw: String, toRaw: String, t: Float): String {
+    private fun interpolateCssLength(fromRaw: String, toRaw: String, t: Float): CssLength? {
         val fromLen = CssLength.parse(fromRaw)
         val toLen = CssLength.parse(toRaw)
-        if (fromLen == null || toLen == null) return if (t < 0.5f) fromRaw else toRaw
-        if (fromLen.unit == toLen.unit || fromLen.value == 0f || toLen.value == 0f) {
+        if (fromLen == null || toLen == null) return if (t < 0.5f) fromLen else toLen
+        if (fromLen.calc == null && toLen.calc == null &&
+            (fromLen.unit == toLen.unit || fromLen.value == 0f || toLen.value == 0f)
+        ) {
             val targetUnit = if (toLen.value != 0f) toLen.unit else fromLen.unit
             val v = fromLen.value + (toLen.value - fromLen.value) * t
-            return when (targetUnit) {
-                CssUnit.PERCENT -> "${formatFloat(v)}%"
-                CssUnit.VW -> "${formatFloat(v)}vw"
-                CssUnit.VH -> "${formatFloat(v)}vh"
-                CssUnit.REM -> "${formatFloat(v)}rem"
-                CssUnit.EM -> "${formatFloat(v)}em"
-                CssUnit.NUMBER -> formatFloat(v)
-                else -> "${formatFloat(v)}px"
-            }
+            return CssLength(v, targetUnit)
         }
-        val fromPx = fromLen.resolvePx() ?: return if (t < 0.5f) fromRaw else toRaw
-        val toPx = toLen.resolvePx() ?: return if (t < 0.5f) fromRaw else toRaw
+        val ctx = CssResolveContext()
+        val fromPx = fromLen.resolvePx(ctx) ?: return if (t < 0.5f) fromLen else toLen
+        val toPx = toLen.resolvePx(ctx) ?: return if (t < 0.5f) fromLen else toLen
         val px = fromPx + (toPx - fromPx) * t
-        return "${formatFloat(px)}px"
+        return CssLength.px(px)
     }
 
     private fun interpolateRgba(from: RgbaColor, to: RgbaColor, t: Float): RgbaColor = RgbaColor(
@@ -742,10 +811,4 @@ object SystemCssAnimationController {
         b = (from.b + (to.b - from.b) * t).roundToInt().coerceIn(0, 255),
         a = (from.a + (to.a - from.a) * t).roundToInt().coerceIn(0, 255)
     )
-
-    private fun formatFloat(v: Float): String {
-        val rounded = (v * 100f).roundToInt() / 100f
-        val asInt = rounded.toInt()
-        return if (rounded == asInt.toFloat()) asInt.toString() else rounded.toString()
-    }
 }

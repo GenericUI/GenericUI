@@ -144,14 +144,16 @@ object GenericUiNativeResourceEmbedder {
             add(objOut.absolutePath)
             add(cFile.absolutePath)
         }
-        return runCatching {
+        return try {
             val process = ProcessBuilder(cmd)
                 .redirectErrorStream(true)
                 .start()
             process.inputStream.bufferedReader().readText()
             val exit = process.waitFor()
             exit == 0 && objOut.isFile && objOut.length() > 0L
-        }.getOrDefault(false)
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun compileWindowsRcToObject(
@@ -197,14 +199,16 @@ object GenericUiNativeResourceEmbedder {
             )
         }
         for (cmd in attempts) {
-            val ok = runCatching {
+            val ok = try {
                 val p = ProcessBuilder(cmd)
                     .directory(includeDir)
                     .redirectErrorStream(true)
                     .start()
                 p.inputStream.bufferedReader().readText()
                 p.waitFor() == 0 && objOut.isFile && objOut.length() > 0L
-            }.getOrDefault(false)
+            } catch (_: Throwable) {
+                false
+            }
             if (ok) return true
         }
         return false

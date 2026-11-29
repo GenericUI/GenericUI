@@ -15,24 +15,21 @@ import com.nexustools.genericui.style.css.CssEdgeLengths
 import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.StyledVisualSpec
 import com.nexustools.genericui.style.policy.AestheticStylePolicy
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class LayeredContainerTest {
+@JestSuite
+val layeredContainerSuite: JestSuiteNode = jestSuite("LayeredContainerTest") {
 
-    @Test
-    fun testLayeredContainerOrderingAndConstraints() {
+    it("testLayeredContainerOrderingAndConstraints") {
+
         val container = LayeredContainer()
-        assertEquals("genericui:layered-container", container.htmlTag)
-        assertTrue(container.getClasses().contains("gui-layered-container"))
-        assertNull(container.getStyle().getPosition(), "LayeredContainer must default to position: relative via stylesheet, not inline")
+        expect(container.htmlTag).toEqual("genericui:layered-container")
+        expect(container.getClasses().contains("gui-layered-container")).toBe(true)
+        expect(container.style.position).toBeNull()
         container.applyStyleSheet(com.nexustools.genericui.res.Resources.coreDefaultStyleSheet())
-        assertEquals("relative", container.resolveEffectiveStyle().position)
+        expect(container.resolveEffectiveStyle().position).toEqual(com.nexustools.genericui.enums.css.CssPosition.RELATIVE)
 
         val videoSurface = Box()
         val subtitleOverlay = Box()
@@ -51,37 +48,37 @@ class LayeredContainerTest {
             )
         )
 
-        assertEquals(3, container.layers.size)
-        assertEquals(listOf(hudControls, videoSurface, subtitleOverlay), container.layers)
+        expect(container.layers.size).toEqual(3)
+        expect(container.layers).toEqual(listOf(hudControls, videoSurface, subtitleOverlay))
 
         val subtitleConstraint = container.getLayerConstraint(subtitleOverlay)
-        assertNotNull(subtitleConstraint)
-        assertEquals(LayerSizingMode.FLOAT, subtitleConstraint.sizingMode)
-        assertEquals(LayerAlignment.BOTTOM_CENTER, subtitleConstraint.alignment)
-        assertEquals(10, subtitleConstraint.zIndex)
-        assertEquals(48, subtitleConstraint.bottomPx)
-        assertEquals(50.0f, subtitleConstraint.leftPercent)
-        assertTrue(subtitleConstraint.passThroughPointerEvents)
-        assertTrue(subtitleOverlay.getClasses().contains("gui-layer-float"))
-        assertTrue(subtitleOverlay.getClasses().contains("gui-layer-pass-through"))
-        assertEquals("none", subtitleOverlay.getStyle().getPointerEvents()?.cssValue)
-        assertEquals("48px", subtitleOverlay.getStyle().getBottom()?.toCssString())
-        assertEquals("50%", subtitleOverlay.getStyle().getLeft()?.toCssString())
+        expect(subtitleConstraint).toBeNotNull(); if (subtitleConstraint == null) throw AssertionError("Expected subtitleConstraint to be non-null")
+        expect(subtitleConstraint.sizingMode).toEqual(LayerSizingMode.FLOAT)
+        expect(subtitleConstraint.alignment).toEqual(LayerAlignment.BOTTOM_CENTER)
+        expect(subtitleConstraint.zIndex).toEqual(10)
+        expect(subtitleConstraint.bottomPx).toEqual(48)
+        expect(subtitleConstraint.leftPercent).toEqual(50.0f)
+        expect(subtitleConstraint.passThroughPointerEvents).toBe(true)
+        expect(subtitleOverlay.getClasses().contains("gui-layer-float")).toBe(true)
+        expect(subtitleOverlay.getClasses().contains("gui-layer-pass-through")).toBe(true)
+        expect(subtitleOverlay.style.pointerEvents).toEqual(com.nexustools.genericui.enums.css.CssPointerEvents.NONE)
+        expect(subtitleOverlay.style.bottom).toEqual(CssLength.px(48))
+        expect(subtitleOverlay.style.left).toEqual(CssLength.PERCENT_50)
 
-        assertTrue(videoSurface.getClasses().contains("gui-layer-fill"))
-        assertEquals("100%", videoSurface.getStyle().getWidth()?.toCssString())
-        assertEquals("100%", videoSurface.getStyle().getHeight()?.toCssString())
-        assertNull(videoSurface.getStyle().getPointerEvents(), "Non-pass-through layer must not force inline pointer-events: auto")
+        expect(videoSurface.getClasses().contains("gui-layer-fill")).toBe(true)
+        expect(videoSurface.style.width).toEqual(CssLength.PERCENT_100)
+        expect(videoSurface.style.height).toEqual(CssLength.PERCENT_100)
+        expect(videoSurface.style.pointerEvents).toBeNull()
 
         container.setLayerConstraint(videoSurface, LayerConstraint.fill(zIndex = 21))
-        assertEquals(21, container.getLayerConstraint(videoSurface)?.zIndex)
+        expect(container.getLayerConstraint(videoSurface)?.zIndex).toEqual(21)
 
         container.removeLayer(subtitleOverlay)
-        assertNull(container.getLayerConstraint(subtitleOverlay))
-        assertEquals(2, container.layers.size)
+        expect(container.getLayerConstraint(subtitleOverlay)).toBeNull()
+        expect(container.layers.size).toEqual(2)
 
         container.clearLayers()
-        assertEquals(0, container.layers.size)
+        expect(container.layers.size).toEqual(0)
 
         val cssOverlaySheet = com.nexustools.genericui.style.css.CssStyleSheet.parse(
             ".queue-overlay.hidden { pointer-events: none; }"
@@ -92,19 +89,21 @@ class LayeredContainerTest {
         }
         container.addLayer(queueOverlay, LayerConstraint.fill(zIndex = 5, passThroughPointerEvents = false))
         queueOverlay.applyStyleSheet(cssOverlaySheet)
-        assertNull(queueOverlay.getStyle().getPointerEvents())
-        assertFalse(queueOverlay.pointerEventsEnabled, "CSS pointer-events: none must remain effective on non-pass-through layers")
+        expect(queueOverlay.style.pointerEvents).toBeNull()
+        expect(queueOverlay.resolveEffectiveStyle().pointerEventsEnabled).toBe(false)
 
         container.setLayerConstraint(queueOverlay, LayerConstraint.fill(zIndex = 5, passThroughPointerEvents = true))
-        assertEquals("none", queueOverlay.getStyle().getPointerEvents()?.cssValue)
+        expect(queueOverlay.style.pointerEvents).toEqual(com.nexustools.genericui.enums.css.CssPointerEvents.NONE)
         container.setLayerConstraint(queueOverlay, LayerConstraint.fill(zIndex = 5, passThroughPointerEvents = false))
-        assertNull(queueOverlay.getStyle().getPointerEvents())
-        assertFalse(queueOverlay.pointerEventsEnabled)
+        expect(queueOverlay.style.pointerEvents).toBeNull()
+        expect(queueOverlay.resolveEffectiveStyle().pointerEventsEnabled).toBe(false)
         container.clearLayers()
+
     }
 
-    @Test
-    fun testLayeredFragmentDelegatesToLayeredLayout() {
+
+    it("testLayeredFragmentDelegatesToLayeredLayout") {
+
         val fragment = object : LayeredFragment() {}
         val background = Text("Background")
         val badge = Text("Floating Badge")
@@ -120,62 +119,70 @@ class LayeredContainerTest {
             )
         )
 
-        assertEquals(2, fragment.layers.size)
-        assertEquals(listOf(background, badge), fragment.layers)
-        assertEquals(LayerAlignment.TOP_END, fragment.getLayerConstraint(badge)?.alignment)
-        assertEquals("12px", badge.getStyle().getTop()?.toCssString())
-        assertEquals("16px", badge.getStyle().getRight()?.toCssString())
+        expect(fragment.layers.size).toEqual(2)
+        expect(fragment.layers).toEqual(listOf(background, badge))
+        expect(fragment.getLayerConstraint(badge)?.alignment).toEqual(LayerAlignment.TOP_END)
+        expect(badge.style.top).toEqual(CssLength.px(12))
+        expect(badge.style.right).toEqual(CssLength.px(16))
+
     }
 
-    @Test
-    fun testBlurredStyledContainerCaptionLayer() {
+
+    it("testBlurredStyledContainerCaptionLayer") {
+
         val label = Text("Hello blurred caption")
         val captionBanner = StyledContainer().apply {
-            backgroundColor = RgbaColor(0, 0, 0, 148)
-            setBackdropBlur(12f)
-            borderRadiusPx = 8f
+            style.update {
+                backgroundColor = RgbaColor(0, 0, 0, 148)
+                backdropFilter = com.nexustools.genericui.style.css.CssFilter.blur(CssLength.px(12f))
+                borderRadius = com.nexustools.genericui.style.css.CssCornerRadii.px(8f)
+            }
             addChild(label)
         }
-        assertTrue(AestheticStylePolicy.isStyledContainerOnly(captionBanner))
+        expect(AestheticStylePolicy.isStyledContainerOnly(captionBanner)).toBe(true)
         for (target in LayoutBackendTarget.entries) {
-            assertTrue(AestheticStylePolicy.supportsBackdropFilterBlur(captionBanner, target))
+            expect(AestheticStylePolicy.supportsBackdropFilterBlur(captionBanner, target)).toBe(true)
         }
         val spec = captionBanner.resolveVisualSpec()
-        assertEquals(12f, spec.backdropBlurPx)
-        assertEquals(148, spec.backgroundColor?.a)
-        assertEquals("Hello blurred caption", label.text)
+        expect(spec.backdropBlurPx).toEqual(12f)
+        expect(spec.backgroundColor?.a).toEqual(148)
+        expect(label.text).toEqual("Hello blurred caption")
+
     }
 
-    @Test
-    fun testSpacerFillAndFixedAttributes() {
+
+    it("testSpacerFillAndFixedAttributes") {
+
         val fillSpacer = Spacer.fill(1.5f)
-        assertTrue(fillSpacer.isFill)
-        assertEquals("0", fillSpacer.getAttribute("spacerWidthPx"))
-        assertEquals("0", fillSpacer.getAttribute("spacerHeightPx"))
-        assertEquals("1.5", fillSpacer.getAttribute("spacerWeight"))
-        assertEquals("true", fillSpacer.getAttribute("spacerFill"))
+        expect(fillSpacer.isFill).toBe(true)
+        expect(fillSpacer.getAttribute("spacerWidthPx")).toEqual("0")
+        expect(fillSpacer.getAttribute("spacerHeightPx")).toEqual("0")
+        expect(fillSpacer.getAttribute("spacerWeight")).toEqual("1.5")
+        expect(fillSpacer.getAttribute("spacerFill")).toEqual("true")
 
         val fixedHorizontal = Spacer.horizontal(8)
-        assertFalse(fixedHorizontal.isFill)
-        assertEquals("8", fixedHorizontal.getAttribute("spacerWidthPx"))
-        assertEquals("0", fixedHorizontal.getAttribute("spacerHeightPx"))
-        assertEquals("0.0", fixedHorizontal.getAttribute("spacerWeight"))
-        assertEquals("false", fixedHorizontal.getAttribute("spacerFill"))
+        expect(fixedHorizontal.isFill).toBe(false)
+        expect(fixedHorizontal.getAttribute("spacerWidthPx")).toEqual("8")
+        expect(fixedHorizontal.getAttribute("spacerHeightPx")).toEqual("0")
+        expect(fixedHorizontal.getAttribute("spacerWeight")).toEqual("0.0")
+        expect(fixedHorizontal.getAttribute("spacerFill")).toEqual("false")
 
         val fixedVertical = Spacer.vertical(12)
-        assertFalse(fixedVertical.isFill)
-        assertEquals("0", fixedVertical.getAttribute("spacerWidthPx"))
-        assertEquals("12", fixedVertical.getAttribute("spacerHeightPx"))
-        assertEquals("false", fixedVertical.getAttribute("spacerFill"))
+        expect(fixedVertical.isFill).toBe(false)
+        expect(fixedVertical.getAttribute("spacerWidthPx")).toEqual("0")
+        expect(fixedVertical.getAttribute("spacerHeightPx")).toEqual("12")
+        expect(fixedVertical.getAttribute("spacerFill")).toEqual("false")
+
     }
 
-    @Test
-    fun testStyledVisualSpecBoxModelResolution() {
+
+    it("testStyledVisualSpecBoxModelResolution") {
+
         val compStyle = ComponentStyle().apply {
-            setBackgroundColor(RgbaColor(0, 0, 0, 0.52f))
-            setBorderColor(RgbaColor(255, 255, 255, 0.3f))
-            setBorderWidth(CssEdgeLengths.px(1))
-            setPadding(CssEdgeLengths.px(4, 14))
+            backgroundColor = RgbaColor(0, 0, 0, 0.52f)
+            borderColor = RgbaColor(255, 255, 255, 0.3f)
+            borderWidth = CssEdgeLengths.px(1)
+            padding = CssEdgeLengths.px(4, 14)
             width = CssLength(40f, CssUnit.PX)
             height = CssLength(40f, CssUnit.PX)
             minWidth = CssLength(32f, CssUnit.PX)
@@ -184,49 +191,52 @@ class LayeredContainerTest {
         }
         val computed = ComputedStyle(
             paddingTop = CssLength.px(6f),
-            width = "64px",
-            height = "64px",
+            width = CssLength.px(64f),
+            height = CssLength.px(64f),
             gap = CssLength.px(12f)
         )
 
         val spec = StyledVisualSpec.fromComponentAndComputed(compStyle, computed)
-        assertEquals(EdgeInsets(top = 4, right = 14, bottom = 4, left = 14), spec.padding)
-        assertEquals(40, spec.widthPx)
-        assertEquals(40, spec.heightPx)
-        assertEquals(32, spec.minWidthPx)
-        assertEquals(32, spec.minHeightPx)
-        assertEquals(8, spec.gapPx)
+        expect(spec.padding).toEqual(EdgeInsets(top = 4, right = 14, bottom = 4, left = 14))
+        expect(spec.widthPx).toEqual(40)
+        expect(spec.heightPx).toEqual(40)
+        expect(spec.minWidthPx).toEqual(32)
+        expect(spec.minHeightPx).toEqual(32)
+        expect(spec.gapPx).toEqual(8)
 
         val fromComputedOnly = StyledVisualSpec.fromComputedStyle(computed)
-        assertNotNull(fromComputedOnly)
-        assertEquals(EdgeInsets(top = 6, right = 0, bottom = 0, left = 0), fromComputedOnly.padding)
-        assertEquals(64, fromComputedOnly.widthPx)
-        assertEquals(64, fromComputedOnly.heightPx)
-        assertEquals(12, fromComputedOnly.gapPx)
+        expect(fromComputedOnly).toBeNotNull(); if (fromComputedOnly == null) throw AssertionError("Expected fromComputedOnly to be non-null")
+        expect(fromComputedOnly.padding).toEqual(EdgeInsets(top = 6, right = 0, bottom = 0, left = 0))
+        expect(fromComputedOnly.widthPx).toEqual(64)
+        expect(fromComputedOnly.heightPx).toEqual(64)
+        expect(fromComputedOnly.gapPx).toEqual(12)
+
     }
 
-    @Test
-    fun testLazyGridAndTreeViewViewportVirtualization() {
+
+    it("testLazyGridAndTreeViewViewportVirtualization") {
+
         val grid = LazyGrid(columns = 3, estimatedRowHeightPx = 100f, overscanRows = 1)
         grid.setItems(count = 60, onLoadItem = { idx -> Text("Cell $idx") })
 
         val initialWindow = grid.activeViewportWindow
-        assertEquals(0, initialWindow.firstActiveIndex)
-        assertTrue(initialWindow.lastActiveIndex < 59)
+        expect(initialWindow.firstActiveIndex).toEqual(0)
+        expect(initialWindow.lastActiveIndex < 59).toBe(true)
 
         val scrolledWindow = grid.onViewportChanged(scrollOffsetPx = 500f, viewportHeightPx = 300f)
-        assertSame(scrolledWindow, grid.activeViewportWindow)
-        assertTrue(scrolledWindow.firstActiveIndex >= 12)
-        assertTrue(grid.loadedItemIndices.contains(scrolledWindow.firstActiveIndex))
-        assertFalse(grid.loadedItemIndices.contains(0))
+        expect(grid.activeViewportWindow === scrolledWindow).toBe(true)
+        expect(scrolledWindow.firstActiveIndex >= 12).toBe(true)
+        expect(grid.loadedItemIndices.contains(scrolledWindow.firstActiveIndex)).toBe(true)
+        expect(grid.loadedItemIndices.contains(0)).toBe(false)
 
         val tree = TreeView<String>(estimatedRowHeightPx = 30f, overscanRows = 1)
         val roots = (0 until 40).map { idx -> TreeNode(id = "node-$idx", label = "Node $idx", data = "data-$idx") }
         tree.setRootNodes(roots)
         val treeScrolled = tree.onViewportChanged(scrollOffsetPx = 300f, viewportHeightPx = 120f)
-        assertSame(treeScrolled, tree.activeViewportWindow)
-        assertTrue(treeScrolled.firstActiveIndex >= 9)
-        assertFalse(tree.loadedRowIndices.contains(0))
-        assertTrue(tree.loadedRowIndices.contains(10))
+        expect(tree.activeViewportWindow === treeScrolled).toBe(true)
+        expect(treeScrolled.firstActiveIndex >= 9).toBe(true)
+        expect(tree.loadedRowIndices.contains(0)).toBe(false)
+        expect(tree.loadedRowIndices.contains(10)).toBe(true)
+
     }
 }

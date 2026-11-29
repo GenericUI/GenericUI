@@ -11,8 +11,6 @@ enum class CssUserSelect(val cssValue: String) : CssValue {
     TEXT("text"),
     ALL("all");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssUserSelect? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

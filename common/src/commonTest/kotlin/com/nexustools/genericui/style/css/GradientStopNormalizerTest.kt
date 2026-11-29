@@ -6,14 +6,20 @@ import com.nexustools.genericui.style.gradient.Gradient.LinearGradient
 import com.nexustools.genericui.style.gradient.Gradient.RadialGradient
 import com.nexustools.genericui.style.gradient.Gradient.RadialGradientShape
 import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.jest.dsl.expect
 
-class GradientStopNormalizerTest {
+private fun assertClose(expected: Float, actual: Float, tol: Float = 0.01f) {
+    expect(abs(expected - actual) <= tol).toBe(true)
+}
 
-    @Test
-    fun testLinearGradientAnglesAndCssGradientLineEndpoints() {
+@JestSuite
+val gradientStopNormalizerSuite: JestSuiteNode = jestSuite("GradientStopNormalizerTest") {
+
+    it("testLinearGradientAnglesAndCssGradientLineEndpoints") {
+
         val c0 = RgbaColor.RED
         val c1 = RgbaColor.BLUE
 
@@ -47,10 +53,12 @@ class GradientStopNormalizerTest {
         assertClose(125f, deg45.y1)
         assertClose(175f, deg45.x2)
         assertClose(-25f, deg45.y2)
+
     }
 
-    @Test
-    fun testRadialGradientCenterAndRadiiResolution() {
+
+    it("testRadialGradientCenterAndRadiiResolution") {
+
         val ellipse = GradientStopNormalizer.normalizeRadial(
             RadialGradient(
                 centerX = 0.25f,
@@ -77,21 +85,23 @@ class GradientStopNormalizerTest {
         assertClose(50f, circle.cy)
         assertClose(100f, circle.radiusX)
         assertClose(100f, circle.radiusY)
+
     }
 
-    @Test
-    fun testStopNormalizationMonotonicFixupAndEdgeCases() {
+
+    it("testStopNormalizationMonotonicFixupAndEdgeCases") {
+
         // Empty stops fallback
         val empty = GradientStopNormalizer.normalizeLinear(LinearGradient(180f, emptyList()), 100f, 100f)
-        assertEquals(2, empty.positions.size)
-        assertEquals(0f, empty.positions[0])
-        assertEquals(1f, empty.positions[1])
+        expect(empty.positions.size).toEqual(2)
+        expect(empty.positions[0]).toEqual(0f)
+        expect(empty.positions[1]).toEqual(1f)
 
         // Single stop expands to [0f, 1f]
         val single = GradientStopNormalizer.normalizeLinear(LinearGradient(180f, RgbaColor.GREEN), 100f, 100f)
-        assertEquals(2, single.positions.size)
-        assertEquals(RgbaColor.GREEN, single.colors[0])
-        assertEquals(RgbaColor.GREEN, single.colors[1])
+        expect(single.positions.size).toEqual(2)
+        expect(single.colors[0]).toEqual(RgbaColor.GREEN)
+        expect(single.colors[1]).toEqual(RgbaColor.GREEN)
 
         // Mixed null positions, percent > 1, negative clamp, and non-monotonic clamp
         val messy = LinearGradient(
@@ -105,18 +115,15 @@ class GradientStopNormalizerTest {
             )
         )
         val norm = GradientStopNormalizer.normalizeLinear(messy, 100f, 100f)
-        assertEquals(5, norm.positions.size)
+        expect(norm.positions.size).toEqual(5)
         assertClose(0f, norm.positions[0])
         assertClose(0.6f, norm.positions[1])
         assertClose(0.6f, norm.positions[2])
         assertClose(0.8f, norm.positions[3])
         assertClose(1f, norm.positions[4])
         for (i in 1 until norm.positions.size) {
-            assertTrue(norm.positions[i] >= norm.positions[i - 1], "Positions must be monotonic")
+            expect(norm.positions[i] >= norm.positions[i - 1]).toBe(true)
         }
-    }
 
-    private fun assertClose(expected: Float, actual: Float, tol: Float = 0.01f) {
-        assertTrue(abs(expected - actual) <= tol, "Expected $expected +- $tol, got $actual")
     }
 }

@@ -21,8 +21,16 @@ object GenericUiGitVersionResolver {
     )
 
     fun resolveForProject(project: Project): GenericUiGitInfo {
-        val dirKey = runCatching { project.projectDir.canonicalPath }.getOrElse { project.projectDir.absolutePath }
-        val gradle = runCatching { project.gradle }.getOrNull() ?: return resolveFromDirectory(project.projectDir)
+        val dirKey = try {
+            project.projectDir.canonicalPath
+        } catch (_: Throwable) {
+            project.projectDir.absolutePath
+        }
+        val gradle = try {
+            project.gradle
+        } catch (_: Throwable) {
+            null
+        } ?: return resolveFromDirectory(project.projectDir)
         val perBuildCache = synchronized(cacheByGradle) {
             cacheByGradle.getOrPut(gradle) { ConcurrentHashMap() }
         }
@@ -130,7 +138,7 @@ object GenericUiGitVersionResolver {
     }
 
     private fun runGitCommand(workDir: File, vararg args: String): String? {
-        return runCatching {
+        return try {
             val process = ProcessBuilder(listOf("git") + args.toList())
                 .directory(workDir)
                 .redirectErrorStream(false)
@@ -146,6 +154,8 @@ object GenericUiGitVersionResolver {
             process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 .trim()
                 .takeIf { it.isNotEmpty() }
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
     }
 }

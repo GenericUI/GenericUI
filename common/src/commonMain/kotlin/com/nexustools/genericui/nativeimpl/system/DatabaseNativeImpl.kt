@@ -1,12 +1,12 @@
 package com.nexustools.genericui.nativeimpl.system
 
 import com.nexustools.genericui.core.Disposable
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.nativeimpl.io.DatabaseReadableNativeImpl
-import com.nexustools.genericui.nativeimpl.io.DatabaseWritableNativeImpl
 import com.nexustools.genericui.util.db.DatabaseQuery
 import com.nexustools.genericui.util.db.DatabaseRecord
 import com.nexustools.genericui.util.db.DatabaseTableSchema
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.io.KNodeWritable
 
 /**
  * Per-backend native contract for a 100% asynchronous, non-blocking structured [com.nexustools.genericui.util.Database].
@@ -36,13 +36,13 @@ interface DatabaseNativeImpl : Disposable {
 
     suspend fun deleteWhere(query: DatabaseQuery): Int
 
-    suspend fun read(table: String, key: String): ByteBuffer?
+    suspend fun read(table: String, key: String): KNodeBuffer?
 
-    suspend fun write(table: String, key: String, buffer: ByteBuffer, append: Boolean = false): Boolean
+    suspend fun write(table: String, key: String, buffer: KNodeBuffer, append: Boolean = false): Boolean
 
-    suspend fun openReadable(table: String, key: String): DatabaseReadableNativeImpl?
+    suspend fun openReadable(table: String, key: String): KNodeReadable?
 
-    suspend fun openWritable(table: String, key: String, append: Boolean = false): DatabaseWritableNativeImpl
+    suspend fun openWritable(table: String, key: String, append: Boolean = false): KNodeWritable
 
     suspend fun exists(table: String, key: String): Boolean
 

@@ -17,8 +17,6 @@ enum class CssBorderStyle(val cssValue: String) : CssValue {
     OUTSET("outset"),
     HIDDEN("hidden");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssBorderStyle? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

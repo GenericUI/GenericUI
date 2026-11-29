@@ -3,19 +3,22 @@ package com.nexustools.genericui.ide.generator
 import com.nexustools.genericui.ide.model.GenericUiExtensionModule
 import com.nexustools.genericui.ide.model.GenericUiProjectConfig
 import com.nexustools.genericui.ide.model.GenericUiProjectTemplateType
+import com.nexustools.knode.idea.generator.KNodeStarterSourceGenerator
+import com.nexustools.knode.idea.model.KNodeExtensionModule
 
 /**
  * Generates starter Kotlin Multiplatform source files (`MainFragment.kt`)
- * and SASS stylesheet (`main.scss`) tailored to the selected [GenericUiProjectTemplateType].
+ * and SASS stylesheet (`main.scss`) tailored to the selected [GenericUiProjectTemplateType],
+ * extending [KNodeStarterSourceGenerator] and emitting `knode:jest` (`jestSuite`) test suites.
  */
-class GenericUiStarterSourceGenerator {
+open class GenericUiStarterSourceGenerator : KNodeStarterSourceGenerator() {
 
     /**
      * Generates `src/commonMain/kotlin/<packagePath>/MainFragment.kt` matching [GenericUiProjectConfig.templateType].
      *
      * When [GenericUiExtensionModule.DSL] is enabled, demonstrates the `:extensions:ui:dsl` `bootstrap { ... }`
      * and `style { ... }` builders (plus companion `:dsl` extension builders where supported); otherwise
-     * demonstrates core `getBootstrap().apply { ... }` and `getStyle().apply { ... }` configuration.
+     * demonstrates core `bootstrap.apply { ... }` and `style.apply { ... }` configuration.
      */
     fun generateMainFragmentKt(config: GenericUiProjectConfig): String = buildString {
         val resolvedExtensions = config.resolvedExtensions()
@@ -47,7 +50,7 @@ class GenericUiStarterSourceGenerator {
             }
             else -> Unit
         }
-        appendLine("import com.nexustools.genericui.style.CssCursor")
+        appendLine("import com.nexustools.genericui.enums.css.CssCursor")
         appendLine("import com.nexustools.genericui.theme.SpacingScale")
         appendLine()
         when (config.templateType) {
@@ -187,7 +190,7 @@ class GenericUiStarterSourceGenerator {
     /**
      * Generates `src/commonMain/kotlin/<packagePath>/AppServiceWorker.kt` when
      * [GenericUiExtensionModule.SERVICE_WORKER] is enabled, using core `:extensions:system:serviceworker`
-     * APIs directly (backed by `:extensions:system:ipc` on Desktop and Android).
+     * APIs directly (backed by `knode:extensions:ipc` on Desktop and Android).
      */
     fun generateServiceWorkerKt(config: GenericUiProjectConfig): String = buildString {
         appendLine("package ${config.packageName}")
@@ -197,7 +200,7 @@ class GenericUiStarterSourceGenerator {
         appendLine()
         appendLine("/**")
         appendLine(" * Background Service Worker for ${config.projectName}.")
-        appendLine(" * Uses :extensions:system:serviceworker directly (backed by :extensions:system:ipc on Desktop and Android).")
+        appendLine(" * Uses :extensions:system:serviceworker directly (backed by knode:extensions:ipc on Desktop and Android).")
         appendLine(" */")
         appendLine("@MainServiceWorker")
         appendLine("class AppServiceWorker : ServiceWorker() {")
@@ -214,27 +217,25 @@ class GenericUiStarterSourceGenerator {
     }
 
     /**
-     * Generates `src/commonTest/kotlin/<packagePath>/MainFragmentTest.kt` powered by the
-     * unified `:tests` (`JestElectricRunner`) cross-platform UI test suite.
+     * Generates `src/commonTest/kotlin/<packagePath>/MainFragmentJestSuite.kt` (or `MainFragmentTest.kt`)
+     * powered by `knode:jest` (`jestSuite`) and `:tests` (`JestElectricRunner`).
      */
     fun generateMainFragmentTestKt(config: GenericUiProjectConfig): String = buildString {
         appendLine("package ${config.packageName}")
         appendLine()
         appendLine("import com.nexustools.genericui.tests.JestElectricRunner")
-        appendLine("import kotlin.test.Test")
+        appendLine("import com.nexustools.knode.jest.dsl.jestSuite")
         appendLine()
         appendLine("/**")
-        appendLine(" * Multi-backend UI test suite for ${config.projectName} powered by `:tests` (`JestElectricRunner`).")
+        appendLine(" * Multi-backend UI test suite for ${config.projectName} powered by `:tests` (`JestElectricRunner`) and `knode:jest`.")
         appendLine(" */")
-        appendLine("class MainFragmentTest {")
-        appendLine()
-        appendLine("    @Test")
-        appendLine("    fun testMainFragmentMountsSuccessfully() {")
-        appendLine("        JestElectricRunner.runSuite(")
-        appendLine("            suiteName = \"${config.projectName}\",")
-        appendLine("            visualOnWindows = false")
-        appendLine("        ) {")
-        appendLine("            it(\"creates and resumes MainFragment\") {")
+        appendLine("val mainFragmentJestSuite = jestSuite(\"${config.projectName}\") {")
+        appendLine("    describe(\"MainFragment\") {")
+        appendLine("        it(\"creates and resumes MainFragment\") {")
+        appendLine("            JestElectricRunner.runSuite(")
+        appendLine("                suiteName = \"${config.projectName}\",")
+        appendLine("                visualOnWindows = false")
+        appendLine("            ) {")
         appendLine("                val controller = launchFragment { MainFragment() }")
         appendLine("                expect(controller.fragment.title.isNotBlank()).toBe(true)")
         appendLine("            }")
@@ -249,31 +250,28 @@ class GenericUiStarterSourceGenerator {
             appendLine("            padding = SpacingScale.S3")
             appendLine("        }")
             appendLine("        style {")
-            appendLine("            setCursor(CssCursor.DEFAULT)")
+            appendLine("            cursor = CssCursor.DEFAULT")
             appendLine("        }")
         } else {
-            appendLine("        getBootstrap().apply {")
+            appendLine("        bootstrap.apply {")
             appendLine("            padding = SpacingScale.S3")
             appendLine("        }")
-            appendLine("        getStyle().apply {")
-            appendLine("            setCursor(CssCursor.DEFAULT)")
+            appendLine("        style.apply {")
+            appendLine("            cursor = CssCursor.DEFAULT")
             appendLine("        }")
         }
     }
 
     private fun StringBuilder.appendExtensionGuidanceComments(resolvedExtensions: Set<GenericUiExtensionModule>) {
         if (GenericUiExtensionModule.WEB_VIEW in resolvedExtensions) {
-            appendLine("        // WebView uses out-of-process Alien + SVG + Canvas2D + Canvas3D + Media + NJS + IPC on Desktop, native WebView on Mobile, and <iframe> on Web")
+            appendLine("        // WebView uses out-of-process Alien + SVG + Canvas2D + Canvas3D + Media + KNode IPC on Desktop, native WebView on Mobile, and <iframe> on Web")
         } else {
             if (GenericUiExtensionModule.SVG in resolvedExtensions) {
-                appendLine("        // SVG vector scene graph active via :extensions:graphics:svg")
-            }
-            if (GenericUiExtensionModule.IPC in resolvedExtensions && GenericUiExtensionModule.SERVICE_WORKER !in resolvedExtensions) {
-                appendLine("        // Desktop + Android IPC transport active via :extensions:system:ipc")
+                appendLine("        // SVG vector scene graph active via :extensions:graphics:svg (backed by knode:extensions:htmlparser)")
             }
         }
         if (GenericUiExtensionModule.SERVICE_WORKER in resolvedExtensions) {
-            appendLine("        // Connect to AppServiceWorker via ServiceWorkerExtension.channel")
+            appendLine("        // Connect to AppServiceWorker via ServiceWorkerExtension.channel (backed by knode:extensions:ipc)")
         }
         if (GenericUiExtensionModule.MEDIA_CONTROLS in resolvedExtensions) {
             appendLine("        // OS media transport controls active via MediaControlsSession (:extensions:media:mediacontrols)")

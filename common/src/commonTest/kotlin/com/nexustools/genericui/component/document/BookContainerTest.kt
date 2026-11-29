@@ -16,45 +16,48 @@ import com.nexustools.genericui.component.typography.Label
 import com.nexustools.genericui.component.typography.Text
 import com.nexustools.genericui.enums.document.PrintPageOrientation
 import com.nexustools.genericui.enums.document.PrintPageSize
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class BookContainerTest {
+@JestSuite
+val bookContainerSuite: JestSuiteNode = jestSuite("BookContainerTest") {
 
-    @Test
-    fun testDefaultA4PageSizeAndStandardPaperSizes() {
+    it("testDefaultA4PageSizeAndStandardPaperSizes") {
+
         val book = BookContainer(documentTitle = "Adventurer Compendium")
-        assertEquals(PrintPageSize.A4, book.pageSize)
-        assertEquals(PrintPageOrientation.PORTRAIT, book.orientation)
-        assertEquals("iframe", book.htmlTag)
-        assertEquals("A4", book.getAttribute("data-page-size"))
-        assertEquals("portrait", book.getAttribute("data-page-orientation"))
+        expect(book.pageSize).toEqual(PrintPageSize.A4)
+        expect(book.orientation).toEqual(PrintPageOrientation.PORTRAIT)
+        expect(book.htmlTag).toEqual("iframe")
+        expect(book.getAttribute("data-page-size")).toEqual("A4")
+        expect(book.getAttribute("data-page-orientation")).toEqual("portrait")
 
         val page1 = book.addPage(title = "Cover & Summary")
-        assertEquals(1, page1.pageNumber)
-        assertEquals("section", page1.htmlTag)
-        assertEquals(210f, page1.widthMm)
-        assertEquals(297f, page1.heightMm)
-        assertEquals(595, page1.widthPt)
-        assertEquals(842, page1.heightPt)
+        expect(page1.pageNumber).toEqual(1)
+        expect(page1.htmlTag).toEqual("section")
+        expect(page1.widthMm).toEqual(210f)
+        expect(page1.heightMm).toEqual(297f)
+        expect(page1.widthPt).toEqual(595)
+        expect(page1.heightPt).toEqual(842)
 
         // Switch orientation to LANDSCAPE and verify propagation to existing pages
         book.orientation = PrintPageOrientation.LANDSCAPE
-        assertEquals(297f, page1.widthMm)
-        assertEquals(210f, page1.heightMm)
-        assertEquals("landscape", page1.getAttribute("data-page-orientation"))
+        expect(page1.widthMm).toEqual(297f)
+        expect(page1.heightMm).toEqual(210f)
+        expect(page1.getAttribute("data-page-orientation")).toEqual("landscape")
 
         // Switch paper size to LETTER portrait
         book.orientation = PrintPageOrientation.PORTRAIT
         book.pageSize = PrintPageSize.LETTER
-        assertEquals(215.9f, page1.widthMm)
-        assertEquals(279.4f, page1.heightMm)
-        assertEquals("letter", page1.getAttribute("data-page-size"))
+        expect(page1.widthMm).toEqual(215.9f)
+        expect(page1.heightMm).toEqual(279.4f)
+        expect(page1.getAttribute("data-page-size")).toEqual("letter")
+
     }
 
-    @Test
-    fun testBookPageSupportsAnyGenericUiComponentsAndNativePrint() {
+
+    it("testBookPageSupportsAnyGenericUiComponentsAndNativePrint") {
+
         val book = BookContainer(
             pageSize = PrintPageSize.A4,
             orientation = PrintPageOrientation.PORTRAIT,
@@ -111,18 +114,19 @@ class BookContainerTest {
             addChild(Text("Longsword, Shield, Backpack", paragraph = true))
         }
 
-        assertEquals(2, book.pageCount())
-        assertEquals(page1, book.getPage(0))
-        assertEquals(page2, book.getPage(1))
+        expect(book.pageCount()).toEqual(2)
+        expect(book.getPage(0)).toEqual(page1)
+        expect(book.getPage(1)).toEqual(page2)
 
         val lines1 = page1.collectPrintableLines()
-        assertTrue(lines1.any { it.contains("Chapter 1: Hero Overview") })
-        assertTrue(lines1.any { it.contains("Attributes") })
-        assertTrue(lines1.any { it.contains("STR | 18") })
-        assertTrue(lines1.any { it.contains("Page 1 Footer") })
+        expect(lines1.any { it.contains("Chapter 1: Hero Overview") }).toBe(true)
+        expect(lines1.any { it.contains("Attributes") }).toBe(true)
+        expect(lines1.any { it.contains("STR | 18") }).toBe(true)
+        expect(lines1.any { it.contains("Page 1 Footer") }).toBe(true)
 
-        assertTrue(book.print())
-        assertEquals(1, book.printCount)
-        assertEquals("1", book.getAttribute("data-print-count"))
+        expect(book.print()).toBe(true)
+        expect(book.printCount).toEqual(1)
+        expect(book.getAttribute("data-print-count")).toEqual("1")
+
     }
 }

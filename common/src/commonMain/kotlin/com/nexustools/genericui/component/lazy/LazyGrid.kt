@@ -152,7 +152,11 @@ open class LazyGrid(
             activeViewportWindow = window
 
             if (activeHolders.size > 1) {
-                val entrySnapshot = runCatching { activeHolders.entries.map { it.key to it.value } }.getOrElse { emptyList() }
+                val entrySnapshot = try {
+                    activeHolders.entries.map { it.key to it.value }
+                } catch (_: Throwable) {
+                    emptyList()
+                }
                 val sortedEntries = entrySnapshot.sortedBy { it.first }
                 var orderChanged = false
                 var idx = 0
@@ -218,7 +222,11 @@ open class LazyGrid(
             }
         }
         holder.itemView.setAttribute("data-lazy-index", index.toString())
-        val insertPos = runCatching { activeHolders.keys.toList() }.getOrElse { emptyList() }.count { it < index }
+        val insertPos = try {
+            activeHolders.keys.toList()
+        } catch (_: Throwable) {
+            emptyList()
+        }.count { it < index }
         activeHolders[index] = holder
         addChild(holder.itemView, insertPos)
         holder.itemView.recomputeInheritedFocusableFromParent()

@@ -1,6 +1,6 @@
 package com.nexustools.genericui.util.db
 
-import com.nexustools.genericui.io.ByteBuffer
+import com.nexustools.knode.buffer.KNodeBuffer
 
 /**
  * Structured, enum/class-based filter expression AST for [DatabaseQuery].
@@ -174,6 +174,6 @@ class DatabaseFilter private constructor(
         fun or(vararg filters: DatabaseFilter): DatabaseFilter =
             DatabaseFilter(logicalOp = DatabaseLogicalOp.OR, children = filters.toList())
 
-        fun columnValue(value: ByteBuffer): DatabaseValue = DatabaseValue.of(value)
+        fun columnValue(value: KNodeBuffer): DatabaseValue = DatabaseValue.of(value)
     }
 }

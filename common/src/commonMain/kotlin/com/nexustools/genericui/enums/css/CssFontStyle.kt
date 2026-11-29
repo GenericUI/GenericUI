@@ -10,8 +10,6 @@ enum class CssFontStyle(val cssValue: String) : CssValue {
     ITALIC("italic"),
     OBLIQUE("oblique");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssFontStyle? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

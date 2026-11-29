@@ -52,20 +52,20 @@ open class MdiContainer(
 
     val toolbarBar: HStack = HStack(gap = SpacingScale.S2).apply {
         addClass("mdi-toolbar")
-        alignItems = AlignItems.CENTER
-        justifyContent = JustifyContent.BETWEEN
+        bootstrap.alignItems = AlignItems.CENTER
+        bootstrap.justifyContent = JustifyContent.BETWEEN
         isVisible = showWindowToolbar
     }
 
     val desktopSurface: Container = Container("genericui:mdidesktop", "mdi-desktop-surface").apply {
-        positionMode = PositionMode.RELATIVE
-        overflowBehavior = OverflowBehavior.HIDDEN
+        bootstrap.position = PositionMode.RELATIVE
+        bootstrap.overflow = OverflowBehavior.HIDDEN
     }
 
     val taskbarStrip: HStack = HStack(gap = SpacingScale.S2).apply {
         addClass("mdi-taskbar")
-        alignItems = AlignItems.CENTER
-        flexWrap = FlexWrap.WRAP
+        bootstrap.alignItems = AlignItems.CENTER
+        bootstrap.flexWrap = FlexWrap.WRAP
         isVisible = showTaskbar
     }
 
@@ -89,11 +89,11 @@ open class MdiContainer(
 
     init {
         htmlTag = "genericui:mdicontainer"
-        displayMode = DisplayMode.FLEX
-        flexDirection = FlexDirection.COLUMN
+        bootstrap.display = DisplayMode.FLEX
+        bootstrap.flexDirection = FlexDirection.COLUMN
 
         val actionsGroup = HStack(gap = SpacingScale.S2).apply {
-            alignItems = AlignItems.CENTER
+            bootstrap.alignItems = AlignItems.CENTER
             addChild(cascadeButton)
             addChild(tileButton)
             addChild(minimizeAllButton)
@@ -255,7 +255,7 @@ open class MdiContainer(
             window.onStateChanged?.invoke(window, window.windowState)
         }
         topZIndexCounter += 1
-        window.zIndex = topZIndexCounter
+        window.style.zIndex = topZIndexCounter
         for (w in _windows) {
             val isTarget = (w === window)
             w.isActiveWindow = isTarget
@@ -297,8 +297,8 @@ open class MdiContainer(
             window.normalBounds = window.windowBounds
         }
         val surfaceBounds = desktopSurface.nativeImpl?.getBounds()
-        val surfaceW = desktopSurface.widthPx ?: surfaceBounds?.width?.takeIf { it > 0 } ?: desktopWidth
-        val surfaceH = desktopSurface.heightPx ?: surfaceBounds?.height?.takeIf { it > 0 } ?: desktopHeight
+        val surfaceW = desktopSurface.style.width?.resolvePx()?.toInt() ?: surfaceBounds?.width?.takeIf { it > 0 } ?: desktopWidth
+        val surfaceH = desktopSurface.style.height?.resolvePx()?.toInt() ?: surfaceBounds?.height?.takeIf { it > 0 } ?: desktopHeight
         window.isVisible = true
         window.windowState = MdiWindowState.MAXIMIZED
         window.windowBounds = Rect(0, 0, surfaceW, surfaceH)
@@ -337,7 +337,7 @@ open class MdiContainer(
             win.isVisible = true
             win.windowState = MdiWindowState.NORMAL
             topZIndexCounter += 1
-            win.zIndex = topZIndexCounter
+            win.style.zIndex = topZIndexCounter
             syncTaskbarButton(win)
         }
         _windows.lastOrNull()?.let { activateWindow(it) }
@@ -362,8 +362,8 @@ open class MdiContainer(
 
         val cols = columns.coerceAtLeast(1).coerceAtMost(visibleWindows.size)
         val rows = (visibleWindows.size + cols - 1) / cols
-        val surfaceW = desktopSurface.widthPx ?: viewportWidth
-        val surfaceH = desktopSurface.heightPx ?: viewportHeight
+        val surfaceW = desktopSurface.style.width?.resolvePx()?.toInt() ?: viewportWidth
+        val surfaceH = desktopSurface.style.height?.resolvePx()?.toInt() ?: viewportHeight
         val cellWidth = if (widthPx > 0) {
             widthPx
         } else {

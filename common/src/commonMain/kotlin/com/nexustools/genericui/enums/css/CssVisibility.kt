@@ -10,8 +10,6 @@ enum class CssVisibility(val cssValue: String) : CssValue {
     HIDDEN("hidden"),
     COLLAPSE("collapse");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssVisibility? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

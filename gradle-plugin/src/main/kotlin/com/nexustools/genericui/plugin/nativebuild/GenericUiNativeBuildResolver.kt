@@ -466,7 +466,7 @@ object GenericUiNativeBuildResolver {
 
     private fun applyLinkerOptsToTargetBinaries(nativeTarget: Any, opts: List<String>) {
         if (opts.isEmpty()) return
-        runCatching {
+        try {
             val binaries = invokeNoArg(nativeTarget, "getBinaries") as? org.gradle.api.DomainObjectCollection<*>
             binaries?.all(Action<Any> {
                 val bin = this
@@ -480,6 +480,8 @@ object GenericUiNativeBuildResolver {
                     }?.invoke(bin, missing)
                 }
             })
+        } catch (_: Throwable) {
+            // Ignore targets whose binary DSL differs.
         }
     }
 
@@ -536,10 +538,12 @@ object GenericUiNativeBuildResolver {
 
     private fun invokeNoArg(target: Any?, methodName: String): Any? {
         if (target == null) return null
-        return runCatching {
+        return try {
             target.javaClass.methods.firstOrNull {
                 it.name == methodName && it.parameterCount == 0
             }?.invoke(target)
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
     }
 }

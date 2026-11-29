@@ -119,351 +119,302 @@ import com.nexustools.genericui.nativeimpl.tabs.TabNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.MarkdownViewNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.TextNativeImpl
 import com.nexustools.genericui.style.css.ComputedStyle
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class WindowUndecoratedAndStateTest {
+private open class WusStubNativeImpl(
+    override val componentClassPrefix: String
+) : NativeImpl<Any> {
+    override val nativeWidget: Any = Any()
+    override var isDisposed: Boolean = false
+    private var className: String = ""
+    private var type: BootstrapType? = null
+    private var outline: Boolean = false
+    private var size: BootstrapSize? = null
+    private var bgType: BootstrapType? = null
+    private var textColorType: BootstrapType? = null
+    private var borderType: BootstrapType? = null
+    private var textAlign: TextAlignment? = null
+    private var fontWeight: FontWeight? = null
+    private var textTransform: TextTransform? = null
+    private var textOverflow: TextOverflow? = null
+    private var borderRadius: BorderRadiusStyle? = null
+    private var shadow: ShadowElevation? = null
+    private var display: DisplayMode? = null
+    private var flexDir: FlexDirection? = null
+    private var flexWrap: FlexWrap? = null
+    private var justify: JustifyContent? = null
+    private var alignItems: AlignItems? = null
+    private var alignSelf: AlignSelf? = null
+    private var overflow: OverflowBehavior? = null
+    private var position: PositionMode? = null
+    private var marginAll: SpacingScale? = null
+    private var paddingAll: SpacingScale? = null
+    private var visible: Boolean = true
+    private var enabled: Boolean = true
+    private var opacity: Float = 1f
+    private var tooltip: String? = null
 
-    private var savedActiveFactory: NativeFactory? = null
+    override fun dispose() { isDisposed = true }
+    override fun setClass(className: String) { this.className = className }
+    override fun getClass(): String = className
+    override fun addClass(className: String) {
+        val parts = this.className.split(" ").filter { it.isNotBlank() }.toMutableSet()
+        parts.add(className)
+        this.className = parts.joinToString(" ")
+    }
+    override fun removeClass(className: String) {
+        val parts = this.className.split(" ").filter { it.isNotBlank() && it != className }
+        this.className = parts.joinToString(" ")
+    }
+    override fun hasClass(className: String): Boolean =
+        this.className.split(" ").any { it == className }
+    override fun setVisible(visible: Boolean) { this.visible = visible }
+    override fun isVisible(): Boolean = visible
+    override fun setEnabled(enabled: Boolean) { this.enabled = enabled }
+    override fun isEnabled(): Boolean = enabled
+    override fun setTooltipText(tooltip: String?) { this.tooltip = tooltip }
+    override fun getTooltipText(): String? = tooltip
+    override fun getBounds(): Rect = Rect.ZERO
+    override fun applyComputedStyle(style: ComputedStyle) {}
+    override fun setOnClick(listener: (() -> Unit)?) {}
+    override fun setOnDoubleClick(listener: (() -> Unit)?) {}
+    override fun setOnContextMenu(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerDown(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerMove(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnPointerUp(listener: ((PointerEvent) -> Unit)?) {}
+    override fun setOnWheel(listener: ((WheelEvent) -> Unit)?) {}
+    override fun setOnKeyDown(listener: ((KeyEvent) -> Unit)?) {}
+    override fun setOnKeyUp(listener: ((KeyEvent) -> Unit)?) {}
+}
+private class WusFakeContainerNativeImpl(
+    prefix: String
+) : WusStubNativeImpl(prefix), ContainerNativeImpl<Any> {
+    override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
+    override fun removeChildNative(childImpl: NativeImpl<*>) {}
+    override fun clearChildrenNative() {}
+}
+private class FakeWindowNativeImpl(
+    private val capabilities: TitleCapabilities = TitleCapabilities(
+        isSupported = true,
+        isTitleBarRequired = true,
+        supportsCustomTitleBar = true,
+        supportsCustomComponents = true
+    )
+) : WusStubNativeImpl("window"), WindowNativeImpl<Any> {
+    override val supportsCustomTitleBar: Boolean = capabilities.supportsCustomTitleBar
+    override val supportsEmbeddedMenuBarInTitleBar: Boolean = true
+    override val supportsMultiWindow: Boolean = true
+    override val supportsNavbarMenuBar: Boolean = true
+    override val supportsMobileNavbarMenuBar: Boolean = false
+    override fun getTitleCapabilities(): TitleCapabilities = capabilities
 
-    @BeforeTest
-    fun setUp() {
+    private var title: String = "GenericUI"
+    private var windowSize: Size = Size(800, 600)
+    private var windowState: WindowState = WindowState.NORMAL
+    private var fullscreen: Boolean = false
+    private var undecorated: Boolean = false
+    private var resizeListener: ((WindowConfiguration) -> Unit)? = null
+    private var stateListener: ((WindowState) -> Unit)? = null
+
+    val setUndecoratedCalls = mutableListOf<Boolean>()
+    var startSystemMoveCount: Int = 0
+
+    override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
+    override fun removeChildNative(childImpl: NativeImpl<*>) {}
+    override fun clearChildrenNative() {}
+    override fun setTitle(title: String) { this.title = title }
+    override fun getTitle(): String = title
+    override fun setWindowSize(size: Size) { windowSize = size }
+    override fun getWindowSize(): Size = windowSize
+    override fun setWindowState(state: WindowState) {
+        windowState = state
+        if (state == WindowState.FULLSCREEN) fullscreen = true
+        else if (fullscreen) fullscreen = false
+    }
+    override fun getWindowState(): WindowState = windowState
+    override fun setFullscreen(fullscreen: Boolean, cutoutMode: DisplayCutoutMode) {
+        this.fullscreen = fullscreen
+        if (fullscreen) {
+            windowState = WindowState.FULLSCREEN
+        } else if (windowState == WindowState.FULLSCREEN) {
+            windowState = WindowState.NORMAL
+        }
+    }
+    override fun isFullscreen(): Boolean = fullscreen
+    override fun setFullscreenElement(elementImpl: NativeImpl<*>?, cutoutMode: DisplayCutoutMode) {
+        setFullscreen(elementImpl != null, cutoutMode)
+    }
+    override fun applyTitleBarInstructions(titleBar: TitleBar?) {}
+    override fun setMenuBarNative(menuBarImpl: MenuBarNativeImpl<*>?) {}
+    override fun setNavBarNative(navBarImpl: NativeImpl<*>?) {}
+    override fun setBottomNavigationBarNative(bottomNavImpl: NativeImpl<*>?) {}
+    override fun isUndecorated(): Boolean = undecorated
+    override fun setUndecorated(undecorated: Boolean) {
+        this.undecorated = undecorated
+        setUndecoratedCalls.add(undecorated)
+    }
+    override fun startSystemMove() {
+        startSystemMoveCount++
+    }
+    override fun showWindow() {}
+    override fun closeWindow() {}
+    override fun setOnWindowResize(listener: ((WindowConfiguration) -> Unit)?) {
+        resizeListener = listener
+    }
+    override fun setOnWindowStateChanged(listener: ((WindowState) -> Unit)?) {
+        stateListener = listener
+    }
+    override fun setOnWindowFocusChanged(listener: ((Boolean) -> Unit)?) {}
+    override fun setOnWindowCloseRequested(listener: (() -> Boolean)?) {}
+    override fun configureAsToolModalWindow(
+        ownerWindow: WindowNativeImpl<*>?,
+        showInTaskbar: Boolean,
+        minimizable: Boolean,
+        alwaysOnTopOfOwner: Boolean
+    ) {}
+
+    fun emitNativeStateChanged(state: WindowState) {
+        windowState = state
+        fullscreen = (state == WindowState.FULLSCREEN)
+        stateListener?.invoke(state)
+    }
+
+    fun emitNativeResize(config: WindowConfiguration) {
+        windowSize = Size(config.widthPx, config.heightPx)
+        windowState = config.windowState
+        fullscreen = config.isFullscreen
+        resizeListener?.invoke(config)
+    }
+}
+private class FakeWindowTestFactory(
+    override val defaultTitleCapabilities: TitleCapabilities = TitleCapabilities(
+        isSupported = true,
+        isTitleBarRequired = true,
+        supportsCustomTitleBar = true,
+        supportsCustomComponents = true
+    ),
+    private val windowCapabilitiesOverride: TitleCapabilities = defaultTitleCapabilities
+) : NativeFactory {
+    val createdWindows = mutableListOf<FakeWindowNativeImpl>()
+
+    private fun unsupported(): Nothing = throw UnsupportedOperationException("Unused in WindowUndecoratedAndStateTest")
+
+    override val backendTarget: BackendTarget = BackendTarget.Swing
+    override fun createApplication(): ApplicationNativeImpl<*> = unsupported()
+    override fun createWindow(): WindowNativeImpl<*> =
+        FakeWindowNativeImpl(windowCapabilitiesOverride).also { createdWindows.add(it) }
+    override fun createMenuBar(): MenuBarNativeImpl<*> = unsupported()
+    override fun createMenu(): MenuNativeImpl<*> = unsupported()
+    override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unsupported()
+    override fun createContextMenu(): ContextMenuNativeImpl<*> = unsupported()
+    override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unsupported()
+    override fun createDockArea(): DockAreaNativeImpl<*> = unsupported()
+    override fun createDockGroup(): DockGroupNativeImpl<*> = unsupported()
+    override fun createDockPanel(): DockPanelNativeImpl<*> = unsupported()
+    override fun createDockWindow(): DockWindowNativeImpl<*> = unsupported()
+    override fun createToolPalette(): ToolPaletteNativeImpl<*> = unsupported()
+    override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = WusFakeContainerNativeImpl(classPrefix)
+    override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unsupported()
+    override fun createStyledComponent(
+        classPrefix: String,
+        tagName: String
+    ): com.nexustools.genericui.nativeimpl.surface.StyledComponentNativeImpl<*> = unsupported()
+    override fun createBookContainer(): BookContainerNativeImpl<*> = unsupported()
+    override fun createScrollView(): ScrollViewNativeImpl<*> = unsupported()
+    override fun createDivider(): DividerNativeImpl<*> = unsupported()
+    override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unsupported()
+    override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unsupported()
+    override fun createImage(): ImageNativeImpl<*> = unsupported()
+    override fun createTable(): TableNativeImpl<*> = unsupported()
+    override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unsupported()
+    override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unsupported()
+    override fun createDropdown(): DropdownNativeImpl<*> = unsupported()
+    override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unsupported()
+    override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported()
+    override fun createSelect(): SelectNativeImpl<*> = unsupported()
+    override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
+    override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
+    override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported()
+    override fun createTabContainer(): TabContainerNativeImpl<*> = unsupported()
+    override fun createNavbar(): NavbarNativeImpl<*> = unsupported()
+    override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unsupported()
+    override fun createProgressBar(): ProgressBarNativeImpl<*> = unsupported()
+    override fun createSpinner(): SpinnerNativeImpl<*> = unsupported()
+    override fun createPopover(): PopoverNativeImpl<*> = unsupported()
+    override fun createDialogWindow(): DialogWindowNativeImpl<*> = unsupported()
+    override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unsupported()
+    override fun createStandardDialogs(): StandardDialogsNativeImpl = unsupported()
+    override fun createLazyList(): LazyListNativeImpl<*> = unsupported()
+    override fun createLazyGrid(): LazyGridNativeImpl<*> = unsupported()
+    override fun createTreeView(): TreeViewNativeImpl<*> = unsupported()
+    override fun createPermissionManager(): PermissionManagerNativeImpl = unsupported()
+    override fun createSystemTray(): SystemTrayNativeImpl = unsupported()
+    override fun createNotificationManager(): NotificationManagerNativeImpl = unsupported()
+    override fun createNetworkMonitor(): NetworkMonitorNativeImpl = unsupported()
+}
+
+@JestSuite
+val windowUndecoratedAndStateSuite: JestSuiteNode = jestSuite("WindowUndecoratedAndStateTest") {
+    var savedActiveFactory: NativeFactory? = null
+
+    beforeEach {
+
         savedActiveFactory = GenericUI.activeFactory
+
     }
 
-    @AfterTest
-    fun tearDown() {
+    afterEach {
+
         GenericUI.activeFactory = savedActiveFactory
+
     }
 
-    private open class StubNativeImpl(
-        override val componentClassPrefix: String
-    ) : NativeImpl<Any> {
-        override val nativeWidget: Any = Any()
-        override var isDisposed: Boolean = false
-        private var className: String = ""
-        private var type: BootstrapType? = null
-        private var outline: Boolean = false
-        private var size: BootstrapSize? = null
-        private var bgType: BootstrapType? = null
-        private var textColorType: BootstrapType? = null
-        private var borderType: BootstrapType? = null
-        private var textAlign: TextAlignment? = null
-        private var fontWeight: FontWeight? = null
-        private var textTransform: TextTransform? = null
-        private var textOverflow: TextOverflow? = null
-        private var borderRadius: BorderRadiusStyle? = null
-        private var shadow: ShadowElevation? = null
-        private var display: DisplayMode? = null
-        private var flexDir: FlexDirection? = null
-        private var flexWrap: FlexWrap? = null
-        private var justify: JustifyContent? = null
-        private var alignItems: AlignItems? = null
-        private var alignSelf: AlignSelf? = null
-        private var overflow: OverflowBehavior? = null
-        private var position: PositionMode? = null
-        private var marginAll: SpacingScale? = null
-        private var paddingAll: SpacingScale? = null
-        private var visible: Boolean = true
-        private var enabled: Boolean = true
-        private var opacity: Float = 1f
-        private var tooltip: String? = null
 
-        override fun dispose() { isDisposed = true }
-        override fun setClass(className: String) { this.className = className }
-        override fun getClass(): String = className
-        override fun addClass(className: String) {
-            val parts = this.className.split(" ").filter { it.isNotBlank() }.toMutableSet()
-            parts.add(className)
-            this.className = parts.joinToString(" ")
-        }
-        override fun removeClass(className: String) {
-            val parts = this.className.split(" ").filter { it.isNotBlank() && it != className }
-            this.className = parts.joinToString(" ")
-        }
-        override fun hasClass(className: String): Boolean =
-            this.className.split(" ").any { it == className }
-        override fun setType(type: BootstrapType?) { this.type = type }
-        override fun getType(): BootstrapType? = type
-        override fun setOutline(outline: Boolean) { this.outline = outline }
-        override fun isOutline(): Boolean = outline
-        override fun setSize(size: BootstrapSize?) { this.size = size }
-        override fun getSize(): BootstrapSize? = size
-        override fun setBackgroundType(type: BootstrapType?) { bgType = type }
-        override fun getBackgroundType(): BootstrapType? = bgType
-        override fun setTextColorType(type: BootstrapType?) { textColorType = type }
-        override fun getTextColorType(): BootstrapType? = textColorType
-        override fun setBorderType(type: BootstrapType?) { borderType = type }
-        override fun getBorderType(): BootstrapType? = borderType
-        override fun setTextAlignment(alignment: TextAlignment?) { textAlign = alignment }
-        override fun getTextAlignment(): TextAlignment? = textAlign
-        override fun setFontWeight(weight: FontWeight?) { fontWeight = weight }
-        override fun getFontWeight(): FontWeight? = fontWeight
-        override fun setTextTransform(transform: TextTransform?) { textTransform = transform }
-        override fun getTextTransform(): TextTransform? = textTransform
-        override fun setTextOverflow(overflow: TextOverflow?) { textOverflow = overflow }
-        override fun getTextOverflow(): TextOverflow? = textOverflow
-        override fun setBorderRadius(radius: BorderRadiusStyle?) { borderRadius = radius }
-        override fun getBorderRadius(): BorderRadiusStyle? = borderRadius
-        override fun setShadow(shadow: ShadowElevation?) { this.shadow = shadow }
-        override fun getShadow(): ShadowElevation? = shadow
-        override fun setDisplay(display: DisplayMode?) { this.display = display }
-        override fun getDisplay(): DisplayMode? = display
-        override fun setFlexDirection(direction: FlexDirection?) { flexDir = direction }
-        override fun getFlexDirection(): FlexDirection? = flexDir
-        override fun setFlexWrap(wrap: FlexWrap?) { flexWrap = wrap }
-        override fun getFlexWrap(): FlexWrap? = flexWrap
-        override fun setJustifyContent(justify: JustifyContent?) { this.justify = justify }
-        override fun getJustifyContent(): JustifyContent? = justify
-        override fun setAlignItems(align: AlignItems?) { alignItems = align }
-        override fun getAlignItems(): AlignItems? = alignItems
-        override fun setAlignSelf(align: AlignSelf?) { alignSelf = align }
-        override fun getAlignSelf(): AlignSelf? = alignSelf
-        override fun setOverflow(overflow: OverflowBehavior?) { this.overflow = overflow }
-        override fun getOverflow(): OverflowBehavior? = overflow
-        override fun setPosition(position: PositionMode?) { this.position = position }
-        override fun getPosition(): PositionMode? = position
-        override fun setMarginAll(scale: SpacingScale?) { marginAll = scale }
-        override fun getMarginAll(): SpacingScale? = marginAll
-        override fun setPaddingAll(scale: SpacingScale?) { paddingAll = scale }
-        override fun getPaddingAll(): SpacingScale? = paddingAll
-        override fun setVisible(visible: Boolean) { this.visible = visible }
-        override fun isVisible(): Boolean = visible
-        override fun setEnabled(enabled: Boolean) { this.enabled = enabled }
-        override fun isEnabled(): Boolean = enabled
-        override fun setOpacity(opacity: Float) { this.opacity = opacity }
-        override fun getOpacity(): Float = opacity
-        override fun setTooltipText(tooltip: String?) { this.tooltip = tooltip }
-        override fun getTooltipText(): String? = tooltip
-        override fun setPreferredSize(size: Size?) {}
-        override fun getBounds(): Rect = Rect.ZERO
-        override fun setPadding(padding: EdgeInsets) {}
-        override fun setMargin(margin: EdgeInsets) {}
-        override fun applyComputedStyle(style: ComputedStyle) {}
-        override fun setOnClick(listener: (() -> Unit)?) {}
-        override fun setOnDoubleClick(listener: (() -> Unit)?) {}
-        override fun setOnContextMenu(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnPointerDown(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnPointerMove(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnPointerUp(listener: ((PointerEvent) -> Unit)?) {}
-        override fun setOnWheel(listener: ((WheelEvent) -> Unit)?) {}
-        override fun setOnKeyDown(listener: ((KeyEvent) -> Unit)?) {}
-        override fun setOnKeyUp(listener: ((KeyEvent) -> Unit)?) {}
-    }
+    it("undecoratedAppliesBeforeAndAfterShowAndStartSystemMoveForwards") {
 
-    private class FakeContainerNativeImpl(
-        prefix: String
-    ) : StubNativeImpl(prefix), ContainerNativeImpl<Any> {
-        override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
-        override fun removeChildNative(childImpl: NativeImpl<*>) {}
-        override fun clearChildrenNative() {}
-    }
-
-    private class FakeWindowNativeImpl(
-        private val capabilities: TitleCapabilities = TitleCapabilities(
-            isSupported = true,
-            isTitleBarRequired = true,
-            supportsCustomTitleBar = true,
-            supportsCustomComponents = true
-        )
-    ) : StubNativeImpl("window"), WindowNativeImpl<Any> {
-        override val supportsCustomTitleBar: Boolean = capabilities.supportsCustomTitleBar
-        override val supportsEmbeddedMenuBarInTitleBar: Boolean = true
-        override val supportsMultiWindow: Boolean = true
-        override val supportsNavbarMenuBar: Boolean = true
-        override val supportsMobileNavbarMenuBar: Boolean = false
-        override fun getTitleCapabilities(): TitleCapabilities = capabilities
-
-        private var title: String = "GenericUI"
-        private var windowSize: Size = Size(800, 600)
-        private var windowState: WindowState = WindowState.NORMAL
-        private var fullscreen: Boolean = false
-        private var undecorated: Boolean = false
-        private var resizeListener: ((WindowConfiguration) -> Unit)? = null
-        private var stateListener: ((WindowState) -> Unit)? = null
-
-        val setUndecoratedCalls = mutableListOf<Boolean>()
-        var startSystemMoveCount: Int = 0
-
-        override fun addChildNative(childImpl: NativeImpl<*>, index: Int) {}
-        override fun removeChildNative(childImpl: NativeImpl<*>) {}
-        override fun clearChildrenNative() {}
-        override fun setTitle(title: String) { this.title = title }
-        override fun getTitle(): String = title
-        override fun setWindowSize(size: Size) { windowSize = size }
-        override fun getWindowSize(): Size = windowSize
-        override fun setWindowState(state: WindowState) {
-            windowState = state
-            if (state == WindowState.FULLSCREEN) fullscreen = true
-            else if (fullscreen) fullscreen = false
-        }
-        override fun getWindowState(): WindowState = windowState
-        override fun setFullscreen(fullscreen: Boolean, cutoutMode: DisplayCutoutMode) {
-            this.fullscreen = fullscreen
-            if (fullscreen) {
-                windowState = WindowState.FULLSCREEN
-            } else if (windowState == WindowState.FULLSCREEN) {
-                windowState = WindowState.NORMAL
-            }
-        }
-        override fun isFullscreen(): Boolean = fullscreen
-        override fun setFullscreenElement(elementImpl: NativeImpl<*>?, cutoutMode: DisplayCutoutMode) {
-            setFullscreen(elementImpl != null, cutoutMode)
-        }
-        override fun applyTitleBarInstructions(titleBar: TitleBar?) {}
-        override fun setMenuBarNative(menuBarImpl: MenuBarNativeImpl<*>?) {}
-        override fun setNavBarNative(navBarImpl: NativeImpl<*>?) {}
-        override fun setBottomNavigationBarNative(bottomNavImpl: NativeImpl<*>?) {}
-        override fun isUndecorated(): Boolean = undecorated
-        override fun setUndecorated(undecorated: Boolean) {
-            this.undecorated = undecorated
-            setUndecoratedCalls.add(undecorated)
-        }
-        override fun startSystemMove() {
-            startSystemMoveCount++
-        }
-        override fun showWindow() {}
-        override fun closeWindow() {}
-        override fun setOnWindowResize(listener: ((WindowConfiguration) -> Unit)?) {
-            resizeListener = listener
-        }
-        override fun setOnWindowStateChanged(listener: ((WindowState) -> Unit)?) {
-            stateListener = listener
-        }
-        override fun setOnWindowFocusChanged(listener: ((Boolean) -> Unit)?) {}
-        override fun setOnWindowCloseRequested(listener: (() -> Boolean)?) {}
-        override fun configureAsToolModalWindow(
-            ownerWindow: WindowNativeImpl<*>?,
-            showInTaskbar: Boolean,
-            minimizable: Boolean,
-            alwaysOnTopOfOwner: Boolean
-        ) {}
-
-        fun emitNativeStateChanged(state: WindowState) {
-            windowState = state
-            fullscreen = (state == WindowState.FULLSCREEN)
-            stateListener?.invoke(state)
-        }
-
-        fun emitNativeResize(config: WindowConfiguration) {
-            windowSize = Size(config.widthPx, config.heightPx)
-            windowState = config.windowState
-            fullscreen = config.isFullscreen
-            resizeListener?.invoke(config)
-        }
-    }
-
-    private class FakeWindowTestFactory(
-        override val defaultTitleCapabilities: TitleCapabilities = TitleCapabilities(
-            isSupported = true,
-            isTitleBarRequired = true,
-            supportsCustomTitleBar = true,
-            supportsCustomComponents = true
-        ),
-        private val windowCapabilitiesOverride: TitleCapabilities = defaultTitleCapabilities
-    ) : NativeFactory {
-        val createdWindows = mutableListOf<FakeWindowNativeImpl>()
-
-        private fun unsupported(): Nothing = throw UnsupportedOperationException("Unused in WindowUndecoratedAndStateTest")
-
-        override val backendTarget: BackendTarget = BackendTarget.Swing
-        override fun createApplication(): ApplicationNativeImpl<*> = unsupported()
-        override fun createWindow(): WindowNativeImpl<*> =
-            FakeWindowNativeImpl(windowCapabilitiesOverride).also { createdWindows.add(it) }
-        override fun createMenuBar(): MenuBarNativeImpl<*> = unsupported()
-        override fun createMenu(): MenuNativeImpl<*> = unsupported()
-        override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unsupported()
-        override fun createContextMenu(): ContextMenuNativeImpl<*> = unsupported()
-        override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unsupported()
-        override fun createDockArea(): DockAreaNativeImpl<*> = unsupported()
-        override fun createDockGroup(): DockGroupNativeImpl<*> = unsupported()
-        override fun createDockPanel(): DockPanelNativeImpl<*> = unsupported()
-        override fun createDockWindow(): DockWindowNativeImpl<*> = unsupported()
-        override fun createToolPalette(): ToolPaletteNativeImpl<*> = unsupported()
-        override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = FakeContainerNativeImpl(classPrefix)
-        override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unsupported()
-        override fun createStyledComponent(
-            classPrefix: String,
-            tagName: String
-        ): com.nexustools.genericui.nativeimpl.surface.StyledComponentNativeImpl<*> = unsupported()
-        override fun createBookContainer(): BookContainerNativeImpl<*> = unsupported()
-        override fun createScrollView(): ScrollViewNativeImpl<*> = unsupported()
-        override fun createDivider(): DividerNativeImpl<*> = unsupported()
-        override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unsupported()
-        override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unsupported()
-        override fun createImage(): ImageNativeImpl<*> = unsupported()
-        override fun createTable(): TableNativeImpl<*> = unsupported()
-        override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unsupported()
-        override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unsupported()
-        override fun createDropdown(): DropdownNativeImpl<*> = unsupported()
-        override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unsupported()
-        override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported()
-        override fun createSelect(): SelectNativeImpl<*> = unsupported()
-        override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
-        override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
-        override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported()
-        override fun createTabContainer(): TabContainerNativeImpl<*> = unsupported()
-        override fun createNavbar(): NavbarNativeImpl<*> = unsupported()
-        override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unsupported()
-        override fun createProgressBar(): ProgressBarNativeImpl<*> = unsupported()
-        override fun createSpinner(): SpinnerNativeImpl<*> = unsupported()
-        override fun createPopover(): PopoverNativeImpl<*> = unsupported()
-        override fun createDialogWindow(): DialogWindowNativeImpl<*> = unsupported()
-        override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unsupported()
-        override fun createStandardDialogs(): StandardDialogsNativeImpl = unsupported()
-        override fun createLazyList(): LazyListNativeImpl<*> = unsupported()
-        override fun createLazyGrid(): LazyGridNativeImpl<*> = unsupported()
-        override fun createTreeView(): TreeViewNativeImpl<*> = unsupported()
-        override fun createPermissionManager(): PermissionManagerNativeImpl = unsupported()
-        override fun createSystemTray(): SystemTrayNativeImpl = unsupported()
-        override fun createNotificationManager(): NotificationManagerNativeImpl = unsupported()
-        override fun createNetworkMonitor(): NetworkMonitorNativeImpl = unsupported()
-        override fun supportsTcp(): Boolean = false
-        override fun supportsUdp(): Boolean = false
-    }
-
-    @Test
-    fun undecoratedAppliesBeforeAndAfterShowAndStartSystemMoveForwards() {
         val factory = FakeWindowTestFactory()
         GenericUI.activeFactory = factory
 
         val window = Window(initialSize = Size(480, 270))
         window.setContent(Container())
 
-        assertFalse(window.isUndecorated)
+        expect(window.isUndecorated).toBe(false)
         window.setUndecorated(true)
-        assertTrue(window.isUndecorated)
-        assertFailsWith<NativeUninitializedException> {
+        expect(window.isUndecorated).toBe(true)
+        var caughtFailure1: Throwable? = null
+        try {
             window.startSystemMove()
+        } catch (t: Throwable) {
+            caughtFailure1 = t
         }
-        assertTrue(factory.createdWindows.isEmpty())
+        expect(caughtFailure1 is NativeUninitializedException).toBe(true)
+        expect(factory.createdWindows.isEmpty()).toBe(true)
 
         window.show(factory)
-        assertEquals(1, factory.createdWindows.size)
+        expect(factory.createdWindows.size).toEqual(1)
         val fakeImpl = factory.createdWindows.single()
-        assertTrue(fakeImpl.isUndecorated())
-        assertEquals(listOf(true), fakeImpl.setUndecoratedCalls)
-        assertTrue(window.isUndecorated)
+        expect(fakeImpl.isUndecorated()).toBe(true)
+        expect(fakeImpl.setUndecoratedCalls).toEqual(listOf(true))
+        expect(window.isUndecorated).toBe(true)
 
         window.setUndecorated(false)
-        assertFalse(fakeImpl.isUndecorated())
-        assertFalse(window.isUndecorated)
-        assertEquals(listOf(true, false), fakeImpl.setUndecoratedCalls)
+        expect(fakeImpl.isUndecorated()).toBe(false)
+        expect(window.isUndecorated).toBe(false)
+        expect(fakeImpl.setUndecoratedCalls).toEqual(listOf(true, false))
 
         window.startSystemMove()
         window.startSystemMove()
-        assertEquals(2, fakeImpl.startSystemMoveCount)
+        expect(fakeImpl.startSystemMoveCount).toEqual(2)
 
         window.close()
+
     }
 
-    @Test
-    fun setOnWindowStateChangedTracksProgrammaticAndNativeTransitionsWithDeduplication() {
+
+    it("setOnWindowStateChangedTracksProgrammaticAndNativeTransitionsWithDeduplication") {
+
         val factory = FakeWindowTestFactory()
         GenericUI.activeFactory = factory
 
@@ -478,23 +429,23 @@ class WindowUndecoratedAndStateTest {
 
         window.minimize()
         window.minimize()
-        assertEquals(WindowState.MINIMIZED, window.getWindowState())
+        expect(window.getWindowState()).toEqual(WindowState.MINIMIZED)
 
         window.maximize()
-        assertEquals(WindowState.MAXIMIZED, window.getWindowState())
+        expect(window.getWindowState()).toEqual(WindowState.MAXIMIZED)
 
         window.restore()
-        assertEquals(WindowState.NORMAL, window.getWindowState())
+        expect(window.getWindowState()).toEqual(WindowState.NORMAL)
 
         window.setFullscreen(true)
-        assertEquals(WindowState.FULLSCREEN, window.getWindowState())
+        expect(window.getWindowState()).toEqual(WindowState.FULLSCREEN)
 
         window.setFullscreen(false)
-        assertEquals(WindowState.NORMAL, window.getWindowState())
+        expect(window.getWindowState()).toEqual(WindowState.NORMAL)
 
         fakeImpl.emitNativeStateChanged(WindowState.MINIMIZED)
         fakeImpl.emitNativeStateChanged(WindowState.MINIMIZED)
-        assertEquals(WindowState.MINIMIZED, window.getWindowState())
+        expect(window.getWindowState()).toEqual(WindowState.MINIMIZED)
 
         fakeImpl.emitNativeResize(
             WindowConfiguration(
@@ -510,13 +461,12 @@ class WindowUndecoratedAndStateTest {
                 windowState = WindowState.MAXIMIZED
             )
         )
-        assertEquals(WindowState.MAXIMIZED, window.getWindowState())
+        expect(window.getWindowState()).toEqual(WindowState.MAXIMIZED)
 
         fakeImpl.emitNativeStateChanged(WindowState.NORMAL)
-        assertEquals(WindowState.NORMAL, window.getWindowState())
+        expect(window.getWindowState()).toEqual(WindowState.NORMAL)
 
-        assertEquals(
-            listOf(
+        expect(observed).toEqual(listOf(
                 WindowState.MINIMIZED,
                 WindowState.MAXIMIZED,
                 WindowState.NORMAL,
@@ -525,15 +475,15 @@ class WindowUndecoratedAndStateTest {
                 WindowState.MINIMIZED,
                 WindowState.MAXIMIZED,
                 WindowState.NORMAL
-            ),
-            observed
-        )
+            ))
 
         window.close()
+
     }
 
-    @Test
-    fun fragmentPrefersUndecoratedWindowAppliesAndRestoresOnTransition() {
+
+    it("fragmentPrefersUndecoratedWindowAppliesAndRestoresOnTransition") {
+
         val factory = FakeWindowTestFactory()
         GenericUI.activeFactory = factory
 
@@ -545,22 +495,24 @@ class WindowUndecoratedAndStateTest {
         val standardFrag = com.nexustools.genericui.component.fragment.Fragment()
 
         container.setFragment(undecoratedFrag)
-        assertTrue(undecoratedFrag.isOverlayWindowTitleBarSupported)
-        assertTrue(window.isUndecorated)
+        expect(undecoratedFrag.isOverlayWindowTitleBarSupported).toBe(true)
+        expect(window.isUndecorated).toBe(true)
         window.setContent(container)
         window.show(factory)
         val fakeImpl = factory.createdWindows.single()
-        assertTrue(fakeImpl.isUndecorated())
+        expect(fakeImpl.isUndecorated()).toBe(true)
 
         container.setFragment(standardFrag)
-        assertFalse(window.isUndecorated)
-        assertFalse(fakeImpl.isUndecorated())
+        expect(window.isUndecorated).toBe(false)
+        expect(fakeImpl.isUndecorated()).toBe(false)
 
         window.close()
+
     }
 
-    @Test
-    fun fragmentPrefersUndecoratedWindowRefusesToStripChromeWhenLinuxWmUnsupported() {
+
+    it("fragmentPrefersUndecoratedWindowRefusesToStripChromeWhenLinuxWmUnsupported") {
+
         val unsupportedLinuxCaps = TitleCapabilities(
             isSupported = true,
             isTitleBarRequired = true,
@@ -578,29 +530,31 @@ class WindowUndecoratedAndStateTest {
         val standardFrag = Fragment()
 
         container.setFragment(undecoratedFrag)
-        assertFalse(undecoratedFrag.isOverlayWindowTitleBarSupported)
-        assertFalse(window.isUndecorated)
+        expect(undecoratedFrag.isOverlayWindowTitleBarSupported).toBe(false)
+        expect(window.isUndecorated).toBe(false)
 
         window.setContent(container)
         window.show(factory)
         val fakeImpl = factory.createdWindows.single()
-        assertFalse(fakeImpl.isUndecorated())
-        assertFalse(fakeImpl.setUndecoratedCalls.contains(true))
+        expect(fakeImpl.isUndecorated()).toBe(false)
+        expect(fakeImpl.setUndecoratedCalls.contains(true)).toBe(false)
 
         container.setFragment(standardFrag)
-        assertFalse(window.isUndecorated)
-        assertFalse(fakeImpl.isUndecorated())
+        expect(window.isUndecorated).toBe(false)
+        expect(fakeImpl.isUndecorated()).toBe(false)
 
         container.setFragment(undecoratedFrag)
-        assertFalse(window.isUndecorated)
-        assertFalse(fakeImpl.isUndecorated())
-        assertFalse(fakeImpl.setUndecoratedCalls.contains(true))
+        expect(window.isUndecorated).toBe(false)
+        expect(fakeImpl.isUndecorated()).toBe(false)
+        expect(fakeImpl.setUndecoratedCalls.contains(true)).toBe(false)
 
         window.close()
+
     }
 
-    @Test
-    fun fragmentLateCapabilityMismatchRestoresDecoratedFrameOnShow() {
+
+    it("fragmentLateCapabilityMismatchRestoresDecoratedFrameOnShow") {
+
         val unsupportedLinuxCaps = TitleCapabilities(
             isSupported = true,
             isTitleBarRequired = true,
@@ -627,20 +581,22 @@ class WindowUndecoratedAndStateTest {
         }
 
         container.setFragment(undecoratedFrag)
-        assertTrue(window.isUndecorated)
+        expect(window.isUndecorated).toBe(true)
         window.setContent(container)
         window.show(factory)
 
         val fakeImpl = factory.createdWindows.single()
-        assertFalse(undecoratedFrag.isOverlayWindowTitleBarSupported)
-        assertFalse(window.isUndecorated)
-        assertFalse(fakeImpl.isUndecorated())
+        expect(undecoratedFrag.isOverlayWindowTitleBarSupported).toBe(false)
+        expect(window.isUndecorated).toBe(false)
+        expect(fakeImpl.isUndecorated()).toBe(false)
 
         window.close()
+
     }
 
-    @Test
-    fun aestheticStylePolicyDistinguishesButtonsAndExplicitTokensFromSystemControls() {
+
+    it("aestheticStylePolicyDistinguishesButtonsAndExplicitTokensFromSystemControls") {
+
         val btn = Button("Save")
         val iconBtn = IconButton("star")
         val toggleBtn = ToggleButton("Pin")
@@ -662,36 +618,30 @@ class WindowUndecoratedAndStateTest {
         val jumbotron = Jumbotron()
         val well = Well()
 
-        assertTrue(AestheticStylePolicy.isStandardButtonComponent(btn))
-        assertTrue(AestheticStylePolicy.isStandardButtonComponent(iconBtn))
-        assertTrue(AestheticStylePolicy.isStandardButtonComponent(toggleBtn))
-        assertTrue(AestheticStylePolicy.isStandardButtonComponent(fabBtn))
-        assertFalse(AestheticStylePolicy.isStandardButtonComponent(dropdownBtn))
-        assertFalse(AestheticStylePolicy.isStandardButtonComponent(splitBtn))
-        assertFalse(AestheticStylePolicy.isStandardButtonComponent(styledBtn))
-        assertFalse(AestheticStylePolicy.isStandardButtonComponent(styledContainer))
-        assertFalse(AestheticStylePolicy.isStandardButtonComponent(styledComponent))
-        assertFalse(AestheticStylePolicy.isStandardButtonComponent(compositeControl))
-        assertFalse(AestheticStylePolicy.isStandardButtonComponent(styledSlider))
+        expect(AestheticStylePolicy.isStandardButtonComponent(btn)).toBe(true)
+        expect(AestheticStylePolicy.isStandardButtonComponent(iconBtn)).toBe(true)
+        expect(AestheticStylePolicy.isStandardButtonComponent(toggleBtn)).toBe(true)
+        expect(AestheticStylePolicy.isStandardButtonComponent(fabBtn)).toBe(true)
+        expect(AestheticStylePolicy.isStandardButtonComponent(dropdownBtn)).toBe(false)
+        expect(AestheticStylePolicy.isStandardButtonComponent(splitBtn)).toBe(false)
+        expect(AestheticStylePolicy.isStandardButtonComponent(styledBtn)).toBe(false)
+        expect(AestheticStylePolicy.isStandardButtonComponent(styledContainer)).toBe(false)
+        expect(AestheticStylePolicy.isStandardButtonComponent(styledComponent)).toBe(false)
+        expect(AestheticStylePolicy.isStandardButtonComponent(compositeControl)).toBe(false)
+        expect(AestheticStylePolicy.isStandardButtonComponent(styledSlider)).toBe(false)
 
-        assertTrue(AestheticStylePolicy.isStandardButtonTagOrPrefix("button", "btn"))
-        assertTrue(AestheticStylePolicy.isStandardButtonTagOrPrefix("button", "btn btn-fab"))
-        assertFalse(AestheticStylePolicy.isStandardButtonTagOrPrefix("genericui:dropdownbutton", "btn-dropdown"))
-        assertFalse(AestheticStylePolicy.isStandardButtonTagOrPrefix("button", "btn-split-dropdown"))
-        assertFalse(AestheticStylePolicy.isStandardButtonTagOrPrefix("button", "styled-btn"))
-        assertFalse(AestheticStylePolicy.isStandardButtonTagOrPrefix("genericui:toolbar", "btn-toolbar"))
-        assertFalse(AestheticStylePolicy.isStandardButtonTagOrPrefix("genericui:progressbar"))
-        assertFalse(AestheticStylePolicy.isStandardButtonTagOrPrefix("genericui:styled-slider", "styled-slider"))
+        expect(AestheticStylePolicy.isStandardButtonTagOrPrefix("button", "btn")).toBe(true)
+        expect(AestheticStylePolicy.isStandardButtonTagOrPrefix("button", "btn btn-fab")).toBe(true)
+        expect(AestheticStylePolicy.isStandardButtonTagOrPrefix("genericui:dropdownbutton", "btn-dropdown")).toBe(false)
+        expect(AestheticStylePolicy.isStandardButtonTagOrPrefix("button", "btn-split-dropdown")).toBe(false)
+        expect(AestheticStylePolicy.isStandardButtonTagOrPrefix("button", "styled-btn")).toBe(false)
+        expect(AestheticStylePolicy.isStandardButtonTagOrPrefix("genericui:toolbar", "btn-toolbar")).toBe(false)
+        expect(AestheticStylePolicy.isStandardButtonTagOrPrefix("genericui:progressbar")).toBe(false)
+        expect(AestheticStylePolicy.isStandardButtonTagOrPrefix("genericui:styled-slider", "styled-slider")).toBe(false)
 
         for (eligibleButton in listOf(btn, iconBtn, toggleBtn, fabBtn, styledBtn)) {
-            assertTrue(
-                AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(eligibleButton),
-                "Expected supportsBootstrapColorOnSystemBackend == true for ${eligibleButton::class.simpleName}"
-            )
-            assertFalse(
-                AestheticStylePolicy.isBootstrapSpecificNonControlComponent(eligibleButton),
-                "Expected isBootstrapSpecificNonControlComponent == false for ${eligibleButton::class.simpleName}"
-            )
+            expect(AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(eligibleButton)).toBe(true)
+            expect(AestheticStylePolicy.isBootstrapSpecificNonControlComponent(eligibleButton)).toBe(false)
         }
 
         val bootstrapNonControls = listOf(
@@ -706,42 +656,27 @@ class WindowUndecoratedAndStateTest {
             well
         )
         for (nonControl in bootstrapNonControls) {
-            assertTrue(
-                AestheticStylePolicy.isBootstrapSpecificNonControlComponent(nonControl),
-                "Expected isBootstrapSpecificNonControlComponent == true for ${nonControl::class.simpleName}"
-            )
-            assertTrue(
-                AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(nonControl),
-                "Expected supportsBootstrapColorOnSystemBackend == true for ${nonControl::class.simpleName}"
-            )
-            assertFalse(
-                AestheticStylePolicy.isStandardButtonComponent(nonControl),
-                "Expected isStandardButtonComponent == false for ${nonControl::class.simpleName}"
-            )
+            expect(AestheticStylePolicy.isBootstrapSpecificNonControlComponent(nonControl)).toBe(true)
+            expect(AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(nonControl)).toBe(true)
+            expect(AestheticStylePolicy.isStandardButtonComponent(nonControl)).toBe(false)
         }
 
-        assertTrue(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("span", "badge"))
-        assertTrue(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:alert"))
-        assertTrue(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:banner"))
-        assertTrue(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:toast"))
-        assertTrue(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:card", "card"))
-        assertTrue(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:listgroup", "list-group"))
-        assertTrue(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:listgroupitem"))
-        assertTrue(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:jumbotron"))
-        assertTrue(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:well"))
-        assertFalse(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("span", "label"))
-        assertFalse(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:styled-slider", "styled-slider"))
+        expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("span", "badge")).toBe(true)
+        expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:alert")).toBe(true)
+        expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:banner")).toBe(true)
+        expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:toast")).toBe(true)
+        expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:card", "card")).toBe(true)
+        expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:listgroup", "list-group")).toBe(true)
+        expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:listgroupitem")).toBe(true)
+        expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:jumbotron")).toBe(true)
+        expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:well")).toBe(true)
+        expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("span", "label")).toBe(false)
+        expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:styled-slider", "styled-slider")).toBe(false)
 
         val nonBootstrapStyledSurfaces = listOf(styledContainer, styledComponent, compositeControl, styledSlider)
         for (surface in nonBootstrapStyledSurfaces) {
-            assertTrue(
-                AestheticStylePolicy.isExplicitlyStyledComponent(surface),
-                "Expected isExplicitlyStyledComponent == true for ${surface::class.simpleName}"
-            )
-            assertFalse(
-                AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(surface),
-                "Expected supportsBootstrapColorOnSystemBackend == false for ${surface::class.simpleName}"
-            )
+            expect(AestheticStylePolicy.isExplicitlyStyledComponent(surface)).toBe(true)
+            expect(AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(surface)).toBe(false)
         }
 
         val nonButtonControlsAndContainers = listOf(
@@ -768,22 +703,11 @@ class WindowUndecoratedAndStateTest {
             Container()
         )
         for (control in nonButtonControlsAndContainers) {
-            assertFalse(
-                AestheticStylePolicy.isStandardButtonComponent(control),
-                "Expected isStandardButtonComponent == false for ${control::class.simpleName}"
-            )
-            assertFalse(
-                AestheticStylePolicy.isBootstrapSpecificNonControlComponent(control),
-                "Expected isBootstrapSpecificNonControlComponent == false for ${control::class.simpleName}"
-            )
-            assertFalse(
-                AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(control),
-                "Expected supportsBootstrapColorOnSystemBackend == false for ${control::class.simpleName}"
-            )
-            assertTrue(
-                AestheticStylePolicy.supportsBootstrapColor(control, LayoutBackendTarget.WEB),
-                "Expected WEB to support Bootstrap color for ${control::class.simpleName}"
-            )
+            expect(AestheticStylePolicy.isStandardButtonComponent(control)).toBe(false)
+            expect(AestheticStylePolicy.isBootstrapSpecificNonControlComponent(control)).toBe(false)
+            expect(AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(control)).toBe(false)
+            expect(AestheticStylePolicy.supportsBootstrapColor(control, LayoutBackendTarget.WEB)).toBe(true)
         }
+
     }
 }

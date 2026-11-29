@@ -18,22 +18,22 @@ The `:idea-plugin` module (`idea-plugin/`) provides an IntelliJ IDEA integration
 1. **Zero-Boilerplate Single-`commonMain` Project Scaffolding (`GenericUI.NewProject`)**:
    - Generates a clean `build.gradle.kts` with `id("com.nexustools.genericui")` (and `id("com.nexustools.genericui.settings")` in `settings.gradle.kts`), configuring `app`, `window` (optional `alwaysOnTop`, `aspectRatio`), `theme { mode = "auto" }`, Apple icons (`appleIcon`, `macos { icon(...) }`, `ios { icon(...) }`, `ipados { icon(...) }`), `backends`, `extensions`, and `styles { globalStyleSheet = "styles/main.scss" }`, plus `@MainAppFragment` `MainFragment.kt` and `JestElectricRunner` `MainFragmentTest.kt`.
    - Generates `bootstrap { ... }` / `style { ... }` builders when `dsl()` (`:extensions:ui:dsl`) is checked, or `getBootstrap().apply { ... }` / `getStyle().apply { ... }` accessors otherwise.
-   - No manual platform source sets or per-backend `main()` files are generated; the Gradle plugin generates all 9 platform launchers in `build/generated/genericui/` at build time.
+   - No manual platform source sets or per-backend `main()` files are generated; the Gradle plugin generates all 10 platform launchers in `build/generated/genericui/` at build time.
 2. **Interactive Target Backend Checkboxes (`GenericUiTargetCheckboxPanel` & `GenericUiTargetBackend`)**:
-   - **Desktop Targets**: Windows (`windows`), macOS (`macos`), Linux GTK4 (`gtk`), Linux KDE (`kde`), and Java Swing (`swing`, with sub-checkboxes for LWJGL OpenGL ES & Vulkan).
+   - **Desktop Targets**: Windows (`windows`), macOS (`macos`), Linux GTK4 (`gtk`), Linux KDE (`kde`), and Java Swing (`swing`, with sub-checkboxes for LWJGL OpenGL ES & Vulkan), plus `:curses` (`curses()`) in Gradle/project configs.
    - **Mobile Targets**: Android (`android`), iOS (`ios` — iPhone), and **iPadOS (`ipados` — iPad)**.
    - **Web Targets**: Web (`web` — dual Kotlin/Wasm primary + Kotlin/JS IR fallback).
    - **Quick-Select Preset Buttons**: `"All Except Swing"`, `"Desktop Only (No Swing)"`, `"Mobile Only"`, `"Apple Only"`, `"Select All"`, `"Clear All"`.
-3. **Transitive Extension Checkboxes (`GenericUiExtensionModule` — 24 Categorized Extensions Across 7 Categories)**:
+3. **Transitive Extension Checkboxes (`GenericUiExtensionModule` — Categorized Extensions Across 7 Categories)**:
    - Interactive checkboxes across all **7** categories (`Graphics`, `Physics`, `Game & Input`, `Media`, **`Data`**, **`System`**, `UI`):
-     - **Graphics**: `gpu`, `imageProcessing`, `svg` *(with `:dsl` & `:alien` companion metadata)*, `canvas2d` *(with `:dsl` & `:alien`)*, `canvas3d` *(with `:dsl` & `:alien`)*, `threeJs`
+     - **Graphics**: `gpu`, `imageProcessing`, `svg` *(with `:dsl`, `:alien`, `:remote` companion metadata)*, `canvas2d` *(with `:dsl`, `:alien`, `:remote`)*, `canvas3d` *(with `:dsl`, `:alien`, `:remote`)*, `threeJs` (plus `gpuProcess` in Gradle DSL)
      - **Physics**: `box2d`, `box3d`
      - **Game & Input**: `gamepad`, `engine`, `engine2d`, `engine3d`
-     - **Media**: `media` *(with `:dsl` & `:alien`)*, `mediaControls`
+     - **Media**: `media` *(with `:dsl`, `:alien`, `:remote`)*, `mediaControls`
      - **Data**: `schema` (`:extensions:data:schema` — declarative `ObjectSchema` / `SchemaForm` + wiring `schema()` in `build.gradle.kts` for `:gradle-plugin` `@SchemaData` descriptor codegen via `generateGenericUiSchemas`)
-     - **System**: `ipc` (`:extensions:system:ipc` — Desktop + Android only helper; excluded automatically when non-Desktop/Android backends are unselected), `serviceWorker` (`:extensions:system:serviceworker` — background runtime + wiring `serviceWorker()` in `build.gradle.kts` for `:gradle-plugin` `@MainServiceWorker` validation and `@ServiceWorkerMessage` IPC codec generation via `generateGenericUiServiceWorkerCodecs`)
-     - **UI**: `dsl`, `overlay`, `pip`, `alien`, `webView`, `codeEditor`, `aiChat`
-   - Checking a dependent extension (e.g., `engine3d`, `box3d`, `media` $\rightarrow$ `overlay` + `schema`, `aiChat`, or `webView`) automatically checks its required transitive extensions (such as `ipc`, `alien`, `svg`, `canvas2d`, `canvas3d`, `media` for Desktop `webView`), and automatically resolves active `:dsl` (`16` modules) and `:alien` (`4` modules: `svg:alien`, `canvas2d:alien`, `canvas3d:alien`, `media:alien`) companion Gradle paths.
+     - **System**: `serviceWorker` (`:extensions:system:serviceworker` — background runtime + `knode:extensions:ipc` auto-requirement + `@MainServiceWorker` validation and `@ServiceWorkerMessage` codec generation), plus `daemonGui` in Gradle DSL
+     - **UI**: `dsl`, `overlay`, `pip`, `alien`, `webView`, `wysiwyg` (`:extensions:ui:wysiwyg` — pure GenericUI editor), `codeEditor` (`:extensions:ui:codeeditor` -> `wysiwyg`), `aiChat` (plus `webViewDevTools` and `remote` in Gradle DSL)
+   - Checking a dependent extension (e.g., `engine3d`, `box3d`, `media` $\rightarrow$ `overlay` + `schema`, `aiChat` $\rightarrow$ `codeEditor` $\rightarrow$ `wysiwyg`, or `webView`) automatically checks its required transitive extensions (and KNode extensions such as `knode:extensions:ipc`, `knode:extensions:htmlparser`, `knode:extensions:websockets` via `autoRequiredKNodeExtensions()`), and automatically resolves active `:dsl` (`17` modules) and `:alien` (`4` modules: `svg:alien`, `canvas2d:alien`, `canvas3d:alien`, `media:alien`) companion Gradle paths.
 4. **Starter Project Templates (`GenericUiProjectTemplateType` — All 7 Templates)**:
    - `STANDARD_FRAGMENT` — Zero-boilerplate `@MainAppFragment` with `FragmentHostFragment` and `TitleBar`
    - `DOCK_WORKSPACE` — `@MainAppFragment` hosting `DockWorkspaceFragment` (GIMP Single-Window vs. Multi-Window IDE)

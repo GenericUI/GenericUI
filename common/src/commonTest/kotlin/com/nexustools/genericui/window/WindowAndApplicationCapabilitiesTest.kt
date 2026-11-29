@@ -73,14 +73,9 @@ import com.nexustools.genericui.style.css.CssFilter
 import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.StyledVisualSpec
 import com.nexustools.genericui.style.policy.AestheticStylePolicy
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
 /**
  * Unit tests for [TitleCapabilities], [IWindow], [IApplication], [IFragment],
@@ -88,239 +83,289 @@ import kotlin.test.assertTrue
  * [StyledVisualSpec], [AppFragment], [MainAppFragment], [FragmentBundle]
  * CLI argument helpers, and single-placement [TitleBar] `mountedInTitleBar` marking.
  */
-class WindowAndApplicationCapabilitiesTest {
 
-    @MainAppFragment(targets = [AppTarget.COMMON], label = "Home", route = "home")
-    private class SampleMainFragment : Fragment() {
-        var createdBundle: FragmentBundle? = null
-        override fun onCreate(savedState: FragmentBundle?) {
-            super.onCreate(savedState)
-            createdBundle = savedState
-        }
+@MainAppFragment(targets = [AppTarget.COMMON], label = "Home", route = "home")
+    
+private class SampleMainFragment : Fragment() {
+    var createdBundle: FragmentBundle? = null
+    override fun onCreate(savedState: FragmentBundle?) {
+        super.onCreate(savedState)
+        createdBundle = savedState
+    }
+}
+@AppFragment(targets = [AppTarget.DESKTOP_COMMON, AppTarget.WEB], label = "Inspector", route = "inspector")
+    
+private class SampleDetailFragment : Fragment()
+private class MinimalCapabilitiesNativeFactory : NativeFactory {
+    private fun unsupported(): Nothing = throw UnsupportedOperationException("Unused in test")
+    override val backendTarget: BackendTarget = BackendTarget.Swing
+    override fun createApplication(): ApplicationNativeImpl<*> = unsupported()
+    override fun createWindow(): WindowNativeImpl<*> = unsupported()
+    override fun createMenuBar(): MenuBarNativeImpl<*> = unsupported()
+    override fun createMenu(): MenuNativeImpl<*> = unsupported()
+    override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unsupported()
+    override fun createContextMenu(): ContextMenuNativeImpl<*> = unsupported()
+    override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unsupported()
+    override fun createDockArea(): DockAreaNativeImpl<*> = unsupported()
+    override fun createDockGroup(): DockGroupNativeImpl<*> = unsupported()
+    override fun createDockPanel(): DockPanelNativeImpl<*> = unsupported()
+    override fun createDockWindow(): DockWindowNativeImpl<*> = unsupported()
+    override fun createToolPalette(): ToolPaletteNativeImpl<*> = unsupported()
+    override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = unsupported()
+    override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unsupported()
+    override fun createStyledComponent(
+        classPrefix: String,
+        tagName: String
+    ): com.nexustools.genericui.nativeimpl.surface.StyledComponentNativeImpl<*> = unsupported()
+    override fun createBookContainer(): BookContainerNativeImpl<*> = unsupported()
+    override fun createScrollView(): ScrollViewNativeImpl<*> = unsupported()
+    override fun createDivider(): DividerNativeImpl<*> = unsupported()
+    override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unsupported()
+    override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unsupported()
+    override fun createImage(): ImageNativeImpl<*> = unsupported()
+    override fun createTable(): TableNativeImpl<*> = unsupported()
+    override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unsupported()
+    override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unsupported()
+    override fun createDropdown(): DropdownNativeImpl<*> = unsupported()
+    override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unsupported()
+    override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported()
+    override fun createSelect(): SelectNativeImpl<*> = unsupported()
+    override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
+    override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
+    override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported()
+    override fun createTabContainer(): TabContainerNativeImpl<*> = unsupported()
+    override fun createNavbar(): NavbarNativeImpl<*> = unsupported()
+    override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unsupported()
+    override fun createProgressBar(): ProgressBarNativeImpl<*> = unsupported()
+    override fun createSpinner(): SpinnerNativeImpl<*> = unsupported()
+    override fun createPopover(): PopoverNativeImpl<*> = unsupported()
+    override fun createDialogWindow(): DialogWindowNativeImpl<*> = unsupported()
+    override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unsupported()
+    override fun createStandardDialogs(): StandardDialogsNativeImpl = unsupported()
+    override fun createLazyList(): LazyListNativeImpl<*> = unsupported()
+    override fun createLazyGrid(): LazyGridNativeImpl<*> = unsupported()
+    override fun createTreeView(): TreeViewNativeImpl<*> = unsupported()
+    override fun createPermissionManager(): PermissionManagerNativeImpl = unsupported()
+    override fun createSystemTray(): SystemTrayNativeImpl = unsupported()
+    override fun createNotificationManager(): NotificationManagerNativeImpl = unsupported()
+    override fun createNetworkMonitor(): NetworkMonitorNativeImpl = object : NetworkMonitorNativeImpl {
+        override var isDisposed: Boolean = false
+        override fun dispose() { isDisposed = true }
+        override fun isOnline(): Boolean = true
+        override fun setOnConnectivityChanged(listener: ((Boolean) -> Unit)?) {}
+    }
+}
+
+@JestSuite
+val windowAndApplicationCapabilitiesSuite: JestSuiteNode = jestSuite("WindowAndApplicationCapabilitiesTest") {
+
+    it("testBackendTargetGroupPredicatesAndLookup") {
+
+        expect(BackendTarget.entries.size).toEqual(10)
+
+        expect(BackendTarget.Windows.isSystem).toBe(true)
+        expect(BackendTarget.Windows.isDesktop).toBe(true)
+        expect(BackendTarget.Windows.isNativeDesktop).toBe(true)
+        expect(BackendTarget.Windows.isLinux).toBe(false)
+        expect(BackendTarget.Windows.isMobile).toBe(false)
+        expect(BackendTarget.Windows.isIosFamily).toBe(false)
+        expect(BackendTarget.Windows.isBrowser).toBe(false)
+
+        expect(BackendTarget.Gtk.isLinux).toBe(true)
+        expect(BackendTarget.Kde.isLinux).toBe(true)
+        expect(BackendTarget.Swing.isDesktop).toBe(true)
+        expect(BackendTarget.Swing.isNativeDesktop).toBe(false)
+        expect(BackendTarget.Swing.isJvm).toBe(true)
+
+        expect(BackendTarget.Android.isMobile).toBe(true)
+        expect(BackendTarget.Android.isTouchPrimary).toBe(true)
+        expect(BackendTarget.Android.isJvm).toBe(true)
+        expect(BackendTarget.Android.isIosFamily).toBe(false)
+
+        expect(BackendTarget.IOS.isMobile).toBe(true)
+        expect(BackendTarget.IOS.isApple).toBe(true)
+        expect(BackendTarget.IOS.isIosFamily).toBe(true)
+        expect(BackendTarget.MacOS.isApple).toBe(true)
+        expect(BackendTarget.MacOS.isIosFamily).toBe(false)
+
+        expect(BackendTarget.IPadOS.isSystem).toBe(true)
+        expect(BackendTarget.IPadOS.isMobile).toBe(true)
+        expect(BackendTarget.IPadOS.isApple).toBe(true)
+        expect(BackendTarget.IPadOS.isIosFamily).toBe(true)
+        expect(BackendTarget.IPadOS.isUnix).toBe(true)
+        expect(BackendTarget.IPadOS.isPosix).toBe(true)
+        expect(BackendTarget.IPadOS.isNative).toBe(true)
+        expect(BackendTarget.IPadOS.isTouchPrimary).toBe(true)
+        expect(BackendTarget.IPadOS.isDesktop).toBe(false)
+        expect(BackendTarget.IPadOS.isNativeDesktop).toBe(false)
+        expect(BackendTarget.IPadOS.isLinux).toBe(false)
+        expect(BackendTarget.IPadOS.isJvm).toBe(false)
+        expect(BackendTarget.IPadOS.isBrowser).toBe(false)
+
+        expect(BackendTarget.Web.isSystem).toBe(false)
+        expect(BackendTarget.Web.isBrowser).toBe(true)
+
+        expect(BackendTarget.Windows.id).toEqual("windows")
+        expect(BackendTarget.MacOS.id).toEqual("macos")
+        expect(BackendTarget.Gtk.id).toEqual("gtk")
+        expect(BackendTarget.Kde.id).toEqual("kde")
+        expect(BackendTarget.Swing.id).toEqual("swing")
+        expect(BackendTarget.Android.id).toEqual("android")
+        expect(BackendTarget.IOS.id).toEqual("ios")
+        expect(BackendTarget.IPadOS.id).toEqual("ipados")
+        expect(BackendTarget.Web.id).toEqual("web")
+
+        expect(BackendTarget.fromId("kde")).toEqual(BackendTarget.Kde)
+        expect(BackendTarget.fromId("ipados")).toEqual(BackendTarget.IPadOS)
+        expect(BackendTarget.fromId("  IPadOS ")).toEqual(BackendTarget.IPadOS)
+        expect(BackendTarget.fromId("ios")).toEqual(BackendTarget.IOS)
+        expect(BackendTarget.fromId("macos")).toEqual(BackendTarget.MacOS)
+        expect(BackendTarget.fromId("qt")).toBeNull()
+        expect(BackendTarget.fromId("unknown-target")).toBeNull()
+        expect(BackendTarget.fromId(null)).toBeNull()
+
     }
 
-    @AppFragment(targets = [AppTarget.DESKTOP_COMMON, AppTarget.WEB], label = "Inspector", route = "inspector")
-    private class SampleDetailFragment : Fragment()
 
-    @Test
-    fun testBackendTargetGroupPredicatesAndLookup() {
-        assertEquals(9, BackendTarget.entries.size)
+    it("testAppTargetSpecificityChainAndMatching") {
 
-        assertTrue(BackendTarget.Windows.isSystem)
-        assertTrue(BackendTarget.Windows.isDesktop)
-        assertTrue(BackendTarget.Windows.isNativeDesktop)
-        assertFalse(BackendTarget.Windows.isLinux)
-        assertFalse(BackendTarget.Windows.isMobile)
-        assertFalse(BackendTarget.Windows.isIosFamily)
-        assertFalse(BackendTarget.Windows.isBrowser)
+        expect(AppTarget.COMMON.specificityRank).toEqual(0)
+        expect(AppTarget.SYSTEM_COMMON.specificityRank).toEqual(1)
+        expect(AppTarget.APPLE_COMMON.specificityRank).toEqual(2)
+        expect(AppTarget.JVM_COMMON.specificityRank).toEqual(2)
+        expect(AppTarget.DESKTOP_COMMON.specificityRank).toEqual(3)
+        expect(AppTarget.MOBILE_COMMON.specificityRank).toEqual(3)
+        expect(AppTarget.NATIVE_DESKTOP_COMMON.specificityRank).toEqual(4)
+        expect(AppTarget.LINUX_COMMON.specificityRank).toEqual(5)
+        expect(AppTarget.IOS_COMMON.specificityRank).toEqual(5)
+        expect(AppTarget.IPADOS.specificityRank).toEqual(6)
 
-        assertTrue(BackendTarget.Gtk.isLinux)
-        assertTrue(BackendTarget.Kde.isLinux)
-        assertTrue(BackendTarget.Swing.isDesktop)
-        assertFalse(BackendTarget.Swing.isNativeDesktop)
-        assertTrue(BackendTarget.Swing.isJvm)
+        expect(AppTarget.fromBackendTarget(BackendTarget.Kde)).toEqual(AppTarget.KDE)
+        expect(AppTarget.fromBackendTarget(BackendTarget.IPadOS)).toEqual(AppTarget.IPADOS)
 
-        assertTrue(BackendTarget.Android.isMobile)
-        assertTrue(BackendTarget.Android.isTouchPrimary)
-        assertTrue(BackendTarget.Android.isJvm)
-        assertFalse(BackendTarget.Android.isIosFamily)
-
-        assertTrue(BackendTarget.IOS.isMobile)
-        assertTrue(BackendTarget.IOS.isApple)
-        assertTrue(BackendTarget.IOS.isIosFamily)
-        assertTrue(BackendTarget.MacOS.isApple)
-        assertFalse(BackendTarget.MacOS.isIosFamily)
-
-        assertTrue(BackendTarget.IPadOS.isSystem)
-        assertTrue(BackendTarget.IPadOS.isMobile)
-        assertTrue(BackendTarget.IPadOS.isApple)
-        assertTrue(BackendTarget.IPadOS.isIosFamily)
-        assertTrue(BackendTarget.IPadOS.isUnix)
-        assertTrue(BackendTarget.IPadOS.isPosix)
-        assertTrue(BackendTarget.IPadOS.isNative)
-        assertTrue(BackendTarget.IPadOS.isTouchPrimary)
-        assertFalse(BackendTarget.IPadOS.isDesktop)
-        assertFalse(BackendTarget.IPadOS.isNativeDesktop)
-        assertFalse(BackendTarget.IPadOS.isLinux)
-        assertFalse(BackendTarget.IPadOS.isJvm)
-        assertFalse(BackendTarget.IPadOS.isBrowser)
-
-        assertFalse(BackendTarget.Web.isSystem)
-        assertTrue(BackendTarget.Web.isBrowser)
-
-        assertEquals("windows", BackendTarget.Windows.id)
-        assertEquals("macos", BackendTarget.MacOS.id)
-        assertEquals("gtk", BackendTarget.Gtk.id)
-        assertEquals("kde", BackendTarget.Kde.id)
-        assertEquals("swing", BackendTarget.Swing.id)
-        assertEquals("android", BackendTarget.Android.id)
-        assertEquals("ios", BackendTarget.IOS.id)
-        assertEquals("ipados", BackendTarget.IPadOS.id)
-        assertEquals("web", BackendTarget.Web.id)
-
-        assertEquals(BackendTarget.Kde, BackendTarget.fromId("kde"))
-        assertEquals(BackendTarget.IPadOS, BackendTarget.fromId("ipados"))
-        assertEquals(BackendTarget.IPadOS, BackendTarget.fromId("  IPadOS "))
-        assertEquals(BackendTarget.IOS, BackendTarget.fromId("ios"))
-        assertEquals(BackendTarget.MacOS, BackendTarget.fromId("macos"))
-        assertNull(BackendTarget.fromId("qt"))
-        assertNull(BackendTarget.fromId("unknown-target"))
-        assertNull(BackendTarget.fromId(null))
-    }
-
-    @Test
-    fun testAppTargetSpecificityChainAndMatching() {
-        assertEquals(0, AppTarget.COMMON.specificityRank)
-        assertEquals(1, AppTarget.SYSTEM_COMMON.specificityRank)
-        assertEquals(2, AppTarget.APPLE_COMMON.specificityRank)
-        assertEquals(2, AppTarget.JVM_COMMON.specificityRank)
-        assertEquals(3, AppTarget.DESKTOP_COMMON.specificityRank)
-        assertEquals(3, AppTarget.MOBILE_COMMON.specificityRank)
-        assertEquals(4, AppTarget.NATIVE_DESKTOP_COMMON.specificityRank)
-        assertEquals(5, AppTarget.LINUX_COMMON.specificityRank)
-        assertEquals(5, AppTarget.IOS_COMMON.specificityRank)
-        assertEquals(6, AppTarget.IPADOS.specificityRank)
-
-        assertEquals(AppTarget.KDE, AppTarget.fromBackendTarget(BackendTarget.Kde))
-        assertEquals(AppTarget.IPADOS, AppTarget.fromBackendTarget(BackendTarget.IPadOS))
-
-        assertEquals(
-            listOf(
+        expect(AppTarget.specificityChainFor(BackendTarget.Kde)).toEqual(listOf(
                 AppTarget.KDE,
                 AppTarget.LINUX_COMMON,
                 AppTarget.NATIVE_DESKTOP_COMMON,
                 AppTarget.DESKTOP_COMMON,
                 AppTarget.SYSTEM_COMMON,
                 AppTarget.COMMON
-            ),
-            AppTarget.specificityChainFor(BackendTarget.Kde)
-        )
-        assertEquals(
-            listOf(
+            ))
+        expect(AppTarget.specificityChainFor(BackendTarget.Gtk)).toEqual(listOf(
                 AppTarget.GTK,
                 AppTarget.LINUX_COMMON,
                 AppTarget.NATIVE_DESKTOP_COMMON,
                 AppTarget.DESKTOP_COMMON,
                 AppTarget.SYSTEM_COMMON,
                 AppTarget.COMMON
-            ),
-            AppTarget.specificityChainFor(BackendTarget.Gtk)
-        )
-        assertEquals(
-            listOf(
+            ))
+        expect(AppTarget.specificityChainFor(BackendTarget.MacOS)).toEqual(listOf(
                 AppTarget.MACOS,
                 AppTarget.NATIVE_DESKTOP_COMMON,
                 AppTarget.DESKTOP_COMMON,
                 AppTarget.APPLE_COMMON,
                 AppTarget.SYSTEM_COMMON,
                 AppTarget.COMMON
-            ),
-            AppTarget.specificityChainFor(BackendTarget.MacOS)
-        )
-        assertEquals(
-            listOf(
+            ))
+        expect(AppTarget.specificityChainFor(BackendTarget.Swing)).toEqual(listOf(
                 AppTarget.SWING,
                 AppTarget.DESKTOP_COMMON,
                 AppTarget.JVM_COMMON,
                 AppTarget.SYSTEM_COMMON,
                 AppTarget.COMMON
-            ),
-            AppTarget.specificityChainFor(BackendTarget.Swing)
-        )
-        assertEquals(
-            listOf(
+            ))
+        expect(AppTarget.specificityChainFor(BackendTarget.Curses)).toEqual(listOf(
+                AppTarget.CURSES,
+                AppTarget.SYSTEM_COMMON,
+                AppTarget.COMMON
+            ))
+        expect(AppTarget.specificityChainFor(BackendTarget.Android)).toEqual(listOf(
                 AppTarget.ANDROID,
                 AppTarget.MOBILE_COMMON,
                 AppTarget.JVM_COMMON,
                 AppTarget.SYSTEM_COMMON,
                 AppTarget.COMMON
-            ),
-            AppTarget.specificityChainFor(BackendTarget.Android)
-        )
-        assertEquals(
-            listOf(
+            ))
+        expect(AppTarget.specificityChainFor(BackendTarget.IOS)).toEqual(listOf(
                 AppTarget.IOS,
                 AppTarget.IOS_COMMON,
                 AppTarget.MOBILE_COMMON,
                 AppTarget.APPLE_COMMON,
                 AppTarget.SYSTEM_COMMON,
                 AppTarget.COMMON
-            ),
-            AppTarget.specificityChainFor(BackendTarget.IOS)
-        )
-        assertEquals(
-            listOf(
+            ))
+        expect(AppTarget.specificityChainFor(BackendTarget.IPadOS)).toEqual(listOf(
                 AppTarget.IPADOS,
                 AppTarget.IOS_COMMON,
                 AppTarget.MOBILE_COMMON,
                 AppTarget.APPLE_COMMON,
                 AppTarget.SYSTEM_COMMON,
                 AppTarget.COMMON
-            ),
-            AppTarget.specificityChainFor(BackendTarget.IPadOS)
-        )
-        assertEquals(
-            listOf(AppTarget.WEB, AppTarget.COMMON),
-            AppTarget.specificityChainFor(BackendTarget.Web)
-        )
+            ))
+        expect(AppTarget.specificityChainFor(BackendTarget.Web)).toEqual(listOf(AppTarget.WEB, AppTarget.COMMON))
 
         for (backend in BackendTarget.entries) {
             val chain = AppTarget.specificityChainFor(backend)
             val ranks = chain.map { it.specificityRank }
-            assertEquals(ranks.distinct(), ranks, "Chain for $backend must have unique ranks: $chain")
+            expect(ranks).toEqual(ranks.distinct())
             for (i in 0 until ranks.lastIndex) {
-                assertTrue(ranks[i] > ranks[i + 1], "Chain for $backend must be strictly descending: $chain")
+                expect(ranks[i] > ranks[i + 1]).toBe(true)
             }
             val matching = AppTarget.entries.filter { it.matches(backend) }.toSet()
-            assertEquals(chain.toSet(), matching, "Chain for $backend must match all matching AppTargets")
+            expect(matching).toEqual(chain.toSet())
         }
 
         val desktopAndCommon = arrayOf(AppTarget.COMMON, AppTarget.DESKTOP_COMMON)
-        assertEquals(3, AppTarget.resolveHighestSpecificityRank(desktopAndCommon, BackendTarget.Windows))
-        assertEquals(0, AppTarget.resolveHighestSpecificityRank(desktopAndCommon, BackendTarget.Android))
-        assertEquals(6, AppTarget.resolveHighestSpecificityRank(arrayOf(AppTarget.WINDOWS), BackendTarget.Windows))
-        assertEquals(6, AppTarget.resolveHighestSpecificityRank(arrayOf(AppTarget.IPADOS, AppTarget.IOS_COMMON), BackendTarget.IPadOS))
-        assertEquals(5, AppTarget.resolveHighestSpecificityRank(arrayOf(AppTarget.IPADOS, AppTarget.IOS_COMMON), BackendTarget.IOS))
-        assertEquals(2, AppTarget.resolveHighestSpecificityRank(arrayOf(AppTarget.APPLE_COMMON, AppTarget.COMMON), BackendTarget.IPadOS))
-        assertEquals(2, AppTarget.resolveHighestSpecificityRank(arrayOf(AppTarget.JVM_COMMON, AppTarget.COMMON), BackendTarget.Swing))
-        assertNull(AppTarget.resolveHighestSpecificityRank(arrayOf(AppTarget.WINDOWS), BackendTarget.Web))
+        expect(AppTarget.resolveHighestSpecificityRank(desktopAndCommon, BackendTarget.Windows)).toEqual(3)
+        expect(AppTarget.resolveHighestSpecificityRank(desktopAndCommon, BackendTarget.Android)).toEqual(0)
+        expect(AppTarget.resolveHighestSpecificityRank(arrayOf(AppTarget.WINDOWS), BackendTarget.Windows)).toEqual(6)
+        expect(AppTarget.resolveHighestSpecificityRank(arrayOf(AppTarget.IPADOS, AppTarget.IOS_COMMON), BackendTarget.IPadOS)).toEqual(6)
+        expect(AppTarget.resolveHighestSpecificityRank(arrayOf(AppTarget.IPADOS, AppTarget.IOS_COMMON), BackendTarget.IOS)).toEqual(5)
+        expect(AppTarget.resolveHighestSpecificityRank(arrayOf(AppTarget.APPLE_COMMON, AppTarget.COMMON), BackendTarget.IPadOS)).toEqual(2)
+        expect(AppTarget.resolveHighestSpecificityRank(arrayOf(AppTarget.JVM_COMMON, AppTarget.COMMON), BackendTarget.Swing)).toEqual(2)
+        expect(AppTarget.resolveHighestSpecificityRank(arrayOf(AppTarget.WINDOWS), BackendTarget.Web)).toBeNull()
+
     }
 
-    @Test
-    fun testLayoutBackendTargetAndPolicyAndStyledVisualSpecForIPadOS() {
-        assertEquals(9, LayoutBackendTarget.entries.size)
-        assertTrue(LayoutBackendTarget.IPADOS.isMobile)
-        assertFalse(LayoutBackendTarget.IPADOS.isDesktop)
-        assertFalse(LayoutBackendTarget.IPADOS.isWeb)
-        assertEquals(BackendTarget.IPadOS, LayoutBackendTarget.IPADOS.toBackendTarget())
-        assertEquals(LayoutBackendTarget.IPADOS, LayoutBackendTarget.fromBackendTarget(BackendTarget.IPadOS))
-        assertEquals(LayoutBackendTarget.IPADOS, LayoutBackendTarget.fromId("ipados"))
-        assertEquals(BackendTarget.Kde, LayoutBackendTarget.KDE.toBackendTarget())
-        assertEquals(LayoutBackendTarget.KDE, LayoutBackendTarget.fromBackendTarget(BackendTarget.Kde))
-        assertEquals(LayoutBackendTarget.KDE, LayoutBackendTarget.fromId("kde"))
-        assertNull(LayoutBackendTarget.fromId("qt"))
+
+    it("testLayoutBackendTargetAndPolicyAndStyledVisualSpecForIPadOS") {
+
+        expect(LayoutBackendTarget.entries.size).toEqual(10)
+        expect(LayoutBackendTarget.CURSES.toBackendTarget()).toEqual(BackendTarget.Curses)
+        expect(LayoutBackendTarget.fromBackendTarget(BackendTarget.Curses)).toEqual(LayoutBackendTarget.CURSES)
+        expect(LayoutBackendTarget.fromId("curses")).toEqual(LayoutBackendTarget.CURSES)
+        expect(LayoutBackendTarget.IPADOS.isMobile).toBe(true)
+        expect(LayoutBackendTarget.IPADOS.isDesktop).toBe(false)
+        expect(LayoutBackendTarget.IPADOS.isWeb).toBe(false)
+        expect(LayoutBackendTarget.IPADOS.toBackendTarget()).toEqual(BackendTarget.IPadOS)
+        expect(LayoutBackendTarget.fromBackendTarget(BackendTarget.IPadOS)).toEqual(LayoutBackendTarget.IPADOS)
+        expect(LayoutBackendTarget.fromId("ipados")).toEqual(LayoutBackendTarget.IPADOS)
+        expect(LayoutBackendTarget.KDE.toBackendTarget()).toEqual(BackendTarget.Kde)
+        expect(LayoutBackendTarget.fromBackendTarget(BackendTarget.Kde)).toEqual(LayoutBackendTarget.KDE)
+        expect(LayoutBackendTarget.fromId("kde")).toEqual(LayoutBackendTarget.KDE)
+        expect(LayoutBackendTarget.fromId("qt")).toBeNull()
 
         val styled = StyledContainer()
         val styledButton = com.nexustools.genericui.component.action.styled.StyledButton("Go")
         val regularButton = Button("Ok")
         for (target in LayoutBackendTarget.entries) {
-            assertTrue(AestheticStylePolicy.supportsBackdropFilterBlur(styled, target))
-            assertTrue(AestheticStylePolicy.supportsBackdropFilterBlur(styledButton, target))
-            assertFalse(AestheticStylePolicy.supportsBackdropFilterBlur(regularButton, target))
+            expect(AestheticStylePolicy.supportsBackdropFilterBlur(styled, target)).toBe(true)
+            expect(AestheticStylePolicy.supportsBackdropFilterBlur(styledButton, target)).toBe(true)
+            expect(AestheticStylePolicy.supportsBackdropFilterBlur(regularButton, target)).toBe(false)
         }
-        styled.setBackdropBlur(12)
-        assertEquals(12f, styled.backdropFilter?.blur?.resolvePx())
-        assertEquals(12f, styled.resolveVisualSpec().backdropBlurPx)
-        assertTrue(AestheticStylePolicy.supportsBackdropFilterBlur(styled, BackendTarget.IPadOS))
-        assertTrue(AestheticStylePolicy.supportsBackdropFilterBlur(styled, BackendTarget.Windows))
-        assertTrue(AestheticStylePolicy.supportsBackdropFilterBlur(styledButton, BackendTarget.IPadOS))
-        assertTrue(AestheticStylePolicy.supportsBackdropFilterBlur(styledButton, BackendTarget.Windows))
+        styled.style.backdropFilter = com.nexustools.genericui.style.css.CssFilter.blur(com.nexustools.genericui.style.css.CssLength.px(12f))
+        expect(styled.style.backdropFilter?.blur?.resolvePx()).toEqual(12f)
+        expect(styled.resolveVisualSpec().backdropBlurPx).toEqual(12f)
+        expect(AestheticStylePolicy.supportsBackdropFilterBlur(styled, BackendTarget.IPadOS)).toBe(true)
+        expect(AestheticStylePolicy.supportsBackdropFilterBlur(styled, BackendTarget.Windows)).toBe(true)
+        expect(AestheticStylePolicy.supportsBackdropFilterBlur(styledButton, BackendTarget.IPadOS)).toBe(true)
+        expect(AestheticStylePolicy.supportsBackdropFilterBlur(styledButton, BackendTarget.Windows)).toBe(true)
 
-        styledButton.backdropFilter = CssFilter(blur = CssLength.px(10f))
-        assertEquals(10f, styledButton.backdropFilter?.blur?.resolvePx())
-        assertEquals(10f, styledButton.resolveCurrentVisualSpec().backdropBlurPx)
-        styledButton.setBackdropBlur(0)
-        assertNull(styledButton.backdropFilter)
+        styledButton.style.backdropFilter = CssFilter(blur = CssLength.px(10f))
+        expect(styledButton.style.backdropFilter?.blur?.resolvePx()).toEqual(10f)
+        expect(styledButton.resolveCurrentVisualSpec().backdropBlurPx).toEqual(10f)
+        styledButton.style.backdropFilter = null
+        expect(styledButton.style.backdropFilter).toBeNull()
 
         val spec = StyledVisualSpec(
             backgroundColor = RgbaColor(20, 30, 40, 0.8f),
@@ -328,61 +373,65 @@ class WindowAndApplicationCapabilitiesTest {
             backdropFilter = CssFilter(blur = CssLength.px(12f))
         )
         val ipadSpec = spec.forBackend(LayoutBackendTarget.IPADOS)
-        assertEquals(12f, ipadSpec.backdropBlurPx)
-        assertNotNull(ipadSpec.backdropFilter)
+        expect(ipadSpec.backdropBlurPx).toEqual(12f)
+        expect(ipadSpec.backdropFilter).toBeNotNull()
 
         val macSpec = spec.forBackend(LayoutBackendTarget.MACOS)
-        assertEquals(12f, macSpec.backdropBlurPx)
-        assertNotNull(macSpec.backdropFilter)
+        expect(macSpec.backdropBlurPx).toEqual(12f)
+        expect(macSpec.backdropFilter).toBeNotNull()
 
         val winSpec = spec.forBackend(LayoutBackendTarget.WINDOWS)
-        assertEquals(12f, winSpec.backdropBlurPx)
-        assertNotNull(winSpec.backdropFilter)
+        expect(winSpec.backdropBlurPx).toEqual(12f)
+        expect(winSpec.backdropFilter).toBeNotNull()
 
         val stripped = spec.withoutBackdropFilter()
-        assertNull(stripped.backdropBlurPx)
-        assertNull(stripped.backdropFilter)
+        expect(stripped.backdropBlurPx).toBeNull()
+        expect(stripped.backdropFilter).toBeNull()
+
     }
 
-    @Test
-    fun testFragmentBundleCommandLineArgsHelpers() {
+
+    it("testFragmentBundleCommandLineArgsHelpers") {
+
         val rawArgs = arrayOf("--project", "demo.hacanvas", "--headless")
         val bundle = FragmentBundle.fromCommandLineArgs(rawArgs)
 
-        assertTrue(bundle.hasCommandLineArgs())
-        assertEquals(listOf("--project", "demo.hacanvas", "--headless"), bundle.getCommandLineArgs())
-        assertContentEquals(rawArgs, bundle.getCommandLineArgsArray())
+        expect(bundle.hasCommandLineArgs()).toBe(true)
+        expect(bundle.getCommandLineArgs()).toEqual(listOf("--project", "demo.hacanvas", "--headless"))
+        expect(bundle.getCommandLineArgsArray()).toEqual(rawArgs)
 
         val emptyBundle = FragmentBundle()
-        assertFalse(emptyBundle.hasCommandLineArgs())
-        assertTrue(emptyBundle.getCommandLineArgs().isEmpty())
+        expect(emptyBundle.hasCommandLineArgs()).toBe(false)
+        expect(emptyBundle.getCommandLineArgs().isEmpty()).toBe(true)
+
     }
 
-    @Test
-    fun testIWindowImplementationsAndSinglePlacementTitleBarMounting() {
+
+    it("testIWindowImplementationsAndSinglePlacementTitleBarMounting") {
+
         val mainWindow: IWindow = Window("Main App")
-        assertEquals("Main App", mainWindow.getTitle())
-        assertTrue(mainWindow.titleCapabilities.canEmbedComponentsInTitleBar)
+        expect(mainWindow.getTitle()).toEqual("Main App")
+        expect(mainWindow.titleCapabilities.canEmbedComponentsInTitleBar).toBe(true)
 
         val actionBtn = Button("Settings")
-        assertFalse(actionBtn.mountedInTitleBar)
+        expect(actionBtn.mountedInTitleBar).toBe(false)
 
         val tb = TitleBar()
         tb.addTrailing(actionBtn)
         mainWindow.setTitleBar(tb)
-        assertTrue(actionBtn.mountedInTitleBar)
+        expect(actionBtn.mountedInTitleBar).toBe(true)
 
         tb.clearComponents()
-        assertFalse(actionBtn.mountedInTitleBar)
+        expect(actionBtn.mountedInTitleBar).toBe(false)
 
         val panelWindow: IWindow = PanelWindow("Floating Tool", ownerWindow = mainWindow as Window)
-        assertTrue(panelWindow.titleCapabilities.isToolWindowTitleBar)
-        assertFalse(panelWindow.titleCapabilities.supportsMinimizeButton)
-        assertFalse(panelWindow.titleCapabilities.supportsMaximizeButton)
+        expect(panelWindow.titleCapabilities.isToolWindowTitleBar).toBe(true)
+        expect(panelWindow.titleCapabilities.supportsMinimizeButton).toBe(false)
+        expect(panelWindow.titleCapabilities.supportsMaximizeButton).toBe(false)
 
         val dialogWindow: IWindow = DialogWindow("Preferences")
-        assertEquals("Preferences", dialogWindow.getTitle())
-        assertTrue(dialogWindow.titleCapabilities.isEmulated)
+        expect(dialogWindow.getTitle()).toEqual("Preferences")
+        expect(dialogWindow.titleCapabilities.isEmulated).toBe(true)
 
         val mdiContainer = MdiContainer()
         val mdiWindow: IWindow = MdiWindow(windowId = "doc-1", title = "Document 1")
@@ -390,79 +439,19 @@ class WindowAndApplicationCapabilitiesTest {
         val mdiBtn = Button("Pin")
         val mdiTb = TitleBar().addTrailing(mdiBtn)
         mdiWindow.setTitleBar(mdiTb)
-        assertTrue(mdiBtn.mountedInTitleBar)
+        expect(mdiBtn.mountedInTitleBar).toBe(true)
 
         val dockPanel = DockPanel(panelId = "inspector", title = "Inspector", preferredPosition = DockPosition.RIGHT)
         val dockBtn = Button("Gear")
         val dockTb = TitleBar().addTrailing(dockBtn)
         dockPanel.setTitleBar(dockTb)
-        assertTrue(dockBtn.mountedInTitleBar)
+        expect(dockBtn.mountedInTitleBar).toBe(true)
+
     }
 
-    private class MinimalCapabilitiesNativeFactory : NativeFactory {
-        private fun unsupported(): Nothing = throw UnsupportedOperationException("Unused in test")
-        override val backendTarget: BackendTarget = BackendTarget.Swing
-        override fun createApplication(): ApplicationNativeImpl<*> = unsupported()
-        override fun createWindow(): WindowNativeImpl<*> = unsupported()
-        override fun createMenuBar(): MenuBarNativeImpl<*> = unsupported()
-        override fun createMenu(): MenuNativeImpl<*> = unsupported()
-        override fun createMenuItem(checkable: Boolean, radio: Boolean): MenuItemNativeImpl<*> = unsupported()
-        override fun createContextMenu(): ContextMenuNativeImpl<*> = unsupported()
-        override fun createDockWorkspace(): DockWorkspaceNativeImpl<*> = unsupported()
-        override fun createDockArea(): DockAreaNativeImpl<*> = unsupported()
-        override fun createDockGroup(): DockGroupNativeImpl<*> = unsupported()
-        override fun createDockPanel(): DockPanelNativeImpl<*> = unsupported()
-        override fun createDockWindow(): DockWindowNativeImpl<*> = unsupported()
-        override fun createToolPalette(): ToolPaletteNativeImpl<*> = unsupported()
-        override fun createContainer(classPrefix: String): ContainerNativeImpl<*> = unsupported()
-        override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unsupported()
-        override fun createStyledComponent(
-            classPrefix: String,
-            tagName: String
-        ): com.nexustools.genericui.nativeimpl.surface.StyledComponentNativeImpl<*> = unsupported()
-        override fun createBookContainer(): BookContainerNativeImpl<*> = unsupported()
-        override fun createScrollView(): ScrollViewNativeImpl<*> = unsupported()
-        override fun createDivider(): DividerNativeImpl<*> = unsupported()
-        override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = unsupported()
-        override fun createMarkdownView(): MarkdownViewNativeImpl<*> = unsupported()
-        override fun createImage(): ImageNativeImpl<*> = unsupported()
-        override fun createTable(): TableNativeImpl<*> = unsupported()
-        override fun createButton(classPrefix: String): ButtonNativeImpl<*> = unsupported()
-        override fun createStyledButton(classPrefix: String): StyledButtonNativeImpl<*> = unsupported()
-        override fun createDropdown(): DropdownNativeImpl<*> = unsupported()
-        override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unsupported()
-        override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported()
-        override fun createSelect(): SelectNativeImpl<*> = unsupported()
-        override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
-        override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
-        override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported()
-        override fun createTabContainer(): TabContainerNativeImpl<*> = unsupported()
-        override fun createNavbar(): NavbarNativeImpl<*> = unsupported()
-        override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unsupported()
-        override fun createProgressBar(): ProgressBarNativeImpl<*> = unsupported()
-        override fun createSpinner(): SpinnerNativeImpl<*> = unsupported()
-        override fun createPopover(): PopoverNativeImpl<*> = unsupported()
-        override fun createDialogWindow(): DialogWindowNativeImpl<*> = unsupported()
-        override fun createFileBrowserDialog(): FileBrowserDialogNativeImpl = unsupported()
-        override fun createStandardDialogs(): StandardDialogsNativeImpl = unsupported()
-        override fun createLazyList(): LazyListNativeImpl<*> = unsupported()
-        override fun createLazyGrid(): LazyGridNativeImpl<*> = unsupported()
-        override fun createTreeView(): TreeViewNativeImpl<*> = unsupported()
-        override fun createPermissionManager(): PermissionManagerNativeImpl = unsupported()
-        override fun createSystemTray(): SystemTrayNativeImpl = unsupported()
-        override fun createNotificationManager(): NotificationManagerNativeImpl = unsupported()
-        override fun createNetworkMonitor(): NetworkMonitorNativeImpl = object : NetworkMonitorNativeImpl {
-            override var isDisposed: Boolean = false
-            override fun dispose() { isDisposed = true }
-            override fun isOnline(): Boolean = true
-            override fun setOnConnectivityChanged(listener: ((Boolean) -> Unit)?) {}
-        }
-        override fun supportsTcp(): Boolean = false
-        override fun supportsUdp(): Boolean = false
-    }
 
-    @Test
-    fun testIApplicationAndIFragmentLifecycleWithLaunchCoordinator() {
+    it("testIApplicationAndIFragmentLifecycleWithLaunchCoordinator") {
+
         val prevFactory = GenericUI.activeFactory
         try {
             GenericUI.initialize(MinimalCapabilitiesNativeFactory())
@@ -475,26 +464,27 @@ class WindowAndApplicationCapabilitiesTest {
             }
             val app = FragmentApplication(initialFragment = mainFrag, title = "TestApp")
             val iApp: IApplication = app
-            assertEquals("TestApp", iApp.mainIWindow.getTitle())
-            assertSame(mainFrag, app.currentFragment)
-            assertNotNull(mainFrag.createdBundle)
-            assertTrue(mainFrag.createdBundle!!.hasCommandLineArgs())
-            assertEquals(listOf("--mode=test"), mainFrag.createdBundle!!.getCommandLineArgs())
+            expect(iApp.mainIWindow.getTitle()).toEqual("TestApp")
+            expect(app.currentFragment === mainFrag).toBe(true)
+            expect(mainFrag.createdBundle).toBeNotNull()
+            expect(mainFrag.createdBundle!!.hasCommandLineArgs()).toBe(true)
+            expect(mainFrag.createdBundle!!.getCommandLineArgs()).toEqual(listOf("--mode=test"))
 
             val detail: SampleDetailFragment = mainFrag.startFragment<SampleDetailFragment>(
                 launchArgs = FragmentBundle.of("tab" to "layers"),
                 addToBackStack = true
             )
-            assertSame(detail, app.currentFragment)
-            assertEquals("layers", detail.arguments?.getString("tab"))
-            assertTrue(app.canGoBack)
+            expect(app.currentFragment === detail).toBe(true)
+            expect(detail.arguments?.getString("tab")).toEqual("layers")
+            expect(app.canGoBack).toBe(true)
 
-            assertTrue(detail.finishFragment())
-            assertSame(mainFrag, app.currentFragment)
+            expect(detail.finishFragment()).toBe(true)
+            expect(app.currentFragment === mainFrag).toBe(true)
             app.dispose()
         } finally {
             GenericUI.resetForTests()
             GenericUI.activeFactory = prevFactory
         }
+
     }
 }

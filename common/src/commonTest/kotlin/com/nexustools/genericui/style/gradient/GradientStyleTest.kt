@@ -5,16 +5,15 @@ import com.nexustools.genericui.component.layout.Container
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssBackgroundImage
 import com.nexustools.genericui.style.css.CssStyleSheet
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class GradientStyleTest {
+@JestSuite
+val gradientStyleSuite: JestSuiteNode = jestSuite("GradientStyleTest") {
 
-    @Test
-    fun testLinearGradientAndRadialGradientExtendGradient() {
+    it("testLinearGradientAndRadialGradientExtendGradient") {
+
         val linear: Gradient = LinearGradient(
             90f,
             RgbaColor(255, 0, 0, 1.0),
@@ -26,29 +25,29 @@ class GradientStyleTest {
             RgbaColor(0, 0, 0, 1.0)
         )
 
-        assertIs<LinearGradient>(linear)
-        assertIs<RadialGradient>(radial)
-
-        // Linear 90deg = left (u=0 -> red) to right (u=1 -> blue)
+        expect(linear is LinearGradient).toBe(true)
+        expect(radial is RadialGradient).toBe(true)// Linear 90deg = left (u=0 -> red) to right (u=1 -> blue)
         val leftSample = linear.sampleAt(0f, 0.5f)
         val midSample = linear.sampleAt(0.5f, 0.5f)
         val rightSample = linear.sampleAt(1f, 0.5f)
-        assertEquals(255, leftSample.r)
-        assertEquals(0, leftSample.b)
-        assertTrue(midSample.r in 120..135)
-        assertTrue(midSample.b in 120..135)
-        assertEquals(0, rightSample.r)
-        assertEquals(255, rightSample.b)
+        expect(leftSample.r).toEqual(255)
+        expect(leftSample.b).toEqual(0)
+        expect(midSample.r in 120..135).toBe(true)
+        expect(midSample.b in 120..135).toBe(true)
+        expect(rightSample.r).toEqual(0)
+        expect(rightSample.b).toEqual(255)
 
         // Radial center (u=0.5, v=0.5 -> green) to edge (u=1.0, v=0.5 -> black)
         val centerSample = radial.sampleAt(0.5f, 0.5f)
         val edgeSample = radial.sampleAt(1.0f, 0.5f)
-        assertEquals(255, centerSample.g)
-        assertEquals(0, edgeSample.g)
+        expect(centerSample.g).toEqual(255)
+        expect(edgeSample.g).toEqual(0)
+
     }
 
-    @Test
-    fun testComponentBackgroundGradientWithinStylesAndHoverStates() {
+
+    it("testComponentBackgroundGradientWithinStylesAndHoverStates") {
+
         val defaultGrad = LinearGradient(
             135f,
             GradientStop(RgbaColor(37, 99, 235, 1.0), 0f),
@@ -62,7 +61,7 @@ class GradientStyleTest {
 
         val btn = Button("Launch")
         btn.addClass("launch-btn")
-        btn.getStyle().setBackgroundImage(CssBackgroundImage.fromGradient(defaultGrad))
+        btn.style.backgroundImage = CssBackgroundImage.fromGradient(defaultGrad)
         val hoverSheet = CssStyleSheet.parse(
             """
             .launch-btn:hover {
@@ -72,30 +71,28 @@ class GradientStyleTest {
         )
         hoverSheet.applyToTree(btn)
 
-        assertEquals(defaultGrad, btn.backgroundGradient)
-        assertEquals(defaultGrad, btn.resolveEffectiveStyle().backgroundGradient)
+        expect(btn.style.backgroundImage?.gradient).toEqual(defaultGrad)
+        expect(btn.resolveEffectiveStyle().backgroundImage?.gradient).toEqual(defaultGrad)
 
         btn.isHovered = true
-        assertIs<RadialGradient>(btn.resolveEffectiveStyle().backgroundGradient)
-
+        expect(btn.resolveEffectiveStyle().backgroundImage?.gradient is RadialGradient).toBe(true)
         btn.isHovered = false
-        assertEquals(defaultGrad, btn.resolveEffectiveStyle().backgroundGradient)
+        expect(btn.resolveEffectiveStyle().backgroundImage?.gradient).toEqual(defaultGrad)
 
         val panel = Container()
-        panel.getStyle().setBackgroundImage(
-            CssBackgroundImage.fromGradient(
-                RadialGradient(
-                    RadialGradientShape.ELLIPSE,
-                    RgbaColor(20, 20, 30, 1.0),
-                    RgbaColor(10, 10, 15, 1.0)
-                )
+        panel.style.backgroundImage = CssBackgroundImage.fromGradient(
+            RadialGradient(
+                RadialGradientShape.ELLIPSE,
+                RgbaColor(20, 20, 30, 1.0),
+                RgbaColor(10, 10, 15, 1.0)
             )
         )
-        assertIs<RadialGradient>(panel.backgroundGradient)
+        expect(panel.style.backgroundImage?.gradient is RadialGradient).toBe(true)
     }
 
-    @Test
-    fun testCssGradientParsingIntoComputedStyle() {
+
+    it("testCssGradientParsingIntoComputedStyle") {
+
         val css = """
             .hero-card {
                 background: linear-gradient(90deg, rgba(255, 0, 0, 1) 0%, rgba(0, 0, 255, 1) 100%);
@@ -107,16 +104,19 @@ class GradientStyleTest {
 
         val sheet = CssStyleSheet.parse(css)
         val computed = sheet.resolveStyleForClasses(setOf("hero-card"))
-        val baseGrad = computed.backgroundGradient
-        assertNotNull(baseGrad)
-        assertIs<LinearGradient>(baseGrad)
-        assertEquals(90f, baseGrad.angleDegrees)
-        assertEquals(2, baseGrad.stops.size)
+        val baseGrad = computed.backgroundImage?.gradient
+        expect(baseGrad).toBeNotNull(); if (baseGrad == null) throw AssertionError("Expected baseGrad to be non-null")
+        expect(baseGrad is LinearGradient).toBe(true)
+        val linearGrad = baseGrad as LinearGradient
+        expect(linearGrad.angleDegrees).toEqual(90f)
+        expect(linearGrad.stops.size).toEqual(2)
 
         val hoverResolved = computed.resolveForState(hovered = true)
-        val hoverGrad = hoverResolved.backgroundGradient
-        assertNotNull(hoverGrad)
-        assertIs<RadialGradient>(hoverGrad)
-        assertEquals(RadialGradientShape.CIRCLE, hoverGrad.shape)
+        val hoverGrad = hoverResolved.backgroundImage?.gradient
+        expect(hoverGrad).toBeNotNull(); if (hoverGrad == null) throw AssertionError("Expected hoverGrad to be non-null")
+        expect(hoverGrad is RadialGradient).toBe(true)
+        val radialGrad = hoverGrad as RadialGradient
+        expect(radialGrad.shape).toEqual(RadialGradientShape.CIRCLE)
+
     }
 }

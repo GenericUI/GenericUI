@@ -14,81 +14,190 @@ import java.nio.file.Paths
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class NativeSharedLibraryLinkingTest {
+private fun buildMinimalElf64SharedObject(symbolNames: List<String>): ByteArray {
+    val dynstr = ByteArrayOutputStream().apply { write(0) }
+    val symOffsets = symbolNames.map { name ->
+        val off = dynstr.size()
+        dynstr.write(name.toByteArray(Charsets.UTF_8))
+        dynstr.write(0)
+        off
+    }
+    val dynstrBytes = dynstr.toByteArray()
 
-    @Test
-    fun `classifyKlibGroup and sharedLibraryFileName cover core backends dsl njs extensions tests and consumer modules`() {
-        assertTrue(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("macos_arm64"))
-        assertTrue(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("linux_x64"))
-        assertTrue(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("linux_arm64"))
-        assertTrue(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("mingw_x64"))
-        assertFalse(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("ios_arm64"))
-        assertFalse(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("ios_simulator_arm64"))
-        assertFalse(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("android_arm64"))
+    val symEntrySize = 24
+    val dynsymBytes = ByteArray((1 + symbolNames.size) * symEntrySize)
+    val symBuf = ByteBuffer.wrap(dynsymBytes).order(ByteOrder.LITTLE_ENDIAN)
+    for ((index, strOff) in symOffsets.withIndex()) {
+        val base = (index + 1) * symEntrySize
+        symBuf.putInt(base, strOff)
+        dynsymBytes[base + 4] = 0x12 // STB_GLOBAL | STT_FUNC
+        symBuf.putShort(base + 6, 1) // defined in section 1
+    }
+
+    val ehdrSize = 64
+    val dynstrOffset = ehdrSize
+    val dynsymOffset = dynstrOffset + dynstrBytes.size
+    val shOff = dynsymOffset + dynsymBytes.size
+    val shEntSize = 64
+    val shNum = 3
+    val totalSize = shOff + shNum * shEntSize
+
+    val out = ByteArray(totalSize)
+    out[0] = 0x7f.toByte()
+    out[1] = 'E'.code.toByte()
+    out[2] = 'L'.code.toByte()
+    out[3] = 'F'.code.toByte()
+    out[4] = 2 // ELFCLASS64
+    out[5] = 1 // ELFDATA2LSB
+    out[6] = 1 // EV_CURRENT
+
+    val buf = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+    buf.putShort(16, 3) // ET_DYN
+    buf.putShort(18, 62) // EM_X86_64
+    buf.putInt(20, 1) // EV_CURRENT
+    buf.putLong(40, shOff.toLong())
+    buf.putShort(52, ehdrSize.toShort())
+    buf.putShort(58, shEntSize.toShort())
+    buf.putShort(60, shNum.toShort())
+
+    System.arraycopy(dynstrBytes, 0, out, dynstrOffset, dynstrBytes.size)
+    System.arraycopy(dynsymBytes, 0, out, dynsymOffset, dynsymBytes.size)
+
+    // Section 1: SHT_STRTAB (3)
+    val sec1 = shOff + shEntSize
+    buf.putInt(sec1 + 4, 3)
+    buf.putLong(sec1 + 24, dynstrOffset.toLong())
+    buf.putLong(sec1 + 32, dynstrBytes.size.toLong())
+
+    // Section 2: SHT_DYNSYM (11)
+    val sec2 = shOff + 2 * shEntSize
+    buf.putInt(sec2 + 4, 11)
+    buf.putLong(sec2 + 24, dynsymOffset.toLong())
+    buf.putLong(sec2 + 32, dynsymBytes.size.toLong())
+    buf.putInt(sec2 + 40, 1) // sh_link -> .dynstr
+    buf.putLong(sec2 + 56, symEntrySize.toLong())
+
+    return out
+}
+private fun writeFakeKlibDir(
+    rootDir: File,
+    folderName: String,
+    escapedUniqueName: String,
+    depends: List<String>
+): File {
+    val dir = File(rootDir, folderName)
+    val manifest = File(dir, "default/manifest")
+    manifest.parentFile.mkdirs()
+    manifest.writeText(
+        buildString {
+            appendLine("unique_name=$escapedUniqueName")
+            if (depends.isNotEmpty()) {
+                appendLine("depends=${depends.joinToString(" ")}")
+            }
+            appendLine("native_targets=macos_arm64 linux_x64 linux_arm64 mingw_x64")
+        },
+        Charsets.UTF_8
+    )
+    val zipOut = File(rootDir, "$folderName.klib")
+    ZipOutputStream(zipOut.outputStream()).use { zos ->
+        zos.putNextEntry(ZipEntry("default/manifest"))
+        zos.write(manifest.readBytes())
+        zos.closeEntry()
+    }
+    return dir
+}
+private fun findInstalledKonanHome(): File? {
+    val konanDir = File(System.getProperty("user.home"), ".konan")
+    if (!konanDir.isDirectory) return null
+    return konanDir.listFiles()
+        ?.filter {
+            it.isDirectory &&
+                it.name.startsWith("kotlin-native-prebuilt-") &&
+                File(it, "konan/lib/kotlin-native-compiler-embeddable.jar").isFile
+        }
+        ?.sortedByDescending { it.name }
+        ?.firstOrNull()
+}
+
+@JestSuite
+val nativeSharedLibraryLinkingSuite: JestSuiteNode = jestSuite("NativeSharedLibraryLinkingTest") {
+
+    it("classifyKlibGroup and sharedLibraryFileName cover core backends dsl njs extensions tests and consumer modules") {
+
+        expect(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("macos_arm64")).toBe(true)
+        expect(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("linux_x64")).toBe(true)
+        expect(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("linux_arm64")).toBe(true)
+        expect(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("mingw_x64")).toBe(true)
+        expect(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("ios_arm64")).toBe(false)
+        expect(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("ios_simulator_arm64")).toBe(false)
+        expect(GenericUiNativeSharedLibraryCatalog.isNativeDesktopKonanTarget("android_arm64")).toBe(false)
 
         // Core group
-        for (coreName in listOf(
+        for (knodeCoreName in listOf(
             "stdlib",
             "org.jetbrains.kotlinx:atomicfu",
             "org.jetbrains.kotlinx:atomicfu-cinterop-interop",
             "org.jetbrains.kotlinx:kotlinx-coroutines-core",
+            "com.nexustools.knode:common",
+            "com.nexustools.knode:system"
+        )) {
+            expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(knodeCoreName, "macos_arm64", "macos")).toEqual("knode")
+            expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(knodeCoreName, "linux_arm64", "gtk")).toEqual("knode")
+            expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(knodeCoreName, "mingw_x64", "windows")).toEqual("knode")
+        }
+        for (coreName in listOf(
             "com.nexustools.genericui:common",
             "com.nexustools.genericui:system"
         )) {
-            assertEquals("genericui", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(coreName, "macos_arm64", "macos"))
-            assertEquals("genericui", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(coreName, "linux_arm64", "gtk"))
-            assertEquals("genericui", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(coreName, "mingw_x64", "windows"))
+            expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(coreName, "macos_arm64", "macos")).toEqual("genericui")
+            expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(coreName, "linux_arm64", "gtk")).toEqual("genericui")
+            expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup(coreName, "mingw_x64", "windows")).toEqual("genericui")
         }
-        assertEquals("genericui", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:apple", "macos_arm64", "macos"))
-        assertNull(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:apple", "ios_arm64", "ios"))
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:apple", "macos_arm64", "macos")).toEqual("genericui")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:apple", "ios_arm64", "ios")).toBeNull()
 
         // Backends (strict GTK vs KDE separation on Linux; dual-backend Linux test uses genericui-linux)
-        assertEquals("genericui-macos", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:desktop", "macos_arm64", "macos"))
-        assertEquals("genericui-windows", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:desktop", "mingw_x64", "windows"))
-        assertEquals("genericui-gtk", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:desktop", "linux_x64", "gtk"))
-        assertEquals("genericui-kde", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:desktop", "linux_arm64", "kde"))
-        assertEquals("genericui-linux", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:desktop", "linux_arm64", "linux"))
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:desktop", "macos_arm64", "macos")).toEqual("genericui-macos")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:desktop", "mingw_x64", "windows")).toEqual("genericui-windows")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:desktop", "linux_x64", "gtk")).toEqual("genericui-gtk")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:desktop", "linux_arm64", "kde")).toEqual("genericui-kde")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:desktop", "linux_arm64", "linux")).toEqual("genericui-linux")
 
         // NJS + extensions + DSL submodules + tests
-        assertEquals("njs", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.njs:njs", "macos_arm64", "macos"))
-        assertEquals("genericui-ext-media", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui.extensions.media:media", "linux_x64", "gtk"))
-        assertEquals("genericui-ext-mediacontrols", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui.extensions.media:mediacontrols", "mingw_x64", "windows"))
-        assertEquals("genericui-ext-canvas2d", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui.extensions.graphics:canvas2d", "linux_arm64", "kde"))
-        assertEquals("genericui-ext-dsl", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui.extensions.ui:dsl", "macos_arm64", "macos"))
-        assertEquals("genericui-ext-engine2d-dsl", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui.extensions.game.engine2d:dsl", "linux_x64", "gtk"))
-        assertEquals("genericui-tests", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:tests", "mingw_x64", "windows"))
-        assertEquals("genericui-tests", GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("org.jetbrains.kotlin:kotlin-test", "macos_arm64", "macos"))
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.njs:njs", "macos_arm64", "macos")).toEqual("njs")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui.extensions.media:media", "linux_x64", "gtk")).toEqual("genericui-ext-media")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui.extensions.media:mediacontrols", "mingw_x64", "windows")).toEqual("genericui-ext-mediacontrols")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui.extensions.graphics:canvas2d", "linux_arm64", "kde")).toEqual("genericui-ext-canvas2d")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui.extensions.ui:dsl", "macos_arm64", "macos")).toEqual("genericui-ext-dsl")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui.extensions.game.engine2d:dsl", "linux_x64", "gtk")).toEqual("genericui-ext-engine2d-dsl")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:tests", "mingw_x64", "windows")).toEqual("genericui-tests")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.knode.jest:core", "macos_arm64", "macos")).toEqual("knode-jest")
 
         // Platform klibs and consumer/third-party klibs stay uncached/null
-        assertNull(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("org.jetbrains.kotlin.native.platform.AppKit", "macos_arm64", "macos"))
-        assertNull(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.example:episode-caster-receiver", "macos_arm64", "macos"))
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("org.jetbrains.kotlin.native.platform.AppKit", "macos_arm64", "macos")).toBeNull()
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.example:episode-caster-receiver", "macos_arm64", "macos")).toBeNull()
 
         // File naming rules (no 'lib' prefix on Windows)
-        assertEquals("libgenericui.dylib", GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui", "macos_arm64"))
-        assertEquals("libgenericui-gtk.so", GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui-gtk", "linux_x64"))
-        assertEquals("libgenericui-kde.so", GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui-kde", "linux_arm64"))
-        assertEquals("libgenericui-linux.so", GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui-linux", "linux_arm64"))
-        assertEquals("genericui.dll", GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui", "mingw_x64"))
-        assertEquals("genericui-windows.dll", GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui-windows", "mingw_x64"))
-        assertEquals("genericui-ext-media.dll", GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui-ext-media", "mingw_x64"))
-        assertEquals("njs.dll", GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("njs", "mingw_x64"))
-        assertEquals("genericui-tests.dll", GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui-tests", "mingw_x64"))
-        assertEquals(
-            "org.jetbrains.kotlinx_atomicfu-cache.dll",
-            GenericUiNativeSharedLibraryCatalog.cacheArtifactFileName("org.jetbrains.kotlinx:atomicfu", "mingw_x64")
-        )
+        expect(GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui", "macos_arm64")).toEqual("libgenericui.dylib")
+        expect(GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui-gtk", "linux_x64")).toEqual("libgenericui-gtk.so")
+        expect(GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui-kde", "linux_arm64")).toEqual("libgenericui-kde.so")
+        expect(GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui-linux", "linux_arm64")).toEqual("libgenericui-linux.so")
+        expect(GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui", "mingw_x64")).toEqual("genericui.dll")
+        expect(GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui-windows", "mingw_x64")).toEqual("genericui-windows.dll")
+        expect(GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui-ext-media", "mingw_x64")).toEqual("genericui-ext-media.dll")
+        expect(GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("njs", "mingw_x64")).toEqual("njs.dll")
+        expect(GenericUiNativeSharedLibraryCatalog.sharedLibraryFileName("genericui-tests", "mingw_x64")).toEqual("genericui-tests.dll")
+        expect(GenericUiNativeSharedLibraryCatalog.cacheArtifactFileName("org.jetbrains.kotlinx:atomicfu", "mingw_x64")).toEqual("org.jetbrains.kotlinx_atomicfu-cache.dll")
+
     }
 
-    @Test
-    fun `readManifest unescapes properties and planSharedLibraries orders topologically with closed world check`() {
+
+    it("readManifest unescapes properties and planSharedLibraries orders topologically with closed world check") {
+
         val tempDir = Files.createTempDirectory("genericui-klib-plan-test").toFile()
         try {
             val stdlib = writeFakeKlibDir(tempDir, "stdlib", "stdlib", emptyList())
@@ -99,30 +208,26 @@ class NativeSharedLibraryLinkingTest {
             val consumer = writeFakeKlibDir(tempDir, "consumer", "com.example\\:app", listOf("stdlib", "com.nexustools.genericui.extensions.media:media"))
 
             val atomicInfo = GenericUiNativeSharedLibraryCatalog.readManifest(atomicfu, "linux_arm64")
-            assertNotNull(atomicInfo)
-            assertEquals("org.jetbrains.kotlinx:atomicfu", atomicInfo.uniqueName)
+            expect(atomicInfo).toBeNotNull(); if (atomicInfo == null) throw AssertionError("Expected atomicInfo to be non-null")
+            expect(atomicInfo.uniqueName).toEqual("org.jetbrains.kotlinx:atomicfu")
 
             val plan = GenericUiNativeSharedLibraryCatalog.planSharedLibraries(
                 libraryFiles = listOf(consumer, media, desktop, common, atomicfu, stdlib),
                 konanTargetName = "linux_arm64",
                 backendVariant = "kde"
             )
-            assertEquals(
-                listOf("genericui", "genericui-kde", "genericui-ext-media"),
-                plan.groupsOrdered.map { it.groupId }
-            )
-            assertEquals(listOf("com.example:app"), plan.uncachedKlibs.map { it.uniqueName })
-            assertEquals(
-                listOf("genericui", "genericui-kde"),
-                plan.groupsOrdered.last().upstreamGroupIds
-            )
+            expect(plan.groupsOrdered.map { it.groupId }).toEqual(listOf("knode", "genericui", "genericui-kde", "genericui-ext-media"))
+            expect(plan.uncachedKlibs.map { it.uniqueName }).toEqual(listOf("com.example:app"))
+            expect(plan.groupsOrdered.last().upstreamGroupIds).toEqual(listOf("knode", "genericui", "genericui-kde"))
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `planSharedLibraries discovers reachable platform klibs and assigns them to dominating groups`() {
+
+    it("planSharedLibraries discovers reachable platform klibs and assigns them to dominating groups") {
+
         val tempDir = Files.createTempDirectory("genericui-platform-klib-test").toFile()
         try {
             val platformDir = File(tempDir, "platform/macos_arm64")
@@ -141,41 +246,47 @@ class NativeSharedLibraryLinkingTest {
                 backendVariant = "macos",
                 platformKlibsRootDir = platformDir
             )
-            assertEquals("genericui", plan.klibToGroupId["org.jetbrains.kotlin.native.platform.posix"])
-            assertEquals("genericui-macos", plan.klibToGroupId["org.jetbrains.kotlin.native.platform.AppKit"])
-            assertNull(plan.klibToGroupId["org.jetbrains.kotlin.native.platform.UnusedFramework"])
+            expect(plan.klibToGroupId["org.jetbrains.kotlin.native.platform.posix"]).toEqual("knode")
+            expect(plan.klibToGroupId["org.jetbrains.kotlin.native.platform.AppKit"]).toEqual("genericui-macos")
+            expect(plan.klibToGroupId["org.jetbrains.kotlin.native.platform.UnusedFramework"]).toBeNull()
+
+            val knodeNames = plan.groupsOrdered.first { it.groupId == "knode" }.klibs.map { it.uniqueName }
+            expect(knodeNames).toEqual(listOf("stdlib", "org.jetbrains.kotlin.native.platform.posix"))
 
             val coreNames = plan.groupsOrdered.first { it.groupId == "genericui" }.klibs.map { it.uniqueName }
-            assertEquals(listOf("stdlib", "org.jetbrains.kotlin.native.platform.posix", "com.nexustools.genericui:common"), coreNames)
+            expect(coreNames).toEqual(listOf("com.nexustools.genericui:common"))
 
             val macNames = plan.groupsOrdered.first { it.groupId == "genericui-macos" }.klibs.map { it.uniqueName }
-            assertEquals(listOf("org.jetbrains.kotlin.native.platform.AppKit", "com.nexustools.genericui:desktop"), macNames)
+            expect(macNames).toEqual(listOf("org.jetbrains.kotlin.native.platform.AppKit", "com.nexustools.genericui:desktop"))
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `konan compiler shim produces verifiable CachedLibraries and TopLevelPhasesKt bytecode`() {
-        val konanHome = findInstalledKonanHome() ?: return
+
+    it("konan compiler shim produces verifiable CachedLibraries and TopLevelPhasesKt bytecode") {
+
+        val konanHome = findInstalledKonanHome() ?: return@it
         val tempDir = Files.createTempDirectory("genericui-shim-test").toFile()
         try {
             val shimJar = GenericUiKonanCompilerShim.ensureShimJar(konanHome, tempDir)
-            assertTrue(shimJar.isFile)
+            expect(shimJar.isFile).toBe(true)
             ZipFile(shimJar).use { zip ->
-                assertNotNull(zip.getEntry("org/jetbrains/kotlin/backend/konan/CachedLibraries.class"))
-                assertNotNull(zip.getEntry("org/jetbrains/kotlin/backend/konan/CachedLibraries\$Companion.class"))
-                assertNotNull(zip.getEntry("org/jetbrains/kotlin/backend/konan/driver/phases/TopLevelPhasesKt.class"))
+                expect(zip.getEntry("org/jetbrains/kotlin/backend/konan/CachedLibraries.class")).toBeNotNull()
+                expect(zip.getEntry("org/jetbrains/kotlin/backend/konan/CachedLibraries\$Companion.class")).toBeNotNull()
+                expect(zip.getEntry("org/jetbrains/kotlin/backend/konan/driver/phases/TopLevelPhasesKt.class")).toBeNotNull()
+                Unit
             }
 
             // Re-invocation reuses stamp cleanly.
             val mtimeBefore = shimJar.lastModified()
             val secondJar = GenericUiKonanCompilerShim.ensureShimJar(konanHome, tempDir)
-            assertEquals(shimJar.absolutePath, secondJar.absolutePath)
-            assertEquals(mtimeBefore, secondJar.lastModified())
+            expect(secondJar.absolutePath).toEqual(shimJar.absolutePath)
+            expect(secondJar.lastModified()).toEqual(mtimeBefore)
 
             val perFileShimJar = GenericUiKonanCompilerShim.ensurePerFileOptShimJar(konanHome, tempDir)
-            assertTrue(perFileShimJar.isFile)
+            expect(perFileShimJar.isFile).toBe(true)
 
             val embeddableJar = File(konanHome, "konan/lib/kotlin-native-compiler-embeddable.jar")
             URLClassLoader(
@@ -190,23 +301,23 @@ class NativeSharedLibraryLinkingTest {
                     true,
                     loader
                 )
-                assertNotNull(cachedCls.declaredMethods.firstOrNull { it.name == "getHasDynamicCaches" })
+                expect(cachedCls.declaredMethods.firstOrNull { it.name == "getHasDynamicCaches" }).toBeNotNull()
                 val companionInstance = cachedCls.getField("Companion").get(null)
                 val getCachedNameMethod = companionCls.getMethod("getCachedLibraryName", String::class.java)
-                assertEquals(
-                    "org.jetbrains.kotlinx_atomicfu-cinterop-interop-cache",
-                    getCachedNameMethod.invoke(companionInstance, "org.jetbrains.kotlinx:atomicfu-cinterop-interop")
-                )
-                assertNotNull(phasesCls)
-                assertTrue(propInlineCls.declaredMethods.any { it.name == "isSafeToInline" })
+                expect(getCachedNameMethod.invoke(companionInstance, "org.jetbrains.kotlinx:atomicfu-cinterop-interop")).toEqual("org.jetbrains.kotlinx_atomicfu-cinterop-interop-cache")
+                expect(phasesCls).toBeNotNull(); if (phasesCls == null) throw AssertionError("Expected phasesCls to be non-null")
+                expect(propInlineCls.declaredMethods.any { it.name == "isSafeToInline" }).toBe(true)
+                Unit
             }
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `plugin wires native desktop shared libs tasks onto desktop KotlinNativeLink without affecting iOS frameworks`() {
+
+    it("plugin wires native desktop shared libs tasks onto desktop KotlinNativeLink without affecting iOS frameworks") {
+
         val projectDir = Files.createTempDirectory("genericui-plugin-shared-wiring").toFile()
         try {
             val mainFile = File(projectDir, "src/commonMain/kotlin/sample/MainApp.kt")
@@ -254,24 +365,24 @@ class NativeSharedLibraryLinkingTest {
             val testSharedTask = project.tasks.getByName("buildGenericUiSharedLibsForLinkDebugTestMacosArm64") as GenericUiBuildNativeSharedLibsTask
             val linuxTestSharedTask = project.tasks.getByName("buildGenericUiSharedLibsForLinkDebugTestLinuxX64") as GenericUiBuildNativeSharedLibsTask
 
-            assertEquals("macos", macSharedTask.backendVariant.get())
-            assertEquals("gtk", gtkSharedTask.backendVariant.get())
-            assertEquals("kde", kdeSharedTask.backendVariant.get())
-            assertEquals("windows", winSharedTask.backendVariant.get())
-            assertEquals("macos", testSharedTask.backendVariant.get())
-            assertEquals("linux", linuxTestSharedTask.backendVariant.get())
+            expect(macSharedTask.backendVariant.get()).toEqual("macos")
+            expect(gtkSharedTask.backendVariant.get()).toEqual("gtk")
+            expect(kdeSharedTask.backendVariant.get()).toEqual("kde")
+            expect(winSharedTask.backendVariant.get()).toEqual("windows")
+            expect(testSharedTask.backendVariant.get()).toEqual("macos")
+            expect(linuxTestSharedTask.backendVariant.get()).toEqual("linux")
 
-            assertTrue(macSharedTask in macLink.taskDependencies.getDependencies(macLink))
-            assertTrue(gtkSharedTask in gtkLink.taskDependencies.getDependencies(gtkLink))
-            assertTrue(kdeSharedTask in kdeLink.taskDependencies.getDependencies(kdeLink))
-            assertTrue(winSharedTask in winLink.taskDependencies.getDependencies(winLink))
-            assertTrue(testSharedTask in testLink.taskDependencies.getDependencies(testLink))
+            expect(macSharedTask in macLink.taskDependencies.getDependencies(macLink)).toBe(true)
+            expect(gtkSharedTask in gtkLink.taskDependencies.getDependencies(gtkLink)).toBe(true)
+            expect(kdeSharedTask in kdeLink.taskDependencies.getDependencies(kdeLink)).toBe(true)
+            expect(winSharedTask in winLink.taskDependencies.getDependencies(winLink)).toBe(true)
+            expect(testSharedTask in testLink.taskDependencies.getDependencies(testLink)).toBe(true)
 
             // iOS framework stays integrated with the app package (no shared lib build task created).
-            assertNull(project.tasks.findByName("buildGenericUiSharedLibsForLinkDebugFrameworkIosArm64"))
-            assertTrue(iosFrameworkLink.taskDependencies.getDependencies(iosFrameworkLink).none {
+            expect(project.tasks.findByName("buildGenericUiSharedLibsForLinkDebugFrameworkIosArm64")).toBeNull()
+            expect(iosFrameworkLink.taskDependencies.getDependencies(iosFrameworkLink).none {
                 it is GenericUiBuildNativeSharedLibsTask
-            })
+            }).toBe(true)
 
             // Single-backend KDE-only project resolves Linux TEST variant to "kde".
             val kdeOnlyProject = ProjectBuilder.builder()
@@ -288,30 +399,20 @@ class NativeSharedLibraryLinkingTest {
             }
             (kdeOnlyProject as org.gradle.api.internal.project.ProjectInternal).evaluate()
             val kdeOnlyTestTask = kdeOnlyProject.tasks.getByName("buildGenericUiSharedLibsForLinkDebugTestLinuxX64") as GenericUiBuildNativeSharedLibsTask
-            assertEquals("kde", kdeOnlyTestTask.backendVariant.get())
+            expect(kdeOnlyTestTask.backendVariant.get()).toEqual("kde")
         } finally {
             projectDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `linux shared library symbol isolation enforces strict gtk vs kde separation`() {
-        assertEquals(
-            "com.nexustools.genericui.gtk",
-            GenericUiBuildNativeSharedLibsTask.linuxExcludedPackageForKlib("com.nexustools.genericui:desktop", "kde")
-        )
-        assertEquals(
-            "com.nexustools.genericui.kde",
-            GenericUiBuildNativeSharedLibsTask.linuxExcludedPackageForKlib("com.nexustools.genericui:desktop", "gtk")
-        )
-        assertEquals(
-            "com.nexustools.genericui.tests.gtk",
-            GenericUiBuildNativeSharedLibsTask.linuxExcludedPackageForKlib("com.nexustools.genericui:tests", "kde")
-        )
-        assertEquals(
-            "com.nexustools.genericui.tests.kde",
-            GenericUiBuildNativeSharedLibsTask.linuxExcludedPackageForKlib("com.nexustools.genericui:tests", "gtk")
-        )
+
+    it("linux shared library symbol isolation enforces strict gtk vs kde separation") {
+
+        expect(GenericUiBuildNativeSharedLibsTask.linuxExcludedPackageForKlib("com.nexustools.genericui:desktop", "kde")).toEqual("com.nexustools.genericui.gtk")
+        expect(GenericUiBuildNativeSharedLibsTask.linuxExcludedPackageForKlib("com.nexustools.genericui:desktop", "gtk")).toEqual("com.nexustools.genericui.kde")
+        expect(GenericUiBuildNativeSharedLibsTask.linuxExcludedPackageForKlib("com.nexustools.genericui:tests", "kde")).toEqual("com.nexustools.genericui.tests.gtk")
+        expect(GenericUiBuildNativeSharedLibsTask.linuxExcludedPackageForKlib("com.nexustools.genericui:tests", "gtk")).toEqual("com.nexustools.genericui.tests.kde")
 
         val tempDir = Files.createTempDirectory("genericui-linux-isolation-test").toFile()
         try {
@@ -339,15 +440,13 @@ class NativeSharedLibraryLinkingTest {
                     )
                 )
             }
-            val gtkFail = assertFailsWith<GradleException> {
-                GenericUiBuildNativeSharedLibsTask.verifyLinuxSharedLibrarySymbolIsolation(
+            val gtkFail = (run { var caughtFailure1: GradleException? = null; try { GenericUiBuildNativeSharedLibsTask.verifyLinuxSharedLibrarySymbolIsolation(
                     groupId = "genericui-gtk",
                     backendVariant = "gtk",
                     isLinuxSingleBackendVariant = true,
                     soFile = leakedKdeInGtkSo
-                )
-            }
-            assertTrue(gtkFail.message.orEmpty().contains("com.nexustools.genericui.kde"))
+                ) } catch (t: GradleException) { caughtFailure1 = t }; expect(caughtFailure1).toBeNotNull(); caughtFailure1!! })
+            expect(gtkFail.message.orEmpty().contains("com.nexustools.genericui.kde")).toBe(true)
 
             val cleanKdeSo = File(tempDir, "libgenericui-kde.so").apply {
                 writeBytes(
@@ -373,15 +472,13 @@ class NativeSharedLibraryLinkingTest {
                     )
                 )
             }
-            val kdeFail = assertFailsWith<GradleException> {
-                GenericUiBuildNativeSharedLibsTask.verifyLinuxSharedLibrarySymbolIsolation(
+            val kdeFail = (run { var caughtFailure2: GradleException? = null; try { GenericUiBuildNativeSharedLibsTask.verifyLinuxSharedLibrarySymbolIsolation(
                     groupId = "genericui-kde",
                     backendVariant = "kde",
                     isLinuxSingleBackendVariant = true,
                     soFile = leakedGtkInKdeSo
-                )
-            }
-            assertTrue(kdeFail.message.orEmpty().contains("com.nexustools.genericui.gtk"))
+                ) } catch (t: GradleException) { caughtFailure2 = t }; expect(caughtFailure2).toBeNotNull(); caughtFailure2!! })
+            expect(kdeFail.message.orEmpty().contains("com.nexustools.genericui.gtk")).toBe(true)
 
             val cleanKdeTestsSo = File(tempDir, "libgenericui-tests-kde.so").apply {
                 writeBytes(
@@ -407,88 +504,22 @@ class NativeSharedLibraryLinkingTest {
                     )
                 )
             }
-            val testsFail = assertFailsWith<GradleException> {
-                GenericUiBuildNativeSharedLibsTask.verifyLinuxSharedLibrarySymbolIsolation(
+            val testsFail = (run { var caughtFailure3: GradleException? = null; try { GenericUiBuildNativeSharedLibsTask.verifyLinuxSharedLibrarySymbolIsolation(
                     groupId = GenericUiNativeSharedLibraryCatalog.TESTS_GROUP_ID,
                     backendVariant = "kde",
                     isLinuxSingleBackendVariant = true,
                     soFile = leakedGtkTestsInKdeSo
-                )
-            }
-            assertTrue(testsFail.message.orEmpty().contains("com.nexustools.genericui.tests.gtk"))
+                ) } catch (t: GradleException) { caughtFailure3 = t }; expect(caughtFailure3).toBeNotNull(); caughtFailure3!! })
+            expect(testsFail.message.orEmpty().contains("com.nexustools.genericui.tests.gtk")).toBe(true)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    private fun buildMinimalElf64SharedObject(symbolNames: List<String>): ByteArray {
-        val dynstr = ByteArrayOutputStream().apply { write(0) }
-        val symOffsets = symbolNames.map { name ->
-            val off = dynstr.size()
-            dynstr.write(name.toByteArray(Charsets.UTF_8))
-            dynstr.write(0)
-            off
-        }
-        val dynstrBytes = dynstr.toByteArray()
 
-        val symEntrySize = 24
-        val dynsymBytes = ByteArray((1 + symbolNames.size) * symEntrySize)
-        val symBuf = ByteBuffer.wrap(dynsymBytes).order(ByteOrder.LITTLE_ENDIAN)
-        for ((index, strOff) in symOffsets.withIndex()) {
-            val base = (index + 1) * symEntrySize
-            symBuf.putInt(base, strOff)
-            dynsymBytes[base + 4] = 0x12 // STB_GLOBAL | STT_FUNC
-            symBuf.putShort(base + 6, 1) // defined in section 1
-        }
+    it("copyFilteredDirectoryContents preserves VLC symlinks and replaces pre-existing duplicate regular files") {
 
-        val ehdrSize = 64
-        val dynstrOffset = ehdrSize
-        val dynsymOffset = dynstrOffset + dynstrBytes.size
-        val shOff = dynsymOffset + dynsymBytes.size
-        val shEntSize = 64
-        val shNum = 3
-        val totalSize = shOff + shNum * shEntSize
-
-        val out = ByteArray(totalSize)
-        out[0] = 0x7f.toByte()
-        out[1] = 'E'.code.toByte()
-        out[2] = 'L'.code.toByte()
-        out[3] = 'F'.code.toByte()
-        out[4] = 2 // ELFCLASS64
-        out[5] = 1 // ELFDATA2LSB
-        out[6] = 1 // EV_CURRENT
-
-        val buf = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
-        buf.putShort(16, 3) // ET_DYN
-        buf.putShort(18, 62) // EM_X86_64
-        buf.putInt(20, 1) // EV_CURRENT
-        buf.putLong(40, shOff.toLong())
-        buf.putShort(52, ehdrSize.toShort())
-        buf.putShort(58, shEntSize.toShort())
-        buf.putShort(60, shNum.toShort())
-
-        System.arraycopy(dynstrBytes, 0, out, dynstrOffset, dynstrBytes.size)
-        System.arraycopy(dynsymBytes, 0, out, dynsymOffset, dynsymBytes.size)
-
-        // Section 1: SHT_STRTAB (3)
-        val sec1 = shOff + shEntSize
-        buf.putInt(sec1 + 4, 3)
-        buf.putLong(sec1 + 24, dynstrOffset.toLong())
-        buf.putLong(sec1 + 32, dynstrBytes.size.toLong())
-
-        // Section 2: SHT_DYNSYM (11)
-        val sec2 = shOff + 2 * shEntSize
-        buf.putInt(sec2 + 4, 11)
-        buf.putLong(sec2 + 24, dynsymOffset.toLong())
-        buf.putLong(sec2 + 32, dynsymBytes.size.toLong())
-        buf.putInt(sec2 + 40, 1) // sh_link -> .dynstr
-        buf.putLong(sec2 + 56, symEntrySize.toLong())
-
-        return out
-    }
-
-    @Test
-    fun `copyFilteredDirectoryContents preserves VLC symlinks and replaces pre-existing duplicate regular files`() {
         val tempDir = Files.createTempDirectory("genericui-vlc-symlink-copy").toFile()
         try {
             val srcDir = File(tempDir, "src").apply { mkdirs() }
@@ -499,11 +530,14 @@ class NativeSharedLibraryLinkingTest {
             libVlcVersioned.writeBytes("LIBVLC_5_BINARY".encodeToByteArray())
             libVlcCoreVersioned.writeBytes("LIBVLCCORE_9_BINARY".encodeToByteArray())
 
-            val symlinksSupported = runCatching {
+            val symlinksSupported = try {
                 Files.createSymbolicLink(File(srcDir, "libvlc.dylib").toPath(), Paths.get("libvlc.5.dylib"))
                 Files.createSymbolicLink(File(srcDir, "libvlccore.dylib").toPath(), Paths.get("libvlccore.9.dylib"))
-            }.isSuccess
-            if (!symlinksSupported) return
+                true
+            } catch (_: Throwable) {
+                false
+            }
+            if (!symlinksSupported) return@it
 
             // Seed destination with stale dereferenced duplicate regular files
             File(dstDir, "libvlc.5.dylib").writeBytes("STALE_5".encodeToByteArray())
@@ -522,28 +556,30 @@ class NativeSharedLibraryLinkingTest {
             val dstCore9 = File(dstDir, "libvlccore.9.dylib").toPath()
             val dstCore = File(dstDir, "libvlccore.dylib").toPath()
 
-            assertFalse(Files.isSymbolicLink(dstVlc5))
-            assertTrue(Files.isRegularFile(dstVlc5, LinkOption.NOFOLLOW_LINKS))
-            assertEquals("LIBVLC_5_BINARY", dstVlc5.toFile().readText())
+            expect(Files.isSymbolicLink(dstVlc5)).toBe(false)
+            expect(Files.isRegularFile(dstVlc5, LinkOption.NOFOLLOW_LINKS)).toBe(true)
+            expect(dstVlc5.toFile().readText()).toEqual("LIBVLC_5_BINARY")
 
-            assertFalse(Files.isSymbolicLink(dstCore9))
-            assertTrue(Files.isRegularFile(dstCore9, LinkOption.NOFOLLOW_LINKS))
-            assertEquals("LIBVLCCORE_9_BINARY", dstCore9.toFile().readText())
+            expect(Files.isSymbolicLink(dstCore9)).toBe(false)
+            expect(Files.isRegularFile(dstCore9, LinkOption.NOFOLLOW_LINKS)).toBe(true)
+            expect(dstCore9.toFile().readText()).toEqual("LIBVLCCORE_9_BINARY")
 
-            assertTrue(Files.isSymbolicLink(dstVlc))
-            assertEquals(Paths.get("libvlc.5.dylib"), Files.readSymbolicLink(dstVlc))
-            assertEquals("LIBVLC_5_BINARY", dstVlc.toFile().readText())
+            expect(Files.isSymbolicLink(dstVlc)).toBe(true)
+            expect(Files.readSymbolicLink(dstVlc)).toEqual(Paths.get("libvlc.5.dylib"))
+            expect(dstVlc.toFile().readText()).toEqual("LIBVLC_5_BINARY")
 
-            assertTrue(Files.isSymbolicLink(dstCore))
-            assertEquals(Paths.get("libvlccore.9.dylib"), Files.readSymbolicLink(dstCore))
-            assertEquals("LIBVLCCORE_9_BINARY", dstCore.toFile().readText())
+            expect(Files.isSymbolicLink(dstCore)).toBe(true)
+            expect(Files.readSymbolicLink(dstCore)).toEqual(Paths.get("libvlccore.9.dylib"))
+            expect(dstCore.toFile().readText()).toEqual("LIBVLCCORE_9_BINARY")
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `copyFilteredDirectoryContents preserves macOS framework symlinks without duplicating Versions and excludes symlinks from codesign targets`() {
+
+    it("copyFilteredDirectoryContents preserves macOS framework symlinks without duplicating Versions and excludes symlinks from codesign targets") {
+
         val tempDir = Files.createTempDirectory("genericui-framework-symlink-copy").toFile()
         try {
             val srcFrameworksRoot = File(tempDir, "srcFrameworks").apply { mkdirs() }
@@ -560,7 +596,7 @@ class NativeSharedLibraryLinkingTest {
             versionAResPlist.writeText("<plist/>")
             versionALib.writeBytes("HELPER_DYLIB".encodeToByteArray())
 
-            val symlinksSupported = runCatching {
+            val symlinksSupported = try {
                 Files.createSymbolicLink(File(srcFw, "Versions/Current").toPath(), Paths.get("A"))
                 Files.createSymbolicLink(File(srcFw, "SampleKit").toPath(), Paths.get("Versions/Current/SampleKit"))
                 Files.createSymbolicLink(File(srcFw, "Resources").toPath(), Paths.get("Versions/Current/Resources"))
@@ -568,8 +604,11 @@ class NativeSharedLibraryLinkingTest {
                     File(srcFw, "Versions/A/Libraries/libhelper.1.dylib").toPath(),
                     Paths.get("libhelper.dylib")
                 )
-            }.isSuccess
-            if (!symlinksSupported) return
+                true
+            } catch (_: Throwable) {
+                false
+            }
+            if (!symlinksSupported) return@it
 
             GenericUiMultiplatformConfigurator.copyFilteredDirectoryContents(
                 sourceDir = srcFrameworksRoot,
@@ -585,35 +624,37 @@ class NativeSharedLibraryLinkingTest {
             val dstNestedReal = File(dstFw, "Versions/A/Libraries/libhelper.dylib").toPath()
             val dstVersionAPlist = File(dstFw, "Versions/A/Resources/Info.plist").toPath()
 
-            assertTrue(Files.isSymbolicLink(dstCurrent))
-            assertEquals(Paths.get("A"), Files.readSymbolicLink(dstCurrent))
+            expect(Files.isSymbolicLink(dstCurrent)).toBe(true)
+            expect(Files.readSymbolicLink(dstCurrent)).toEqual(Paths.get("A"))
 
-            assertTrue(Files.isSymbolicLink(dstTopBin))
-            assertEquals(Paths.get("Versions/Current/SampleKit"), Files.readSymbolicLink(dstTopBin))
+            expect(Files.isSymbolicLink(dstTopBin)).toBe(true)
+            expect(Files.readSymbolicLink(dstTopBin)).toEqual(Paths.get("Versions/Current/SampleKit"))
 
-            assertTrue(Files.isSymbolicLink(dstTopResources))
-            assertEquals(Paths.get("Versions/Current/Resources"), Files.readSymbolicLink(dstTopResources))
-            assertEquals("<plist/>", File(dstFw, "Resources/Info.plist").readText())
+            expect(Files.isSymbolicLink(dstTopResources)).toBe(true)
+            expect(Files.readSymbolicLink(dstTopResources)).toEqual(Paths.get("Versions/Current/Resources"))
+            expect(File(dstFw, "Resources/Info.plist").readText()).toEqual("<plist/>")
 
-            assertTrue(Files.isSymbolicLink(dstNestedLink))
-            assertEquals(Paths.get("libhelper.dylib"), Files.readSymbolicLink(dstNestedLink))
+            expect(Files.isSymbolicLink(dstNestedLink)).toBe(true)
+            expect(Files.readSymbolicLink(dstNestedLink)).toEqual(Paths.get("libhelper.dylib"))
 
-            assertFalse(Files.isSymbolicLink(dstNestedReal))
-            assertFalse(Files.isSymbolicLink(dstVersionAPlist))
+            expect(Files.isSymbolicLink(dstNestedReal)).toBe(false)
+            expect(Files.isSymbolicLink(dstVersionAPlist)).toBe(false)
 
             val (regularBinaries, frameworkBundles) =
                 GenericUiSymlinkPreservingCopy.collectMacCodeSignTargets(dstFrameworksRoot)
-            assertEquals(listOf(dstNestedReal.toFile().absolutePath), regularBinaries.map { it.absolutePath })
-            assertEquals(listOf(dstFw.absolutePath), frameworkBundles.map { it.absolutePath })
-            assertTrue(regularBinaries.none { Files.isSymbolicLink(it.toPath()) })
-            assertTrue(frameworkBundles.none { Files.isSymbolicLink(it.toPath()) })
+            expect(regularBinaries.map { it.absolutePath }).toEqual(listOf(dstNestedReal.toFile().absolutePath))
+            expect(frameworkBundles.map { it.absolutePath }).toEqual(listOf(dstFw.absolutePath))
+            expect(regularBinaries.none { Files.isSymbolicLink(it.toPath()) }).toBe(true)
+            expect(frameworkBundles.none { Files.isSymbolicLink(it.toPath()) }).toBe(true)
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `copyDirectoryContentsPreservingSymlinks deduplicates external multi-alias symlinks to a single binary plus relative symlink`() {
+
+    it("copyDirectoryContentsPreservingSymlinks deduplicates external multi-alias symlinks to a single binary plus relative symlink") {
+
         val tempDir = Files.createTempDirectory("genericui-external-alias-symlink").toFile()
         try {
             val cellarDir = File(tempDir, "cellar").apply { mkdirs() }
@@ -623,12 +664,15 @@ class NativeSharedLibraryLinkingTest {
             val cellarVersioned = File(cellarDir, "libfoo.1.dylib")
             cellarVersioned.writeBytes("LIBFOO_REAL_BYTES".encodeToByteArray())
 
-            val symlinksSupported = runCatching {
+            val symlinksSupported = try {
                 Files.createSymbolicLink(File(cellarDir, "libfoo.dylib").toPath(), Paths.get("libfoo.1.dylib"))
                 Files.createSymbolicLink(File(optDir, "libfoo.1.dylib").toPath(), Paths.get("../cellar/libfoo.1.dylib"))
                 Files.createSymbolicLink(File(optDir, "libfoo.dylib").toPath(), Paths.get("../cellar/libfoo.dylib"))
-            }.isSuccess
-            if (!symlinksSupported) return
+                true
+            } catch (_: Throwable) {
+                false
+            }
+            if (!symlinksSupported) return@it
 
             GenericUiSymlinkPreservingCopy.copyDirectoryContentsPreservingSymlinks(
                 sourceDir = optDir,
@@ -640,31 +684,33 @@ class NativeSharedLibraryLinkingTest {
             val outVersioned = File(outDir, "libfoo.1.dylib").toPath()
             val outAlias = File(outDir, "libfoo.dylib").toPath()
 
-            assertFalse(Files.isSymbolicLink(outVersioned))
-            assertTrue(Files.isRegularFile(outVersioned, LinkOption.NOFOLLOW_LINKS))
-            assertEquals("LIBFOO_REAL_BYTES", outVersioned.toFile().readText())
+            expect(Files.isSymbolicLink(outVersioned)).toBe(false)
+            expect(Files.isRegularFile(outVersioned, LinkOption.NOFOLLOW_LINKS)).toBe(true)
+            expect(outVersioned.toFile().readText()).toEqual("LIBFOO_REAL_BYTES")
 
-            assertTrue(Files.isSymbolicLink(outAlias))
-            assertEquals(Paths.get("libfoo.1.dylib"), Files.readSymbolicLink(outAlias))
-            assertEquals("LIBFOO_REAL_BYTES", outAlias.toFile().readText())
+            expect(Files.isSymbolicLink(outAlias)).toBe(true)
+            expect(Files.readSymbolicLink(outAlias)).toEqual(Paths.get("libfoo.1.dylib"))
+            expect(outAlias.toFile().readText()).toEqual("LIBFOO_REAL_BYTES")
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `windows coff partitioner isolates dead MinGW imports so linked DLL loads cleanly`() {
+
+    it("windows coff partitioner isolates dead MinGW imports so linked DLL loads cleanly") {
+
         val osName = System.getProperty("os.name").orEmpty().lowercase()
-        if (!osName.contains("win")) return
-        val konanHome = findInstalledKonanHome() ?: return
+        if (!osName.contains("win")) return@it
+        val konanHome = findInstalledKonanHome() ?: return@it
         val konanDataDir = System.getenv("KONAN_DATA_DIR")?.takeIf { it.isNotBlank() }?.let { File(it) }
             ?: File(System.getProperty("user.home"), ".konan")
         val depsDir = File(konanDataDir, "dependencies")
         val llvmDir = depsDir.listFiles()
             ?.firstOrNull { it.isDirectory && File(it, "bin/clang.exe").isFile && File(it, "bin/ld.lld.exe").isFile }
-            ?: return
+            ?: return@it
         val sysRoot = File(depsDir, "msys2-mingw-w64-x86_64-2")
-        if (!sysRoot.isDirectory) return
+        if (!sysRoot.isDirectory) return@it
 
         val clangExe = File(llvmDir, "bin/clang.exe")
         val llvmArExe = File(llvmDir, "bin/llvm-ar.exe")
@@ -699,7 +745,7 @@ class NativeSharedLibraryLinkingTest {
             fun runTool(args: List<String>) {
                 val proc = ProcessBuilder(args).redirectErrorStream(true).start()
                 val out = proc.inputStream.bufferedReader().readText()
-                assertEquals(0, proc.waitFor(), "Tool failed: ${args.joinToString(" ")}\n$out")
+                expect(proc.waitFor()).toEqual(0)
             }
 
             runTool(
@@ -726,7 +772,7 @@ class NativeSharedLibraryLinkingTest {
                 llvmArExecutable = llvmArExe,
                 targetArchive = archive
             )
-            assertTrue(archive.isFile && archive.length() > 0L)
+            expect(archive.isFile && archive.length() > 0L).toBe(true)
 
             runTool(
                 listOf(
@@ -742,54 +788,17 @@ class NativeSharedLibraryLinkingTest {
                     "-lmsvcrt"
                 )
             )
-            assertTrue(outDll.isFile && outDll.length() > 0L)
+            expect(outDll.isFile && outDll.length() > 0L).toBe(true)
 
             // Fails immediately with UnsatisfiedLinkError if _getdllprocaddr was pulled into msvcrt imports.
             System.load(outDll.absolutePath)
-            assertNotNull(konanHome)
+            expect(konanHome).toBeNotNull(); if (konanHome == null) throw AssertionError("Expected konanHome to be non-null")
         } finally {
-            runCatching { tempDir.deleteRecursively() }
-        }
-    }
-
-    private fun writeFakeKlibDir(
-        rootDir: File,
-        folderName: String,
-        escapedUniqueName: String,
-        depends: List<String>
-    ): File {
-        val dir = File(rootDir, folderName)
-        val manifest = File(dir, "default/manifest")
-        manifest.parentFile.mkdirs()
-        manifest.writeText(
-            buildString {
-                appendLine("unique_name=$escapedUniqueName")
-                if (depends.isNotEmpty()) {
-                    appendLine("depends=${depends.joinToString(" ")}")
-                }
-                appendLine("native_targets=macos_arm64 linux_x64 linux_arm64 mingw_x64")
-            },
-            Charsets.UTF_8
-        )
-        val zipOut = File(rootDir, "$folderName.klib")
-        ZipOutputStream(zipOut.outputStream()).use { zos ->
-            zos.putNextEntry(ZipEntry("default/manifest"))
-            zos.write(manifest.readBytes())
-            zos.closeEntry()
-        }
-        return dir
-    }
-
-    private fun findInstalledKonanHome(): File? {
-        val konanDir = File(System.getProperty("user.home"), ".konan")
-        if (!konanDir.isDirectory) return null
-        return konanDir.listFiles()
-            ?.filter {
-                it.isDirectory &&
-                    it.name.startsWith("kotlin-native-prebuilt-") &&
-                    File(it, "konan/lib/kotlin-native-compiler-embeddable.jar").isFile
+            try {
+                tempDir.deleteRecursively()
+            } catch (_: Throwable) {
             }
-            ?.sortedByDescending { it.name }
-            ?.firstOrNull()
+        }
+
     }
 }

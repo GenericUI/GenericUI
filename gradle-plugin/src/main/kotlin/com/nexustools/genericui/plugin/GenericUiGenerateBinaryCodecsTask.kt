@@ -20,7 +20,7 @@ import java.io.File
  * Gradle codegen task (`generateGenericUiBinaryCodecs`) scanning Kotlin source roots for
  * `@BinarySerializable` `data class` declarations (and any custom annotations contributed via
  * [GenericUiExtensionContributorRegistry.allBinaryCodecScanSpecs]), emitting 1-type-per-file
- * `<Class>BinaryCodec.kt` implementations of `DataClassCodec<T>` plus
+ * `<Class>BinaryCodec.kt` implementations of `BinaryCodec<T>` plus
  * `<genPkg>.GeneratedBinaryCodecRegistrar`.
  */
 abstract class GenericUiGenerateBinaryCodecsTask : DefaultTask() {

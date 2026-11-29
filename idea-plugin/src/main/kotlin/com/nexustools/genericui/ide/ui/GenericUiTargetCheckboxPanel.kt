@@ -5,6 +5,10 @@ import com.nexustools.genericui.ide.model.GenericUiExtensionModule
 import com.nexustools.genericui.ide.model.GenericUiProjectConfig
 import com.nexustools.genericui.ide.model.GenericUiProjectTemplateType
 import com.nexustools.genericui.ide.model.GenericUiTargetBackend
+import com.nexustools.knode.idea.model.KNodeExtensionModule
+import com.nexustools.knode.idea.model.KNodeTargetBackend
+import com.nexustools.knode.idea.ui.KNodeExtensionCheckboxPanel
+import com.nexustools.knode.idea.ui.KNodeTargetCheckboxPanel
 import java.awt.BorderLayout
 import java.awt.FlowLayout
 import java.awt.GridLayout
@@ -22,18 +26,21 @@ import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
 /**
- * Interactive Swing/IntelliJ IDEA configuration panel with grouped checkboxes for selecting
- * `GenericUI` target backends (`windows`, `macos`, `gtk`, `kde`, `swing`, `android`, `ios`, `ipados`, `web`),
- * quick-select preset buttons (`All Except Swing`, `Desktop Only (No Swing)`, `Mobile Only`, `Apple Only`, `Select All`, `Clear All`),
- * 24 categorized first-party extension checkboxes (Graphics, Physics, Game & Input, Media, Data, System, UI) with automatic
- * transitive dependency resolution (including `:alien` and `:dsl` companion modules and Desktop + Android-only [GenericUiExtensionModule.IPC]),
- * starter project template selector, `:tests` (`JestElectricRunner`) toggle,
- * window defaults (`alwaysOnTop`, `aspectRatio`), Apple icon overrides (`appleIcon`, `macos`, `ios`, `ipados`),
- * and a live preview of the generated `genericui { ... }` Gradle DSL block.
+ * Interactive Swing/IntelliJ IDEA configuration panel extending [KNodeTargetCheckboxPanel] with grouped
+ * checkboxes for all 9 `GenericUI` target backends (`windows`, `macos`, `gtk`, `kde`, `swing`,
+ * `android`, `ios`, `ipados`, `web`), quick-select preset buttons, categorized GenericUI extension
+ * checkboxes, an embedded [KNodeExtensionCheckboxPanel] locking auto-required KNode extensions with
+ * tooltips while allowing optional KNode extensions to be toggled, starter project template selector,
+ * `knode:jest` + `:tests` toggle, window defaults, Apple icon overrides, and a live preview of the
+ * generated `genericui { ... }` Gradle DSL block.
  */
-class GenericUiTargetCheckboxPanel(
+open class GenericUiTargetCheckboxPanel(
     private val scriptGenerator: GenericUiGradleScriptGenerator = GenericUiGradleScriptGenerator()
-) : JPanel(BorderLayout(8, 8)) {
+) : KNodeTargetCheckboxPanel(
+    initialSelection = GenericUiTargetBackend.defaultSelectedSet()
+        .map { it.toKNodeBackend() }
+        .toCollection(LinkedHashSet())
+) {
 
     val backendCheckboxes: Map<GenericUiTargetBackend, JCheckBox> =
         GenericUiTargetBackend.entries.associateWith { backend ->
@@ -58,6 +65,13 @@ class GenericUiTargetCheckboxPanel(
             }
         }
 
+    val knodeExtensionsPanel: KNodeExtensionCheckboxPanel = KNodeExtensionCheckboxPanel(
+        initialSelection = emptySet(),
+        initialTargets = GenericUiTargetBackend.defaultSelectedSet()
+            .map { it.toKNodeBackend() }
+            .toCollection(LinkedHashSet())
+    )
+
     val allExceptSwingButton: JButton = JButton("All Except Swing")
     val desktopOnlyNoSwingButton: JButton = JButton("Desktop Only (No Swing)")
     val mobileOnlyButton: JButton = JButton("Mobile Only")
@@ -69,7 +83,7 @@ class GenericUiTargetCheckboxPanel(
         JComboBox(GenericUiProjectTemplateType.entries.toTypedArray())
 
     val compileSassCheckbox: JCheckBox = JCheckBox("Compile SASS (.scss / .sass) Stylesheets at Build Time", true)
-    val enableTestingCheckbox: JCheckBox = JCheckBox("Enable :tests (JestElectricRunner)", true)
+    val enableTestingCheckbox: JCheckBox = JCheckBox("Enable knode:jest & :tests (JestElectricRunner)", true)
     val windowAlwaysOnTopCheckbox: JCheckBox = JCheckBox("Window: Always On Top", false)
     val windowAspectRatioComboBox: JComboBox<String> = JComboBox(
         arrayOf("Unconstrained", "16:9", "16:10", "21:9", "4:3", "1:1")
@@ -85,8 +99,11 @@ class GenericUiTargetCheckboxPanel(
     }
 
     private var updatingCheckboxes: Boolean = false
+    private var syncingSuperTargets: Boolean = false
 
     init {
+        removeAll()
+        layout = BorderLayout(8, 8)
         val mainContent = JPanel()
         mainContent.layout = BoxLayout(mainContent, BoxLayout.Y_AXIS)
 
@@ -154,6 +171,13 @@ class GenericUiTargetCheckboxPanel(
         }
         mainContent.add(extensionsPanel)
 
+        // 3b. Embedded KNode Extensions Checkboxes (Auto-Required Locked + Optional Toggleable)
+        val knodePanel = JPanel(BorderLayout()).apply {
+            border = BorderFactory.createTitledBorder("Embedded KNode Extensions (Locked = Required by GenericUI)")
+            add(knodeExtensionsPanel, BorderLayout.CENTER)
+        }
+        mainContent.add(knodePanel)
+
         // 4. Template, SASS, Testing, & Window Options
         val optionsPanel = JPanel(FlowLayout(FlowLayout.LEFT, 8, 4)).apply {
             border = BorderFactory.createTitledBorder("Starter Template, Testing & Window Defaults")
@@ -192,7 +216,7 @@ class GenericUiTargetCheckboxPanel(
 
         wireListeners()
         syncSwingSubCheckboxes()
-        syncIpcCheckbox()
+        syncKNodePanels()
         refreshDslPreview()
     }
 
@@ -210,7 +234,7 @@ class GenericUiTargetCheckboxPanel(
                     if (backend == GenericUiTargetBackend.SWING) {
                         syncSwingSubCheckboxes()
                     }
-                    syncIpcCheckbox()
+                    syncKNodePanels()
                     refreshDslPreview()
                 }
             }
@@ -229,8 +253,15 @@ class GenericUiTargetCheckboxPanel(
                     if (checkbox.isSelected) {
                         enableRequiredExtensionsFor(ext)
                     }
+                    syncKNodePanels()
                     refreshDslPreview()
                 }
+            }
+        }
+
+        knodeExtensionsPanel.setOnSelectionChanged {
+            if (!updatingCheckboxes) {
+                refreshDslPreview()
             }
         }
 
@@ -279,25 +310,32 @@ class GenericUiTargetCheckboxPanel(
         swingVulkanCheckbox.isEnabled = swingChecked
     }
 
-    private fun syncIpcCheckbox() {
-        val selected = getSelectedBackends()
-        val ipcSupported = GenericUiExtensionModule.IPC.supportsAnyBackend(selected)
-        val ipcCheckbox = extensionCheckboxes.getValue(GenericUiExtensionModule.IPC)
+    private fun computeAutoRequiredKNodeReasons(): Map<KNodeExtensionModule, Set<String>> =
+        GenericUiProjectConfig(
+            projectName = "",
+            packageName = "",
+            projectRootPath = "",
+            selectedBackends = getSelectedBackends(),
+            selectedExtensions = getSelectedExtensions()
+        ).autoRequiredKNodeExtensionReasons()
+
+    private fun syncKNodePanels() {
+        val kNodeTargets = getSelectedBackends()
+            .map { it.toKNodeBackend() }
+            .toCollection(LinkedHashSet())
         val prevUpdating = updatingCheckboxes
         updatingCheckboxes = true
         try {
-            ipcCheckbox.isEnabled = ipcSupported
-            if (!ipcSupported) {
-                ipcCheckbox.isSelected = false
-            } else {
-                val direct = GenericUiExtensionModule.entries
-                    .filter { extensionCheckboxes.getValue(it).isSelected }
-                    .toSet()
-                val resolved = GenericUiExtensionModule.resolveTransitive(direct, selected)
-                if (GenericUiExtensionModule.IPC in resolved) {
-                    ipcCheckbox.isSelected = true
+            if (!syncingSuperTargets) {
+                syncingSuperTargets = true
+                try {
+                    super.setSelectedTargets(kNodeTargets)
+                } finally {
+                    syncingSuperTargets = false
                 }
             }
+            knodeExtensionsPanel.setActiveTargets(kNodeTargets)
+            knodeExtensionsPanel.setLockedRequiredExtensions(computeAutoRequiredKNodeReasons())
         } finally {
             updatingCheckboxes = prevUpdating
         }
@@ -318,6 +356,46 @@ class GenericUiTargetCheckboxPanel(
         }
     }
 
+    override fun selectedTargets(): Set<KNodeTargetBackend> =
+        getSelectedBackends().map { it.toKNodeBackend() }.toCollection(LinkedHashSet())
+
+    override fun setSelectedTargets(selection: Set<KNodeTargetBackend>) {
+        if (syncingSuperTargets) {
+            super.setSelectedTargets(selection)
+            return
+        }
+        val mapped = LinkedHashSet<GenericUiTargetBackend>()
+        for (backend in GenericUiTargetBackend.entries) {
+            if (backend.toKNodeBackend() in selection) {
+                mapped.add(backend)
+            }
+        }
+        setSelectedBackends(mapped)
+    }
+
+    /** Returns optional user-toggled KNode extensions (excluding auto-required KNode extensions). */
+    fun getSelectedExtraKNodeExtensions(): Set<KNodeExtensionModule> {
+        val locked = computeAutoRequiredKNodeReasons().keys
+        return knodeExtensionsPanel.selectedExtensions()
+            .filterTo(LinkedHashSet()) { it !in locked }
+    }
+
+    /** Returns all KNode extensions automatically required by GenericUI core and selected GenericUI extensions. */
+    fun getAutoRequiredKNodeExtensions(): Set<KNodeExtensionModule> =
+        KNodeExtensionModule.expandDependencies(computeAutoRequiredKNodeReasons().keys)
+
+    /** Sets optional user-toggled KNode extensions while preserving locked auto-required KNode extensions. */
+    fun setSelectedExtraKNodeExtensions(extensions: Set<KNodeExtensionModule>) {
+        updatingCheckboxes = true
+        try {
+            knodeExtensionsPanel.setSelectedExtensions(extensions)
+            syncKNodePanels()
+        } finally {
+            updatingCheckboxes = false
+        }
+        refreshDslPreview()
+    }
+
     /** Returns the currently checked [GenericUiTargetBackend]s in canonical declaration order. */
     fun getSelectedBackends(): Set<GenericUiTargetBackend> =
         GenericUiTargetBackend.entries
@@ -332,7 +410,7 @@ class GenericUiTargetCheckboxPanel(
                 checkbox.isSelected = backend in backends
             }
             syncSwingSubCheckboxes()
-            syncIpcCheckbox()
+            syncKNodePanels()
         } finally {
             updatingCheckboxes = false
         }
@@ -347,7 +425,7 @@ class GenericUiTargetCheckboxPanel(
             if (backend == GenericUiTargetBackend.SWING) {
                 syncSwingSubCheckboxes()
             }
-            syncIpcCheckbox()
+            syncKNodePanels()
         } finally {
             updatingCheckboxes = false
         }
@@ -374,6 +452,7 @@ class GenericUiTargetCheckboxPanel(
             for ((ext, checkbox) in extensionCheckboxes) {
                 checkbox.isSelected = ext in resolved
             }
+            syncKNodePanels()
         } finally {
             updatingCheckboxes = false
         }
@@ -402,6 +481,7 @@ class GenericUiTargetCheckboxPanel(
                     }
                 }
             }
+            syncKNodePanels()
         } finally {
             updatingCheckboxes = false
         }
@@ -519,7 +599,8 @@ class GenericUiTargetCheckboxPanel(
         projectName: String,
         packageName: String,
         projectRootPath: String,
-        genericUiLibPath: String = "D:/IdeaProjects/GenericUI"
+        genericUiLibPath: String = "D:/IdeaProjects/GenericUI",
+        knodeLibPath: String = "D:/IdeaProjects/knode"
     ): GenericUiProjectConfig {
         val aspectRatio = getSelectedWindowAspectRatio()
         return GenericUiProjectConfig(
@@ -527,8 +608,10 @@ class GenericUiTargetCheckboxPanel(
             packageName = packageName,
             projectRootPath = projectRootPath,
             genericUiLibPath = genericUiLibPath,
+            knodeLibPath = knodeLibPath,
             selectedBackends = getSelectedBackends(),
             selectedExtensions = getSelectedExtensions(),
+            selectedExtraKNodeExtensions = getSelectedExtraKNodeExtensions(),
             templateType = selectedTemplateType,
             compileSass = compileSassCheckbox.isSelected,
             swingUseLwjglGL = swingLwjglGlCheckbox.isSelected,
@@ -559,7 +642,8 @@ class GenericUiTargetCheckboxPanel(
             for ((ext, checkbox) in extensionCheckboxes) {
                 checkbox.isSelected = ext in resolvedExts
             }
-            syncIpcCheckbox()
+            knodeExtensionsPanel.setSelectedExtensions(config.selectedExtraKNodeExtensions)
+            syncKNodePanels()
 
             templateComboBox.selectedItem = config.templateType
             compileSassCheckbox.isSelected = config.compileSass

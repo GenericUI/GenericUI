@@ -124,7 +124,7 @@ object GenericUiLaunchSequence {
             }
         GenericUI.defaultThemeMode = resolvedThemeMode
         GenericUI.defaultThemeConfig = effectiveThemeConfig
-        val isDesktopTarget = factory?.backendTarget?.isDesktop ?: isSystemTarget
+        val isDesktopTarget = factory?.backendTarget?.isDesktopOrTerminal ?: isSystemTarget
 
         if (isDesktopTarget && descriptor.applicationFactory != null) {
             val createdApp = descriptor.applicationFactory.invoke(launchBundle)

@@ -12,12 +12,6 @@ data class CssBackgroundPosition(
     val offsetY: CssLength? = null
 ) : CssValue {
 
-    override fun toCssString(): String {
-        val hPart = if (offsetX != null) "${horizontalEdge.toCssString()} ${offsetX.toCssString()}" else horizontalEdge.toCssString()
-        val vPart = if (offsetY != null) "${verticalEdge.toCssString()} ${offsetY.toCssString()}" else verticalEdge.toCssString()
-        return "$hPart $vPart"
-    }
-
     companion object {
         val CENTER = CssBackgroundPosition(CssPositionEdge.CENTER, CssPositionEdge.CENTER)
         val TOP_LEFT = CssBackgroundPosition(CssPositionEdge.LEFT, CssPositionEdge.TOP)

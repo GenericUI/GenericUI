@@ -1,6 +1,13 @@
 package com.nexustools.genericui.plugin
 
+import com.nexustools.knode.gradle.KNodeBackendsConfig
+import com.nexustools.knode.gradle.KNodeExtension
+import com.nexustools.knode.gradle.KNodeExtensionsConfig
+import com.nexustools.knode.gradle.KNodeMultiplatformConfigurator
+import com.nexustools.knode.gradle.KNodeTargetScope
+import com.nexustools.knode.gradle.spi.KNodeExtensionBuildContext
 import org.gradle.api.Action
+import org.gradle.api.GradleException
 import org.gradle.api.NamedDomainObjectCollection
 import org.gradle.api.NamedDomainObjectContainer
 import org.gradle.api.Project
@@ -12,19 +19,236 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 
 /**
- * Configures Kotlin Multiplatform targets, the GenericUI hierarchical sourceSet tree, native/web
- * executable binaries, and platform Development/Production build target tasks (`developmentWindows`,
- * `productionWindows`, `developmentMac`, `productionMac`, `developmentLinuxGtk`, `productionLinuxGtk`,
- * `developmentLinuxKde`, `productionLinuxKde`, `developmentSwing`, `productionSwing`,
- * `developmentAndroid`, `productionAndroid`, `developmentIos`, `productionIos`,
- * `developmentWeb`, `productionWeb`, and their CPU architecture-specific variants) so projects
- * using GenericUI can rely entirely on `genericui { ... }`.
+ * Configures Kotlin Multiplatform targets, the GenericUI hierarchical sourceSet tree, KNode module
+ * & extension wiring, `knode:jest` testing integration, native/web executable binaries, and
+ * Development/Production build target tasks.
  *
- * Uses Gradle's standard API interfaces (`NamedDomainObjectContainer`, `SourceDirectorySet`, `Action`)
- * and reflective invocation on the `"kotlin"` extension so it operates seamlessly across composite builds
- * (`includeBuild("lib/GenericUI")`) without classloader conflicts.
+ * Extends [KNodeMultiplatformConfigurator] so KNode core, built-in module, extension, SPI, and
+ * `knode:jest:core` dependency wiring are inherited directly without duplicating KNode logic.
  */
-object GenericUiMultiplatformConfigurator {
+open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator() {
+
+    /**
+     * Resolves KNode module coordinates (`com.nexustools.knode...`) when invoked from GenericUI
+     * consumer or library projects so paths such as `:common` or `:system` resolve to KNode's
+     * composite/Maven modules rather than GenericUI's own `:common`/`:system` subprojects.
+     */
+    override fun resolveModuleDependency(
+        project: Project,
+        modulePath: String,
+        version: String
+    ): Any {
+        if (!modulePath.startsWith(":")) {
+            return modulePath
+        }
+        if (project.rootProject.name.equals("knode", ignoreCase = true)) {
+            return super.resolveModuleDependency(project, modulePath, version)
+        }
+        val segments = modulePath.split(':').filter { it.isNotEmpty() }
+        if (segments.isEmpty()) {
+            throw GradleException("Invalid KNode module path: '$modulePath'")
+        }
+        val artifactId = segments.last()
+        val groupSuffix = segments.dropLast(1).joinToString(".")
+        val group = if (groupSuffix.isEmpty()) {
+            DEFAULT_MAVEN_GROUP
+        } else {
+            "$DEFAULT_MAVEN_GROUP.$groupSuffix"
+        }
+        return "$group:$artifactId:$version"
+    }
+
+    override fun configureTargetsAndBinariesEarly(project: Project, extension: KNodeExtension) {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+        if (guiExt != null) {
+            configureMultiplatform(project, guiExt)
+        } else {
+            super.configureTargetsAndBinariesEarly(project, extension)
+        }
+    }
+
+    override fun configure(
+        project: Project,
+        extension: KNodeExtension,
+        generatedBootstrapRoot: File?
+    ) {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+        if (guiExt == null) {
+            super.configure(project, extension, generatedBootstrapRoot)
+            return
+        }
+        guiExt.syncKNodeConfiguration(isConsumerApp = !extension.isLibrary)
+        if (!guiExt.configureMultiplatformTargets) {
+            return
+        }
+        configureMultiplatform(project, guiExt)
+        val kmp = project.extensions.findByName("kotlin") ?: return
+        configureSourceSetsAndDependencies(project, kmp, extension, generatedBootstrapRoot)
+    }
+
+    override fun configureKotlinTargets(
+        project: Project,
+        kotlinExt: Any,
+        extension: KNodeExtension
+    ) {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+        if (guiExt != null) {
+            // Targets are already configured by GenericUiMultiplatformConfigurator.configureMultiplatform.
+            return
+        }
+        super.configureKotlinTargets(project, kotlinExt, extension)
+    }
+
+    override fun configureAndroidTarget(
+        project: Project,
+        kotlinExt: Any,
+        hasTarget: (String) -> Boolean
+    ) {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+        if (guiExt != null) {
+            return
+        }
+        super.configureAndroidTarget(project, kotlinExt, hasTarget)
+    }
+
+    override fun configureNativeDesktopDependencies(
+        project: Project,
+        kotlinExt: Any,
+        extension: KNodeExtension,
+        systemExtensionPaths: List<String>,
+        scope: KNodeTargetScope,
+        candidateSourceSets: List<String>,
+        generatedBootstrapRoot: File?
+    ) {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+        if (guiExt != null) {
+            return
+        }
+        super.configureNativeDesktopDependencies(
+            project,
+            kotlinExt,
+            extension,
+            systemExtensionPaths,
+            scope,
+            candidateSourceSets,
+            generatedBootstrapRoot
+        )
+    }
+
+    override fun configureNativeBinariesAndLinks(
+        project: Project,
+        kotlinExt: Any,
+        extension: KNodeExtension
+    ) {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+        if (guiExt != null) {
+            return
+        }
+        super.configureNativeBinariesAndLinks(project, kotlinExt, extension)
+    }
+
+    override fun configureSourceSetsAndDependencies(
+        project: Project,
+        kotlinExt: Any,
+        extension: KNodeExtension,
+        generatedBootstrapRoot: File?
+    ) {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+        if (guiExt == null) {
+            super.configureSourceSetsAndDependencies(project, kotlinExt, extension, generatedBootstrapRoot)
+            return
+        }
+        super.configureSourceSetsAndDependencies(project, kotlinExt, extension, generatedBootstrapRoot)
+        wireGenericUiIntermediateKNodeDependencies(project, kotlinExt, guiExt, extension)
+    }
+
+    override fun buildSpiContext(project: Project, extension: KNodeExtension): KNodeExtensionBuildContext {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+            ?: return super.buildSpiContext(project, extension)
+        val appId = guiExt.app.id.trim().ifEmpty { guiExt.application.appId.trim() }.ifEmpty { extension.app.appId }
+        val appName = guiExt.app.name.trim().ifEmpty { guiExt.application.appName.trim() }.ifEmpty { project.name }
+        val appVersion = guiExt.app.version.trim().ifEmpty { guiExt.application.appVersion.trim() }
+        val baseName = guiExt.application.baseName.trim().ifEmpty { project.name }
+        val knodePaths = LinkedHashSet(extension.extensions.enabledExtensionModulePaths())
+        return KNodeExtensionBuildContext(
+            projectRootDir = project.projectDir,
+            projectName = project.name,
+            appId = appId,
+            appName = appName,
+            appVersion = appVersion,
+            baseName = baseName,
+            generatedPackageName = guiExt.app.resolveGeneratedPackageName(),
+            enabledExtensionModulePaths = knodePaths,
+            customExtensionModulePaths = extension.extensions.customModulePaths,
+            enabledTargetScopes = extension.backends.enabledTargetScopes().toSet(),
+            extensionOptions = guiExt.extensions.extensionOptions + extension.extensions.extensionOptions
+        )
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun wireGenericUiIntermediateKNodeDependencies(
+        project: Project,
+        kotlinExt: Any,
+        guiExt: GenericUiExtension,
+        knodeExt: KNodeExtension
+    ) {
+        val ssContainer = invokeNoArg(kotlinExt, "getSourceSets") as? NamedDomainObjectContainer<*> ?: return
+        val knodeVer = knodeExt.knodeVersion
+        val backends = guiExt.backends
+
+        fun addToConfigIfPresent(configName: String, modulePath: String) {
+            if (project.configurations.findByName(configName) != null) {
+                project.dependencies.add(configName, resolveModuleDependency(project, modulePath, knodeVer))
+            }
+        }
+
+        fun addKNodeExtensionListToConfig(configName: String, scope: KNodeTargetScope) {
+            if (project.configurations.findByName(configName) == null) return
+            for (extPath in knodeExt.extensions.enabledExtensionModulePathsForTarget(scope)) {
+                project.dependencies.add(configName, resolveModuleDependency(project, extPath, knodeVer))
+            }
+        }
+
+        if (backends.requiresSystemModule && ssContainer.findByName("systemMain") != null) {
+            addToConfigIfPresent("systemMainImplementation", ":system")
+            addKNodeExtensionListToConfig("systemMainImplementation", KNodeTargetScope.SYSTEM_COMMON)
+        }
+        if (backends.requiresJvmModule && ssContainer.findByName("jvmCommon") != null) {
+            addToConfigIfPresent("jvmCommonImplementation", ":jvm")
+            addKNodeExtensionListToConfig("jvmCommonImplementation", KNodeTargetScope.JVM)
+        }
+        if (backends.requiresAppleModule && ssContainer.findByName("appleMain") != null) {
+            addToConfigIfPresent("appleMainImplementation", ":apple")
+            addKNodeExtensionListToConfig("appleMainImplementation", KNodeTargetScope.APPLE_COMMON)
+        }
+        if (backends.requiresDesktopModule && ssContainer.findByName("desktopCommon") != null) {
+            addToConfigIfPresent("desktopCommonImplementation", ":desktop")
+            addKNodeExtensionListToConfig("desktopCommonImplementation", KNodeTargetScope.DESKTOP_COMMON)
+        }
+        if (backends.requiresNativeDesktopCommonModule && ssContainer.findByName("nativeDesktopCommon") != null) {
+            addToConfigIfPresent("nativeDesktopCommonImplementation", ":desktop")
+            addKNodeExtensionListToConfig("nativeDesktopCommonImplementation", KNodeTargetScope.NATIVE_DESKTOP_COMMON)
+        }
+        if (backends.requiresMobileModule && ssContainer.findByName("mobileCommon") != null) {
+            addToConfigIfPresent("mobileCommonImplementation", ":mobile")
+            addKNodeExtensionListToConfig("mobileCommonImplementation", KNodeTargetScope.MOBILE_COMMON)
+        }
+        if (backends.webEnabled && ssContainer.findByName("webMain") != null) {
+            addToConfigIfPresent("webMainImplementation", ":web")
+            addKNodeExtensionListToConfig("webMainImplementation", KNodeTargetScope.WEB)
+        }
+        if (backends.requiresNativeDesktopCommonModule) {
+            for (targetScopeName in listOf("windowsMain", "macMain", "macosMain", "linuxCommon", "gtkMain", "kdeMain")) {
+                if (ssContainer.findByName(targetScopeName) != null) {
+                    val cfg = "${targetScopeName}Implementation"
+                    addToConfigIfPresent(cfg, ":desktop")
+                    addKNodeExtensionListToConfig(cfg, KNodeTargetScope.NATIVE_DESKTOP_COMMON)
+                }
+            }
+        }
+    }
+
+    companion object : GenericUiMultiplatformConfigurator() {
 
     const val DEFAULT_COROUTINES_VERSION: String = "1.10.1"
     const val EXTRA_DEPENDENCY_BUILD_TASKS: String = "com.nexustools.genericui.dependencyBuildTasks"
@@ -57,8 +281,10 @@ object GenericUiMultiplatformConfigurator {
         if (!extension.configureMultiplatformTargets) return
         if (project.plugins.hasPlugin("org.jetbrains.kotlin.multiplatform")) return
         if (project.plugins.hasPlugin("org.jetbrains.kotlin.jvm") || project.plugins.hasPlugin("java")) return
-        runCatching {
+        try {
             project.pluginManager.apply("org.jetbrains.kotlin.multiplatform")
+        } catch (_: Throwable) {
+            // Ignore if Kotlin Multiplatform plugin is unavailable.
         }
     }
 
@@ -91,35 +317,41 @@ object GenericUiMultiplatformConfigurator {
             ""
         }
         if (hasMainAppFragment && app.mainClass.isBlank()) {
-            app.mainClass = "$generatedLauncherPackage.GeneratedSwingMain"
+            app.mainClass = if (backends.swingConfig.enabled) {
+                "$generatedLauncherPackage.GeneratedSwingMain"
+            } else if (backends.cursesEnabled && backends.cursesConfig.enableJvm) {
+                "$generatedLauncherPackage.GeneratedCursesLauncherMainKt"
+            } else {
+                "$generatedLauncherPackage.GeneratedSwingMain"
+            }
         }
 
         // 1. Register enabled KMP targets
-        val mingwTarget: Any? = if (backends.windowsEnabled) {
+        val mingwTarget: Any? = if (backends.windowsEnabled || (backends.cursesEnabled && backends.cursesConfig.enableMingwX64)) {
             targets.findByName("mingwX64") ?: invokeNoArg(kmp, "mingwX64")
         } else {
             targets.findByName("mingwX64")
         }
 
-        val macArm64Target: Any? = if (backends.macosEnabled) {
+        val macArm64Target: Any? = if (backends.macosEnabled || (backends.cursesEnabled && backends.cursesConfig.enableMacosArm64)) {
             targets.findByName("macosArm64") ?: invokeNoArg(kmp, "macosArm64")
         } else {
             targets.findByName("macosArm64")
         }
 
-        val linuxX64Target: Any? = if (backends.gtkEnabled || backends.kdeEnabled) {
+        val linuxX64Target: Any? = if (backends.gtkEnabled || backends.kdeEnabled || (backends.cursesEnabled && backends.cursesConfig.enableLinuxX64)) {
             targets.findByName("linuxX64") ?: invokeNoArg(kmp, "linuxX64")
         } else {
             targets.findByName("linuxX64")
         }
 
-        val linuxArm64Target: Any? = if (backends.gtkEnabled || backends.kdeEnabled) {
+        val linuxArm64Target: Any? = if (backends.gtkEnabled || backends.kdeEnabled || (backends.cursesEnabled && backends.cursesConfig.enableLinuxArm64)) {
             targets.findByName("linuxArm64") ?: invokeNoArg(kmp, "linuxArm64")
         } else {
             targets.findByName("linuxArm64")
         }
 
-        if (backends.swingConfig.enabled) {
+        if (backends.swingConfig.enabled || (backends.cursesEnabled && backends.cursesConfig.enableJvm)) {
             if (targets.findByName("jvm") == null) {
                 invokeNoArg(kmp, "jvm")
             }
@@ -217,7 +449,7 @@ object GenericUiMultiplatformConfigurator {
         val anyMobile = backends.androidEnabled || backends.iosEnabled || backends.ipadosEnabled
         val anyApple = backends.macosEnabled || backends.iosEnabled || backends.ipadosEnabled
         val anyJvm = backends.swingConfig.enabled || backends.androidEnabled
-        val anySystem = anyDesktop || anyMobile
+        val anySystem = anyDesktop || anyMobile || backends.cursesEnabled
 
         var systemCommon: Any? = null
         var systemMain: Any? = null
@@ -324,6 +556,47 @@ object GenericUiMultiplatformConfigurator {
             }
             ss.findByName("jvmMain")?.let { dependsOnIfNotConnected(it, swingMain) }
             ss.findByName("jvmTest")?.let { dependsOnIfNotConnected(it, swingTest) }
+        }
+
+        if (backends.cursesEnabled && systemMain != null && systemTest != null) {
+            val curses = ss.maybeCreate("curses").also {
+                dependsOnIfNotConnected(it, systemMain)
+                addKotlinSrcDir(it, "src/curses/kotlin")
+                addResourcesSrcDir(it, "src/curses/resources")
+            }
+            val cursesMain = ss.maybeCreate("cursesMain").also {
+                dependsOnIfNotConnected(it, curses)
+                addKotlinSrcDir(it, "src/cursesMain/kotlin")
+                addKotlinSrcDir(it, "src/curses/kotlin")
+                addKotlinSrcDir(it, project.layout.buildDirectory.dir("generated/genericui/launchers/curses/kotlin"))
+                addResourcesSrcDir(it, "src/cursesMain/resources")
+                addResourcesSrcDir(it, "src/curses/resources")
+            }
+            val cursesTest = ss.maybeCreate("cursesTest").also {
+                dependsOnIfNotConnected(it, systemTest)
+                addKotlinSrcDir(it, "src/cursesTest/kotlin")
+                addKotlinSrcDir(it, project.layout.buildDirectory.dir("generated/genericui/launchers/cursesTest/kotlin"))
+            }
+            if (backends.cursesConfig.enableJvm && !backends.swingConfig.enabled) {
+                ss.findByName("jvmMain")?.let { dependsOnIfNotConnected(it, cursesMain) }
+                ss.findByName("jvmTest")?.let { dependsOnIfNotConnected(it, cursesTest) }
+            }
+            if (backends.cursesConfig.enableMingwX64 && !backends.windowsEnabled) {
+                ss.findByName("mingwX64Main")?.let { dependsOnIfNotConnected(it, cursesMain) }
+                ss.findByName("mingwX64Test")?.let { dependsOnIfNotConnected(it, cursesTest) }
+            }
+            if (backends.cursesConfig.enableMacosArm64 && !backends.macosEnabled) {
+                ss.findByName("macosArm64Main")?.let { dependsOnIfNotConnected(it, cursesMain) }
+                ss.findByName("macosArm64Test")?.let { dependsOnIfNotConnected(it, cursesTest) }
+            }
+            if (backends.cursesConfig.enableLinuxX64 && !backends.gtkEnabled && !backends.kdeEnabled) {
+                ss.findByName("linuxX64Main")?.let { dependsOnIfNotConnected(it, cursesMain) }
+                ss.findByName("linuxX64Test")?.let { dependsOnIfNotConnected(it, cursesTest) }
+            }
+            if (backends.cursesConfig.enableLinuxArm64 && !backends.gtkEnabled && !backends.kdeEnabled) {
+                ss.findByName("linuxArm64Main")?.let { dependsOnIfNotConnected(it, cursesMain) }
+                ss.findByName("linuxArm64Test")?.let { dependsOnIfNotConnected(it, cursesTest) }
+            }
         }
 
         var nativeDesktopCommon: Any? = null
@@ -672,14 +945,18 @@ object GenericUiMultiplatformConfigurator {
         registerBuildTargetTasks(project, extension)
 
         for (cb in extension.externalTargetsConfiguredCallbacks.toList()) {
-            runCatching { cb.run() }
+            try {
+                cb.run()
+            } catch (_: Throwable) {
+                // Ignore failing external target callback.
+            }
         }
     }
 
     /**
      * Applies user-configured `genericui { sourceSets { ... } }` dependencies and custom source dirs,
      * companion plugin extraProperties (`com.nexustools.genericui.*`), and default `kotlinx-coroutines-core`
-     * and `kotlin-test` dependencies when enabled.
+     * and `com.nexustools.knode.jest:core` dependencies when enabled.
      */
     @Suppress("UNCHECKED_CAST")
     fun applySourceSetDependencies(project: Project, extension: GenericUiExtension) {
@@ -732,12 +1009,12 @@ object GenericUiMultiplatformConfigurator {
                     "org.jetbrains.kotlinx:kotlinx-coroutines-core:${extension.coroutinesVersion}"
                 )
             }
-            if (project.configurations.findByName("commonTestImplementation") != null) {
-                project.dependencies.add(
-                    "commonTestImplementation",
-                    "org.jetbrains.kotlin:kotlin-test"
-                )
-            }
+        }
+        if (extension.testing.enabled && project.configurations.findByName("commonTestImplementation") != null) {
+            project.dependencies.add(
+                "commonTestImplementation",
+                resolveModuleDependency(project, ":jest:core", extension.knodeVersion)
+            )
         }
 
         for (spec in extension.sourceSets.allSpecs()) {
@@ -834,19 +1111,21 @@ object GenericUiMultiplatformConfigurator {
     }
 
     private fun configureJsTarget(jsTarget: Any, app: GenericUiApplicationConfig) {
-        runCatching {
+        try {
             invokeNoArg(jsTarget, "browser")
             invokeNoArg(jsTarget, "nodejs")
             if (app.createExecutableBinaries) {
                 val binaries = invokeNoArg(jsTarget, "getBinaries")
                 invokeNoArg(binaries, "executable")
             }
+        } catch (_: Throwable) {
+            // Ignore optional JS/Wasm DSL failures.
         }
     }
 
     private fun applyLinkerOptsToAllBinaries(nativeTarget: Any, opts: List<String>) {
         if (opts.isEmpty()) return
-        runCatching {
+        try {
             val binaries = invokeNoArg(nativeTarget, "getBinaries") as? org.gradle.api.DomainObjectCollection<*>
             binaries?.all(Action<Any> {
                 val bin = this
@@ -863,6 +1142,8 @@ object GenericUiMultiplatformConfigurator {
                     }?.invoke(bin, missingOpts)
                 }
             })
+        } catch (_: Throwable) {
+            // Ignore unavailable native binary linkerOpts.
         }
     }
 
@@ -1291,32 +1572,19 @@ object GenericUiMultiplatformConfigurator {
         )
         val backends = extension.backends
         for (iosTarget in iosTargets) {
-            runCatching {
-                val binaries = invokeNoArg(iosTarget, "getBinaries") ?: return@runCatching
-                val configureAction = Action<Any> {
-                    val fw = this
-                    fw.javaClass.methods.firstOrNull {
-                        it.name == "setBaseName" && it.parameterCount == 1
-                    }?.invoke(fw, frameworkBaseName)
-                }
-                val findFw = binaries.javaClass.methods.firstOrNull {
-                    it.name == "findFramework" && it.parameterCount == 1 && it.parameterTypes[0] == String::class.java
-                }
-                if (backends.iosEnabled || !backends.ipadosEnabled) {
-                    val existingDebug = findFw?.invoke(binaries, "DEBUG")
-                    val existingRelease = findFw?.invoke(binaries, "RELEASE")
-                    if (existingDebug == null && existingRelease == null) {
-                        binaries.javaClass.methods.firstOrNull {
-                            it.name == "framework" && it.parameterCount == 1 &&
-                                Action::class.java.isAssignableFrom(it.parameterTypes[0])
-                        }?.invoke(binaries, configureAction)
-                    } else {
-                        existingDebug?.let { configureAction.execute(it) }
-                        existingRelease?.let { configureAction.execute(it) }
+            try {
+                val binaries = invokeNoArg(iosTarget, "getBinaries")
+                if (binaries != null) {
+                    val configureAction = Action<Any> {
+                        val fw = this
+                        fw.javaClass.methods.firstOrNull {
+                            it.name == "setBaseName" && it.parameterCount == 1
+                        }?.invoke(fw, frameworkBaseName)
                     }
-                }
-                if (backends.ipadosEnabled) {
-                    if (!backends.iosEnabled) {
+                    val findFw = binaries.javaClass.methods.firstOrNull {
+                        it.name == "findFramework" && it.parameterCount == 1 && it.parameterTypes[0] == String::class.java
+                    }
+                    if (backends.iosEnabled || !backends.ipadosEnabled) {
                         val existingDebug = findFw?.invoke(binaries, "DEBUG")
                         val existingRelease = findFw?.invoke(binaries, "RELEASE")
                         if (existingDebug == null && existingRelease == null) {
@@ -1328,35 +1596,56 @@ object GenericUiMultiplatformConfigurator {
                             existingDebug?.let { configureAction.execute(it) }
                             existingRelease?.let { configureAction.execute(it) }
                         }
-                    } else {
-                        val comps = invokeNoArg(iosTarget, "getCompilations") as? NamedDomainObjectContainer<*>
-                        val ipadosComp = comps?.findByName("ipados")
-                        if (ipadosComp != null) {
-                            val ipadosFwAction = Action<Any> {
-                                val fw = this
-                                fw.javaClass.methods.firstOrNull {
-                                    it.name == "setCompilation" && it.parameterCount == 1
-                                }?.invoke(fw, ipadosComp)
-                                fw.javaClass.methods.firstOrNull {
-                                    it.name == "setBaseName" && it.parameterCount == 1
-                                }?.invoke(fw, frameworkBaseName)
-                            }
-                            val existingNamed = (binaries as? Iterable<*>)?.filterNotNull()?.filter { bin ->
-                                val binName = runCatching { bin.javaClass.getMethod("getName").invoke(bin) as? String }.getOrNull().orEmpty()
-                                binName.startsWith("ipados", ignoreCase = true) && binName.endsWith("Framework", ignoreCase = true)
-                            }.orEmpty()
-                            if (existingNamed.isEmpty()) {
+                    }
+                    if (backends.ipadosEnabled) {
+                        if (!backends.iosEnabled) {
+                            val existingDebug = findFw?.invoke(binaries, "DEBUG")
+                            val existingRelease = findFw?.invoke(binaries, "RELEASE")
+                            if (existingDebug == null && existingRelease == null) {
                                 binaries.javaClass.methods.firstOrNull {
-                                    it.name == "framework" && it.parameterCount == 2 &&
-                                        it.parameterTypes[0] == String::class.java &&
-                                        Action::class.java.isAssignableFrom(it.parameterTypes[1])
-                                }?.invoke(binaries, "ipados", ipadosFwAction)
+                                    it.name == "framework" && it.parameterCount == 1 &&
+                                        Action::class.java.isAssignableFrom(it.parameterTypes[0])
+                                }?.invoke(binaries, configureAction)
                             } else {
-                                existingNamed.forEach { ipadosFwAction.execute(it) }
+                                existingDebug?.let { configureAction.execute(it) }
+                                existingRelease?.let { configureAction.execute(it) }
+                            }
+                        } else {
+                            val comps = invokeNoArg(iosTarget, "getCompilations") as? NamedDomainObjectContainer<*>
+                            val ipadosComp = comps?.findByName("ipados")
+                            if (ipadosComp != null) {
+                                val ipadosFwAction = Action<Any> {
+                                    val fw = this
+                                    fw.javaClass.methods.firstOrNull {
+                                        it.name == "setCompilation" && it.parameterCount == 1
+                                    }?.invoke(fw, ipadosComp)
+                                    fw.javaClass.methods.firstOrNull {
+                                        it.name == "setBaseName" && it.parameterCount == 1
+                                    }?.invoke(fw, frameworkBaseName)
+                                }
+                                val existingNamed = (binaries as? Iterable<*>)?.filterNotNull()?.filter { bin ->
+                                    val binName = try {
+                                        bin.javaClass.getMethod("getName").invoke(bin) as? String
+                                    } catch (_: Throwable) {
+                                        null
+                                    }.orEmpty()
+                                    binName.startsWith("ipados", ignoreCase = true) && binName.endsWith("Framework", ignoreCase = true)
+                                }.orEmpty()
+                                if (existingNamed.isEmpty()) {
+                                    binaries.javaClass.methods.firstOrNull {
+                                        it.name == "framework" && it.parameterCount == 2 &&
+                                            it.parameterTypes[0] == String::class.java &&
+                                            Action::class.java.isAssignableFrom(it.parameterTypes[1])
+                                    }?.invoke(binaries, "ipados", ipadosFwAction)
+                                } else {
+                                    existingNamed.forEach { ipadosFwAction.execute(it) }
+                                }
                             }
                         }
                     }
                 }
+            } catch (_: Throwable) {
+                // Ignore unavailable Apple framework binary DSL hooks.
             }
         }
     }
@@ -1408,7 +1697,7 @@ object GenericUiMultiplatformConfigurator {
             }
         }
 
-        runCatching {
+        try {
             if (namePrefix == null) {
                 val findExec = binaries.javaClass.methods.firstOrNull {
                     it.name == "findExecutable" && it.parameterCount == 1 && it.parameterTypes[0] == String::class.java
@@ -1443,6 +1732,8 @@ object GenericUiMultiplatformConfigurator {
                     existingNamedRelease?.let { configureAction.execute(it) }
                 }
             }
+        } catch (_: Throwable) {
+            // Ignore unavailable native executable binary configuration.
         }
     }
 
@@ -1503,7 +1794,11 @@ object GenericUiMultiplatformConfigurator {
         GenericUiSymlinkPreservingCopy.walkPathsNoFollow(rootDir, bottomUp = true) { p ->
             val f = p.toFile()
             if (!Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS) && isExcludedStaticCoreLibrary(f)) {
-                runCatching { Files.deleteIfExists(p) }
+                try {
+                    Files.deleteIfExists(p)
+                } catch (_: Throwable) {
+                    // Best-effort cleanup of excluded static core libraries.
+                }
             }
         }
     }
@@ -1551,7 +1846,11 @@ object GenericUiMultiplatformConfigurator {
             }
             dest.listFiles()?.forEach { f ->
                 if (f.isFile && f.name.lowercase().endsWith(".dll.a")) {
-                    runCatching { f.delete() }
+                    try {
+                        f.delete()
+                    } catch (_: Throwable) {
+                        // Ignore locked import library files.
+                    }
                 }
             }
         }
@@ -1623,7 +1922,11 @@ object GenericUiMultiplatformConfigurator {
         // 2. Main executable in Contents/MacOS/<executable>
         macOsDir.listFiles()?.forEach { existing ->
             if (existing.isFile && existing.name.endsWith(".dylib", ignoreCase = true)) {
-                runCatching { existing.delete() }
+                try {
+                    existing.delete()
+                } catch (_: Throwable) {
+                    // Ignore failure deleting stale macOS dylib.
+                }
             }
         }
         val exeCandidates = buildList {
@@ -1698,7 +2001,11 @@ object GenericUiMultiplatformConfigurator {
             targetExeFile.setExecutable(true, false)
             macOsDir.listFiles()?.forEach { existing ->
                 if (existing.isFile && existing.name.endsWith(".kexe", ignoreCase = true) && existing != targetExeFile) {
-                    runCatching { existing.delete() }
+                    try {
+                        existing.delete()
+                    } catch (_: Throwable) {
+                        // Ignore stale kexe cleanup failure.
+                    }
                 }
             }
         } else {
@@ -1739,7 +2046,11 @@ object GenericUiMultiplatformConfigurator {
                 }
                 helperMacOsDir.listFiles()?.forEach { existing ->
                     if (existing.isFile && existing.extension.equals("kexe", ignoreCase = true)) {
-                        runCatching { existing.delete() }
+                        try {
+                            existing.delete()
+                        } catch (_: Throwable) {
+                            // Ignore stale helper kexe cleanup failure.
+                        }
                     }
                 }
                 val targetHelperExe = File(helperMacOsDir, helperExeName)
@@ -1900,7 +2211,11 @@ object GenericUiMultiplatformConfigurator {
                 GenericUiBuildNativeSharedLibsTask.isManagedSharedLibraryFileName(existing.name) &&
                 existing.name !in activeFrameworkDylibNames
             ) {
-                runCatching { Files.deleteIfExists(existingPath) }
+                try {
+                    Files.deleteIfExists(existingPath)
+                } catch (_: Throwable) {
+                    // Ignore stale framework dylib cleanup failure.
+                }
             }
         }
         for (binDir in candidateBinDirs) {
@@ -1991,11 +2306,19 @@ object GenericUiMultiplatformConfigurator {
         purgeExcludedStaticCoreLibraries(distDir)
         distDir.listFiles()?.forEach { loose ->
             if (loose.isFile && (loose.extension.equals("kexe", ignoreCase = true) || loose.extension.equals("dylib", ignoreCase = true))) {
-                runCatching { loose.delete() }
+                try {
+                    loose.delete()
+                } catch (_: Throwable) {
+                    // Ignore failure deleting loose macOS binary.
+                }
             }
         }
         val nowMs = System.currentTimeMillis()
-        runCatching { appBundleDir.setLastModified(nowMs) }
+        try {
+            appBundleDir.setLastModified(nowMs)
+        } catch (_: Throwable) {
+            // Ignore timestamp update failure.
+        }
         val osName = System.getProperty("os.name").orEmpty().lowercase()
         if (osName.contains("mac") || osName.contains("darwin")) {
             if ((primaryExe != null && primaryExe.isFile) || stagedHelperBundles.isNotEmpty()) {
@@ -2035,11 +2358,13 @@ object GenericUiMultiplatformConfigurator {
             }
             val lsregister = File("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister")
             if (lsregister.isFile && lsregister.canExecute()) {
-                runCatching {
+                try {
                     val proc = ProcessBuilder(lsregister.absolutePath, "-f", appBundleDir.absolutePath)
                         .redirectErrorStream(true)
                         .start()
                     proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+                } catch (_: Throwable) {
+                    // Best-effort macOS LaunchServices registration.
                 }
             }
         }
@@ -2066,23 +2391,27 @@ object GenericUiMultiplatformConfigurator {
     }
 
     private fun ensureMacBinaryHasRpath(binaryFile: File, rpath: String) {
-        val existingRpaths = runCatching {
+        val existingRpaths = try {
             val otoolProc = ProcessBuilder("otool", "-l", binaryFile.absolutePath)
                 .redirectErrorStream(true)
                 .start()
             val otoolOut = otoolProc.inputStream.bufferedReader(Charsets.UTF_8).readText()
             otoolProc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
             otoolOut
-        }.getOrDefault("")
+        } catch (_: Throwable) {
+            ""
+        }
         if (existingRpaths.contains(rpath)) {
             return
         }
-        runCatching {
+        try {
             val proc = ProcessBuilder("install_name_tool", "-add_rpath", rpath, binaryFile.absolutePath)
                 .redirectErrorStream(true)
                 .start()
             proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
             proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: Throwable) {
+            // Best-effort macOS rpath injection.
         }
     }
 
@@ -2160,7 +2489,11 @@ object GenericUiMultiplatformConfigurator {
                 Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS) &&
                 (f.extension == "kexe" || f.extension.isEmpty() || f.name.contains(".so"))
             ) {
-                runCatching { f.setExecutable(true, false) }
+                try {
+                    f.setExecutable(true, false)
+                } catch (_: Throwable) {
+                    // Best-effort executable bit assignment on Linux.
+                }
             }
         }
 
@@ -2175,7 +2508,11 @@ object GenericUiMultiplatformConfigurator {
             }
             dest.listFiles()?.forEach { f ->
                 if (f.isFile && f.name.lowercase().endsWith(".dll.a")) {
-                    runCatching { f.delete() }
+                    try {
+                        f.delete()
+                    } catch (_: Throwable) {
+                        // Ignore locked import library files.
+                    }
                 }
             }
         }
@@ -2367,7 +2704,11 @@ object GenericUiMultiplatformConfigurator {
                                 existing.extension.equals("dylib", ignoreCase = true) ||
                                 existing.name.endsWith(".dSYM", ignoreCase = true)))
                         ) {
-                            runCatching { GenericUiSymlinkPreservingCopy.deletePathNoFollow(existing.toPath()) }
+                            try {
+                                GenericUiSymlinkPreservingCopy.deletePathNoFollow(existing.toPath())
+                            } catch (_: Throwable) {
+                                // Best-effort dist cleanup.
+                            }
                         }
                     }
                     val resolvedSourceDirs = when {
@@ -2407,10 +2748,15 @@ object GenericUiMultiplatformConfigurator {
                         distDir.listFiles()?.forEach { existing ->
                             val ep = existing.toPath()
                             if ((Files.isSymbolicLink(ep) || Files.isRegularFile(ep, LinkOption.NOFOLLOW_LINKS)) &&
-                                GenericUiBuildNativeSharedLibsTask.isManagedSharedLibraryFileName(existing.name) &&
-                                existing.name !in activeManagedNames
+                                (existing.name.lowercase().endsWith(".dll.a") ||
+                                    (GenericUiBuildNativeSharedLibsTask.isManagedSharedLibraryFileName(existing.name) &&
+                                        existing.name !in activeManagedNames))
                             ) {
-                                runCatching { GenericUiSymlinkPreservingCopy.deletePathNoFollow(ep) }
+                                try {
+                                    GenericUiSymlinkPreservingCopy.deletePathNoFollow(ep)
+                                } catch (_: Throwable) {
+                                    // Best-effort stale shared library removal.
+                                }
                             }
                         }
                         for (relSrc in resolvedSourceDirs) {
@@ -2423,7 +2769,7 @@ object GenericUiMultiplatformConfigurator {
                             for (child in sortedChildren) {
                                 if (isExcludedNonWebDistFile(child)) continue
                                 val target = File(distDir, child.name)
-                                runCatching {
+                                try {
                                     GenericUiSymlinkPreservingCopy.copyEntryPreservingSymlinks(
                                         src = child,
                                         dst = target,
@@ -2431,6 +2777,8 @@ object GenericUiMultiplatformConfigurator {
                                         setExecutableOnBinaries = isLinuxGtkDist || isLinuxKdeDist,
                                         entryFilter = { !isExcludedNonWebDistFile(it) }
                                     )
+                                } catch (_: Throwable) {
+                                    // Ignore individual dist staging entry copy failures.
                                 }
                             }
                         }
@@ -2651,7 +2999,9 @@ object GenericUiMultiplatformConfigurator {
                 (it.name.startsWith("link") && it.name.endsWith("ExecutableMingwX64")) ||
                     it.name in setOf(
                         "linkDebugTestMingwX64",
+                        "linkKjestRunnerDebugExecutableMingwX64",
                         "mingwX64Test",
+                        "kjestMingwX64Test",
                         "windowsVisualTest"
                     )
             }.configureEach {
@@ -2666,10 +3016,14 @@ object GenericUiMultiplatformConfigurator {
                     }.mapNotNull { taskName -> project.tasks.findByName(taskName) }
                 })
                 doFirst {
-                    if (name == "mingwX64Test" || name == "windowsVisualTest") {
+                    if (name == "mingwX64Test" || name == "kjestMingwX64Test" || name == "windowsVisualTest") {
                         val bDir = buildDirProvider.get()
                         val debugExeDir = File(bDir, "bin/mingwX64/debugExecutable")
-                        val debugTestDir = File(bDir, "bin/mingwX64/debugTest")
+                        val debugTestDir = if (name == "kjestMingwX64Test") {
+                            File(bDir, "bin/mingwX64/kjestRunnerDebugExecutable")
+                        } else {
+                            File(bDir, "bin/mingwX64/debugTest")
+                        }
                         stageWindowsNativeExtensionBundles(
                             buildDir = bDir,
                             distDir = debugTestDir,
@@ -2687,6 +3041,7 @@ object GenericUiMultiplatformConfigurator {
                         val modeStr = if (isRelease) "production" else "development"
                         val destProp = invokeNoArg(this, "getDestinationDirectory") as? org.gradle.api.file.DirectoryProperty
                         val targetBinDir = destProp?.orNull?.asFile ?: when {
+                            name.contains("kjestRunner", ignoreCase = true) -> File(bDir, "bin/mingwX64/kjestRunnerDebugExecutable")
                             name.contains("Test") -> File(bDir, "bin/mingwX64/debugTest")
                             isRelease -> File(bDir, "bin/mingwX64/releaseExecutable")
                             else -> File(bDir, "bin/mingwX64/debugExecutable")
@@ -2703,10 +3058,16 @@ object GenericUiMultiplatformConfigurator {
                 }
             }
             val winX64TestCandidates = buildList {
+                add("compileKjestTestKotlinMingwX64")
+                add("linkKjestRunnerDebugExecutableMingwX64")
                 add("compileTestKotlinMingwX64")
                 add("linkDebugTestMingwX64")
                 if (isWindowsHost) {
-                    add("mingwX64Test")
+                    if (project.tasks.findByName("kjestMingwX64Test") != null) {
+                        add("kjestMingwX64Test")
+                    } else {
+                        add("mingwX64Test")
+                    }
                     if (extension.testing.visualOnWindows) {
                         add("windowsVisualTest")
                     }
@@ -2714,7 +3075,7 @@ object GenericUiMultiplatformConfigurator {
             }
             registerTestTargetTask(
                 name = "testWindowsX64",
-                desc = "Runs Windows x64 tests (mingwX64Test / windowsVisualTest).",
+                desc = "Runs Windows x64 tests (kjestMingwX64Test / windowsVisualTest).",
                 candidateTaskNames = winX64TestCandidates
             )
             registerTestTargetTask(
@@ -2805,7 +3166,9 @@ object GenericUiMultiplatformConfigurator {
                 (it.name.startsWith("link") && it.name.endsWith("ExecutableMacosArm64")) ||
                     it.name in setOf(
                         "linkDebugTestMacosArm64",
-                        "macosArm64Test"
+                        "linkKjestRunnerDebugExecutableMacosArm64",
+                        "macosArm64Test",
+                        "kjestMacosArm64Test"
                     )
             }.configureEach {
                 dependsOn(project.provider {
@@ -2815,10 +3178,14 @@ object GenericUiMultiplatformConfigurator {
                     }.mapNotNull { taskName -> project.tasks.findByName(taskName) }
                 })
                 doFirst {
-                    if (name == "macosArm64Test" && isMediaExtensionEnabled(extension)) {
+                    if ((name == "macosArm64Test" || name == "kjestMacosArm64Test") && isMediaExtensionEnabled(extension)) {
                         val bDir = macBuildDirProvider.get()
                         val opusFixSrc = File(bDir, "generated/genericui/nativeBundle/vlc/macos/opus_fix_plugins")
-                        val debugTestDir = File(bDir, "bin/macosArm64/debugTest")
+                        val debugTestDir = if (name == "kjestMacosArm64Test") {
+                            File(bDir, "bin/macosArm64/kjestRunnerDebugExecutable")
+                        } else {
+                            File(bDir, "bin/macosArm64/debugTest")
+                        }
                         if (opusFixSrc.isDirectory && debugTestDir.isDirectory) {
                             copyFilteredDirectoryContents(
                                 opusFixSrc,
@@ -2834,6 +3201,7 @@ object GenericUiMultiplatformConfigurator {
                         val opusFixSrc = File(bDir, "generated/genericui/nativeBundle/vlc/macos/opus_fix_plugins")
                         if (opusFixSrc.isDirectory) {
                             val targetBinDir = when {
+                                name.contains("kjestRunner", ignoreCase = true) -> File(bDir, "bin/macosArm64/kjestRunnerDebugExecutable")
                                 name.contains("Test") -> File(bDir, "bin/macosArm64/debugTest")
                                 name.contains("Release") -> File(bDir, "bin/macosArm64/releaseExecutable")
                                 else -> File(bDir, "bin/macosArm64/debugExecutable")
@@ -2851,11 +3219,19 @@ object GenericUiMultiplatformConfigurator {
             }
             registerTestTargetTask(
                 name = "testMacArm64",
-                desc = "Runs macOS Arm64 tests (macosArm64Test on macOS hosts; compiles/links test binary otherwise).",
+                desc = "Runs macOS Arm64 tests (kjestMacosArm64Test on macOS hosts; compiles/links test binary otherwise).",
                 candidateTaskNames = buildList {
+                    add("compileKjestTestKotlinMacosArm64")
+                    add("linkKjestRunnerDebugExecutableMacosArm64")
                     add("compileTestKotlinMacosArm64")
                     add("linkDebugTestMacosArm64")
-                    if (isMacHost) add("macosArm64Test")
+                    if (isMacHost) {
+                        if (project.tasks.findByName("kjestMacosArm64Test") != null) {
+                            add("kjestMacosArm64Test")
+                        } else {
+                            add("macosArm64Test")
+                        }
+                    }
                 }
             )
             registerTestTargetTask(
@@ -3035,19 +3411,30 @@ object GenericUiMultiplatformConfigurator {
             val isLinuxHost = System.getProperty("os.name").orEmpty().lowercase().contains("linux")
             registerTestTargetTask(
                 name = "testLinuxGtkX64",
-                desc = "Runs Linux GTK x64 tests (linuxX64Test on Linux hosts; compiles/links test binary otherwise).",
+                desc = "Runs Linux GTK x64 tests (kjestLinuxX64Test on Linux hosts; compiles/links test binary otherwise).",
                 candidateTaskNames = buildList {
+                    add("compileKjestTestKotlinLinuxX64")
+                    add("linkKjestRunnerDebugExecutableLinuxX64")
                     add("compileTestKotlinLinuxX64")
                     add("linkDebugTestLinuxX64")
-                    if (isLinuxHost) add("linuxX64Test")
+                    if (isLinuxHost) {
+                        if (project.tasks.findByName("kjestLinuxX64Test") != null) {
+                            add("kjestLinuxX64Test")
+                        } else {
+                            add("linuxX64Test")
+                        }
+                    }
                 }
             )
             registerTestTargetTask(
                 name = "testLinuxGtkArm64",
                 desc = "Runs Linux GTK Arm64 tests.",
                 candidateTaskNames = listOf(
+                    "compileKjestTestKotlinLinuxArm64",
+                    "linkKjestRunnerDebugExecutableLinuxArm64",
                     "compileTestKotlinLinuxArm64",
                     "linkDebugTestLinuxArm64",
+                    "kjestLinuxArm64Test",
                     "linuxArm64Test"
                 )
             )
@@ -3241,19 +3628,30 @@ object GenericUiMultiplatformConfigurator {
             val isLinuxHost = System.getProperty("os.name").orEmpty().lowercase().contains("linux")
             registerTestTargetTask(
                 name = "testLinuxKdeX64",
-                desc = "Runs Linux KDE x64 tests (linuxX64Test on Linux hosts; compiles/links test binary otherwise).",
+                desc = "Runs Linux KDE x64 tests (kjestLinuxX64Test on Linux hosts; compiles/links test binary otherwise).",
                 candidateTaskNames = buildList {
+                    add("compileKjestTestKotlinLinuxX64")
+                    add("linkKjestRunnerDebugExecutableLinuxX64")
                     add("compileTestKotlinLinuxX64")
                     add("linkDebugTestLinuxX64")
-                    if (isLinuxHost) add("linuxX64Test")
+                    if (isLinuxHost) {
+                        if (project.tasks.findByName("kjestLinuxX64Test") != null) {
+                            add("kjestLinuxX64Test")
+                        } else {
+                            add("linuxX64Test")
+                        }
+                    }
                 }
             )
             registerTestTargetTask(
                 name = "testLinuxKdeArm64",
                 desc = "Runs Linux KDE Arm64 tests.",
                 candidateTaskNames = listOf(
+                    "compileKjestTestKotlinLinuxArm64",
+                    "linkKjestRunnerDebugExecutableLinuxArm64",
                     "compileTestKotlinLinuxArm64",
                     "linkDebugTestLinuxArm64",
+                    "kjestLinuxArm64Test",
                     "linuxArm64Test"
                 )
             )
@@ -3523,10 +3921,11 @@ object GenericUiMultiplatformConfigurator {
 
             registerTestTargetTask(
                 name = "testAndroidDex",
-                desc = "Runs Android DEX / Robolectric JVM unit tests.",
+                desc = "Runs Android DEX / host JVM tests via knode:jest.",
                 candidateTaskNames = listOf(
                     "generateGenericUiAndroidManifest",
                     "generateGenericUiAndroidActivities",
+                    "kjestAndroidHostTest",
                     "testDebugUnitTest",
                     "testAndroidHostTest",
                     "compileDebugUnitTestKotlinAndroid",
@@ -3678,11 +4077,19 @@ object GenericUiMultiplatformConfigurator {
             }
             registerTestTargetTask(
                 name = "testIosSimulatorArm64",
-                desc = "Runs iOS Simulator Arm64 tests (iosSimulatorArm64Test on macOS hosts; compiles/links test binary otherwise).",
+                desc = "Runs iOS Simulator Arm64 tests via knode:jest (kjestIosSimulatorArm64Test on macOS hosts; compiles/links test binary otherwise).",
                 candidateTaskNames = buildList {
+                    add("compileKjestTestKotlinIosSimulatorArm64")
                     add("compileTestKotlinIosSimulatorArm64")
+                    add("linkKjestRunnerDebugFrameworkIosSimulatorArm64")
                     add("linkDebugTestIosSimulatorArm64")
-                    if (isMacHost) add("iosSimulatorArm64Test")
+                    if (isMacHost) {
+                        if (project.tasks.findByName("kjestIosSimulatorArm64Test") != null) {
+                            add("kjestIosSimulatorArm64Test")
+                        } else {
+                            add("iosSimulatorArm64Test")
+                        }
+                    }
                 }
             )
             registerTestTargetTask(
@@ -3804,11 +4211,19 @@ object GenericUiMultiplatformConfigurator {
             }
             registerTestTargetTask(
                 name = "testIpadosSimulatorArm64",
-                desc = "Runs iPadOS Simulator Arm64 tests (iosSimulatorArm64Test on macOS hosts; compiles/links test binary otherwise).",
+                desc = "Runs iPadOS Simulator Arm64 tests via knode:jest (kjestIosSimulatorArm64Test on macOS hosts; compiles/links test binary otherwise).",
                 candidateTaskNames = buildList {
+                    add("compileKjestTestKotlinIosSimulatorArm64")
                     add("compileTestKotlinIosSimulatorArm64")
+                    add("linkKjestRunnerDebugFrameworkIosSimulatorArm64")
                     add("linkDebugTestIosSimulatorArm64")
-                    if (isMacHost) add("iosSimulatorArm64Test")
+                    if (isMacHost) {
+                        if (project.tasks.findByName("kjestIosSimulatorArm64Test") != null) {
+                            add("kjestIosSimulatorArm64Test")
+                        } else {
+                            add("iosSimulatorArm64Test")
+                        }
+                    }
                 }
             )
             registerTestTargetTask(
@@ -3855,12 +4270,61 @@ object GenericUiMultiplatformConfigurator {
             )
             registerTestTargetTask(
                 name = "testSwing",
-                desc = "Runs the Java Swing (JVM) test suite (jvmTest).",
-                candidateTaskNames = listOf(
-                    "jvmTest",
-                    "compileTestKotlinJvm",
-                    "test"
+                desc = "Runs the Java Swing (JVM) test suite via knode:jest (kjestJvmTest).",
+                candidateTaskNames = buildList {
+                    add("compileTestKotlinJvm")
+                    if (project.tasks.findByName("kjestJvmTest") != null) {
+                        add("kjestJvmTest")
+                    } else {
+                        add("jvmTest")
+                        add("test")
+                    }
+                }
+            )
+        }
+
+        if (backends.cursesEnabled) {
+            if (backends.cursesConfig.enableJvm) {
+                registerTargetTask(
+                    name = "developmentCursesJvm",
+                    desc = "Builds the Curses Terminal UI (JVM) Development target.",
+                    distRelativePath = "dist/curses/jvm/development",
+                    candidateTaskNames = listOf(
+                        "generateGenericUiLaunchers",
+                        "compileKotlinJvm",
+                        "jvmProcessResources",
+                        "jvmJar"
+                    ),
+                    candidateSourceDirs = emptyList()
                 )
+                registerTargetTask(
+                    name = "productionCursesJvm",
+                    desc = "Builds the Curses Terminal UI (JVM) Production target.",
+                    distRelativePath = "dist/curses/jvm/production",
+                    candidateTaskNames = listOf(
+                        "generateGenericUiLaunchers",
+                        "compileKotlinJvm",
+                        "jvmProcessResources",
+                        "jvmJar"
+                    ),
+                    candidateSourceDirs = emptyList()
+                )
+            }
+            registerTestTargetTask(
+                name = "testCurses",
+                desc = "Runs the Curses Terminal UI test suite via knode:jest.",
+                candidateTaskNames = buildList {
+                    if (backends.cursesConfig.enableJvm) {
+                        add("compileTestKotlinJvm")
+                        if (project.tasks.findByName("kjestJvmTest") != null) {
+                            add("kjestJvmTest")
+                        } else {
+                            add("jvmTest")
+                        }
+                    } else if (project.tasks.findByName("allTests") != null) {
+                        add("allTests")
+                    }
+                }
             )
         }
 
@@ -3975,7 +4439,7 @@ object GenericUiMultiplatformConfigurator {
         val hasKmpAndroidLibraryPlugin = project.plugins.hasPlugin("com.android.kotlin.multiplatform.library")
         if (!hasKmpAndroidLibraryPlugin) return
 
-        runCatching {
+        try {
             val androidExt = (kmp as? ExtensionAware)?.extensions?.findByName("android")
                 ?: targets.findByName("android")
                 ?: return
@@ -4008,6 +4472,8 @@ object GenericUiMultiplatformConfigurator {
             }?.invoke(androidExt, minSdk)
 
             configureHostTest(androidExt)
+        } catch (_: Throwable) {
+            // Ignore Android target property failures when AGP DSL differs.
         }
     }
 
@@ -4029,13 +4495,15 @@ object GenericUiMultiplatformConfigurator {
                 org.gradle.api.Action::class.java.isAssignableFrom(it.parameterTypes[0])
         }
         if (actionMethod != null) {
-            runCatching {
+            try {
                 actionMethod.invoke(androidExt, object : org.gradle.api.Action<Any> {
                     override fun execute(builder: Any) {
                         applyHostTestOptions(builder)
                     }
                 })
                 return
+            } catch (_: Throwable) {
+                // Fall through to Kotlin Function1 overload.
             }
         }
         val fn1Method = androidExt::class.java.methods.firstOrNull {
@@ -4044,10 +4512,12 @@ object GenericUiMultiplatformConfigurator {
                 Function1::class.java.isAssignableFrom(it.parameterTypes[0])
         }
         if (fn1Method != null) {
-            runCatching {
+            try {
                 val cfg: (Any?) -> Unit = { builder -> applyHostTestOptions(builder) }
                 fn1Method.invoke(androidExt, cfg)
                 return
+            } catch (_: Throwable) {
+                // Fall through to no-arg overload.
             }
         }
         invokeNoArg(androidExt, "withHostTest")
@@ -4055,12 +4525,12 @@ object GenericUiMultiplatformConfigurator {
 
     private fun invokeNoArg(target: Any?, methodName: String): Any? {
         if (target == null) return null
-        return runCatching {
+        return try {
             val noArgMethod = target.javaClass.methods.firstOrNull {
                 it.name == methodName && it.parameterCount == 0
             }
             if (noArgMethod != null) {
-                return@runCatching noArgMethod.invoke(target)
+                return noArgMethod.invoke(target)
             }
             val actionMethod = target.javaClass.methods.firstOrNull {
                 it.name == methodName &&
@@ -4069,7 +4539,7 @@ object GenericUiMultiplatformConfigurator {
             }
             if (actionMethod != null) {
                 val noOpAction = org.gradle.api.Action<Any> {}
-                return@runCatching actionMethod.invoke(target, noOpAction)
+                return actionMethod.invoke(target, noOpAction)
             }
             val fn1Method = target.javaClass.methods.firstOrNull {
                 it.name == methodName &&
@@ -4078,10 +4548,12 @@ object GenericUiMultiplatformConfigurator {
             }
             if (fn1Method != null) {
                 val noOpFn: (Any?) -> Unit = {}
-                return@runCatching fn1Method.invoke(target, noOpFn)
+                return fn1Method.invoke(target, noOpFn)
             }
             null
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     fun resolveCompanionDependencyBuildTasks(project: Project, extension: GenericUiExtension): List<Any> {
@@ -4119,12 +4591,15 @@ object GenericUiMultiplatformConfigurator {
 
     private fun dependsOnIfNotConnected(childSs: Any?, parentSs: Any?) {
         if (childSs == null || parentSs == null || childSs === parentSs) return
-        runCatching {
+        try {
             val existing = invokeNoArg(childSs, "getDependsOn") as? Set<*>
             if (existing != null && parentSs in existing) return
             childSs.javaClass.methods.firstOrNull {
                 it.name == "dependsOn" && it.parameterCount == 1
             }?.invoke(childSs, parentSs)
+        } catch (_: Throwable) {
+            // Ignore circular or duplicate dependsOn wiring.
         }
+    }
     }
 }

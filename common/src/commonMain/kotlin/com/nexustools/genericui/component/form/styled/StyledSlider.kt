@@ -228,7 +228,7 @@ open class StyledSlider(
         if (selfW > 0) return selfW.toFloat()
         val explicitW = trackButton.style.width?.resolvePx()
             ?: style.width?.resolvePx()
-            ?: computedStyle?.width?.removeSuffix("px")?.trim()?.toFloatOrNull()
+            ?: computedStyle?.width?.resolvePx()
         if (explicitW != null && explicitW > 0f) return explicitW
         return DEFAULT_FALLBACK_WIDTH_PX
     }
@@ -405,8 +405,8 @@ open class StyledSlider(
         if (abs(pct - lastSyncedPct) < EPSILON) return
         lastSyncedPct = pct
         val pctFloat = pct.toFloat()
-        progressSegment.style.setWidth(CssLength.percent(pctFloat))
-        knobButton.style.setLeft(CssLength.percent(pctFloat))
+        progressSegment.style.width = CssLength.percent(pctFloat)
+        knobButton.style.left = CssLength.percent(pctFloat)
     }
 
     private fun notifyValueChanged(newValue: Double) {

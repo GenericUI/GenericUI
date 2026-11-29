@@ -22,6 +22,7 @@ enum class AppTarget(val id: String, val specificityRank: Int) {
     GTK("gtk", 6),
     KDE("kde", 6),
     SWING("swing", 6),
+    CURSES("curses", 6),
     ANDROID("android", 6),
     IOS("ios", 6),
     IPADOS("ipados", 6),
@@ -46,6 +47,7 @@ enum class AppTarget(val id: String, val specificityRank: Int) {
         IOS -> backend == BackendTarget.IOS
         IPADOS -> backend == BackendTarget.IPadOS
         WEB -> backend == BackendTarget.Web
+        CURSES -> backend == BackendTarget.Curses
     }
 
     companion object {
@@ -55,6 +57,7 @@ enum class AppTarget(val id: String, val specificityRank: Int) {
             BackendTarget.Gtk -> GTK
             BackendTarget.Kde -> KDE
             BackendTarget.Swing -> SWING
+            BackendTarget.Curses -> CURSES
             BackendTarget.Android -> ANDROID
             BackendTarget.IOS -> IOS
             BackendTarget.IPadOS -> IPADOS
@@ -67,6 +70,7 @@ enum class AppTarget(val id: String, val specificityRank: Int) {
             BackendTarget.Gtk -> listOf(GTK, LINUX_COMMON, NATIVE_DESKTOP_COMMON, DESKTOP_COMMON, SYSTEM_COMMON, COMMON)
             BackendTarget.Kde -> listOf(KDE, LINUX_COMMON, NATIVE_DESKTOP_COMMON, DESKTOP_COMMON, SYSTEM_COMMON, COMMON)
             BackendTarget.Swing -> listOf(SWING, DESKTOP_COMMON, JVM_COMMON, SYSTEM_COMMON, COMMON)
+            BackendTarget.Curses -> listOf(CURSES, SYSTEM_COMMON, COMMON)
             BackendTarget.Android -> listOf(ANDROID, MOBILE_COMMON, JVM_COMMON, SYSTEM_COMMON, COMMON)
             BackendTarget.IOS -> listOf(IOS, IOS_COMMON, MOBILE_COMMON, APPLE_COMMON, SYSTEM_COMMON, COMMON)
             BackendTarget.IPadOS -> listOf(IPADOS, IOS_COMMON, MOBILE_COMMON, APPLE_COMMON, SYSTEM_COMMON, COMMON)

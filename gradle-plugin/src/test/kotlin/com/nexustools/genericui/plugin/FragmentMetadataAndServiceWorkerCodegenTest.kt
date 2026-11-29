@@ -3,16 +3,15 @@ package com.nexustools.genericui.plugin
 import org.gradle.api.GradleException
 import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class FragmentMetadataAndServiceWorkerCodegenTest {
+@JestSuite
+val fragmentMetadataAndServiceWorkerCodegenSuite: JestSuiteNode = jestSuite("FragmentMetadataAndServiceWorkerCodegenTest") {
 
-    @Test
-    fun `codegen emits fragmentIds fragmentRoutes fragmentMetadata Android registerFragmentId and ServiceWorker registerMetadata`() {
+    it("codegen emits fragmentIds fragmentRoutes fragmentMetadata Android registerFragmentId and ServiceWorker registerMetadata") {
+
         val project = ProjectBuilder.builder().withName("media-codegen-app").build()
         project.group = "com.example.mediaapp"
         project.version = "1.0.0"
@@ -82,38 +81,14 @@ class FragmentMetadataAndServiceWorkerCodegenTest {
                 launcherOut,
                 "$platformDir/kotlin/com/example/mediaapp/generated/Generated${pascal}AppDescriptor.kt"
             ).readText(Charsets.UTF_8)
-            assertTrue(
-                descriptorSrc.contains("fragmentIds = mapOf("),
-                "$platformDir descriptor must emit fragmentIds"
-            )
-            assertTrue(
-                descriptorSrc.contains("com.example.mediaapp.MainPlayerFragment::class to \"com.example.mediaapp.MainPlayerFragment\""),
-                "$platformDir descriptor must contain MainPlayerFragment ID"
-            )
-            assertTrue(
-                descriptorSrc.contains("com.example.mediaapp.QueueWindowFragment::class to \"com.example.mediaapp.QueueWindowFragment\""),
-                "$platformDir descriptor must contain QueueWindowFragment ID"
-            )
-            assertTrue(
-                descriptorSrc.contains("fragmentRoutes = mapOf("),
-                "$platformDir descriptor must emit fragmentRoutes"
-            )
-            assertTrue(
-                descriptorSrc.contains("com.example.mediaapp.QueueWindowFragment::class to \"/queue\""),
-                "$platformDir descriptor must contain QueueWindowFragment route"
-            )
-            assertTrue(
-                descriptorSrc.contains("fragmentMetadata = mapOf("),
-                "$platformDir descriptor must emit fragmentMetadata"
-            )
-            assertTrue(
-                descriptorSrc.contains("com.example.mediaapp.MainPlayerFragment::class to $expectedMainMeta"),
-                "$platformDir descriptor must contain MainPlayerFragment FragmentMetadata"
-            )
-            assertTrue(
-                descriptorSrc.contains("com.example.mediaapp.QueueWindowFragment::class to $expectedQueueMeta"),
-                "$platformDir descriptor must contain QueueWindowFragment FragmentMetadata"
-            )
+            expect(descriptorSrc.contains("fragmentIds = mapOf(")).toBe(true)
+            expect(descriptorSrc.contains("com.example.mediaapp.MainPlayerFragment::class to \"com.example.mediaapp.MainPlayerFragment\"")).toBe(true)
+            expect(descriptorSrc.contains("com.example.mediaapp.QueueWindowFragment::class to \"com.example.mediaapp.QueueWindowFragment\"")).toBe(true)
+            expect(descriptorSrc.contains("fragmentRoutes = mapOf(")).toBe(true)
+            expect(descriptorSrc.contains("com.example.mediaapp.QueueWindowFragment::class to \"/queue\"")).toBe(true)
+            expect(descriptorSrc.contains("fragmentMetadata = mapOf(")).toBe(true)
+            expect(descriptorSrc.contains("com.example.mediaapp.MainPlayerFragment::class to $expectedMainMeta")).toBe(true)
+            expect(descriptorSrc.contains("com.example.mediaapp.QueueWindowFragment::class to $expectedQueueMeta")).toBe(true)
         }
 
         val expectedMainReg =
@@ -140,63 +115,51 @@ class FragmentMetadataAndServiceWorkerCodegenTest {
                 launcherOut,
                 "$dirName/kotlin/com/example/mediaapp/generated/$fileName"
             ).readText(Charsets.UTF_8)
-            assertTrue(
-                workerMainSrc.contains(expectedMainReg),
-                "$fileName must register MainPlayerFragment metadata:\n$workerMainSrc"
-            )
-            assertTrue(
-                workerMainSrc.contains(expectedQueueReg),
-                "$fileName must register QueueWindowFragment metadata:\n$workerMainSrc"
-            )
-            assertTrue(
-                workerMainSrc.indexOf("FragmentRegistry.registerMetadata(") <
-                    workerMainSrc.indexOf("runDesktopWorkerMain")
-            )
+            expect(workerMainSrc.contains(expectedMainReg)).toBe(true)
+            expect(workerMainSrc.contains(expectedQueueReg)).toBe(true)
+            expect(workerMainSrc.indexOf("FragmentRegistry.registerMetadata(") <
+                    workerMainSrc.indexOf("runDesktopWorkerMain")).toBe(true)
         }
 
         val webMainSrc = File(
             launcherOut,
             "web/kotlin/com/example/mediaapp/generated/GeneratedWebLauncherMain.kt"
         ).readText(Charsets.UTF_8)
-        assertTrue(webMainSrc.contains(expectedMainReg), "Web worker startup must register MainPlayerFragment metadata")
-        assertTrue(webMainSrc.contains(expectedQueueReg), "Web worker startup must register QueueWindowFragment metadata")
-        assertTrue(
-            webMainSrc.indexOf("FragmentRegistry.registerMetadata(") <
-                webMainSrc.indexOf("ServiceWorkerExtension.ensureStarted()")
-        )
+        expect(webMainSrc.contains(expectedMainReg)).toBe(true)
+        expect(webMainSrc.contains(expectedQueueReg)).toBe(true)
+        expect(webMainSrc.indexOf("FragmentRegistry.registerMetadata(") <
+                webMainSrc.indexOf("ServiceWorkerExtension.ensureStarted()")).toBe(true)
 
         val androidTask = project.tasks.getByName("generateGenericUiAndroidActivities") as GenericUiGenerateAndroidActivitiesTask
         androidTask.generate()
         val androidOutDir = androidTask.outputDirectory.get().asFile
         val androidAppFile = File(androidOutDir, "com/example/mediaapp/GeneratedAndroidApplication.kt")
         val androidAppSrc = androidAppFile.readText(Charsets.UTF_8)
-        assertTrue(androidAppSrc.contains("fragmentIds = mapOf("))
-        assertTrue(androidAppSrc.contains("fragmentRoutes = mapOf("))
-        assertTrue(androidAppSrc.contains("fragmentMetadata = mapOf("))
-        assertTrue(androidAppSrc.contains(expectedMainMeta))
-        assertTrue(androidAppSrc.contains(expectedQueueMeta))
-        assertTrue(
-            androidAppSrc.contains(
+        expect(androidAppSrc.contains("fragmentIds = mapOf(")).toBe(true)
+        expect(androidAppSrc.contains("fragmentRoutes = mapOf(")).toBe(true)
+        expect(androidAppSrc.contains("fragmentMetadata = mapOf(")).toBe(true)
+        expect(androidAppSrc.contains(expectedMainMeta)).toBe(true)
+        expect(androidAppSrc.contains(expectedQueueMeta)).toBe(true)
+        expect(androidAppSrc.contains(
                 "AndroidActivityRegistry.registerFragmentId(" +
                     "fragmentId = \"com.example.mediaapp.QueueWindowFragment\", " +
                     "activityClass = com.example.mediaapp.QueueWindowFragmentActivity::class.java)"
-            )
-        )
+            )).toBe(true)
 
         val androidWorkerSrc = File(
             androidOutDir,
             "com/example/mediaapp/GeneratedAndroidServiceWorkerService.kt"
         ).readText(Charsets.UTF_8)
-        assertTrue(androidWorkerSrc.contains(expectedMainReg), "Android service worker must register MainPlayerFragment metadata")
-        assertTrue(androidWorkerSrc.contains(expectedQueueReg), "Android service worker must register QueueWindowFragment metadata")
-        assertTrue(
-            androidWorkerSrc.indexOf("FragmentRegistry.registerMetadata(") <
-                androidWorkerSrc.indexOf("AndroidServiceWorkerController.onServiceCreated(")
-        )
+        expect(androidWorkerSrc.contains(expectedMainReg)).toBe(true)
+        expect(androidWorkerSrc.contains(expectedQueueReg)).toBe(true)
+        expect(androidWorkerSrc.indexOf("FragmentRegistry.registerMetadata(") <
+                androidWorkerSrc.indexOf("AndroidServiceWorkerController.onServiceCreated(")).toBe(true)
+
     }
 
-    @Test
-    fun `scanner parses multipleWindows dialog and illegal main dialog flags across named and positional arguments`() {
+
+    it("scanner parses multipleWindows dialog and illegal main dialog flags across named and positional arguments") {
+
         val discovered = GenericUiFragmentScanner.parseKotlinSource(
             """
             package com.example.flags
@@ -243,42 +206,42 @@ class FragmentMetadataAndServiceWorkerCodegenTest {
             """.trimIndent()
         )
 
-        assertEquals(8, discovered.size)
+        expect(discovered.size).toEqual(8)
 
         val namedMain = discovered.first { it.simpleName == "NamedMainFragment" }
-        assertTrue(namedMain.isMainFragment)
-        assertTrue(namedMain.multipleWindows)
-        assertFalse(namedMain.dialog)
-        assertFalse(namedMain.hasIllegalMainDialogFlag)
+        expect(namedMain.isMainFragment).toBe(true)
+        expect(namedMain.multipleWindows).toBe(true)
+        expect(namedMain.dialog).toBe(false)
+        expect(namedMain.hasIllegalMainDialogFlag).toBe(false)
 
         val posMain = discovered.first { it.simpleName == "PositionalMainFragment" }
-        assertTrue(posMain.isMainFragment)
-        assertEquals("Positional Main", posMain.label)
-        assertEquals("/main-pos", posMain.route)
-        assertEquals("portrait", posMain.screenOrientation)
-        assertTrue(posMain.multipleWindows)
-        assertFalse(posMain.dialog)
-        assertFalse(posMain.hasIllegalMainDialogFlag)
+        expect(posMain.isMainFragment).toBe(true)
+        expect(posMain.label).toEqual("Positional Main")
+        expect(posMain.route).toEqual("/main-pos")
+        expect(posMain.screenOrientation).toEqual("portrait")
+        expect(posMain.multipleWindows).toBe(true)
+        expect(posMain.dialog).toBe(false)
+        expect(posMain.hasIllegalMainDialogFlag).toBe(false)
 
         val namedDialog = discovered.first { it.simpleName == "NamedDialogFragment" }
-        assertFalse(namedDialog.isMainFragment)
-        assertTrue(namedDialog.multipleWindows)
-        assertTrue(namedDialog.dialog)
-        assertFalse(namedDialog.hasIllegalMainDialogFlag)
+        expect(namedDialog.isMainFragment).toBe(false)
+        expect(namedDialog.multipleWindows).toBe(true)
+        expect(namedDialog.dialog).toBe(true)
+        expect(namedDialog.hasIllegalMainDialogFlag).toBe(false)
 
         val posDialog = discovered.first { it.simpleName == "PositionalDialogFragment" }
-        assertFalse(posDialog.isMainFragment)
-        assertEquals("Positional Dialog", posDialog.label)
-        assertEquals("/dialog-pos", posDialog.route)
-        assertTrue(posDialog.multipleWindows)
-        assertTrue(posDialog.dialog)
-        assertFalse(posDialog.hasIllegalMainDialogFlag)
+        expect(posDialog.isMainFragment).toBe(false)
+        expect(posDialog.label).toEqual("Positional Dialog")
+        expect(posDialog.route).toEqual("/dialog-pos")
+        expect(posDialog.multipleWindows).toBe(true)
+        expect(posDialog.dialog).toBe(true)
+        expect(posDialog.hasIllegalMainDialogFlag).toBe(false)
 
         val mixedDialog = discovered.first { it.simpleName == "MixedDialogFragment" }
-        assertEquals("Mixed Dialog", mixedDialog.label)
-        assertEquals("/dialog-mixed", mixedDialog.route)
-        assertFalse(mixedDialog.multipleWindows)
-        assertTrue(mixedDialog.dialog)
+        expect(mixedDialog.label).toEqual("Mixed Dialog")
+        expect(mixedDialog.route).toEqual("/dialog-mixed")
+        expect(mixedDialog.multipleWindows).toBe(false)
+        expect(mixedDialog.dialog).toBe(true)
 
         for (badName in listOf(
             "IllegalNamedMainDialogFragment",
@@ -286,14 +249,16 @@ class FragmentMetadataAndServiceWorkerCodegenTest {
             "IllegalPositionalMainDialogFragment"
         )) {
             val bad = discovered.first { it.simpleName == badName }
-            assertTrue(bad.isMainFragment)
-            assertFalse(bad.dialog, "$badName must never expose dialog = true")
-            assertTrue(bad.hasIllegalMainDialogFlag, "$badName must flag hasIllegalMainDialogFlag = true")
+            expect(bad.isMainFragment).toBe(true)
+            expect(bad.dialog).toBe(false)
+            expect(bad.hasIllegalMainDialogFlag).toBe(true)
         }
+
     }
 
-    @Test
-    fun `validateApp fails with actionable error when MainAppFragment declares dialog`() {
+
+    it("validateApp fails with actionable error when MainAppFragment declares dialog") {
+
         val project = ProjectBuilder.builder().withName("illegal-main-dialog").build()
         project.group = "com.example.bad"
         project.pluginManager.apply("com.nexustools.genericui")
@@ -313,22 +278,29 @@ class FragmentMetadataAndServiceWorkerCodegenTest {
         )
 
         val validateTask = project.tasks.getByName("genericuiValidateApp") as GenericUiValidateAppTask
-        val validateEx = assertFailsWith<IllegalStateException> {
-            validateTask.validateApp()
-        }
+        val validateEx = (run { var caughtFailure1: IllegalStateException? = null; try { validateTask.validateApp() } catch (t: IllegalStateException) { caughtFailure1 = t }; expect(caughtFailure1).toBeNotNull(); caughtFailure1!! })
         val msg = validateEx.message.orEmpty()
-        assertTrue(msg.contains("com.example.bad.BadMainFragment"), "Error must name class: $msg")
-        assertTrue(msg.contains("@MainAppFragment"), "Error must mention @MainAppFragment: $msg")
-        assertTrue(msg.contains("@AppFragment"), "Error must explain @AppFragment supports dialog: $msg")
+        expect(msg.contains("com.example.bad.BadMainFragment")).toBe(true)
+        expect(msg.contains("@MainAppFragment")).toBe(true)
+        expect(msg.contains("@AppFragment")).toBe(true)
 
         val discovered = GenericUiFragmentScanner.scanProject(project.projectDir)
-        assertFailsWith<IllegalStateException> {
+        var caughtFailure2: Throwable? = null
+        try {
             GenericUiMainFragmentResolver.resolveMainFragmentForBackend(discovered, GenericUiVariantScope.WINDOWS)
+        } catch (t: Throwable) {
+            caughtFailure2 = t
         }
-        assertFailsWith<GradleException> {
+        expect(caughtFailure2 is IllegalStateException).toBe(true)
+        var caughtFailure3: Throwable? = null
+        try {
             GenericUiGenerateAndroidActivitiesTask.resolveAndroidFragments(discovered)
+        } catch (t: Throwable) {
+            caughtFailure3 = t
         }
-        assertFailsWith<GradleException> {
+        expect(caughtFailure3 is GradleException).toBe(true)
+        var caughtFailure4: Throwable? = null
+        try {
             GenericUiAndroidManifestXmlGenerator.generate(
                 appId = "com.example.bad",
                 appName = "Bad",
@@ -336,11 +308,16 @@ class FragmentMetadataAndServiceWorkerCodegenTest {
                 model = GenericUiAndroidManifestModel(),
                 fragments = discovered
             )
+        } catch (t: Throwable) {
+            caughtFailure4 = t
         }
+        expect(caughtFailure4 is GradleException).toBe(true)
+
     }
 
-    @Test
-    fun `codegen emits full FragmentMetadata, Theme GenericUI Dialog XMLs, and dialog launchMode AndroidManifest attributes`() {
+
+    it("codegen emits full FragmentMetadata, Theme GenericUI Dialog XMLs, and dialog launchMode AndroidManifest attributes") {
+
         val project = ProjectBuilder.builder().withName("dialog-multiwin-app").build()
         project.group = "com.example.dialogapp"
         project.version = "1.0.0"
@@ -450,10 +427,10 @@ class FragmentMetadataAndServiceWorkerCodegenTest {
                 launcherOut,
                 "$target/kotlin/com/example/dialogapp/generated/Generated${pascal}AppDescriptor.kt"
             ).readText(Charsets.UTF_8)
-            assertTrue(descSrc.contains(expectedWorkspaceMeta), "$target descriptor missing WorkspaceMainFragment metadata")
-            assertTrue(descSrc.contains(expectedInspectorMeta), "$target descriptor missing InspectorDialogFragment metadata")
-            assertTrue(descSrc.contains(expectedCustomMeta), "$target descriptor missing CustomThemeDialogFragment metadata")
-            assertTrue(descSrc.contains(expectedSettingsMeta), "$target descriptor missing SettingsPanelFragment metadata")
+            expect(descSrc.contains(expectedWorkspaceMeta)).toBe(true)
+            expect(descSrc.contains(expectedInspectorMeta)).toBe(true)
+            expect(descSrc.contains(expectedCustomMeta)).toBe(true)
+            expect(descSrc.contains(expectedSettingsMeta)).toBe(true)
         }
 
         val expectedInspectorReg =
@@ -478,44 +455,37 @@ class FragmentMetadataAndServiceWorkerCodegenTest {
                 launcherOut,
                 "$dirName/kotlin/com/example/dialogapp/generated/$fileName"
             ).readText(Charsets.UTF_8)
-            assertTrue(workerSrc.contains(expectedWorkspaceReg), "$fileName missing WorkspaceMainFragment registration")
-            assertTrue(workerSrc.contains(expectedInspectorReg), "$fileName missing InspectorDialogFragment registration")
-            assertTrue(
-                workerSrc.indexOf(expectedInspectorReg) < workerSrc.indexOf("runDesktopWorkerMain"),
-                "$fileName must register metadata before runDesktopWorkerMain"
-            )
+            expect(workerSrc.contains(expectedWorkspaceReg)).toBe(true)
+            expect(workerSrc.contains(expectedInspectorReg)).toBe(true)
+            expect(workerSrc.indexOf(expectedInspectorReg) < workerSrc.indexOf("runDesktopWorkerMain")).toBe(true)
         }
 
         val webMainSrc = File(
             launcherOut,
             "web/kotlin/com/example/dialogapp/generated/GeneratedWebLauncherMain.kt"
         ).readText(Charsets.UTF_8)
-        assertTrue(webMainSrc.contains(expectedWorkspaceReg))
-        assertTrue(webMainSrc.contains(expectedInspectorReg))
-        assertTrue(
-            webMainSrc.indexOf(expectedInspectorReg) < webMainSrc.indexOf("ServiceWorkerExtension.ensureStarted()")
-        )
+        expect(webMainSrc.contains(expectedWorkspaceReg)).toBe(true)
+        expect(webMainSrc.contains(expectedInspectorReg)).toBe(true)
+        expect(webMainSrc.indexOf(expectedInspectorReg) < webMainSrc.indexOf("ServiceWorkerExtension.ensureStarted()")).toBe(true)
 
         // 3. Android Application + ServiceWorkerService
         val androidActivitiesTask = project.tasks.getByName("generateGenericUiAndroidActivities") as GenericUiGenerateAndroidActivitiesTask
         androidActivitiesTask.generate()
         val androidOut = androidActivitiesTask.outputDirectory.get().asFile
         val androidAppSrc = File(androidOut, "com/example/dialogapp/GeneratedAndroidApplication.kt").readText(Charsets.UTF_8)
-        assertTrue(androidAppSrc.contains(expectedWorkspaceMeta))
-        assertTrue(androidAppSrc.contains(expectedInspectorMeta))
-        assertTrue(androidAppSrc.contains(expectedCustomMeta))
-        assertTrue(androidAppSrc.contains(expectedSettingsMeta))
+        expect(androidAppSrc.contains(expectedWorkspaceMeta)).toBe(true)
+        expect(androidAppSrc.contains(expectedInspectorMeta)).toBe(true)
+        expect(androidAppSrc.contains(expectedCustomMeta)).toBe(true)
+        expect(androidAppSrc.contains(expectedSettingsMeta)).toBe(true)
 
         val androidWorkerSrc = File(
             androidOut,
             "com/example/dialogapp/GeneratedAndroidServiceWorkerService.kt"
         ).readText(Charsets.UTF_8)
-        assertTrue(androidWorkerSrc.contains(expectedWorkspaceReg))
-        assertTrue(androidWorkerSrc.contains(expectedInspectorReg))
-        assertTrue(
-            androidWorkerSrc.indexOf(expectedInspectorReg) <
-                androidWorkerSrc.indexOf("AndroidServiceWorkerController.onServiceCreated(")
-        )
+        expect(androidWorkerSrc.contains(expectedWorkspaceReg)).toBe(true)
+        expect(androidWorkerSrc.contains(expectedInspectorReg)).toBe(true)
+        expect(androidWorkerSrc.indexOf(expectedInspectorReg) <
+                androidWorkerSrc.indexOf("AndroidServiceWorkerController.onServiceCreated(")).toBe(true)
 
         // 4. AndroidManifest.xml dialog theme & singleTop launchMode
         val manifestTask = project.tasks.getByName("generateGenericUiAndroidManifest") as GenericUiGenerateAndroidManifestTask
@@ -525,7 +495,7 @@ class FragmentMetadataAndServiceWorkerCodegenTest {
         fun activityBlock(activityFqn: String): String {
             val marker = """android:name="$activityFqn""""
             val idx = manifestXml.indexOf(marker)
-            assertTrue(idx >= 0, "Expected activity $activityFqn in AndroidManifest.xml:\n$manifestXml")
+            expect(idx >= 0).toBe(true)
             val tagStart = manifestXml.lastIndexOf("<activity", idx)
             val openEnd = manifestXml.indexOf('>', idx)
             val tagEnd = if (openEnd > 0 && manifestXml[openEnd - 1] == '/') {
@@ -538,21 +508,21 @@ class FragmentMetadataAndServiceWorkerCodegenTest {
         }
 
         val workspaceBlock = activityBlock("com.example.dialogapp.WorkspaceMainFragmentActivity")
-        assertFalse(workspaceBlock.contains("android:launchMode=\"singleTop\""), "multipleWindows=true main should not force singleTop:\n$workspaceBlock")
-        assertFalse(workspaceBlock.contains("Theme.GenericUI.Dialog"), "main activity must not use dialog theme:\n$workspaceBlock")
+        expect(workspaceBlock.contains("android:launchMode=\"singleTop\"")).toBe(false)
+        expect(workspaceBlock.contains("Theme.GenericUI.Dialog")).toBe(false)
 
         val inspectorBlock = activityBlock("com.example.dialogapp.InspectorDialogFragmentActivity")
-        assertTrue(inspectorBlock.contains("""android:theme="@style/Theme.GenericUI.Dialog""""), "dialog=true activity must get Theme.GenericUI.Dialog:\n$inspectorBlock")
-        assertTrue(inspectorBlock.contains("""android:launchMode="singleTop""""), "multipleWindows=false dialog activity must get launchMode=singleTop:\n$inspectorBlock")
+        expect(inspectorBlock.contains("""android:theme="@style/Theme.GenericUI.Dialog"""")).toBe(true)
+        expect(inspectorBlock.contains("""android:launchMode="singleTop"""")).toBe(true)
 
         val customDialogBlock = activityBlock("com.example.dialogapp.CustomThemeDialogFragmentActivity")
-        assertTrue(customDialogBlock.contains("""android:theme="@style/CustomDialogTheme""""), "explicit theme override must win:\n$customDialogBlock")
-        assertFalse(customDialogBlock.contains("Theme.GenericUI.Dialog"), "explicit theme override must not be replaced by default dialog theme:\n$customDialogBlock")
-        assertFalse(customDialogBlock.contains("android:launchMode=\"singleTop\""), "multipleWindows=true dialog activity should not force singleTop:\n$customDialogBlock")
+        expect(customDialogBlock.contains("""android:theme="@style/CustomDialogTheme"""")).toBe(true)
+        expect(customDialogBlock.contains("Theme.GenericUI.Dialog")).toBe(false)
+        expect(customDialogBlock.contains("android:launchMode=\"singleTop\"")).toBe(false)
 
         val settingsBlock = activityBlock("com.example.dialogapp.SettingsPanelFragmentActivity")
-        assertTrue(settingsBlock.contains("""android:launchMode="singleTop""""), "multipleWindows=false activity must get launchMode=singleTop:\n$settingsBlock")
-        assertFalse(settingsBlock.contains("Theme.GenericUI.Dialog"), "dialog=false activity must not get dialog theme:\n$settingsBlock")
+        expect(settingsBlock.contains("""android:launchMode="singleTop"""")).toBe(true)
+        expect(settingsBlock.contains("Theme.GenericUI.Dialog")).toBe(false)
 
         // 5. Generated Android themes.xml and values-night/themes.xml include Theme.GenericUI.Dialog
         val resTask = project.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
@@ -560,14 +530,12 @@ class FragmentMetadataAndServiceWorkerCodegenTest {
         val androidResDir = File(resTask.backendOutputDirectory.get().asFile, "android/res")
         for (relPath in listOf("values/themes.xml", "values-night/themes.xml")) {
             val themeXml = File(androidResDir, relPath).readText(Charsets.UTF_8)
-            assertTrue(
-                themeXml.contains("""<style name="Theme.GenericUI.Dialog" parent="Theme.MaterialComponents.DayNight.Dialog">"""),
-                "$relPath must define Theme.GenericUI.Dialog:\n$themeXml"
-            )
-            assertTrue(themeXml.contains("""<item name="windowNoTitle">true</item>"""), "$relPath missing windowNoTitle")
-            assertTrue(themeXml.contains("""<item name="android:windowNoTitle">true</item>"""), "$relPath missing android:windowNoTitle")
-            assertTrue(themeXml.contains("""<item name="android:windowIsFloating">true</item>"""), "$relPath missing android:windowIsFloating")
-            assertTrue(themeXml.contains("""<item name="android:windowCloseOnTouchOutside">true</item>"""), "$relPath missing android:windowCloseOnTouchOutside")
+            expect(themeXml.contains("""<style name="Theme.GenericUI.Dialog" parent="Theme.MaterialComponents.DayNight.Dialog">""")).toBe(true)
+            expect(themeXml.contains("""<item name="windowNoTitle">true</item>""")).toBe(true)
+            expect(themeXml.contains("""<item name="android:windowNoTitle">true</item>""")).toBe(true)
+            expect(themeXml.contains("""<item name="android:windowIsFloating">true</item>""")).toBe(true)
+            expect(themeXml.contains("""<item name="android:windowCloseOnTouchOutside">true</item>""")).toBe(true)
         }
+
     }
 }

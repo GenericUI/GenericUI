@@ -10,8 +10,6 @@ enum class CssBackgroundAttachment(val cssValue: String) : CssValue {
     FIXED("fixed"),
     LOCAL("local");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssBackgroundAttachment? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

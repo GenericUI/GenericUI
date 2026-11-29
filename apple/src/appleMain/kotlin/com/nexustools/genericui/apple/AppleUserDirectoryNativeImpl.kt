@@ -2,9 +2,6 @@
 
 package com.nexustools.genericui.apple
 
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.nativeimpl.io.FileReadableNativeImpl
-import com.nexustools.genericui.nativeimpl.io.FileWritableNativeImpl
 import com.nexustools.genericui.nativeimpl.system.UserDirectoryNativeImpl
 import com.nexustools.genericui.util.UserDirectory
 import kotlinx.cinterop.ObjCObjectVar
@@ -181,36 +178,6 @@ class AppleUserDirectoryNativeImpl(
             if (sz > 0L) total += sz
         }
         return total
-    }
-
-    override suspend fun readAsync(fileName: String): ByteBuffer? {
-        val bytes = readBytes(fileName) ?: return null
-        return ByteBuffer.wrap(bytes)
-    }
-
-    override suspend fun writeAsync(fileName: String, buffer: ByteBuffer, append: Boolean): Boolean {
-        if (isDisposed || !ensureDirectoryExists()) return false
-        if (!append) {
-            return writeBytes(fileName, buffer.remainingByteArray())
-        }
-        val writable = openWritableAsync(fileName, append = true)
-        return try {
-            writable.write(buffer)
-            writable.end(null)
-            true
-        } finally {
-            writable.dispose()
-        }
-    }
-
-    override suspend fun openReadableAsync(fileName: String): FileReadableNativeImpl? {
-        if (isDisposed || !exists(fileName)) return null
-        return AppleFileReadableNativeImpl(resolveFilePath(fileName))
-    }
-
-    override suspend fun openWritableAsync(fileName: String, append: Boolean): FileWritableNativeImpl {
-        ensureDirectoryExists()
-        return AppleFileWritableNativeImpl(resolveFilePath(fileName), appendMode = append)
     }
 
     override fun dispose() {

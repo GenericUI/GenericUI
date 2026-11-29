@@ -333,10 +333,10 @@ open class LazyGridTree<T>(
         if (showHeaderRow && gridRowIndex == 0) {
             val headerCell = HStack(gap = SpacingScale.S1).apply {
                 addClass("lazy-grid-tree-header-cell")
-                minWidthPx = column.minWidthPx
+                column.minWidthPx?.let { style.minWidth = com.nexustools.genericui.style.css.CssLength.px(it) }
             }
             val headerLabel = Label(column.headerText).apply {
-                fontWeight = FontWeight.BOLD
+                bootstrap.fontWeight = FontWeight.BOLD
                 addClass("lazy-grid-tree-header-label")
             }
             headerCell.addChild(headerLabel)
@@ -356,7 +356,7 @@ open class LazyGridTree<T>(
             if (isTreeCol) addClass("lazy-grid-tree-hierarchy-cell")
             if (node.hasBranchDisclosure) addClass("lazy-grid-tree-branch-cell") else addClass("lazy-grid-tree-leaf-cell")
             if (isSelected) addClass("selected")
-            minWidthPx = column.minWidthPx
+            column.minWidthPx?.let { style.minWidth = com.nexustools.genericui.style.css.CssLength.px(it) }
             cell?.tooltipText?.let { tooltipText = it }
         }
 
@@ -365,8 +365,7 @@ open class LazyGridTree<T>(
             cellContainer.setAttribute("data-tree-depth", row.depth.toString())
             cellContainer.setAttribute("data-tree-indent-px", indentPx.toString())
             if (indentPx > 0) {
-                cellContainer.setPadding(EdgeInsets(left = indentPx))
-                cellContainer.getStyle().setPaddingLeft(com.nexustools.genericui.style.css.CssLength.px(indentPx))
+                cellContainer.style.paddingLeft = com.nexustools.genericui.style.css.CssLength.px(indentPx)
             }
 
             if (node.hasBranchDisclosure) {
@@ -415,7 +414,7 @@ open class LazyGridTree<T>(
                 val textLabel = Label(displayStr).apply {
                     addClass("lazy-grid-tree-cell-label")
                     if (node.hasBranchDisclosure && isTreeCol) {
-                        fontWeight = FontWeight.BOLD
+                        bootstrap.fontWeight = FontWeight.BOLD
                     }
                     setOnClick {
                         selectNode(node.id)
@@ -427,7 +426,7 @@ open class LazyGridTree<T>(
             val fallbackLabel = Label(node.keyText).apply {
                 addClass("lazy-grid-tree-cell-label")
                 if (node.hasBranchDisclosure) {
-                    fontWeight = FontWeight.BOLD
+                    bootstrap.fontWeight = FontWeight.BOLD
                 }
                 setOnClick {
                     selectNode(node.id)

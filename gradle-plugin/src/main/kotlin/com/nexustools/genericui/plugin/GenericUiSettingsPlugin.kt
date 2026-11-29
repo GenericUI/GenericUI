@@ -1,46 +1,46 @@
 package com.nexustools.genericui.plugin
 
-import org.gradle.api.Plugin
+import com.nexustools.knode.gradle.settings.KNodeSettingsPlugin
 import org.gradle.api.initialization.Settings
 import java.io.File
 
 /**
- * Gradle `Settings` plugin (`id("com.nexustools.genericui.settings")`) that allows consumer
- * `settings.gradle.kts` builds to automatically synthesize and include a companion
+ * Gradle `Settings` plugin (`id("com.nexustools.genericui.settings")`) extending [KNodeSettingsPlugin]
+ * so consumer `settings.gradle.kts` builds can automatically synthesize and include a companion
  * `:<project>-android-app` wrapper module under `build/genericui/android-app` when building
  * Android APKs alongside a Kotlin Multiplatform module.
  */
-class GenericUiSettingsPlugin : Plugin<Settings> {
+open class GenericUiSettingsPlugin : KNodeSettingsPlugin() {
 
-    override fun apply(settings: Settings) {
-        settings.gradle.settingsEvaluated {
-            val enabledProp = settings.providers
-                .gradleProperty(PROP_ANDROID_WRAPPER_ENABLED)
+    override fun onRootSettingsConfigured(settings: Settings) {
+        val enabledProp = settings.providers
+            .gradleProperty(PROP_ANDROID_WRAPPER_ENABLED)
+            .orNull
+            ?.toBooleanStrictOrNull()
+            ?: false
+
+        if (enabledProp) {
+            val rootName = settings.rootProject.name.ifBlank { "app" }
+            val moduleName = settings.providers
+                .gradleProperty(PROP_ANDROID_WRAPPER_MODULE_NAME)
                 .orNull
-                ?.toBooleanStrictOrNull()
-                ?: false
+                ?.takeIf { it.isNotBlank() }
+                ?: "$rootName-android-app"
+            val namespace = settings.providers
+                .gradleProperty(PROP_ANDROID_WRAPPER_NAMESPACE)
+                .orNull
+                ?.takeIf { it.isNotBlank() }
+                ?: "com.nexustools.${rootName.lowercase().replace(Regex("[^a-z0-9_]"), "")}"
 
-            if (enabledProp) {
-                val rootName = settings.rootProject.name.ifBlank { "app" }
-                val moduleName = settings.providers
-                    .gradleProperty(PROP_ANDROID_WRAPPER_MODULE_NAME)
-                    .orNull
-                    ?.takeIf { it.isNotBlank() }
-                    ?: "$rootName-android-app"
-                val namespace = settings.providers
-                    .gradleProperty(PROP_ANDROID_WRAPPER_NAMESPACE)
-                    .orNull
-                    ?.takeIf { it.isNotBlank() }
-                    ?: "com.nexustools.${rootName.lowercase().replace(Regex("[^a-z0-9_]"), "")}"
-
-                includeAndroidAppWrapper(
-                    settings = settings,
-                    hostProjectPath = ":",
-                    appModuleName = moduleName,
-                    namespace = namespace
-                )
-            }
+            includeAndroidAppWrapper(
+                settings = settings,
+                hostProjectPath = ":",
+                appModuleName = moduleName,
+                namespace = namespace
+            )
+            return
         }
+        super.onRootSettingsConfigured(settings)
     }
 
     companion object {

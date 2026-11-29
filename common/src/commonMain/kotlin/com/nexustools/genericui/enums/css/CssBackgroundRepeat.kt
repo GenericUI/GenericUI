@@ -13,8 +13,6 @@ enum class CssBackgroundRepeat(val cssValue: String) : CssValue {
     SPACE("space"),
     ROUND("round");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssBackgroundRepeat? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

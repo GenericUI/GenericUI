@@ -1157,8 +1157,8 @@ object RC {
     fun getColor(resId: ResourceID): RgbaColor = Resources.getColor(resId)
     fun getDimen(resId: ResourceID): Float = Resources.getDimen(resId)
     fun getDrawable(resId: ResourceID): DrawableResource? = Resources.getDrawable(resId)
-    suspend fun openReadable(resId: ResourceID): com.nexustools.genericui.io.Readable? = Resources.openReadable(resId)
-    suspend fun openStream(resId: ResourceID): com.nexustools.genericui.io.Readable? = Resources.openReadable(resId)
+    suspend fun openReadable(resId: ResourceID): com.nexustools.knode.io.KNodeReadable? = Resources.openReadable(resId)
+    suspend fun openStream(resId: ResourceID): com.nexustools.knode.io.KNodeReadable? = Resources.openReadable(resId)
     fun icon(resId: ResourceID): String = resId.toResourceUri()
 }
 """.trimIndent() + "\n"
@@ -1302,10 +1302,10 @@ object RC {
         appendLine("    fun getBytes(id: ResourceID): ByteArray? =")
         appendLine("        com.nexustools.genericui.resources.ResourceResolver.getBytes(id)")
         appendLine()
-        appendLine("    suspend fun openReadable(id: ResourceID): com.nexustools.genericui.io.Readable? =")
+        appendLine("    suspend fun openReadable(id: ResourceID): com.nexustools.knode.io.KNodeReadable? =")
         appendLine("        com.nexustools.genericui.resources.ResourceResolver.openReadable(id)")
         appendLine()
-        appendLine("    suspend fun openStream(id: ResourceID): com.nexustools.genericui.io.Readable? =")
+        appendLine("    suspend fun openStream(id: ResourceID): com.nexustools.knode.io.KNodeReadable? =")
         appendLine("        com.nexustools.genericui.resources.ResourceResolver.openReadable(id)")
         appendLine()
         appendLine("    fun getImageBuffer(id: ResourceID): com.nexustools.genericui.image.ImageBuffer? =")

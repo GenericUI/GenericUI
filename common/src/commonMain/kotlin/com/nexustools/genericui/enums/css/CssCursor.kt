@@ -37,8 +37,6 @@ enum class CssCursor(val cssValue: String) : CssCursorValue {
     ZOOM_IN("zoom-in"),
     ZOOM_OUT("zoom-out");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssCursor? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

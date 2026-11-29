@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
+    id("com.nexustools.knode.jest")
 }
 
 kotlin {
@@ -35,10 +36,11 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":common"))
+            api("com.nexustools.knode:system:0.1.0-SNAPSHOT")
             implementation(libs.kotlinx.coroutines.core)
         }
         commonTest.dependencies {
-            implementation(libs.kotlin.test)
+            implementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
         }
     }
 }

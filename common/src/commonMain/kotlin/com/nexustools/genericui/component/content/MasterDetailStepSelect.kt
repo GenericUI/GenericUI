@@ -29,7 +29,7 @@ open class MasterDetailStepSelect : VStack() {
     }
     val scrollView: StepScrollView = StepScrollView()
     val detailContainer: Container = Container("div", "itemdescriptions ms-1").apply {
-        displayMode = DisplayMode.NONE
+        bootstrap.display = DisplayMode.NONE
     }
 
     private val itemsById = linkedMapOf<String, ItemRowRecord>()
@@ -92,7 +92,7 @@ open class MasterDetailStepSelect : VStack() {
             }
         }
         selectedItemId = id
-        detailContainer.displayMode = DisplayMode.BLOCK
+        detailContainer.bootstrap.display = DisplayMode.BLOCK
         detailContainer.isVisible = true
         onItemSelected?.invoke(target.id)
         return true
@@ -104,7 +104,7 @@ open class MasterDetailStepSelect : VStack() {
         }
         selectedItemId = null
         detailContainer.clearChildren()
-        detailContainer.displayMode = DisplayMode.NONE
+        detailContainer.bootstrap.display = DisplayMode.NONE
         onSelectionCleared?.invoke()
     }
 
@@ -112,7 +112,7 @@ open class MasterDetailStepSelect : VStack() {
         val rec = itemsById[id] ?: return
         rec.badgeLabel.text = badgeText
         rec.badgeLabel.isVisible = enabled && badgeText.isNotEmpty()
-        rec.badgeLabel.fontWeight = if (bold) FontWeight.BOLD else FontWeight.NORMAL
+        rec.badgeLabel.bootstrap.fontWeight = if (bold) FontWeight.BOLD else FontWeight.NORMAL
     }
 
     fun setItemFaded(id: String, faded: Boolean) {

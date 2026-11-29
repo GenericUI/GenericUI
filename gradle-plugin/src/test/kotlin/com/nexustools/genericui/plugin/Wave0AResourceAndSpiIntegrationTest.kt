@@ -23,16 +23,15 @@ import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import javax.imageio.ImageIO
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class Wave0AResourceAndSpiIntegrationTest {
+@JestSuite
+val wave0AResourceAndSpiIntegrationSuite: JestSuiteNode = jestSuite("Wave0AResourceAndSpiIntegrationTest") {
 
-    @Test
-    fun `part 0_1 isolates consumer R from upstream modules and disambiguates duplicate stems`() {
+    it("part 0_1 isolates consumer R from upstream modules and disambiguates duplicate stems") {
+
         val tempRoot = Files.createTempDirectory("wave0a-part01-").toFile()
         try {
             val projectDir = File(tempRoot, "app-proj").apply { mkdirs() }
@@ -103,33 +102,35 @@ class Wave0AResourceAndSpiIntegrationTest {
             val resourceKt = ktOut.walkTopDown().first { it.name == "Resource.kt" }.readText()
             val regKt = ktOut.walkTopDown().first { it.name == "GeneratedResourceRegistry.kt" }.readText()
 
-            assertTrue(rKt.contains("val ic_cast: ResourceID"))
-            assertTrue(rKt.contains("val icons: ResourceID") || rKt.contains("val icons_woff: ResourceID"))
-            assertTrue(rKt.contains("val icons_woff2: ResourceID"), "Duplicate stem .woff/.woff2 should disambiguate cleanly")
-            assertFalse(rKt.contains("val loading:"), "Consumer R.kt must not contain upstream :common 'loading'")
-            assertFalse(rKt.contains("val genericui:"), "Consumer R.kt must not contain upstream :common 'genericui'")
-            assertFalse(rKt.contains("val ic_alien:"), "Consumer R.kt must not contain upstream extension 'ic_alien'")
-            assertFalse(resourceKt.contains("val ic_alien:"))
-            assertFalse(regKt.contains("gui/drawable/loading.svg"), "Consumer registry must not re-register upstream drawables")
+            expect(rKt.contains("val ic_cast: ResourceID")).toBe(true)
+            expect(rKt.contains("val icons: ResourceID") || rKt.contains("val icons_woff: ResourceID")).toBe(true)
+            expect(rKt.contains("val icons_woff2: ResourceID")).toBe(true)
+            expect(rKt.contains("val loading:")).toBe(false)
+            expect(rKt.contains("val genericui:")).toBe(false)
+            expect(rKt.contains("val ic_alien:")).toBe(false)
+            expect(resourceKt.contains("val ic_alien:")).toBe(false)
+            expect(regKt.contains("gui/drawable/loading.svg")).toBe(false)
 
             // Verify single-blob Web staging receives BOTH upstream (gui/ + gui/ext/) AND consumer (app/)
             val webBackendDir = File(resTask.backendOutputDirectory.get().asFile, "web")
-            assertTrue(File(webBackendDir, "gui/drawable/loading.svg").isFile)
-            assertTrue(File(webBackendDir, "gui/ext/ui/alien/drawable/ic_alien.svg").isFile)
-            assertTrue(File(webBackendDir, "app/drawable/ic_cast.svg").isFile)
-            assertTrue(File(webBackendDir, "app/font/icons.woff").isFile)
-            assertTrue(File(webBackendDir, "app/font/icons.woff2").isFile)
+            expect(File(webBackendDir, "gui/drawable/loading.svg").isFile).toBe(true)
+            expect(File(webBackendDir, "gui/ext/ui/alien/drawable/ic_alien.svg").isFile).toBe(true)
+            expect(File(webBackendDir, "app/drawable/ic_cast.svg").isFile).toBe(true)
+            expect(File(webBackendDir, "app/font/icons.woff").isFile).toBe(true)
+            expect(File(webBackendDir, "app/font/icons.woff2").isFile).toBe(true)
 
             // Verify Alien extension itself has module-resources manifest generated or valid source resources
             val alienResDir = File(projectDir.parentFile.parentFile ?: File("."), "")
-            assertNotNull(alienResDir)
+            expect(alienResDir).toBeNotNull(); if (alienResDir == null) throw AssertionError("Expected alienResDir to be non-null")
         } finally {
             tempRoot.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `part 0_2 verifies 3-tier packaging, unwrapped macos tray icon, and real clang object embedding`() {
+
+    it("part 0_2 verifies 3-tier packaging, unwrapped macos tray icon, and real clang object embedding") {
+
         val tempRoot = Files.createTempDirectory("wave0a-part02-").toFile()
         try {
             // 1. Test Klib module-resource payload extraction + Konan C compilation + symbol inspection
@@ -159,24 +160,24 @@ class Wave0AResourceAndSpiIntegrationTest {
                 sources = listOf(fakeKlib),
                 targetGroupId = "genericui"
             )
-            assertTrue(groupPayloads.containsKey("raw_sample_txt"), "Native key must strip gui/ prefix cleanly")
-            assertFalse(groupPayloads.keys.any { it.startsWith("gui_") || it.startsWith("app_") })
-            assertEquals("hello-native-res", groupPayloads.getValue("raw_sample_txt").decodeToString())
+            expect(groupPayloads.containsKey("raw_sample_txt")).toBe(true)
+            expect(groupPayloads.keys.any { it.startsWith("gui_") || it.startsWith("app_") }).toBe(false)
+            expect(groupPayloads.getValue("raw_sample_txt").decodeToString()).toEqual("hello-native-res")
 
             val cSource = GenericUiNativeResourceEmbedder.generatePosixResourceTableCSource(
                 lookupSymbol = GenericUiNativeResourceEmbedder.lookupSymbolForGroup("genericui"),
                 resources = groupPayloads,
                 includeMachOConstSection = false
             )
-            assertTrue(cSource.contains("genericui_res_lookup_genericui"))
-            assertTrue(cSource.contains("\"raw_sample_txt\""))
+            expect(cSource.contains("genericui_res_lookup_genericui")).toBe(true)
+            expect(cSource.contains("\"raw_sample_txt\"")).toBe(true)
 
             val winRc = GenericUiNativeResourceEmbedder.generateWindowsRcSource(
                 resources = groupPayloads,
                 payloadOutputDir = File(tempRoot, "win-payloads")
             )
-            assertTrue(winRc.contains("raw_sample_txt RCDATA"))
-            assertFalse(winRc.contains("1 ICON"), "Shared DLL RC must never emit primary EXE 1 ICON")
+            expect(winRc.contains("raw_sample_txt RCDATA")).toBe(true)
+            expect(winRc.contains("1 ICON")).toBe(false)
 
             val cFile = File(tempRoot, "module_resources.c").apply { writeText(cSource, Charsets.UTF_8) }
             val objFile = File(tempRoot, "module_resources.o")
@@ -186,10 +187,10 @@ class Wave0AResourceAndSpiIntegrationTest {
                     objOut = objFile,
                     konanTargetName = "linux_x64"
                 )
-                assertTrue(compiledOk && objFile.isFile && objFile.length() > 100L, "Konan clang must compile C resource table into valid .o")
+                expect(compiledOk && objFile.isFile && objFile.length() > 100L).toBe(true)
                 val objBytes = objFile.readBytes().toString(Charsets.ISO_8859_1)
-                assertTrue(objBytes.contains("genericui_res_lookup_genericui"), "ELF .o symbol table must contain genericui_res_lookup_genericui")
-                assertTrue(objBytes.contains("hello-native-res"), "ELF .o .rodata must contain embedded resource payload")
+                expect(objBytes.contains("genericui_res_lookup_genericui")).toBe(true)
+                expect(objBytes.contains("hello-native-res")).toBe(true)
             }
 
             // 2. Test unwrapped macos/tray_icon.png vs Apple white-tile wrapped icon.icns + APK staging isolation
@@ -206,7 +207,7 @@ class Wave0AResourceAndSpiIntegrationTest {
                 parentFile.mkdirs()
                 writeText("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z" fill="#FF0000"/></svg>""")
             }
-            assertTrue(nestedResFile.isFile)
+            expect(nestedResFile.isFile).toBe(true)
 
             val project = ProjectBuilder.builder().withProjectDir(projDir).build()
             project.pluginManager.apply("com.nexustools.genericui")
@@ -223,23 +224,23 @@ class Wave0AResourceAndSpiIntegrationTest {
             val desktopTask = project.tasks.getByName("prepareGenericUiDesktopResources") as GenericUiDesktopResourceTask
             desktopTask.generateDesktopResources()
             val macTrayPng = File(desktopTask.outputDirectory.get().asFile, "macos/tray_icon.png")
-            assertTrue(macTrayPng.isFile, "macOS desktop task must stage unwrapped tray_icon.png")
+            expect(macTrayPng.isFile).toBe(true)
             val trayBuf = ImageIO.read(macTrayPng)
             // Corner pixel (0,0) must remain transparent (alpha == 0), NOT white-wrapped tile (alpha == 255 white)!
-            assertEquals(0, (trayBuf.getRGB(0, 0) ushr 24) and 0xFF, "macOS tray_icon.png must NOT be wrapped in opaque white Apple tile")
+            expect((trayBuf.getRGB(0, 0) ushr 24) and 0xFF).toEqual(0)
 
             val resTask = project.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
             resTask.compileResources()
             val macC = File(resTask.backendOutputDirectory.get().asFile, "macos/genericui_app_resources.c").readText()
-            assertTrue(macC.contains("\"tray_icon_png\""), "macOS app C table must embed tray_icon_png")
-            assertFalse(File(resTask.backendOutputDirectory.get().asFile, "apple/Assets.xcassets").exists())
+            expect(macC.contains("\"tray_icon_png\"")).toBe(true)
+            expect(File(resTask.backendOutputDirectory.get().asFile, "apple/Assets.xcassets").exists()).toBe(false)
 
             // Verify iOS pbxproj registers hierarchical Resources/gui & Resources/app folders
             val iosTask = project.tasks.getByName("generateGenericUiIosApp") as GenericUiGenerateIosAppTask
             iosTask.generateIosApp()
             val pbxText = File(iosTask.outputDirectory.get().asFile, "iosApp.xcodeproj/project.pbxproj").readText()
-            assertTrue(pbxText.contains("lastKnownFileType = folder; name = gui; path = Resources/gui;"))
-            assertTrue(pbxText.contains("lastKnownFileType = folder; name = app; path = Resources/app;"))
+            expect(pbxText.contains("lastKnownFileType = folder; name = gui; path = Resources/gui;")).toBe(true)
+            expect(pbxText.contains("lastKnownFileType = folder; name = app; path = Resources/app;")).toBe(true)
 
             // Verify APK resource staging does NOT copy raw nested commonMain/resources into staged-app-res
             val pkgApkTask = project.tasks.getByName("packageGenericUiAndroidArm64DevelopmentApk") as GenericUiPackageAndroidApkTask
@@ -254,15 +255,17 @@ class Wave0AResourceAndSpiIntegrationTest {
                 stagedResOut,
                 emptyList<Any>()
             )
-            assertFalse(File(stagedResOut, "drawable/ic_nested.svg").exists(), "Raw unflattened commonMain svg must not be staged directly into APK res")
-            assertTrue(File(stagedResOut, "drawable/app_drawable_ic_nested.xml").isFile, "Flattened app_drawable_ic_nested must be staged into APK res")
+            expect(File(stagedResOut, "drawable/ic_nested.svg").exists()).toBe(false)
+            expect(File(stagedResOut, "drawable/app_drawable_ic_nested.xml").isFile).toBe(true)
         } finally {
             tempRoot.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `part 0_3 generates unified root serviceworker js with buildHash, offline cache, and plugin merging`() {
+
+    it("part 0_3 generates unified root serviceworker js with buildHash, offline cache, and plugin merging") {
+
         val tempRoot = Files.createTempDirectory("wave0a-part03-").toFile()
         val testContributor = object : GenericUiExtensionContributor {
             override val extensionModulePath: String = ":extensions:test:sw"
@@ -310,31 +313,33 @@ class Wave0AResourceAndSpiIntegrationTest {
             webTask.packageWebDistribution()
             val distDir = webTask.outputDirectory.get().asFile
             val swFile = File(distDir, "serviceworker.js")
-            assertTrue(swFile.isFile, "Unified ./serviceworker.js must exist in distribution root")
-            assertFalse(File(distDir, "gui/genericui-sw.js").exists(), "Legacy gui/genericui-sw.js must not exist")
+            expect(swFile.isFile).toBe(true)
+            expect(File(distDir, "gui/genericui-sw.js").exists()).toBe(false)
 
             val swText = swFile.readText()
-            assertTrue(swText.contains("const BUILD_HASH = "))
-            assertTrue(swText.contains("const CACHE_NAME = \"genericui-offline-\" + BUILD_HASH;"))
-            assertTrue(swText.contains("self.GenericUiServiceWorker"))
-            assertTrue(swText.contains("registerPlugin"))
-            assertTrue(swText.contains("importScripts(\"./gui/ext/test/sw-plugin.js\")"))
-            assertTrue(swText.contains("\"app/raw/offline-extra.json\""))
-            assertTrue(swText.contains("\"app/raw/offline-extra.json?offline=1\""))
-            assertTrue(File(distDir, "gui/ext/test/sw-plugin.js").isFile)
+            expect(swText.contains("const BUILD_HASH = ")).toBe(true)
+            expect(swText.contains("const CACHE_NAME = \"genericui-offline-\" + BUILD_HASH;")).toBe(true)
+            expect(swText.contains("self.GenericUiServiceWorker")).toBe(true)
+            expect(swText.contains("registerPlugin")).toBe(true)
+            expect(swText.contains("importScripts(\"./gui/ext/test/sw-plugin.js\")")).toBe(true)
+            expect(swText.contains("\"app/raw/offline-extra.json\"")).toBe(true)
+            expect(swText.contains("\"app/raw/offline-extra.json?offline=1\"")).toBe(true)
+            expect(File(distDir, "gui/ext/test/sw-plugin.js").isFile).toBe(true)
 
             val html = File(distDir, "index.html").readText()
-            assertTrue(html.contains("<meta id=\"genericui-build-hash\""))
-            assertTrue(html.contains("<meta id=\"genericui-sw-enabled\" content=\"true\">"))
-            assertFalse(html.contains("id=\"genericui-sw-register\""))
+            expect(html.contains("<meta id=\"genericui-build-hash\"")).toBe(true)
+            expect(html.contains("<meta id=\"genericui-sw-enabled\" content=\"true\">")).toBe(true)
+            expect(html.contains("id=\"genericui-sw-register\"")).toBe(false)
         } finally {
             GenericUiExtensionContributorRegistry.unregister(testContributor)
             tempRoot.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `part 0_5 and android fgs addendum verify spi scanning, permission dedupe, fgs properties, pip, and secondary executables`() {
+
+    it("part 0_5 and android fgs addendum verify spi scanning, permission dedupe, fgs properties, pip, and secondary executables") {
+
         val tempRoot = Files.createTempDirectory("wave0a-part05-").toFile()
         val fgsContributor = object : GenericUiExtensionContributor {
             override val extensionModulePath: String = ":extensions:test:bgworker"
@@ -467,7 +472,7 @@ class Wave0AResourceAndSpiIntegrationTest {
                 directories = listOf(File(projDir, "src/commonMain/kotlin")),
                 scanSpecs = fgsContributor.annotationScanSpecs
             )
-            assertTrue(scannedSymbols.any { it.qualifiedName == "com.example.sync.MediaBackgroundService" && it.annotationName == "Service" })
+            expect(scannedSymbols.any { it.qualifiedName == "com.example.sync.MediaBackgroundService" && it.annotationName == "Service" }).toBe(true)
 
             val project = ProjectBuilder.builder().withProjectDir(projDir).build()
             project.pluginManager.apply("com.nexustools.genericui")
@@ -495,40 +500,36 @@ class Wave0AResourceAndSpiIntegrationTest {
             val manifestTask = project.tasks.getByName("generateGenericUiAndroidManifest") as GenericUiGenerateAndroidManifestTask
             manifestTask.generate()
             val manifestXml = manifestTask.outputManifestFile.get().asFile.readText()
-            assertEquals(
-                1,
-                Regex("""<uses-permission\s+android:name="android\.permission\.FOREGROUND_SERVICE"\s*/>""").findAll(manifestXml).count(),
-                "FOREGROUND_SERVICE must be deduplicated cleanly across app DSL & SPI contributions"
-            )
-            assertTrue(manifestXml.contains("android.permission.FOREGROUND_SERVICE_SPECIAL_USE"))
-            assertTrue(manifestXml.contains("android.permission.POST_NOTIFICATIONS"))
-            assertTrue(manifestXml.contains("android.permission.RECEIVE_BOOT_COMPLETED"))
-            assertTrue(manifestXml.contains("android:foregroundServiceType=\"specialUse\""))
-            assertTrue(manifestXml.contains("android:stopWithTask=\"false\""))
-            assertTrue(manifestXml.contains("<property android:name=\"android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE\" android:value=\"media_background_worker\" />"))
-            assertTrue(manifestXml.contains("com.example.sync.BootReceiver"))
-            assertTrue(manifestXml.contains("com.example.sync.WorkerStateProvider"))
-            assertTrue(manifestXml.contains("android:supportsPictureInPicture=\"true\""), "Built-in PiP SPI must preserve Activity PiP attribute")
+            expect(Regex("""<uses-permission\s+android:name="android\.permission\.FOREGROUND_SERVICE"\s*/>""").findAll(manifestXml).count()).toEqual(1)
+            expect(manifestXml.contains("android.permission.FOREGROUND_SERVICE_SPECIAL_USE")).toBe(true)
+            expect(manifestXml.contains("android.permission.POST_NOTIFICATIONS")).toBe(true)
+            expect(manifestXml.contains("android.permission.RECEIVE_BOOT_COMPLETED")).toBe(true)
+            expect(manifestXml.contains("android:foregroundServiceType=\"specialUse\"")).toBe(true)
+            expect(manifestXml.contains("android:stopWithTask=\"false\"")).toBe(true)
+            expect(manifestXml.contains("<property android:name=\"android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE\" android:value=\"media_background_worker\" />")).toBe(true)
+            expect(manifestXml.contains("com.example.sync.BootReceiver")).toBe(true)
+            expect(manifestXml.contains("com.example.sync.WorkerStateProvider")).toBe(true)
+            expect(manifestXml.contains("android:supportsPictureInPicture=\"true\"")).toBe(true)
 
             // 2. Launcher generation: provider installer calls + generated SPI sources + secondary executable entrypoint
             val launcherTask = project.tasks.getByName("generateGenericUiLaunchers") as GenericUiGenerateLaunchersTask
             launcherTask.generateLaunchers()
             val launcherOutRoot = launcherTask.outputDirectory.get().asFile
             val generatedDescriptor = launcherOutRoot.walkTopDown().first { it.name == "GeneratedWindowsAppDescriptor.kt" }.readText()
-            assertTrue(generatedDescriptor.contains("com.example.TestWorkerInstaller.install()"))
+            expect(generatedDescriptor.contains("com.example.TestWorkerInstaller.install()")).toBe(true)
             val generatedMain = launcherOutRoot.walkTopDown().first { it.name == "GeneratedWindowsLauncherMain.kt" }.readText()
-            assertTrue(generatedMain.contains("GeneratedWindowsAppDescriptor.create()"))
-            assertTrue(launcherOutRoot.walkTopDown().any { it.name == "TestWorkerHook.kt" })
-            assertTrue(launcherOutRoot.walkTopDown().any { it.name == "BgWorkerMain.kt" })
+            expect(generatedMain.contains("GeneratedWindowsAppDescriptor.create()")).toBe(true)
+            expect(launcherOutRoot.walkTopDown().any { it.name == "TestWorkerHook.kt" }).toBe(true)
+            expect(launcherOutRoot.walkTopDown().any { it.name == "BgWorkerMain.kt" }).toBe(true)
 
             // 3. Apple Mobile Info.plist: merged UIBackgroundModes + NSUserActivityTypes (incl. PiP "audio" + SPI "fetch", "processing")
             val iosTask = project.tasks.getByName("generateGenericUiIosApp") as GenericUiGenerateIosAppTask
             iosTask.generateIosApp()
             val iosPlist = File(iosTask.outputDirectory.get().asFile, "Info.plist").readText()
-            assertTrue(iosPlist.contains("<string>audio</string>"))
-            assertTrue(iosPlist.contains("<string>fetch</string>"))
-            assertTrue(iosPlist.contains("<string>processing</string>"))
-            assertTrue(iosPlist.contains("<string>com.example.sync.activity</string>"))
+            expect(iosPlist.contains("<string>audio</string>")).toBe(true)
+            expect(iosPlist.contains("<string>fetch</string>")).toBe(true)
+            expect(iosPlist.contains("<string>processing</string>")).toBe(true)
+            expect(iosPlist.contains("<string>com.example.sync.activity</string>")).toBe(true)
 
             // 4. Declarative JSON manifest contributor parsing
             val jsonDir = File(projDir, "META-INF/genericui/extensions").apply { mkdirs() }
@@ -546,7 +547,7 @@ class Wave0AResourceAndSpiIntegrationTest {
                 enabledExtensionModulePaths = setOf(":extensions:test:json"),
                 projectRootDir = projDir
             )
-            assertEquals(1, discovered.size)
+            expect(discovered.size).toEqual(1)
             val ctx = ExtensionBuildContext(
                 projectRootDir = projDir,
                 projectName = "spi-app",
@@ -557,20 +558,22 @@ class Wave0AResourceAndSpiIntegrationTest {
                 generatedPackageName = "com.example.sync.generated",
                 enabledExtensionModulePaths = setOf(":extensions:test:json")
             )
-            assertEquals(listOf("android.permission.WAKE_LOCK"), discovered[0].contributeAndroid(ctx, null)?.manifestContribution?.permissions)
-            assertEquals(listOf("remote-notification"), discovered[0].contributeAppleMobile(ctx)?.backgroundModes)
-            assertTrue(discovered[0].contributeWebServiceWorker(ctx)?.enableServiceWorker == true)
+            expect(discovered[0].contributeAndroid(ctx, null)?.manifestContribution?.permissions).toEqual(listOf("android.permission.WAKE_LOCK"))
+            expect(discovered[0].contributeAppleMobile(ctx)?.backgroundModes).toEqual(listOf("remote-notification"))
+            expect(discovered[0].contributeWebServiceWorker(ctx)?.enableServiceWorker == true).toBe(true)
         } finally {
             GenericUiExtensionContributorRegistry.unregister(fgsContributor)
             tempRoot.deleteRecursively()
         }
+
     }
 
-    @Test
-    fun `architecture audit enforces zero core-to-extension imports and 1 public type per new Wave 0A kt file`() {
+
+    it("architecture audit enforces zero core-to-extension imports and 1 public type per new Wave 0A kt file") {
+
         val repoRoot = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .firstOrNull { File(it, "settings.gradle.kts").isFile && File(it, "gradle-plugin").isDirectory }
-            ?: return
+            ?: return@it
 
         val coreModules = listOf("common", "system", "jvm", "apple", "desktop", "mobile", "web", "gradle-plugin")
         for (mod in coreModules) {
@@ -586,10 +589,7 @@ class Wave0AResourceAndSpiIntegrationTest {
                             // Pre-existing legacy PiP activity contributor string inside PipAndroidActivityExtensionContributor is non-import codegen string
                             !t.contains("AndroidPipActivityDelegate")
                     }
-                    assertTrue(
-                        forbiddenLine == null,
-                        "Core module '$mod' file '${file.name}' must not import any extension class (found: $forbiddenLine)"
-                    )
+                    expect(forbiddenLine == null).toBe(true)
                 }
         }
 
@@ -629,7 +629,7 @@ class Wave0AResourceAndSpiIntegrationTest {
         val topLevelDeclRegex = Regex("""^(?:(?:public|abstract|open|sealed|data|enum|annotation|expect|actual|value|fun)\s+)*(?:class|interface|object|enum\s+class)\s+([A-Za-z0-9_]+)""")
         for (relPath in wave0aFiles) {
             val file = File(repoRoot, relPath)
-            assertTrue(file.isFile, "Expected Wave 0A file '$relPath' to exist")
+            expect(file.isFile).toBe(true)
             val topLevelNames = file.readLines().mapNotNull { line ->
                 if (line.startsWith("private ") || line.startsWith("internal ") || line.startsWith(" ") || line.startsWith("\t")) {
                     null
@@ -637,13 +637,15 @@ class Wave0AResourceAndSpiIntegrationTest {
                     topLevelDeclRegex.find(line)?.groupValues?.get(1)
                 }
             }
-            assertEquals(1, topLevelNames.size, "Expected strictly 1 public top-level type in $relPath, found $topLevelNames")
-            assertEquals(file.nameWithoutExtension, topLevelNames[0], "Type name in $relPath must match filename")
+            expect(topLevelNames.size).toEqual(1)
+            expect(topLevelNames[0]).toEqual(file.nameWithoutExtension)
         }
+
     }
 
-    @Test
-    fun `manifest parser handles large base64 payloads, escapes, and real common manifest without stack overflow`() {
+
+    it("manifest parser handles large base64 payloads, escapes, and real common manifest without stack overflow") {
+
         val largePayload = "A".repeat(850_000)
         val escapedValue = "line1\\nline2\\\"quoted\\\"\\\\slash\\u0041"
         val syntheticJson = """
@@ -674,17 +676,17 @@ class Wave0AResourceAndSpiIntegrationTest {
         """.trimIndent()
 
         val manifest = GenericUiModuleResourceManifestParser.parseJsonManifest(syntheticJson)
-        assertNotNull(manifest)
-        assertEquals("com.nexustools.genericui.res", manifest.packageName)
-        assertEquals(2, manifest.schemaVersion)
-        assertEquals(126, manifest.moduleByte)
-        assertEquals(1, manifest.entries.size)
+        expect(manifest).toBeNotNull(); if (manifest == null) throw AssertionError("Expected manifest to be non-null")
+        expect(manifest.packageName).toEqual("com.nexustools.genericui.res")
+        expect(manifest.schemaVersion).toEqual(2)
+        expect(manifest.moduleByte).toEqual(126)
+        expect(manifest.entries.size).toEqual(1)
         val entry = manifest.entries.single()
-        assertEquals("huge_payload", entry.name)
-        assertEquals(850_000, entry.base64Data?.length)
-        assertEquals("line1\nline2\"quoted\"\\slashA", entry.rawValue)
-        assertEquals(48.5f, entry.viewBoxWidth)
-        assertEquals(32.0f, entry.viewBoxHeight)
+        expect(entry.name).toEqual("huge_payload")
+        expect(entry.base64Data?.length).toEqual(850_000)
+        expect(entry.rawValue).toEqual("line1\nline2\"quoted\"\\slashA")
+        expect(entry.viewBoxWidth).toEqual(48.5f)
+        expect(entry.viewBoxHeight).toEqual(32.0f)
 
         val largeContributorJson = """
             {
@@ -695,8 +697,8 @@ class Wave0AResourceAndSpiIntegrationTest {
             }
         """.trimIndent()
         val contributor = GenericUiExtensionContributorRegistry.parseJsonContributor(largeContributorJson)
-        assertNotNull(contributor)
-        assertEquals(setOf("LargeAnn", "Quoted\"Ann"), contributor.annotationScanSpecs.single().simpleAnnotationNames)
+        expect(contributor).toBeNotNull(); if (contributor == null) throw AssertionError("Expected contributor to be non-null")
+        expect(contributor.annotationScanSpecs.single().simpleAnnotationNames).toEqual(setOf("LargeAnn", "Quoted\"Ann"))
 
         val repoRoot = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .firstOrNull { File(it, "settings.gradle.kts").isFile && File(it, "gradle-plugin").isDirectory }
@@ -705,11 +707,12 @@ class Wave0AResourceAndSpiIntegrationTest {
         }
         if (realCommonManifest != null && realCommonManifest.isFile) {
             val realManifest = GenericUiModuleResourceManifestParser.parseJsonManifest(realCommonManifest.readText(Charsets.UTF_8))
-            assertNotNull(realManifest)
-            assertTrue(realManifest.entries.isNotEmpty(), "Expected entries in real genericui-common.json")
+            expect(realManifest).toBeNotNull(); if (realManifest == null) throw AssertionError("Expected realManifest to be non-null")
+            expect(realManifest.entries.isNotEmpty()).toBe(true)
             val bootstrapEntry = realManifest.entries.firstOrNull { it.name.contains("bootstrap") }
-            assertNotNull(bootstrapEntry, "Expected bootstrap entry in real genericui-common.json")
-            assertTrue((bootstrapEntry.base64Data?.length ?: 0) > 100_000, "Expected large base64 payload for bootstrap entry")
+            expect(bootstrapEntry).toBeNotNull(); if (bootstrapEntry == null) throw AssertionError("Expected bootstrapEntry to be non-null")
+            expect((bootstrapEntry.base64Data?.length ?: 0) > 100_000).toBe(true)
         }
+
     }
 }

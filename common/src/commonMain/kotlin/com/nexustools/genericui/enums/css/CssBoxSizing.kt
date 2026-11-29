@@ -9,8 +9,6 @@ enum class CssBoxSizing(val cssValue: String) : CssValue {
     CONTENT_BOX("content-box"),
     BORDER_BOX("border-box");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssBoxSizing? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

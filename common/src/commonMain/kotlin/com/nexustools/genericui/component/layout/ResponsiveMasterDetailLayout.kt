@@ -71,8 +71,8 @@ open class ResponsiveMasterDetailLayout(
 
     override fun onMount() {
         host.addClass("gui-responsive-master-detail")
-        host.setDisplay(DisplayMode.FLEX)
-        host.setFlexDirection(FlexDirection.COLUMN)
+        host.bootstrap.display = DisplayMode.FLEX
+        host.bootstrap.flexDirection = FlexDirection.COLUMN
 
         masterHost.addClass("gui-master-pane")
         detailHost.addClass("gui-detail-pane")
@@ -106,7 +106,7 @@ open class ResponsiveMasterDetailLayout(
         masterComponent = component
         masterWidthPx = widthPx
         masterColMd = colMd.coerceIn(1, 12)
-        masterHost.widthPx = widthPx
+        masterHost.style.width = com.nexustools.genericui.style.css.CssLength.px(widthPx)
         masterHost.clearChildren()
         masterHost.addChild(component)
         impl.syncPanes(lastViewportWidthDp.toFloat(), lastViewportHeightDp.toFloat())
@@ -138,7 +138,7 @@ open class ResponsiveMasterDetailLayout(
         inspectorComponent = component
         inspectorWidthPx = widthPx
         inspectorColXl = colXl.coerceIn(1, 12)
-        inspectorHost.widthPx = widthPx
+        inspectorHost.style.width = com.nexustools.genericui.style.css.CssLength.px(widthPx)
         inspectorHost.clearChildren()
         if (component != null) {
             inspectorHost.addChild(component)

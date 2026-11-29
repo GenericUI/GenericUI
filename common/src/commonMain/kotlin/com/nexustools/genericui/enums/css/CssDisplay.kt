@@ -19,8 +19,6 @@ enum class CssDisplay(val cssValue: String) : CssValue {
     TABLE_ROW("table-row"),
     TABLE_CELL("table-cell");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssDisplay? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

@@ -1,115 +1,215 @@
 package com.nexustools.genericui.util
 
-import com.nexustools.genericui.component.system.BinarySerializable
-import com.nexustools.genericui.component.system.DataClassCodec
-import com.nexustools.genericui.component.system.DataClassCodecRegistry
-import com.nexustools.genericui.component.system.PreferenceElement
-import com.nexustools.genericui.component.system.PreferenceElementKind
-import com.nexustools.genericui.component.system.PreferenceObjectCodec
-import com.nexustools.genericui.component.system.PreferenceSerializable
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.io.ByteOrder
-import com.nexustools.genericui.io.FileSystem
-import com.nexustools.genericui.io.ReadableByteBuffer
-import com.nexustools.genericui.io.WritableByteBuffer
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.EmptyCoroutineContext
-import kotlin.coroutines.startCoroutine
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.codecs.BinarySerializable
+import com.nexustools.knode.codecs.BinaryCodec
+import com.nexustools.knode.codecs.BinaryCodecRegistry
+import com.nexustools.knode.codecs.BinaryValue
+import com.nexustools.knode.codecs.BinaryValueKind
+import com.nexustools.knode.codecs.BinaryObjectCodec
+import com.nexustools.knode.codecs.BinarySerializableObject
+import com.nexustools.knode.codecs.BinaryBufferStreamAdapter
+import com.nexustools.knode.codecs.ByteBuffer
+import com.nexustools.knode.codecs.ByteOrder
+import com.nexustools.knode.codecs.WritableByteBuffer
+import com.nexustools.knode.codecs.BinaryJson
+import com.nexustools.knode.codecs.BinaryPlist
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class BinaryJsonTest {
+private data class SampleProfile(
+    val username: String,
+    val level: Int,
+    val premium: Boolean,
+    val rating: Double,
+    val tags: List<String>
+) : BinarySerializableObject {
+    override fun toBinaryMap(): Map<String, Any?> = linkedMapOf(
+        "username" to username,
+        "level" to level,
+        "premium" to premium,
+        "rating" to rating,
+        "tags" to tags
+    )
 
-    private data class SampleProfile(
-        val username: String,
-        val level: Int,
-        val premium: Boolean,
-        val rating: Double,
-        val tags: List<String>
-    ) : PreferenceSerializable {
-        override fun toPreferenceMap(): Map<String, Any?> = linkedMapOf(
-            "username" to username,
-            "level" to level,
-            "premium" to premium,
-            "rating" to rating,
-            "tags" to tags
-        )
-
-        override fun fromPreferenceElements(fields: Map<String, PreferenceElement>): Any = SampleProfile(
-            username = fields["username"]?.asString() ?: username,
-            level = fields["level"]?.asInt(level) ?: level,
-            premium = fields["premium"]?.asBoolean(premium) ?: premium,
-            rating = fields["rating"]?.asDouble(rating) ?: rating,
-            tags = fields["tags"]?.arrayElements?.mapNotNull { it.asString() } ?: tags
-        )
+    override fun fromBinaryFields(fields: Map<String, BinaryValue>): Any = SampleProfile(
+        username = fields["username"]?.asString() ?: username,
+        level = fields["level"]?.asInt(level) ?: level,
+        premium = fields["premium"]?.asBoolean(premium) ?: premium,
+        rating = fields["rating"]?.asDouble(rating) ?: rating,
+        tags = fields["tags"]?.arrayElements?.mapNotNull { it.asString() } ?: tags
+    )
+}
+private enum class CodecPriority {
+    LOW,
+    MEDIUM,
+    HIGH
+}
+@BinarySerializable
+    
+private data class NestedAttachment(
+    val name: String,
+    val payload: ByteArray,
+    val priority: CodecPriority
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is NestedAttachment) return false
+        return name == other.name &&
+            payload.contentEquals(other.payload) &&
+            priority == other.priority
     }
 
-    private fun runSuspend(block: suspend () -> Unit) {
-        var failure: Throwable? = null
-        var completed = false
-        block.startCoroutine(
-            Continuation(EmptyCoroutineContext) { result ->
-                completed = true
-                failure = result.exceptionOrNull()
-            }
-        )
-        failure?.let { throw it }
-        assertTrue(completed, "Expected suspend test block to complete synchronously")
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + payload.contentHashCode()
+        result = 31 * result + priority.hashCode()
+        return result
+    }
+}
+@BinarySerializable
+    
+private data class CodecEnvelope(
+    val id: String,
+    val primary: NestedAttachment,
+    val secondary: NestedAttachment?,
+    val attachments: List<NestedAttachment>,
+    val tags: Set<String>,
+    val metadata: Map<String, NestedAttachment>,
+    val shorts: ShortArray,
+    val chars: CharArray
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is CodecEnvelope) return false
+        return id == other.id &&
+            primary == other.primary &&
+            secondary == other.secondary &&
+            attachments == other.attachments &&
+            tags == other.tags &&
+            metadata == other.metadata &&
+            shorts.contentEquals(other.shorts) &&
+            chars.contentEquals(other.chars)
     }
 
-    @Test
-    fun `encode and decode primitives with 1-byte type tags`() {
+    override fun hashCode(): Int {
+        var result = id.hashCode()
+        result = 31 * result + primary.hashCode()
+        result = 31 * result + (secondary?.hashCode() ?: 0)
+        result = 31 * result + attachments.hashCode()
+        result = 31 * result + tags.hashCode()
+        result = 31 * result + metadata.hashCode()
+        result = 31 * result + shorts.contentHashCode()
+        result = 31 * result + chars.contentHashCode()
+        return result
+    }
+}
+private object NestedAttachmentCodec : BinaryCodec<NestedAttachment> {
+    override fun encode(value: NestedAttachment): BinaryValue = BinaryValue.ofObject(
+        linkedMapOf(
+            "name" to BinaryObjectCodec.toValue(value.name),
+            "payload" to BinaryObjectCodec.toValue(value.payload),
+            "priority" to BinaryObjectCodec.toValue(value.priority)
+        )
+    )
+
+    override fun decode(value: BinaryValue): NestedAttachment {
+        val priorityStr = value["priority"]?.asString() ?: CodecPriority.LOW.name
+        val priority = CodecPriority.entries.firstOrNull { it.name == priorityStr } ?: CodecPriority.LOW
+        return NestedAttachment(
+            name = value["name"]?.asString() ?: "",
+            payload = value["payload"]?.asBytes() ?: ByteArray(0),
+            priority = priority
+        )
+    }
+}
+private object CodecEnvelopeCodec : BinaryCodec<CodecEnvelope> {
+    override fun encode(value: CodecEnvelope): BinaryValue = BinaryValue.ofObject(
+        linkedMapOf(
+            "id" to BinaryObjectCodec.toValue(value.id),
+            "primary" to BinaryObjectCodec.toValue(value.primary),
+            "secondary" to BinaryObjectCodec.toValue(value.secondary),
+            "attachments" to BinaryObjectCodec.toValue(value.attachments),
+            "tags" to BinaryObjectCodec.toValue(value.tags),
+            "metadata" to BinaryObjectCodec.toValue(value.metadata),
+            "shorts" to BinaryObjectCodec.toValue(value.shorts),
+            "chars" to BinaryObjectCodec.toValue(value.chars)
+        )
+    )
+
+    override fun decode(value: BinaryValue): CodecEnvelope = CodecEnvelope(
+        id = value["id"]?.asString() ?: "",
+        primary = BinaryObjectCodec.fromValue(value["primary"], NestedAttachment::class)
+            ?: error("Missing primary attachment"),
+        secondary = BinaryObjectCodec.fromValue(value["secondary"], NestedAttachment::class),
+        attachments = value["attachments"]?.arrayElements?.map { item ->
+            BinaryObjectCodec.fromValue(item, NestedAttachment::class)
+                ?: error("Invalid attachment item")
+        } ?: emptyList(),
+        tags = value["tags"]?.arrayElements?.mapNotNull { it.asString() }?.toCollection(LinkedHashSet()) ?: emptySet(),
+        metadata = value["metadata"]?.mapEntries?.mapValues { (_, item) ->
+            BinaryObjectCodec.fromValue(item, NestedAttachment::class)
+                ?: error("Invalid metadata attachment")
+        } ?: emptyMap(),
+        shorts = BinaryObjectCodec.fromValue(value["shorts"], ShortArray::class) ?: ShortArray(0),
+        chars = BinaryObjectCodec.fromValue(value["chars"], CharArray::class) ?: CharArray(0)
+    )
+}
+
+@JestSuite
+val binaryJsonSuite: JestSuiteNode = jestSuite("BinaryJsonTest") {
+
+    it("encode and decode primitives with 1-byte type tags") {
+
         val nullBytes = BinaryJson.encode(null)
-        assertEquals(1, nullBytes.size)
-        assertEquals(BinaryJson.TYPE_NULL, nullBytes[0])
-        assertNull(BinaryJson.decode(nullBytes))
+        expect(nullBytes.size).toEqual(1)
+        expect(nullBytes[0]).toEqual(BinaryJson.TYPE_NULL)
+        expect(BinaryJson.decode(nullBytes)).toBeNull()
 
         val boolTrue = BinaryJson.encode(true)
-        assertEquals(2, boolTrue.size)
-        assertEquals(BinaryJson.TYPE_BOOLEAN, boolTrue[0])
-        assertEquals(true, BinaryJson.decode(boolTrue))
+        expect(boolTrue.size).toEqual(2)
+        expect(boolTrue[0]).toEqual(BinaryJson.TYPE_BOOLEAN)
+        expect(BinaryJson.decode(boolTrue)).toEqual(true)
 
         val byteVal = BinaryJson.encode(42.toByte())
-        assertEquals(2, byteVal.size)
-        assertEquals(BinaryJson.TYPE_BYTE, byteVal[0])
-        assertEquals(42.toByte(), BinaryJson.decode(byteVal))
+        expect(byteVal.size).toEqual(2)
+        expect(byteVal[0]).toEqual(BinaryJson.TYPE_BYTE)
+        expect(BinaryJson.decode(byteVal)).toEqual(42.toByte())
 
         val shortVal = BinaryJson.encode(1024.toShort())
-        assertEquals(3, shortVal.size)
-        assertEquals(BinaryJson.TYPE_SHORT, shortVal[0])
-        assertEquals(1024.toShort(), BinaryJson.decode(shortVal))
+        expect(shortVal.size).toEqual(3)
+        expect(shortVal[0]).toEqual(BinaryJson.TYPE_SHORT)
+        expect(BinaryJson.decode(shortVal)).toEqual(1024.toShort())
 
         val intVal = BinaryJson.encode(123456789)
-        assertEquals(5, intVal.size)
-        assertEquals(BinaryJson.TYPE_INT, intVal[0])
-        assertEquals(123456789, BinaryJson.decode(intVal))
+        expect(intVal.size).toEqual(5)
+        expect(intVal[0]).toEqual(BinaryJson.TYPE_INT)
+        expect(BinaryJson.decode(intVal)).toEqual(123456789)
 
         val longVal = BinaryJson.encode(9876543210123L)
-        assertEquals(9, longVal.size)
-        assertEquals(BinaryJson.TYPE_LONG, longVal[0])
-        assertEquals(9876543210123L, BinaryJson.decode(longVal))
+        expect(longVal.size).toEqual(9)
+        expect(longVal[0]).toEqual(BinaryJson.TYPE_LONG)
+        expect(BinaryJson.decode(longVal)).toEqual(9876543210123L)
 
         val floatVal = BinaryJson.encode(3.25f)
-        assertEquals(5, floatVal.size)
-        assertEquals(BinaryJson.TYPE_FLOAT, floatVal[0])
-        assertEquals(3.25f, BinaryJson.decode(floatVal))
+        expect(floatVal.size).toEqual(5)
+        expect(floatVal[0]).toEqual(BinaryJson.TYPE_FLOAT)
+        expect(BinaryJson.decode(floatVal)).toEqual(3.25f)
 
         val doubleVal = BinaryJson.encode(2.718281828)
-        assertEquals(9, doubleVal.size)
-        assertEquals(BinaryJson.TYPE_DOUBLE, doubleVal[0])
-        assertEquals(2.718281828, BinaryJson.decode(doubleVal))
+        expect(doubleVal.size).toEqual(9)
+        expect(doubleVal[0]).toEqual(BinaryJson.TYPE_DOUBLE)
+        expect(BinaryJson.decode(doubleVal)).toEqual(2.718281828)
 
         val strVal = BinaryJson.encode("GenericUI Binary JSON")
-        assertEquals(BinaryJson.TYPE_STRING, strVal[0])
-        assertEquals("GenericUI Binary JSON", BinaryJson.decode(strVal))
+        expect(strVal[0]).toEqual(BinaryJson.TYPE_STRING)
+        expect(BinaryJson.decode(strVal)).toEqual("GenericUI Binary JSON")
+
     }
 
-    @Test
-    fun `encode and decode nested maps arrays and objects via Writable and Readable streams`() = runSuspend {
+
+    it("encode and decode nested maps arrays and objects via Writable and Readable streams") {
+
         val profile = SampleProfile(
             username = "alex",
             level = 99,
@@ -118,299 +218,184 @@ class BinaryJsonTest {
             tags = listOf("kotlin", "vulkan", "opengl")
         )
         val encoded = BinaryJson.encode(profile)
-        assertEquals(BinaryJson.TYPE_OBJECT, encoded[0])
+        expect(encoded[0]).toEqual(BinaryJson.TYPE_OBJECT)
 
-        val elem = BinaryJson.decodeElement(encoded)
-        assertTrue(elem.isObject)
-        assertEquals("alex", elem["username"]?.asString())
-        assertEquals(99, elem["level"]?.asInt())
-        assertEquals(true, elem["premium"]?.asBoolean())
-        assertEquals(4.95, elem["rating"]?.asDouble())
-        assertEquals(listOf("kotlin", "vulkan", "opengl"), elem["tags"]?.arrayElements?.map { it.asString() })
+        val elem = BinaryJson.decodeValue(encoded)
+        expect(elem.isObject).toBe(true)
+        expect(elem["username"]?.asString()).toEqual("alex")
+        expect(elem["level"]?.asInt()).toEqual(99)
+        expect(elem["premium"]?.asBoolean()).toEqual(true)
+        expect(elem["rating"]?.asDouble()).toEqual(4.95)
+        expect(elem["tags"]?.arrayElements?.map { it.asString() }).toEqual(listOf("kotlin", "vulkan", "opengl"))
 
         val decoded = BinaryJson.decodeAs(
             encoded,
             SampleProfile(username = "", level = 0, premium = false, rating = 0.0, tags = emptyList())
         )
-        assertEquals(profile, decoded)
+        expect(decoded).toEqual(profile)
 
-        // Direct WritableByteBuffer & ReadableByteBuffer (via Writable / Readable interfaces)
+        // Direct WritableByteBuffer & ByteBuffer roundtrip
         val writableBuf = WritableByteBuffer(initialCapacity = 64, byteOrder = ByteOrder.LITTLE_ENDIAN)
         BinaryJson.encode(profile, writableBuf)
-        val readableBuf = ReadableByteBuffer(writableBuf.toByteBuffer())
-        val streamDecoded = BinaryJson.decodeAs(
-            readableBuf,
+        val bufferDecoded = BinaryJson.decodeAs(
+            writableBuf.toByteBuffer(),
             SampleProfile(username = "", level = 0, premium = false, rating = 0.0, tags = emptyList())
         )
-        assertEquals(profile, streamDecoded)
+        expect(bufferDecoded).toEqual(profile)
 
-        // Direct FileSystem Writable & Readable stream roundtrip
-        FileSystem.resetFallback()
-        val fileOut = FileSystem.openWritable("/tmp/profile.bson", append = false)
-        BinaryJson.encode(profile, fileOut)
-        fileOut.end()
-        val fileIn = FileSystem.openReadable("/tmp/profile.bson")
-        assertNotNull(fileIn)
-        val fileDecoded = BinaryJson.decodeAs(
-            fileIn,
+        // KNodeWritable & KNodeReadable async stream roundtrip via BinaryBufferStreamAdapter
+        val streamSink = WritableByteBuffer(initialCapacity = 64, byteOrder = ByteOrder.BIG_ENDIAN)
+        val streamOut = BinaryBufferStreamAdapter.toWritable(streamSink)
+        BinaryJson.encodeAsync(profile, streamOut, endStream = true)
+        val streamIn = BinaryBufferStreamAdapter.toReadable(streamSink.toByteBuffer())
+        val streamDecoded = BinaryJson.decodeAs(
+            streamIn,
             SampleProfile(username = "", level = 0, premium = false, rating = 0.0, tags = emptyList())
         )
-        assertEquals(profile, fileDecoded)
+        expect(streamDecoded).toEqual(profile)
+
     }
 
-    @Test
-    fun `isBinaryJson and decodeElementOrNull strictly reject empty unknown truncated out-of-bounds and trailing bytes`() {
-        // Valid Null (0x00) vs empty/corrupt (Kotlin null)
-        val validNullBytes = BinaryJson.encodeElement(PreferenceElement.Null)
-        assertTrue(BinaryJson.isBinaryJson(validNullBytes))
-        val decodedNull = BinaryJson.decodeElementOrNull(validNullBytes)
-        assertNotNull(decodedNull)
-        assertTrue(decodedNull.isNull)
 
-        assertFalse(BinaryJson.isBinaryJson(byteArrayOf()))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf()))
-        assertNull(BinaryJson.decodeElementOrNull(ByteBuffer.empty()))
+    it("isBinaryJson and decodeValueOrNull strictly reject empty unknown truncated out-of-bounds and trailing bytes") {
+
+        // Valid Null (0x00) vs empty/corrupt (Kotlin null)
+        val validNullBytes = BinaryJson.encodeValue(BinaryValue.Null)
+        expect(BinaryJson.isBinaryJson(validNullBytes)).toBe(true)
+        val decodedNull = BinaryJson.decodeValueOrNull(validNullBytes)
+        expect(decodedNull).toBeNotNull(); if (decodedNull == null) throw AssertionError("Expected decodedNull to be non-null")
+        expect(decodedNull.isNull).toBe(true)
+
+        expect(BinaryJson.isBinaryJson(byteArrayOf())).toBe(false)
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf())).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(ByteBuffer.allocate(0))).toBeNull()
 
         val exhaustedBuf = ByteBuffer.wrap(validNullBytes).apply { position = limit }
-        assertNull(BinaryJson.decodeElementOrNull(exhaustedBuf))
-        assertFalse(BinaryJson.isBinaryJson(exhaustedBuf))
+        expect(BinaryJson.decodeValueOrNull(exhaustedBuf)).toBeNull()
+        expect(BinaryJson.isBinaryJson(exhaustedBuf)).toBe(false)
 
         // Unknown tags outside 0x00..0x0C (e.g. ASCII JSON '{' = 0x7B, bplist00 'b' = 0x62, 0x0D, 0xFF)
         val asciiJson = """{"theme":"dark"}""".encodeToByteArray()
-        assertFalse(BinaryJson.isBinaryJson(asciiJson))
-        assertNull(BinaryJson.decodeElementOrNull(asciiJson))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(0x0D)))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(0xFF.toByte())))
-        assertFalse(BinaryJson.isBinaryJson(BinaryPlist.encode(mapOf("a" to 1))))
+        expect(BinaryJson.isBinaryJson(asciiJson)).toBe(false)
+        expect(BinaryJson.decodeValueOrNull(asciiJson)).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(0x0D))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(0xFF.toByte()))).toBeNull()
+        expect(BinaryJson.isBinaryJson(BinaryPlist.encode(mapOf("a" to 1)))).toBe(false)
 
         // Truncated TYPE_BYTES payloads
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_BYTES)))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_BYTES, 0x00, 0x00, 0x00, 0x04, 0x01, 0x02)))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_BYTES, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_BYTES, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x01)))
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_BYTES))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_BYTES, 0x00, 0x00, 0x00, 0x04, 0x01, 0x02))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_BYTES, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_BYTES, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x01))).toBeNull()
 
         // Truncated primitive payloads
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_BOOLEAN)))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_BYTE)))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_SHORT, 0x01)))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_INT, 0x00, 0x01)))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_LONG, 0x00, 0x01, 0x02, 0x03)))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_FLOAT, 0x3F, 0x80.toByte())))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_DOUBLE, 0x40, 0x00, 0x00)))
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_BOOLEAN))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_BYTE))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_SHORT, 0x01))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_INT, 0x00, 0x01))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_LONG, 0x00, 0x01, 0x02, 0x03))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_FLOAT, 0x3F, 0x80.toByte()))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_DOUBLE, 0x40, 0x00, 0x00))).toBeNull()
 
         // Truncated / negative / out-of-bounds string, array, map, and object lengths (must not OOM)
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_STRING, 0x00, 0x00)))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_STRING, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_STRING, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x41)))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_STRING, 0x00, 0x00, 0x00, 0x05, 0x41, 0x42)))
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_STRING, 0x00, 0x00))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_STRING, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_STRING, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x41))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_STRING, 0x00, 0x00, 0x00, 0x05, 0x41, 0x42))).toBeNull()
 
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_ARRAY, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_ARRAY, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_ARRAY, 0x00, 0x00, 0x00, 0x02, BinaryJson.TYPE_NULL)))
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_ARRAY, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_ARRAY, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_ARRAY, 0x00, 0x00, 0x00, 0x02, BinaryJson.TYPE_NULL))).toBeNull()
 
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_MAP, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_OBJECT, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())))
-        assertNull(BinaryJson.decodeElementOrNull(byteArrayOf(BinaryJson.TYPE_OBJECT, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x61)))
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_MAP, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_OBJECT, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()))).toBeNull()
+        expect(BinaryJson.decodeValueOrNull(byteArrayOf(BinaryJson.TYPE_OBJECT, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x61))).toBeNull()
 
-        // Verify non-strict decodeElement also handles malicious huge counts without OOM
+        // Verify non-strict decodeValue also handles malicious huge counts without OOM
         val maliciousHugeArray = byteArrayOf(BinaryJson.TYPE_ARRAY, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())
-        assertTrue(BinaryJson.decodeElement(maliciousHugeArray).isArray)
+        expect(BinaryJson.decodeValue(maliciousHugeArray).isArray).toBe(true)
         val maliciousHugeString = byteArrayOf(BinaryJson.TYPE_STRING, 0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x41)
-        assertEquals("", BinaryJson.decodeElement(maliciousHugeString).asString())
+        expect(BinaryJson.decodeValue(maliciousHugeString).asString()).toEqual("")
 
         // Trailing unconsumed bytes must fail strict decoding
         val validIntBytes = BinaryJson.encode(12345)
         val withTrailing = validIntBytes + byteArrayOf(BinaryJson.TYPE_NULL)
-        assertFalse(BinaryJson.isBinaryJson(withTrailing))
-        assertNull(BinaryJson.decodeElementOrNull(withTrailing))
+        expect(BinaryJson.isBinaryJson(withTrailing)).toBe(false)
+        expect(BinaryJson.decodeValueOrNull(withTrailing)).toBeNull()
 
         val bufWithTrailing = ByteBuffer.wrap(withTrailing)
-        assertNull(BinaryJson.decodeElementOrNull(bufWithTrailing))
-        assertEquals(0, bufWithTrailing.position)
+        expect(BinaryJson.decodeValueOrNull(bufWithTrailing)).toBeNull()
+        expect(bufWithTrailing.position).toEqual(0)
 
         // Sliced ByteBuffer starting at offset > 0 succeeds and advances position to limit
         val framedBytes = byteArrayOf(0x7F, 0x7F) + validIntBytes
         val framedBuf = ByteBuffer.wrap(framedBytes).apply { position = 2 }
-        assertTrue(BinaryJson.isBinaryJson(framedBuf))
-        assertEquals(2, framedBuf.position)
-        val slicedDecoded = BinaryJson.decodeElementOrNull(framedBuf)
-        assertNotNull(slicedDecoded)
-        assertEquals(12345, slicedDecoded.asInt())
-        assertEquals(framedBuf.limit, framedBuf.position)
+        expect(BinaryJson.isBinaryJson(framedBuf)).toBe(true)
+        expect(framedBuf.position).toEqual(2)
+        val slicedDecoded = BinaryJson.decodeValueOrNull(framedBuf)
+        expect(slicedDecoded).toBeNotNull(); if (slicedDecoded == null) throw AssertionError("Expected slicedDecoded to be non-null")
+        expect(slicedDecoded.asInt()).toEqual(12345)
+        expect(framedBuf.position).toEqual(framedBuf.limit)
+
     }
 
-    private enum class CodecPriority {
-        LOW,
-        MEDIUM,
-        HIGH
-    }
 
-    @BinarySerializable
-    private data class NestedAttachment(
-        val name: String,
-        val payload: ByteArray,
-        val priority: CodecPriority
-    ) {
-        override fun equals(other: Any?): Boolean {
-            if (this === other) return true
-            if (other !is NestedAttachment) return false
-            return name == other.name &&
-                payload.contentEquals(other.payload) &&
-                priority == other.priority
-        }
+    it("TYPE_BYTES encodes and decodes empty arbitrary and large ByteArrays cleanly") {
 
-        override fun hashCode(): Int {
-            var result = name.hashCode()
-            result = 31 * result + payload.contentHashCode()
-            result = 31 * result + priority.hashCode()
-            return result
-        }
-    }
-
-    @BinarySerializable
-    private data class CodecEnvelope(
-        val id: String,
-        val primary: NestedAttachment,
-        val secondary: NestedAttachment?,
-        val attachments: List<NestedAttachment>,
-        val tags: Set<String>,
-        val metadata: Map<String, NestedAttachment>,
-        val shorts: ShortArray,
-        val chars: CharArray
-    ) {
-        override fun equals(other: Any?): Boolean {
-            if (this === other) return true
-            if (other !is CodecEnvelope) return false
-            return id == other.id &&
-                primary == other.primary &&
-                secondary == other.secondary &&
-                attachments == other.attachments &&
-                tags == other.tags &&
-                metadata == other.metadata &&
-                shorts.contentEquals(other.shorts) &&
-                chars.contentEquals(other.chars)
-        }
-
-        override fun hashCode(): Int {
-            var result = id.hashCode()
-            result = 31 * result + primary.hashCode()
-            result = 31 * result + (secondary?.hashCode() ?: 0)
-            result = 31 * result + attachments.hashCode()
-            result = 31 * result + tags.hashCode()
-            result = 31 * result + metadata.hashCode()
-            result = 31 * result + shorts.contentHashCode()
-            result = 31 * result + chars.contentHashCode()
-            return result
-        }
-    }
-
-    private object NestedAttachmentCodec : DataClassCodec<NestedAttachment> {
-        override fun encode(value: NestedAttachment): PreferenceElement = PreferenceElement.ofObject(
-            linkedMapOf(
-                "name" to PreferenceObjectCodec.toElement(value.name),
-                "payload" to PreferenceObjectCodec.toElement(value.payload),
-                "priority" to PreferenceObjectCodec.toElement(value.priority)
-            )
-        )
-
-        override fun decode(element: PreferenceElement): NestedAttachment {
-            val priorityStr = element["priority"]?.asString() ?: CodecPriority.LOW.name
-            val priority = CodecPriority.entries.firstOrNull { it.name == priorityStr } ?: CodecPriority.LOW
-            return NestedAttachment(
-                name = element["name"]?.asString() ?: "",
-                payload = element["payload"]?.asBytes() ?: ByteArray(0),
-                priority = priority
-            )
-        }
-    }
-
-    private object CodecEnvelopeCodec : DataClassCodec<CodecEnvelope> {
-        override fun encode(value: CodecEnvelope): PreferenceElement = PreferenceElement.ofObject(
-            linkedMapOf(
-                "id" to PreferenceObjectCodec.toElement(value.id),
-                "primary" to PreferenceObjectCodec.toElement(value.primary),
-                "secondary" to PreferenceObjectCodec.toElement(value.secondary),
-                "attachments" to PreferenceObjectCodec.toElement(value.attachments),
-                "tags" to PreferenceObjectCodec.toElement(value.tags),
-                "metadata" to PreferenceObjectCodec.toElement(value.metadata),
-                "shorts" to PreferenceObjectCodec.toElement(value.shorts),
-                "chars" to PreferenceObjectCodec.toElement(value.chars)
-            )
-        )
-
-        override fun decode(element: PreferenceElement): CodecEnvelope = CodecEnvelope(
-            id = element["id"]?.asString() ?: "",
-            primary = PreferenceObjectCodec.fromElement(element["primary"], NestedAttachment::class)
-                ?: error("Missing primary attachment"),
-            secondary = PreferenceObjectCodec.fromElement(element["secondary"], NestedAttachment::class),
-            attachments = PreferenceObjectCodec.decodeList(element["attachments"]) { item ->
-                PreferenceObjectCodec.fromElement(item, NestedAttachment::class)
-                    ?: error("Invalid attachment item")
-            } ?: emptyList(),
-            tags = PreferenceObjectCodec.decodeSet(element["tags"]) { it.asString("") ?: "" } ?: emptySet(),
-            metadata = PreferenceObjectCodec.decodeMap(element["metadata"]) { item ->
-                PreferenceObjectCodec.fromElement(item, NestedAttachment::class)
-                    ?: error("Invalid metadata attachment")
-            } ?: emptyMap(),
-            shorts = PreferenceObjectCodec.fromElement(element["shorts"], ShortArray::class) ?: ShortArray(0),
-            chars = PreferenceObjectCodec.fromElement(element["chars"], CharArray::class) ?: CharArray(0)
-        )
-    }
-
-    @Test
-    fun `TYPE_BYTES encodes and decodes empty arbitrary and large ByteArrays cleanly`() = runSuspend {
         val emptyBytes = ByteArray(0)
         val encodedEmpty = BinaryJson.encode(emptyBytes)
-        assertEquals(5, encodedEmpty.size)
-        assertEquals(BinaryJson.TYPE_BYTES, encodedEmpty[0])
-        assertTrue(BinaryJson.isBinaryJson(encodedEmpty))
-        val decodedEmptyElem = BinaryJson.decodeElementOrNull(encodedEmpty)
-        assertNotNull(decodedEmptyElem)
-        assertEquals(PreferenceElementKind.BYTES, decodedEmptyElem.kind)
-        assertTrue(decodedEmptyElem.isBytes)
-        assertTrue(emptyBytes.contentEquals(decodedEmptyElem.bytesOrNull()))
-        assertTrue(emptyBytes.contentEquals(BinaryJson.decode(encodedEmpty) as? ByteArray))
-        assertTrue(emptyBytes.contentEquals(BinaryJson.decodeAs<ByteArray>(encodedEmpty)))
+        expect(encodedEmpty.size).toEqual(5)
+        expect(encodedEmpty[0]).toEqual(BinaryJson.TYPE_BYTES)
+        expect(BinaryJson.isBinaryJson(encodedEmpty)).toBe(true)
+        val decodedEmptyElem = BinaryJson.decodeValueOrNull(encodedEmpty)
+        expect(decodedEmptyElem).toBeNotNull(); if (decodedEmptyElem == null) throw AssertionError("Expected decodedEmptyElem to be non-null")
+        expect(decodedEmptyElem.kind).toEqual(BinaryValueKind.BYTES)
+        expect(decodedEmptyElem.isBytes).toBe(true)
+        expect(emptyBytes.contentEquals(decodedEmptyElem.bytesOrNull())).toBe(true)
+        expect(emptyBytes.contentEquals(BinaryJson.decode(encodedEmpty) as? ByteArray)).toBe(true)
+        expect(emptyBytes.contentEquals(BinaryJson.decodeAs<ByteArray>(encodedEmpty))).toBe(true)
 
         val allByteValues = ByteArray(256) { it.toByte() }
-        val elemA = PreferenceElement.fromAny(allByteValues)
-        val elemB = PreferenceElement.ofBytes(allByteValues.copyOf())
-        assertEquals(PreferenceElementKind.BYTES, elemA.kind)
-        assertEquals(elemA, elemB)
-        assertEquals(elemA.hashCode(), elemB.hashCode())
-        assertTrue(allByteValues.contentEquals(elemA.toAny() as? ByteArray))
+        val elemA = BinaryValue.fromAny(allByteValues)
+        val elemB = BinaryValue.ofBytes(allByteValues.copyOf())
+        expect(elemA.kind).toEqual(BinaryValueKind.BYTES)
+        expect(elemB).toEqual(elemA)
+        expect(elemB.hashCode()).toEqual(elemA.hashCode())
+        expect(allByteValues.contentEquals(elemA.toPlainValue() as? ByteArray)).toBe(true)
 
         // Mutating original input array must not mutate element
         val mutableInput = byteArrayOf(10, 20, 30)
-        val immutableElem = PreferenceElement.ofBytes(mutableInput)
+        val immutableElem = BinaryValue.ofBytes(mutableInput)
         mutableInput[0] = 99
-        assertEquals(10.toByte(), immutableElem.bytesOrNull()?.get(0))
+        expect(immutableElem.bytesOrNull()?.get(0)).toEqual(10.toByte())
 
         val encodedAll = BinaryJson.encode(allByteValues)
-        assertEquals(BinaryJson.TYPE_BYTES, encodedAll[0])
-        assertEquals(1 + 4 + 256, encodedAll.size)
+        expect(encodedAll[0]).toEqual(BinaryJson.TYPE_BYTES)
+        expect(encodedAll.size).toEqual(1 + 4 + 256)
         val decodedAll = BinaryJson.decodeAs<ByteArray>(encodedAll)
-        assertNotNull(decodedAll)
-        assertTrue(allByteValues.contentEquals(decodedAll))
-        assertTrue(allByteValues.contentEquals(BinaryJson.decode(encodedAll) as? ByteArray))
+        expect(decodedAll).toBeNotNull(); if (decodedAll == null) throw AssertionError("Expected decodedAll to be non-null")
+        expect(allByteValues.contentEquals(decodedAll)).toBe(true)
+        expect(allByteValues.contentEquals(BinaryJson.decode(encodedAll) as? ByteArray)).toBe(true)
 
         // Multi-chunk > 64KB stream test
         val largeBytes = ByteArray(70_000) { ((it * 31) and 0xFF).toByte() }
         val writableBuf = WritableByteBuffer(initialCapacity = 1024, byteOrder = ByteOrder.BIG_ENDIAN)
         BinaryJson.encode(largeBytes, writableBuf)
-        val readableBuf = ReadableByteBuffer(writableBuf.toByteBuffer())
-        val streamDecoded = BinaryJson.decodeAs<ByteArray>(readableBuf)
-        assertNotNull(streamDecoded)
-        assertTrue(largeBytes.contentEquals(streamDecoded))
+        val streamReadable = BinaryBufferStreamAdapter.toReadable(writableBuf.toByteBuffer())
+        val streamDecoded = BinaryJson.decodeAs<ByteArray>(streamReadable)
+        expect(streamDecoded).toBeNotNull(); if (streamDecoded == null) throw AssertionError("Expected streamDecoded to be non-null")
+        expect(largeBytes.contentEquals(streamDecoded)).toBe(true)
+
     }
 
-    @Test
-    fun `DataClassCodecRegistry round-trips nested data classes collections enums and primitive arrays via BinaryJson`() {
-        DataClassCodecRegistry.register(NestedAttachment::class, NestedAttachmentCodec)
-        DataClassCodecRegistry.register(CodecEnvelope::class, CodecEnvelopeCodec)
+
+    it("BinaryCodecRegistry round-trips nested data classes collections enums and primitive arrays via BinaryJson") {
+
+        BinaryCodecRegistry.register(NestedAttachment::class, NestedAttachmentCodec)
+        BinaryCodecRegistry.register(CodecEnvelope::class, CodecEnvelopeCodec)
         try {
-            assertTrue(DataClassCodecRegistry.hasCodec(NestedAttachment::class))
-            assertTrue(DataClassCodecRegistry.hasCodec<CodecEnvelope>())
+            expect(BinaryCodecRegistry.hasCodec(NestedAttachment::class)).toBe(true)
+            expect(BinaryCodecRegistry.hasCodec<CodecEnvelope>()).toBe(true)
 
             val envelope = CodecEnvelope(
                 id = "env-42",
@@ -429,22 +414,23 @@ class BinaryJsonTest {
             )
 
             val encoded = BinaryJson.encodeDataClass(envelope)
-            assertEquals(BinaryJson.TYPE_OBJECT, encoded[0])
-            assertTrue(BinaryJson.isBinaryJson(encoded))
+            expect(encoded[0]).toEqual(BinaryJson.TYPE_OBJECT)
+            expect(BinaryJson.isBinaryJson(encoded)).toBe(true)
 
             val decoded = BinaryJson.decodeDataClass<CodecEnvelope>(encoded)
-            assertEquals(envelope, decoded)
+            expect(decoded).toEqual(envelope)
 
             val decodedViaDecodeAs = BinaryJson.decodeAs(encoded, CodecEnvelope::class)
-            assertEquals(envelope, decodedViaDecodeAs)
+            expect(decodedViaDecodeAs).toEqual(envelope)
 
             // Null payload decodes to null for decodeDataClass
-            assertNull(BinaryJson.decodeDataClass<CodecEnvelope>(BinaryJson.encode(null)))
-            assertNull(BinaryJson.decodeDataClass<CodecEnvelope>(byteArrayOf(0x7F)))
+            expect(BinaryJson.decodeDataClass<CodecEnvelope>(BinaryJson.encode(null))).toBeNull()
+            expect(BinaryJson.decodeDataClass<CodecEnvelope>(byteArrayOf(0x7F))).toBeNull()
         } finally {
-            DataClassCodecRegistry.unregister<CodecEnvelope>()
-            DataClassCodecRegistry.unregister<NestedAttachment>()
+            BinaryCodecRegistry.unregister<CodecEnvelope>()
+            BinaryCodecRegistry.unregister<NestedAttachment>()
         }
-        assertFalse(DataClassCodecRegistry.hasCodec<CodecEnvelope>())
+        expect(BinaryCodecRegistry.hasCodec<CodecEnvelope>()).toBe(false)
+
     }
 }

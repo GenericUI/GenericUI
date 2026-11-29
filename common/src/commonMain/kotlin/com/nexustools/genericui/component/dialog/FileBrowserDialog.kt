@@ -5,16 +5,15 @@ import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.enums.dialog.FileBrowserMode
 import com.nexustools.genericui.exception.DirectorySelectionUnsupportedException
 import com.nexustools.genericui.exception.NativeUninitializedException
-import com.nexustools.genericui.io.FileSystem
-import com.nexustools.genericui.io.Readable
-import com.nexustools.genericui.io.Writable
 import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.io.KNodeWritable
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
 /**
  * Unified cross-platform native file and folder browser dialog with 100% asynchronous
- * [Readable] and [Writable] stream openers ([pickReadable], [pickReadables], [pickWritable]).
+ * [KNodeReadable] and [KNodeWritable] stream openers ([pickReadable], [pickReadables], [pickWritable]).
  */
 open class FileBrowserDialog(
     var mode: FileBrowserMode = FileBrowserMode.OPEN_SINGLE_FILE,
@@ -107,90 +106,96 @@ open class FileBrowserDialog(
         }
 
     /**
-     * Asynchronously prompts the user to select a single file and opens a non-blocking [Readable] stream for it.
+     * Asynchronously prompts the user to select a single file and opens a non-blocking [KNodeReadable] stream for it.
      */
-    suspend fun pickReadable(ownerWindow: Window? = null): Pair<SelectedFile, Readable>? {
+    suspend fun pickReadable(ownerWindow: Window? = null): Pair<SelectedFile, KNodeReadable>? {
         mode = FileBrowserMode.OPEN_SINGLE_FILE
-        val factory = ownerWindow?.activeFactory ?: GenericUI.activeFactory
-        if (factory != null) {
-            val selected = pickFiles(ownerWindow).firstOrNull() ?: return null
-            val stream = selected.openReadable() ?: return null
-            return selected to stream
-        }
-        val (path, readable) = FileSystem.openReadableFromFileDialog(
-            title = title,
-            initialDirectory = initialDirectory,
-            filters = _filters
-        ) ?: return null
-        val leafName = path.substringAfterLast('/').substringAfterLast('\\')
-        val file = SelectedFile(
-            name = leafName,
-            pathOrUri = path,
-            readableOpener = { readable }
-        )
-        return file to readable
+        val selected = pickFiles(ownerWindow).firstOrNull() ?: return null
+        val stream = selected.openReadable() ?: return null
+        return selected to stream
     }
 
     /**
-     * Asynchronously prompts the user to select one or more files and opens non-blocking [Readable] streams for them.
+     * Asynchronously prompts the user to select one or more files and opens non-blocking [KNodeReadable] streams for them.
      */
-    suspend fun pickReadables(ownerWindow: Window? = null): List<Pair<SelectedFile, Readable>> {
+    suspend fun pickReadables(ownerWindow: Window? = null): List<Pair<SelectedFile, KNodeReadable>> {
         mode = FileBrowserMode.OPEN_MULTIPLE_FILES
-        val factory = ownerWindow?.activeFactory ?: GenericUI.activeFactory
-        if (factory != null) {
-            val selectedList = pickFiles(ownerWindow)
-            val out = mutableListOf<Pair<SelectedFile, Readable>>()
-            for (sel in selectedList) {
-                val stream = sel.openReadable()
-                if (stream != null) {
-                    out.add(sel to stream)
-                }
+        val selectedList = pickFiles(ownerWindow)
+        val out = mutableListOf<Pair<SelectedFile, KNodeReadable>>()
+        for (sel in selectedList) {
+            val stream = sel.openReadable()
+            if (stream != null) {
+                out.add(sel to stream)
             }
-            return out
         }
-        return FileSystem.openReadablesFromFileDialog(
-            title = title,
-            initialDirectory = initialDirectory,
-            filters = _filters
-        ).map { (path, readable) ->
-            val leafName = path.substringAfterLast('/').substringAfterLast('\\')
-            SelectedFile(
-                name = leafName,
-                pathOrUri = path,
-                readableOpener = { readable }
-            ) to readable
-        }
+        return out
     }
 
     /**
-     * Asynchronously prompts the user to choose a save destination and opens a non-blocking [Writable] stream for it.
+     * Asynchronously prompts the user to choose a save destination and opens a non-blocking [KNodeWritable] stream for it.
      */
     suspend fun pickWritable(
         suggestedFileName: String = this.suggestedFileName ?: "",
         ownerWindow: Window? = null
-    ): Pair<SelectedFile, Writable>? {
+    ): Pair<SelectedFile, KNodeWritable>? {
         mode = FileBrowserMode.SAVE_FILE
         if (suggestedFileName.isNotEmpty()) {
             this.suggestedFileName = suggestedFileName
         }
-        val factory = ownerWindow?.activeFactory ?: GenericUI.activeFactory
-        if (factory != null) {
-            val selected = pickFiles(ownerWindow).firstOrNull() ?: return null
-            val writable = selected.openWritable(append = false)
-            return selected to writable
-        }
-        val (path, writable) = FileSystem.openWritableFromFileDialog(
+        val selected = pickFiles(ownerWindow).firstOrNull() ?: return null
+        val writable = selected.openWritable(append = false)
+        return selected to writable
+    }
+
+    companion object {
+        suspend fun openReadableFromFileDialog(
+            title: String = "Open File",
+            initialDirectory: String? = null,
+            filters: List<FileTypeFilter> = emptyList(),
+            ownerWindow: Window? = null
+        ): Pair<SelectedFile, KNodeReadable>? = FileBrowserDialog(
+            mode = FileBrowserMode.OPEN_SINGLE_FILE,
             title = title,
             initialDirectory = initialDirectory,
-            suggestedFileName = this.suggestedFileName ?: "",
-            filters = _filters
-        ) ?: return null
-        val leafName = path.substringAfterLast('/').substringAfterLast('\\')
-        val file = SelectedFile(
-            name = leafName,
-            pathOrUri = path,
-            writableOpener = { writable }
-        )
-        return file to writable
+            filters = filters
+        ).pickReadable(ownerWindow)
+
+        suspend fun openReadablesFromFileDialog(
+            title: String = "Open Files",
+            initialDirectory: String? = null,
+            filters: List<FileTypeFilter> = emptyList(),
+            ownerWindow: Window? = null
+        ): List<Pair<SelectedFile, KNodeReadable>> = FileBrowserDialog(
+            mode = FileBrowserMode.OPEN_MULTIPLE_FILES,
+            title = title,
+            initialDirectory = initialDirectory,
+            filters = filters
+        ).pickReadables(ownerWindow)
+
+        suspend fun openWritableFromFileDialog(
+            title: String = "Save File",
+            initialDirectory: String? = null,
+            suggestedFileName: String = "",
+            filters: List<FileTypeFilter> = emptyList(),
+            ownerWindow: Window? = null
+        ): Pair<SelectedFile, KNodeWritable>? = FileBrowserDialog(
+            mode = FileBrowserMode.SAVE_FILE,
+            title = title,
+            initialDirectory = initialDirectory,
+            suggestedFileName = suggestedFileName.takeIf { it.isNotEmpty() },
+            filters = filters
+        ).pickWritable(suggestedFileName, ownerWindow)
+
+        suspend fun requestDirectoryAccess(
+            title: String = "Select Folder",
+            initialDirectory: String? = null,
+            persistAndroidUriPermissions: Boolean = true,
+            ownerWindow: Window? = null
+        ): SelectedFile? = FileBrowserDialog(
+            mode = FileBrowserMode.SELECT_FOLDER,
+            title = title,
+            initialDirectory = initialDirectory,
+            persistAndroidUriPermissions = persistAndroidUriPermissions
+        ).pickFiles(ownerWindow).firstOrNull()
     }
 }

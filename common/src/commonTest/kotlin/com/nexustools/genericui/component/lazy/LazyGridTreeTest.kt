@@ -2,24 +2,25 @@ package com.nexustools.genericui.component.lazy
 
 import com.nexustools.genericui.component.action.Button
 import com.nexustools.genericui.component.form.TextField
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class LazyGridTreeTest {
+@JestSuite
+val lazyGridTreeSuite: JestSuiteNode = jestSuite("LazyGridTreeTest") {
 
-    @Test
-    fun testLazyGridTreeHtmlTagAndColumns() {
+    it("testLazyGridTreeHtmlTagAndColumns") {
+
         val tree = LazyGridTree<String>()
-        assertEquals("genericui:lazygridtree", tree.htmlTag)
-        assertEquals(4, tree.treeColumns.size)
-        assertTrue(tree.treeColumns[0].isTreeColumn)
+        expect(tree.htmlTag).toEqual("genericui:lazygridtree")
+        expect(tree.treeColumns.size).toEqual(4)
+        expect(tree.treeColumns[0].isTreeColumn).toBe(true)
+
     }
 
-    @Test
-    fun testMultiColumnCollapsibleHierarchyWithTextAndComponentCells() {
+
+    it("testMultiColumnCollapsibleHierarchyWithTextAndComponentCells") {
+
         var lazyFactoryInvocations = 0
         val columns = listOf(
             LazyGridTreeColumn(id = "key", headerText = "Property", isTreeColumn = true),
@@ -78,56 +79,58 @@ class LazyGridTreeTest {
         tree.setRootNodes(listOf(rootBranch))
 
         // Initially rootBranch is expanded and lazySubBranch is collapsed -> 3 visible rows (rootBranch, childTitle, lazySubBranch)
-        assertEquals(3, tree.visibleRowCount)
-        assertEquals(0, lazyBranchLoadedCount)
+        expect(tree.visibleRowCount).toEqual(3)
+        expect(lazyBranchLoadedCount).toEqual(0)
 
         // Verify cell types on childTitle
-        assertFalse(childTitle.cells[0].isComponentCell)
-        assertTrue(childTitle.cells[1].isComponentCell)
-        assertTrue(childTitle.cells[2].isComponentCell)
+        expect(childTitle.cells[0].isComponentCell).toBe(false)
+        expect(childTitle.cells[1].isComponentCell).toBe(true)
+        expect(childTitle.cells[2].isComponentCell).toBe(true)
 
         // Verify visible viewport rows are materialized and component factory is invoked lazily
         tree.onViewportChanged(scrollOffsetPx = 0f, viewportHeightPx = 300f)
-        assertTrue(tree.loadedItemCount > 0)
-        assertTrue(lazyFactoryInvocations >= 1)
+        expect(tree.loadedItemCount > 0).toBe(true)
+        expect(lazyFactoryInvocations >= 1).toBe(true)
 
         // Expand lazySubBranch via toggleExpanded -> loads 2 lazy children -> 5 visible rows
-        assertTrue(tree.toggleExpanded("root.window.bounds"))
-        assertEquals(1, lazyBranchLoadedCount)
-        assertEquals(5, tree.visibleRowCount)
+        expect(tree.toggleExpanded("root.window.bounds")).toBe(true)
+        expect(lazyBranchLoadedCount).toEqual(1)
+        expect(tree.visibleRowCount).toEqual(5)
 
         // Collapse via setExpanded
-        assertTrue(tree.setExpanded("root.window.bounds", false))
-        assertEquals(3, tree.visibleRowCount)
+        expect(tree.setExpanded("root.window.bounds", false)).toBe(true)
+        expect(tree.visibleRowCount).toEqual(3)
 
         // Expand all -> 5 visible rows
         tree.expandAll()
-        assertEquals(5, tree.visibleRowCount)
+        expect(tree.visibleRowCount).toEqual(5)
 
         // Collapse all including roots -> 1 visible row (rootBranch)
         tree.collapseAll(keepRootsExpanded = false)
-        assertEquals(1, tree.visibleRowCount)
+        expect(tree.visibleRowCount).toEqual(1)
 
         // Filter query automatically traverses matching descendants even when collapsed
         tree.filterQuery = "1280"
-        assertEquals(3, tree.visibleRowCount) // root.window -> root.window.bounds -> root.window.bounds.width
-        assertEquals("root.window.bounds.width", tree.flattenedRows.last().node.id)
+        expect(tree.visibleRowCount).toEqual(3) // root.window -> root.window.bounds -> root.window.bounds.width
+        expect(tree.flattenedRows.last().node.id).toEqual("root.window.bounds.width")
 
         // Clear filter query and expand all
         tree.filterQuery = ""
         tree.expandAll()
-        assertEquals(5, tree.visibleRowCount)
+        expect(tree.visibleRowCount).toEqual(5)
 
         // Select node
         var selectedNode: LazyGridTreeNode<String>? = null
         tree.onNodeSelected = { selectedNode = it }
-        assertTrue(tree.selectNode("root.window.title"))
-        assertNotNull(selectedNode)
-        assertEquals("root.window.title", tree.selectedNodeId)
+        expect(tree.selectNode("root.window.title")).toBe(true)
+        expect(selectedNode).toBeNotNull(); if (selectedNode == null) throw AssertionError("Expected selectedNode to be non-null")
+        expect(tree.selectedNodeId).toEqual("root.window.title")
+
     }
 
-    @Test
-    fun testLazyListAndLazyGridDeferredScrollToIndexBeforeViewportReady() {
+
+    it("testLazyListAndLazyGridDeferredScrollToIndexBeforeViewportReady") {
+
         val items = (1..20).map { "Episode $it" }
         val list = LazyList(estimatedItemExtentPx = 56f)
         // Populate items and request initial scroll to index 12 BEFORE the host renderer's first layout pass
@@ -137,20 +140,20 @@ class LazyGridTreeTest {
             initialScrollIndex = 12
         )
         // Context index is (12 - 1) = 11 -> 11 * 56f = 616f
-        assertEquals(616f, list.scrollOffsetPx)
-        assertEquals(12, list.pendingScrollIndex)
-        assertTrue(12 in list.loadedItemIndices)
+        expect(list.scrollOffsetPx).toEqual(616f)
+        expect(list.pendingScrollIndex).toEqual(12)
+        expect(12 in list.loadedItemIndices).toBe(true)
 
         // Simulate the backend renderer's initial un-scrolled layout pass (scrollOffsetPx = 0f)
         list.onViewportChanged(scrollOffsetPx = 0f, viewportExtentPx = 360f)
         // Deferred pendingScrollIndex must be consumed and preserve the target scroll offset (616f)
-        assertEquals(null, list.pendingScrollIndex)
-        assertEquals(616f, list.scrollOffsetPx)
-        assertTrue(12 in list.loadedItemIndices)
+        expect(list.pendingScrollIndex).toEqual(null)
+        expect(list.scrollOffsetPx).toEqual(616f)
+        expect(12 in list.loadedItemIndices).toBe(true)
 
         // Subsequent user scroll to top (scrollOffsetPx = 0f) now updates scrollOffsetPx to 0f normally
         list.onViewportChanged(scrollOffsetPx = 0f, viewportExtentPx = 360f)
-        assertEquals(0f, list.scrollOffsetPx)
+        expect(list.scrollOffsetPx).toEqual(0f)
 
         // Verify LazyGrid deferred scrollToIndex before initial viewport pass as well
         val gridItems = (1..30).map { "Card $it" }
@@ -160,13 +163,14 @@ class LazyGridTreeTest {
             onLoadItem = { idx -> Button(gridItems[idx]) },
             initialScrollIndex = 15
         ) // index 15 -> row 5 -> contextRow 4 -> 400f
-        assertEquals(400f, grid.scrollOffsetPx)
-        assertEquals(15, grid.pendingScrollIndex)
-        assertTrue(15 in grid.loadedItemIndices)
+        expect(grid.scrollOffsetPx).toEqual(400f)
+        expect(grid.pendingScrollIndex).toEqual(15)
+        expect(15 in grid.loadedItemIndices).toBe(true)
 
         grid.onViewportChanged(scrollOffsetPx = 0f, viewportHeightPx = 300f)
-        assertEquals(null, grid.pendingScrollIndex)
-        assertEquals(400f, grid.scrollOffsetPx)
-        assertTrue(15 in grid.loadedItemIndices)
+        expect(grid.pendingScrollIndex).toEqual(null)
+        expect(grid.scrollOffsetPx).toEqual(400f)
+        expect(15 in grid.loadedItemIndices).toBe(true)
+
     }
 }

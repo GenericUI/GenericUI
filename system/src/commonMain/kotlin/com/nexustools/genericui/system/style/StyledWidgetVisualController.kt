@@ -192,9 +192,9 @@ class StyledWidgetVisualController(
         val borderType = snapshot.borderType?.takeIf { it.isSemantic }
         if (semType == null && textType == null && borderType == null) return spec
 
-        val explicitBg = lastComponentStyle?.getBackgroundColor() ?: lastComputedStyle?.backgroundColor
-        val explicitFg = lastComponentStyle?.getTextColor() ?: lastComputedStyle?.textColor
-        val explicitBorder = lastComponentStyle?.getBorderColor() ?: lastComputedStyle?.borderColor
+        val explicitBg = lastComponentStyle?.backgroundColor ?: lastComputedStyle?.backgroundColor
+        val explicitFg = lastComponentStyle?.color ?: lastComputedStyle?.textColor
+        val explicitBorder = lastComponentStyle?.borderColor ?: lastComputedStyle?.borderColor
 
         var sanitized = spec
         if (explicitBg == null && semType != null && !snapshot.outline) {
@@ -234,8 +234,10 @@ class StyledWidgetVisualController(
                 val darkBorder = BootstrapColorPalette.resolveColor(targetBorderType, darkMode = true)
                 val curBorder = BootstrapColorPalette.resolveColor(targetBorderType, darkMode = isDarkTheme)
                 if (sanitized.borderColor == curBorder || sanitized.borderColor == lightBorder || sanitized.borderColor == darkBorder) {
-                    val clearWidth = lastComponentStyle?.borderWidthPx == null &&
-                        lastComputedStyle?.borderWidthPx == null &&
+                    val clearWidth = lastComponentStyle?.borderWidth == null &&
+                        lastComponentStyle?.borderTopWidth == null &&
+                        lastComputedStyle?.borderWidth == null &&
+                        lastComputedStyle?.borderTopWidth == null &&
                         snapshot.borderWidth == null &&
                         sanitized.borderWidthPx == 1f
                     sanitized = sanitized.copy(

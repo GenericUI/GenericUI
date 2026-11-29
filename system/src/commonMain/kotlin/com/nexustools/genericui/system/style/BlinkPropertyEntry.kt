@@ -1,6 +1,7 @@
 package com.nexustools.genericui.system.style
 
 import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.genericui.style.css.CssAnimationSpec
 import com.nexustools.genericui.style.css.CssCornerRadii
 import com.nexustools.genericui.style.css.CssEdgeLengths
 import com.nexustools.genericui.style.css.CssFilter
@@ -8,8 +9,8 @@ import com.nexustools.genericui.style.css.CssFontFamily
 import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.CssProperty
 import com.nexustools.genericui.style.css.CssShadowList
+import com.nexustools.genericui.style.css.CssTransform
 import com.nexustools.genericui.style.gradient.Gradient.Gradient
-import com.nexustools.genericui.style.transition.CssTransform2D
 import com.nexustools.genericui.style.transition.CssTransitionSpec
 
 /**
@@ -32,7 +33,8 @@ class BlinkPropertyEntry(
     val shadowListVal: CssShadowList? = null,
     val filterVal: CssFilter? = null,
     val fontFamilyVal: CssFontFamily? = null,
-    val transformVal: CssTransform2D? = null,
+    val transformVal: CssTransform? = null,
     val transitionsVal: List<CssTransitionSpec>? = null,
+    val animationsVal: List<CssAnimationSpec>? = null,
     val stringVal: String? = null
 )

@@ -117,28 +117,28 @@ open class CollapsibleBottomDockLayout(
 
     override fun onMount() {
         host.addClass("gui-collapsible-bottom-dock")
-        host.setDisplay(DisplayMode.FLEX)
-        host.setFlexDirection(FlexDirection.COLUMN)
-        host.getStyle().apply {
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setMinHeight(com.nexustools.genericui.style.css.CssLength.ZERO)
-            setFlexGrow(1f)
-            setOverflow(com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN)
+        host.bootstrap.display = DisplayMode.FLEX
+        host.bootstrap.flexDirection = FlexDirection.COLUMN
+        host.style.update {
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            minHeight = com.nexustools.genericui.style.css.CssLength.ZERO
+            flexGrow = 1f
+            overflow = com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN
         }
 
-        mainContentHost.setDisplay(DisplayMode.FLEX)
-        mainContentHost.setFlexDirection(FlexDirection.COLUMN)
-        mainContentHost.getStyle().apply {
-            setWidth(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setHeight(com.nexustools.genericui.style.css.CssLength.PERCENT_100)
-            setMinHeight(com.nexustools.genericui.style.css.CssLength.ZERO)
-            setFlexGrow(1f)
-            setOverflow(com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN)
+        mainContentHost.bootstrap.display = DisplayMode.FLEX
+        mainContentHost.bootstrap.flexDirection = FlexDirection.COLUMN
+        mainContentHost.style.update {
+            width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+            minHeight = com.nexustools.genericui.style.css.CssLength.ZERO
+            flexGrow = 1f
+            overflow = com.nexustools.genericui.enums.bootstrap.OverflowBehavior.HIDDEN
         }
 
-        bottomDockContainer.setDisplay(DisplayMode.FLEX)
-        bottomDockContainer.setFlexDirection(FlexDirection.COLUMN)
+        bottomDockContainer.bootstrap.display = DisplayMode.FLEX
+        bottomDockContainer.bootstrap.flexDirection = FlexDirection.COLUMN
         if (!bottomDockContainer.children.contains(collapsedContentSlot)) {
             bottomDockContainer.addChild(collapsedContentSlot)
         }
@@ -294,9 +294,11 @@ open class CollapsibleBottomDockLayout(
         if (bottomDockContainer.isVisible != visible) {
             bottomDockContainer.isVisible = visible
         }
-        val targetH = if (isDockCollapsed) collapsedHeightPx else expandedHeightPx
-        if (bottomDockContainer.heightPx != targetH) {
-            bottomDockContainer.heightPx = targetH
+        val targetH = com.nexustools.genericui.style.css.CssLength.px(
+            if (isDockCollapsed) collapsedHeightPx else expandedHeightPx
+        )
+        if (bottomDockContainer.style.height != targetH) {
+            bottomDockContainer.style.height = targetH
         }
         val sheetVis = !isDockCollapsed && expandedSheetSlot.children.isNotEmpty()
         if (expandedSheetSlot.isVisible != sheetVis) {

@@ -451,6 +451,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
             GenericUiVariantScope.GTK,
             GenericUiVariantScope.KDE,
             GenericUiVariantScope.SWING,
+            GenericUiVariantScope.CURSES,
             GenericUiVariantScope.IOS,
             GenericUiVariantScope.IPADOS,
             GenericUiVariantScope.WEB
@@ -492,6 +493,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
             if (backends.gtkEnabled) add(GenericUiVariantScope.GTK)
             if (backends.kdeEnabled) add(GenericUiVariantScope.KDE)
             if (backends.swingConfig.enabled) add(GenericUiVariantScope.SWING)
+            if (backends.cursesEnabled) add(GenericUiVariantScope.CURSES)
             if (backends.iosEnabled) add(GenericUiVariantScope.IOS)
             if (backends.ipadosEnabled) add(GenericUiVariantScope.IPADOS)
             if (backends.webEnabled) add(GenericUiVariantScope.WEB)
@@ -506,6 +508,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
             if (backends.gtkEnabled) add(GenericUiVariantScope.GTK)
             if (backends.kdeEnabled) add(GenericUiVariantScope.KDE)
             if (backends.swingConfig.enabled) add(GenericUiVariantScope.SWING)
+            if (backends.cursesEnabled) add(GenericUiVariantScope.CURSES)
             if (backends.androidEnabled) add(GenericUiVariantScope.ANDROID)
             if (backends.iosEnabled) add(GenericUiVariantScope.IOS)
             if (backends.ipadosEnabled) add(GenericUiVariantScope.IPADOS)
@@ -726,7 +729,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                 discoveredFragments = discoveredFragments,
                 targetBackend = backendScope
             )
-            val customApplication = if (isDesktopBackendScope(backendScope)) {
+            val customApplication = if (isDesktopBackendScope(backendScope) || backendScope == GenericUiVariantScope.CURSES) {
                 GenericUiMainFragmentResolver.resolveApplicationForBackendOrNull(
                     discoveredFragments = discoveredFragments,
                     targetBackend = backendScope
@@ -806,6 +809,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
             GenericUiVariantScope.GTK -> "Gtk"
             GenericUiVariantScope.KDE -> "Kde"
             GenericUiVariantScope.SWING -> "Swing"
+            GenericUiVariantScope.CURSES -> "Curses"
             GenericUiVariantScope.ANDROID -> "Android"
             GenericUiVariantScope.IOS -> "Ios"
             GenericUiVariantScope.IPADOS -> "Ipados"
@@ -985,7 +989,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
             }
             appendLine("        mainFragmentClass = ${winningMain.qualifiedName}::class,")
             appendLine("        mainFragmentFactory = { _: com.nexustools.genericui.component.fragment.FragmentBundle? -> ${winningMain.qualifiedName}() },")
-            if (customApplication != null && isDesktopBackendScope(backendScope)) {
+            if (customApplication != null && (isDesktopBackendScope(backendScope) || backendScope == GenericUiVariantScope.CURSES)) {
                 appendLine("        applicationFactory = { _: com.nexustools.genericui.component.fragment.FragmentBundle? -> ${customApplication.qualifiedName}() },")
             }
             if (applicableFragments.isEmpty()) {
@@ -1136,6 +1140,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                 GenericUiVariantScope.GTK -> appendDesktopMain("com.nexustools.genericui.gtk.GtkLauncher.launch")
                 GenericUiVariantScope.KDE -> appendDesktopMain("com.nexustools.genericui.kde.KdeLauncher.launch")
                 GenericUiVariantScope.SWING -> appendDesktopMain("com.nexustools.genericui.swing.SwingLauncher.launch")
+                GenericUiVariantScope.CURSES -> appendDesktopMain("com.nexustools.genericui.curses.core.CursesLauncher.launch")
                 GenericUiVariantScope.IOS -> {
                     appendLine("fun MainViewController() = $descriptorObjectName.create().let { descriptor ->")
                     appendLine("    GenericUI.defaultThemeConfig = descriptor.themeConfig")

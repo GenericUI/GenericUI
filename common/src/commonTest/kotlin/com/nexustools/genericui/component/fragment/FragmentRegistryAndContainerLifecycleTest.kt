@@ -1,60 +1,55 @@
 package com.nexustools.genericui.component.fragment
 
 import com.nexustools.genericui.component.shell.Window
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class FragmentRegistryAndContainerLifecycleTest {
+private class AlphaDetailFragment(val label: String = "default") : Fragment() {
+    var pausedCount: Int = 0
+    var stoppedCount: Int = 0
+    var destroyedCount: Int = 0
 
-    private class AlphaDetailFragment(val label: String = "default") : Fragment() {
-        var pausedCount: Int = 0
-        var stoppedCount: Int = 0
-        var destroyedCount: Int = 0
-
-        override fun onPause() {
-            super.onPause()
-            pausedCount++
-        }
-
-        override fun onStop() {
-            super.onStop()
-            stoppedCount++
-        }
-
-        override fun onDestroy() {
-            super.onDestroy()
-            destroyedCount++
-        }
+    override fun onPause() {
+        super.onPause()
+        pausedCount++
     }
 
-    private class SecondarySettingsFragment : Fragment()
-
-    private class FirstSharedNamedHolder {
-        class DuplicateNameFragment : Fragment()
+    override fun onStop() {
+        super.onStop()
+        stoppedCount++
     }
 
-    private class SecondSharedNamedHolder {
-        class DuplicateNameFragment : Fragment()
+    override fun onDestroy() {
+        super.onDestroy()
+        destroyedCount++
     }
+}
+private class SecondarySettingsFragment : Fragment()
+private class FirstSharedNamedHolder {
+    class DuplicateNameFragment : Fragment()
+}
+private class SecondSharedNamedHolder {
+    class DuplicateNameFragment : Fragment()
+}
 
-    @BeforeTest
-    fun setup() {
+@JestSuite
+val fragmentRegistryAndContainerLifecycleSuite: JestSuiteNode = jestSuite("FragmentRegistryAndContainerLifecycleTest") {
+    beforeEach {
+
         FragmentRegistry.clear()
+
     }
 
-    @AfterTest
-    fun teardown() {
+    afterEach {
+
         FragmentRegistry.clear()
+
     }
 
-    @Test
-    fun `FragmentRegistry resolves IDs routes unambiguous simpleName suffixes and instantiates with args`() {
+
+    it("FragmentRegistry resolves IDs routes unambiguous simpleName suffixes and instantiates with args") {
+
         FragmentRegistry.register(
             fragmentClass = AlphaDetailFragment::class,
             fragmentId = "com.example.AlphaDetailFragment",
@@ -68,24 +63,24 @@ class FragmentRegistryAndContainerLifecycleTest {
             route = "/settings"
         )
 
-        assertEquals("com.example.AlphaDetailFragment", FragmentRegistry.resolveFragmentId(AlphaDetailFragment::class))
-        assertEquals("/alpha/detail", FragmentRegistry.resolveRoute(AlphaDetailFragment::class))
+        expect(FragmentRegistry.resolveFragmentId(AlphaDetailFragment::class)).toEqual("com.example.AlphaDetailFragment")
+        expect(FragmentRegistry.resolveRoute(AlphaDetailFragment::class)).toEqual("/alpha/detail")
 
-        assertEquals(AlphaDetailFragment::class, FragmentRegistry.resolveFragmentClass("com.example.AlphaDetailFragment"))
-        assertEquals(AlphaDetailFragment::class, FragmentRegistry.resolveFragmentClass("/alpha/detail"))
-        assertEquals(AlphaDetailFragment::class, FragmentRegistry.resolveFragmentClass("alpha/detail"))
-        assertEquals(AlphaDetailFragment::class, FragmentRegistry.resolveFragmentClass("AlphaDetailFragment"))
-        assertEquals(SecondarySettingsFragment::class, FragmentRegistry.resolveFragmentClass("settings"))
-        assertEquals(SecondarySettingsFragment::class, FragmentRegistry.resolveFragmentClass("/settings"))
+        expect(FragmentRegistry.resolveFragmentClass("com.example.AlphaDetailFragment")).toEqual(AlphaDetailFragment::class)
+        expect(FragmentRegistry.resolveFragmentClass("/alpha/detail")).toEqual(AlphaDetailFragment::class)
+        expect(FragmentRegistry.resolveFragmentClass("alpha/detail")).toEqual(AlphaDetailFragment::class)
+        expect(FragmentRegistry.resolveFragmentClass("AlphaDetailFragment")).toEqual(AlphaDetailFragment::class)
+        expect(FragmentRegistry.resolveFragmentClass("settings")).toEqual(SecondarySettingsFragment::class)
+        expect(FragmentRegistry.resolveFragmentClass("/settings")).toEqual(SecondarySettingsFragment::class)
 
         val args = FragmentBundle.of("label" to "Episode 5")
         val instantiated = FragmentRegistry.instantiateByIdOrRoute("/alpha/detail", args) as? AlphaDetailFragment
-        assertNotNull(instantiated)
-        assertEquals("Episode 5", instantiated.label)
-        assertEquals("Episode 5", instantiated.arguments?.getString("label"))
+        expect(instantiated).toBeNotNull(); if (instantiated == null) throw AssertionError("Expected instantiated to be non-null")
+        expect(instantiated.label).toEqual("Episode 5")
+        expect(instantiated.arguments?.getString("label")).toEqual("Episode 5")
 
         // Metadata-only fragment without factory returns null on instantiateByIdOrRoute
-        assertNull(FragmentRegistry.instantiateByIdOrRoute("com.example.SecondarySettingsFragment"))
+        expect(FragmentRegistry.instantiateByIdOrRoute("com.example.SecondarySettingsFragment")).toBeNull()
 
         // Ambiguous simpleName suffix must resolve to null
         FragmentRegistry.registerMetadata(
@@ -98,19 +93,15 @@ class FragmentRegistryAndContainerLifecycleTest {
             "com.b.DuplicateNameFragment",
             "/dup-b"
         )
-        assertNull(FragmentRegistry.resolveFragmentClass("DuplicateNameFragment"))
-        assertEquals(
-            FirstSharedNamedHolder.DuplicateNameFragment::class,
-            FragmentRegistry.resolveFragmentClass("com.a.DuplicateNameFragment")
-        )
-        assertEquals(
-            SecondSharedNamedHolder.DuplicateNameFragment::class,
-            FragmentRegistry.resolveFragmentClass("/dup-b")
-        )
+        expect(FragmentRegistry.resolveFragmentClass("DuplicateNameFragment")).toBeNull()
+        expect(FragmentRegistry.resolveFragmentClass("com.a.DuplicateNameFragment")).toEqual(FirstSharedNamedHolder.DuplicateNameFragment::class)
+        expect(FragmentRegistry.resolveFragmentClass("/dup-b")).toEqual(SecondSharedNamedHolder.DuplicateNameFragment::class)
+
     }
 
-    @Test
-    fun `clearCurrentFragment tears down currentFragment and stacks without disposing host Window`() {
+
+    it("clearCurrentFragment tears down currentFragment and stacks without disposing host Window") {
+
         val window = Window(title = "Host Window")
         val container = FragmentContainer(hostWindow = window)
         val first = AlphaDetailFragment("first")
@@ -123,22 +114,23 @@ class FragmentRegistryAndContainerLifecycleTest {
         second.performStart()
         second.performResume()
 
-        assertEquals(1, container.backStackDepth)
-        assertEquals(second, container.currentFragment)
-        assertTrue(container.children.contains(second))
+        expect(container.backStackDepth).toEqual(1)
+        expect(container.currentFragment).toEqual(second)
+        expect(container.children.contains(second)).toBe(true)
 
         container.clearCurrentFragment()
 
-        assertNull(container.currentFragment)
-        assertEquals(0, container.backStackDepth)
-        assertEquals(0, container.forwardStackDepth)
-        assertFalse(container.children.contains(second))
-        assertNull(second.fragmentHost)
-        assertNull(second.attachedWindow)
-        assertEquals(1, second.pausedCount)
-        assertEquals(1, second.stoppedCount)
-        assertEquals(1, second.destroyedCount)
-        assertEquals(1, first.destroyedCount)
-        assertFalse(window.isDisposed)
+        expect(container.currentFragment).toBeNull()
+        expect(container.backStackDepth).toEqual(0)
+        expect(container.forwardStackDepth).toEqual(0)
+        expect(container.children.contains(second)).toBe(false)
+        expect(second.fragmentHost).toBeNull()
+        expect(second.attachedWindow).toBeNull()
+        expect(second.pausedCount).toEqual(1)
+        expect(second.stoppedCount).toEqual(1)
+        expect(second.destroyedCount).toEqual(1)
+        expect(first.destroyedCount).toEqual(1)
+        expect(window.isDisposed).toBe(false)
+
     }
 }

@@ -245,17 +245,35 @@ object GenericUiBuiltinSvgToVectorConverter {
         dbf.isNamespaceAware = namespaceAware
         dbf.isXIncludeAware = false
         dbf.isExpandEntityReferences = false
-        runCatching { dbf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
-        runCatching { dbf.setFeature("http://xml.org/sax/features/external-general-entities", false) }
-        runCatching { dbf.setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-        runCatching { dbf.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+        try {
+            dbf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        } catch (_: Throwable) {
+            // Optional XML security feature.
+        }
+        try {
+            dbf.setFeature("http://xml.org/sax/features/external-general-entities", false)
+        } catch (_: Throwable) {
+            // Optional XML security feature.
+        }
+        try {
+            dbf.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+        } catch (_: Throwable) {
+            // Optional XML security feature.
+        }
+        try {
+            dbf.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+        } catch (_: Throwable) {
+            // Optional XML security feature.
+        }
         return dbf
     }
 
-    private fun parseSvgDocument(svgText: String): Document? = runCatching {
+    private fun parseSvgDocument(svgText: String): Document? = try {
         val dbf = createSecureDocumentBuilderFactory(namespaceAware = true)
         dbf.newDocumentBuilder().parse(ByteArrayInputStream(svgText.toByteArray(Charsets.UTF_8)))
-    }.getOrNull()
+    } catch (_: Throwable) {
+        null
+    }
 
     private fun collectUnsupportedElementWarnings(root: Element): MutableList<String> {
         val warnings = linkedSetOf<String>()

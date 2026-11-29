@@ -10,8 +10,6 @@ enum class CssBackgroundOrigin(val cssValue: String) : CssValue {
     BORDER_BOX("border-box"),
     CONTENT_BOX("content-box");
 
-    override fun toCssString(): String = cssValue
-
     companion object {
         fun fromCss(raw: String?): CssBackgroundOrigin? {
             val cleaned = raw?.trim()?.lowercase() ?: return null

@@ -204,7 +204,7 @@ open class TabbedFragment(
 
     /** Top slot container holding both the desktop tab strip and the mobile header bar. */
     val headerSlotContainer: FlexBox = FlexBox().apply {
-        flexDirection = FlexDirection.COLUMN
+        bootstrap.flexDirection = FlexDirection.COLUMN
         addClass("genericui-tabbed-header-slot")
     }
 
@@ -220,12 +220,12 @@ open class TabbedFragment(
             }
         }
     }.apply {
-        setDisplay(DisplayMode.FLEX)
-        getStyle().apply {
-            setDisplay(CssDisplay.FLEX)
-            setFlexDirection(FlexDirection.ROW)
-            setAlignItems(AlignItems.CENTER)
-            setJustifyContent(JustifyContent.START)
+        bootstrap.display = DisplayMode.FLEX
+        style.update {
+            display = CssDisplay.FLEX
+            flexDirection = FlexDirection.ROW
+            alignItems = AlignItems.CENTER
+            justifyContent = JustifyContent.START
         }
         addClass("genericui-tabbed-desktop-strip", "gap-1")
     }
@@ -245,14 +245,14 @@ open class TabbedFragment(
         isVisible = false
         addClass("gui-tab-navbar", "genericui-tabbed-navbar-slot")
         setAttribute("data-gui-tab-navbar", "true")
-        setDisplay(DisplayMode.FLEX)
-        getStyle().apply {
-            setDisplay(CssDisplay.FLEX)
-            setFlexDirection(FlexDirection.ROW)
-            setAlignItems(AlignItems.CENTER)
-            setJustifyContent(JustifyContent.START)
-            setMargin(CssEdgeLengths.ZERO)
-            setPadding(CssEdgeLengths.px(4, 10, 4, 10))
+        bootstrap.display = DisplayMode.FLEX
+        style.update {
+            display = CssDisplay.FLEX
+            flexDirection = FlexDirection.ROW
+            alignItems = AlignItems.CENTER
+            justifyContent = JustifyContent.START
+            margin = CssEdgeLengths.ZERO
+            padding = CssEdgeLengths.px(4, 10, 4, 10)
         }
     }
 
@@ -262,9 +262,9 @@ open class TabbedFragment(
 
     /** Mobile compact header bar with active tab title and `[N]` tab switcher pill button. */
     val mobileHeaderBarContainer: FlexBox = FlexBox().apply {
-        flexDirection = FlexDirection.ROW
-        alignItems = AlignItems.CENTER
-        justifyContent = JustifyContent.BETWEEN
+        bootstrap.flexDirection = FlexDirection.ROW
+        bootstrap.alignItems = AlignItems.CENTER
+        bootstrap.justifyContent = JustifyContent.BETWEEN
         addClass("genericui-tabbed-mobile-bar", "gap-2")
     }
 
@@ -312,18 +312,18 @@ open class TabbedFragment(
     ).apply {
         addClass("gui-tab-search-btn", "genericui-tabbed-search-btn")
         setAttribute("data-gui-tab-search", "true")
-        getStyle().apply {
-            setWidthPx(28)
-            setHeightPx(28)
-            setMinWidthPx(28)
-            setMinHeightPx(28)
-            setPadding(CssEdgeLengths.ZERO)
-            setMargin(CssEdgeLengths.px(0, 2, 3, 0))
-            setBorderRadius(CssCornerRadii.px(999))
-            setBorderWidth(CssEdgeLengths.ZERO)
-            setBorderStyle(CssBorderStyle.NONE)
-            setFontSizePx(13f)
-            setCursor(CssCursor.POINTER)
+        style.update {
+            width = CssLength.px(28)
+            height = CssLength.px(28)
+            minWidth = CssLength.px(28)
+            minHeight = CssLength.px(28)
+            padding = CssEdgeLengths.ZERO
+            margin = CssEdgeLengths.px(0, 2, 3, 0)
+            borderRadius = CssCornerRadii.px(999)
+            borderWidth = CssEdgeLengths.ZERO
+            borderStyle = CssBorderStyle.NONE
+            fontSize = CssLength.px(13f)
+            cursor = CssCursor.POINTER
         }
         setOnClick {
             openTabSearchPicker()
@@ -342,18 +342,18 @@ open class TabbedFragment(
     ).apply {
         addClass("gui-tab-add-btn", "genericui-tabbed-new-tab-btn")
         setAttribute("data-gui-tab-add", "true")
-        getStyle().apply {
-            setWidthPx(28)
-            setHeightPx(28)
-            setMinWidthPx(28)
-            setMinHeightPx(28)
-            setPadding(CssEdgeLengths.ZERO)
-            setMargin(CssEdgeLengths.px(0, 0, 3, 4))
-            setBorderRadius(CssCornerRadii.px(999))
-            setBorderWidth(CssEdgeLengths.ZERO)
-            setBorderStyle(CssBorderStyle.NONE)
-            setFontSizePx(16f)
-            setCursor(CssCursor.POINTER)
+        style.update {
+            width = CssLength.px(28)
+            height = CssLength.px(28)
+            minWidth = CssLength.px(28)
+            minHeight = CssLength.px(28)
+            padding = CssEdgeLengths.ZERO
+            margin = CssEdgeLengths.px(0, 0, 3, 4)
+            borderRadius = CssCornerRadii.px(999)
+            borderWidth = CssEdgeLengths.ZERO
+            borderStyle = CssBorderStyle.NONE
+            fontSize = CssLength.px(16f)
+            cursor = CssCursor.POINTER
         }
         setOnClick {
             requestNewTab()
@@ -365,12 +365,12 @@ open class TabbedFragment(
         addClass("gui-tab-drag-spacer")
         setAttribute("data-gui-drag-spacer", "true")
         setAttribute("data-win32-htcaption", "true")
-        backgroundColor = RgbaColor.TRANSPARENT
-        pointerEventsEnabled = false
-        getStyle().apply {
-            setFlexGrow(1f)
-            setMinWidthPx(16)
-            setHeightPx(32)
+        style.update {
+            backgroundColor = RgbaColor.TRANSPARENT
+            pointerEvents = CssPointerEvents.NONE
+            flexGrow = 1f
+            minWidth = CssLength.px(16)
+            height = CssLength.px(32)
         }
     }
 
@@ -1073,31 +1073,30 @@ open class TabbedFragment(
     private fun syncTabNavbarSlot(chromiumPalette: ChromiumThemePalette?) {
         val visible = currentTabNavbar != null
         tabNavbarSlotContainer.isVisible = visible
-        tabNavbarSlotContainer.getStyle().apply {
-            setMargin(CssEdgeLengths.ZERO)
-            setMarginTop(CssLength.ZERO)
+        tabNavbarSlotContainer.style.update {
+            margin = CssEdgeLengths.ZERO
+            marginTop = CssLength.ZERO
+            if (chromiumPalette != null && resolvedChromeStyle == TabbedChromeStyle.CHROMIUM) {
+                backgroundColor = chromiumPalette.navbarSurface
+                borderWidth = CssEdgeLengths.px(0, 0, 1, 0)
+                borderStyle = CssBorderStyle.SOLID
+                borderBottomColor = chromiumPalette.navbarBottomBorder
+                borderRadius = CssCornerRadii.ZERO
+            } else {
+                backgroundColor = null
+                borderWidth = null
+                borderStyle = null
+                borderBottomColor = null
+            }
         }
         if (chromiumPalette != null && resolvedChromeStyle == TabbedChromeStyle.CHROMIUM) {
             tabNavbarSlotContainer.addClass("gui-tab-navbar", "gui-tab-navbar--chromium")
             tabNavbarSlotContainer.setAttribute("data-gui-chrome-style", "chromium")
             tabNavbarSlotContainer.setAttribute("data-gui-theme", if (chromiumPalette.isDark) "dark" else "light")
-            tabNavbarSlotContainer.backgroundColor = chromiumPalette.navbarSurface
-            tabNavbarSlotContainer.getStyle().apply {
-                setBorderWidth(CssEdgeLengths.px(0, 0, 1, 0))
-                setBorderStyle(CssBorderStyle.SOLID)
-                setBorderBottomColor(chromiumPalette.navbarBottomBorder)
-                setBorderRadius(CssCornerRadii.ZERO)
-            }
         } else {
             tabNavbarSlotContainer.removeClass("gui-tab-navbar--chromium")
             tabNavbarSlotContainer.removeAttribute("data-gui-chrome-style")
             tabNavbarSlotContainer.removeAttribute("data-gui-theme")
-            tabNavbarSlotContainer.backgroundColor = null
-            tabNavbarSlotContainer.getStyle().apply {
-                setBorderWidth(null)
-                setBorderStyle(null)
-                setBorderBottomColor(null)
-            }
         }
     }
 
@@ -1139,16 +1138,16 @@ open class TabbedFragment(
                     mobileHeaderBarContainer.isVisible = (mode == TabbedChromeMode.MOBILE_SWITCHER_PILL)
                 }
                 if (style == TabbedChromeStyle.CHROMIUM) {
-                    headerSlotContainer.getStyle().apply {
-                        setPadding(CssEdgeLengths.ZERO)
-                        setMargin(CssEdgeLengths.ZERO)
-                        setGap(CssLength.ZERO)
+                    headerSlotContainer.style.update {
+                        padding = CssEdgeLengths.ZERO
+                        margin = CssEdgeLengths.ZERO
+                        gap = CssLength.ZERO
                     }
                 } else {
-                    headerSlotContainer.getStyle().apply {
-                        setPadding(null)
-                        setMargin(null)
-                        setGap(null)
+                    headerSlotContainer.style.update {
+                        padding = null
+                        margin = null
+                        gap = null
                     }
                 }
                 if (mode == TabbedChromeMode.DESKTOP_BROWSER_TABS && isMobileTabOverviewOpen) {
@@ -1227,31 +1226,25 @@ open class TabbedFragment(
 
     private fun createTabIconSlotContainer(): FlexBox {
         return FlexBox().apply {
-            flexDirection = FlexDirection.ROW
-            alignItems = AlignItems.CENTER
-            justifyContent = JustifyContent.CENTER
+            bootstrap.flexDirection = FlexDirection.ROW
+            bootstrap.alignItems = AlignItems.CENTER
+            bootstrap.justifyContent = JustifyContent.CENTER
             addClass("gui-tab-icon-slot")
             setAttribute("data-gui-tab-icon-slot", "true")
-            pointerEventsEnabled = false
-            widthPx = 16
-            heightPx = 16
-            minWidthPx = 16
-            minHeightPx = 16
-            maxWidthPx = 16
-            maxHeightPx = 16
-            getStyle().apply {
-                setDisplay(CssDisplay.FLEX)
-                setFlexDirection(FlexDirection.ROW)
-                setAlignItems(AlignItems.CENTER)
-                setJustifyContent(JustifyContent.CENTER)
-                setWidthPx(16)
-                setHeightPx(16)
-                setMinWidthPx(16)
-                setMinHeightPx(16)
-                setMaxWidthPx(16)
-                setMaxHeightPx(16)
-                setFlexShrink(0f)
-                setPointerEvents(CssPointerEvents.NONE)
+            val slotSize = CssLength.px(16)
+            style.update {
+                display = CssDisplay.FLEX
+                flexDirection = FlexDirection.ROW
+                alignItems = AlignItems.CENTER
+                justifyContent = JustifyContent.CENTER
+                width = slotSize
+                height = slotSize
+                minWidth = slotSize
+                minHeight = slotSize
+                maxWidth = slotSize
+                maxHeight = slotSize
+                flexShrink = 0f
+                pointerEvents = CssPointerEvents.NONE
             }
         }
     }
@@ -1264,24 +1257,22 @@ open class TabbedFragment(
         clearPlaceholder: Boolean = false
     ) {
         image.addClass("gui-tab-favicon")
-        image.widthPx = sizePx
-        image.heightPx = sizePx
         image.objectFit = ObjectFit.CONTAIN
-        image.pointerEventsEnabled = false
-        image.opacity = opacity
         if (clearPlaceholder) {
             image.placeholderUrl = null
         }
         image.setMonocolorThemeRecolor(tintToTheme)
-        image.getStyle().apply {
-            setWidthPx(sizePx)
-            setHeightPx(sizePx)
-            setMinWidthPx(sizePx)
-            setMinHeightPx(sizePx)
-            setMaxWidthPx(sizePx)
-            setMaxHeightPx(sizePx)
-            setFlexShrink(0f)
-            setPointerEvents(CssPointerEvents.NONE)
+        val dim = CssLength.px(sizePx)
+        image.style.update {
+            width = dim
+            height = dim
+            minWidth = dim
+            minHeight = dim
+            maxWidth = dim
+            maxHeight = dim
+            flexShrink = 0f
+            pointerEvents = CssPointerEvents.NONE
+            this.opacity = opacity
         }
     }
 
@@ -1426,22 +1417,22 @@ open class TabbedFragment(
         desktopTabStripContainer.removeAttribute("data-gui-embedded-titlebar")
         desktopTabStripContainer.removeAttribute("data-gui-tab-connect")
         desktopTabStripContainer.removeAttribute("data-gui-theme")
-        desktopTabStripContainer.backgroundColor = null
-        desktopTabStripContainer.getStyle().apply {
-            setAlignItems(AlignItems.CENTER)
-            setGap(null)
-            setPadding(null)
-            setMargin(null)
-            setMinHeight(null)
-            setFlexGrow(null)
+        desktopTabStripContainer.style.update {
+            backgroundColor = null
+            alignItems = AlignItems.CENTER
+            gap = null
+            padding = null
+            margin = null
+            minHeight = null
+            flexGrow = null
         }
         syncTabNavbarSlot(chromiumPalette = null)
 
         for (spec in tabSpecs) {
             val isActive = spec.tabId == activeTabId
             val tabChip = FlexBox().apply {
-                flexDirection = FlexDirection.ROW
-                alignItems = AlignItems.CENTER
+                bootstrap.flexDirection = FlexDirection.ROW
+                bootstrap.alignItems = AlignItems.CENTER
                 addClass("genericui-tabbed-chip", "gap-1")
                 if (isActive) addClass("active")
                 if (spec.pinned) addClass("pinned")
@@ -1529,28 +1520,30 @@ open class TabbedFragment(
         desktopTabStripContainer.setAttribute("data-gui-embedded-titlebar", embeddedInTitleBar.toString())
         desktopTabStripContainer.setAttribute("data-gui-tab-connect", connectToNavbar.toString())
         desktopTabStripContainer.setAttribute("data-gui-theme", if (palette.isDark) "dark" else "light")
-        desktopTabStripContainer.backgroundColor = if (embeddedInTitleBar) RgbaColor.TRANSPARENT else palette.stripSurface
-        desktopTabStripContainer.getStyle().apply {
-            setDisplay(CssDisplay.FLEX)
-            setFlexDirection(FlexDirection.ROW)
-            setAlignItems(AlignItems.END)
-            setJustifyContent(JustifyContent.START)
-            setGap(CssLength.px(2))
-            setMinHeightPx(38)
-            setPadding(if (embeddedInTitleBar) CssEdgeLengths.px(4, 6, 0, 6) else CssEdgeLengths.px(4, 8, 0, 8))
-            setMargin(CssEdgeLengths.ZERO)
-            setFlexGrow(if (embeddedInTitleBar) 1f else null)
+        desktopTabStripContainer.style.update {
+            backgroundColor = if (embeddedInTitleBar) RgbaColor.TRANSPARENT else palette.stripSurface
+            display = CssDisplay.FLEX
+            flexDirection = FlexDirection.ROW
+            alignItems = AlignItems.END
+            justifyContent = JustifyContent.START
+            gap = CssLength.px(2)
+            minHeight = CssLength.px(38)
+            padding = if (embeddedInTitleBar) CssEdgeLengths.px(4, 6, 0, 6) else CssEdgeLengths.px(4, 8, 0, 8)
+            margin = CssEdgeLengths.ZERO
+            flexGrow = if (embeddedInTitleBar) 1f else null
         }
 
         syncTabNavbarSlot(palette)
 
         if (config.showTabSearchButton) {
-            tabSearchButton.backgroundColor = palette.controlSubtleSurface
-            tabSearchButton.hoverBackgroundColor = palette.controlHoverSurface
-            tabSearchButton.activeBackgroundColor = palette.controlActiveSurface
-            tabSearchButton.hoverTextColor = palette.activeText
-            tabSearchButton.activeTextColor = palette.activeText
-            tabSearchButton.getStyle().setColor(palette.inactiveText)
+            applyChromeControlStates(
+                button = tabSearchButton,
+                baseBackground = palette.controlSubtleSurface,
+                hoverBackground = palette.controlHoverSurface,
+                activeBackground = palette.controlActiveSurface,
+                baseText = palette.inactiveText,
+                activeText = palette.activeText
+            )
             desktopTabStripContainer.addChild(tabSearchButton)
         }
 
@@ -1576,12 +1569,14 @@ open class TabbedFragment(
         }
 
         if (config.showNewTabButton) {
-            chromiumNewTabButton.backgroundColor = RgbaColor.TRANSPARENT
-            chromiumNewTabButton.hoverBackgroundColor = palette.controlHoverSurface
-            chromiumNewTabButton.activeBackgroundColor = palette.controlActiveSurface
-            chromiumNewTabButton.hoverTextColor = palette.activeText
-            chromiumNewTabButton.activeTextColor = palette.activeText
-            chromiumNewTabButton.getStyle().setColor(palette.inactiveText)
+            applyChromeControlStates(
+                button = chromiumNewTabButton,
+                baseBackground = RgbaColor.TRANSPARENT,
+                hoverBackground = palette.controlHoverSurface,
+                activeBackground = palette.controlActiveSurface,
+                baseText = palette.inactiveText,
+                activeText = palette.activeText
+            )
             desktopTabStripContainer.addChild(chromiumNewTabButton)
         }
 
@@ -1597,19 +1592,62 @@ open class TabbedFragment(
         }
     }
 
+    private fun applyChromeControlStates(
+        button: StyledButton,
+        baseBackground: RgbaColor,
+        hoverBackground: RgbaColor,
+        activeBackground: RgbaColor,
+        baseText: RgbaColor,
+        activeText: RgbaColor,
+        onExtraEnter: (() -> Unit)? = null
+    ) {
+        var isHovered = false
+        var isPressed = false
+        fun sync() {
+            button.style.update {
+                backgroundColor = when {
+                    isPressed -> activeBackground
+                    isHovered -> hoverBackground
+                    else -> baseBackground
+                }
+                color = if (isPressed || isHovered) activeText else baseText
+            }
+        }
+        sync()
+        button.setOnPointerEnter {
+            isHovered = true
+            sync()
+            onExtraEnter?.invoke()
+        }
+        button.setOnPointerLeave {
+            isHovered = false
+            isPressed = false
+            sync()
+        }
+        button.setOnPointerDown {
+            isPressed = true
+            sync()
+        }
+        button.setOnPointerUp {
+            isPressed = false
+            sync()
+        }
+    }
+
     private fun createChromiumDivider(palette: ChromiumThemePalette): StyledComponent {
         return StyledComponent().apply {
             addClass("gui-tab-divider")
             setAttribute("data-gui-tab-divider", "true")
-            backgroundColor = palette.dividerColor
-            pointerEventsEnabled = false
-            getStyle().apply {
-                setWidthPx(1)
-                setMinWidthPx(1)
-                setMaxWidthPx(1)
-                setHeightPx(16)
-                setMargin(CssEdgeLengths.px(0, 2, 7, 2))
-                setFlexShrink(0f)
+            val onePx = CssLength.px(1)
+            style.update {
+                backgroundColor = palette.dividerColor
+                pointerEvents = CssPointerEvents.NONE
+                width = onePx
+                minWidth = onePx
+                maxWidth = onePx
+                height = CssLength.px(16)
+                margin = CssEdgeLengths.px(0, 2, 7, 2)
+                flexShrink = 0f
             }
         }
     }
@@ -1640,35 +1678,33 @@ open class TabbedFragment(
             setAttribute("data-gui-tab-connect", connectBottom.toString())
             setAttribute("data-gui-chrome-style", "chromium")
 
-            backgroundColor = if (isActive) palette.activeTabSurface else RgbaColor.TRANSPARENT
-            setDisplay(DisplayMode.FLEX)
-            getStyle().apply {
-                setDisplay(CssDisplay.FLEX)
-                setFlexDirection(FlexDirection.ROW)
-                setAlignItems(AlignItems.CENTER)
-                setJustifyContent(JustifyContent.BETWEEN)
-                setGap(CssLength.px(7))
-                setMinWidthPx(if (spec.pinned) 56 else 108)
-                setMaxWidthPx(if (spec.pinned) 140 else 224)
-                setHeightPx(if (connectBottom) 34 else 30)
-                setPadding(CssEdgeLengths.px(0, if (canClose) 8 else 12, 0, 10))
-                setMargin(CssEdgeLengths.ZERO)
-                setMarginBottom(if (connectBottom) CssLength.ZERO else CssLength.px(3))
-                setBorderRadius(
-                    if (connectBottom) {
-                        CssCornerRadii.px(
-                            topLeftPx = 10f,
-                            topRightPx = 10f,
-                            bottomRightPx = 0f,
-                            bottomLeftPx = 0f
-                        )
-                    } else {
-                        CssCornerRadii.px(8f)
-                    }
-                )
-                setBorderWidth(CssEdgeLengths.ZERO)
-                setBorderStyle(CssBorderStyle.NONE)
-                setCursor(CssCursor.POINTER)
+            bootstrap.display = DisplayMode.FLEX
+            style.update {
+                backgroundColor = if (isActive) palette.activeTabSurface else RgbaColor.TRANSPARENT
+                display = CssDisplay.FLEX
+                flexDirection = FlexDirection.ROW
+                alignItems = AlignItems.CENTER
+                justifyContent = JustifyContent.BETWEEN
+                gap = CssLength.px(7)
+                minWidth = CssLength.px(if (spec.pinned) 56 else 108)
+                maxWidth = CssLength.px(if (spec.pinned) 140 else 224)
+                height = CssLength.px(if (connectBottom) 34 else 30)
+                padding = CssEdgeLengths.px(0, if (canClose) 8 else 12, 0, 10)
+                margin = CssEdgeLengths.ZERO
+                marginBottom = if (connectBottom) CssLength.ZERO else CssLength.px(3)
+                borderRadius = if (connectBottom) {
+                    CssCornerRadii.px(
+                        topLeftPx = 10f,
+                        topRightPx = 10f,
+                        bottomRightPx = 0f,
+                        bottomLeftPx = 0f
+                    )
+                } else {
+                    CssCornerRadii.px(8f)
+                }
+                borderWidth = CssEdgeLengths.ZERO
+                borderStyle = CssBorderStyle.NONE
+                cursor = CssCursor.POINTER
             }
             setOnClick {
                 selectTab(spec.tabId)
@@ -1677,10 +1713,10 @@ open class TabbedFragment(
 
         if (!isActive) {
             tabItem.setOnPointerEnter {
-                tabItem.backgroundColor = palette.inactiveTabHoverSurface
+                tabItem.style.backgroundColor = palette.inactiveTabHoverSurface
             }
             tabItem.setOnPointerLeave {
-                tabItem.backgroundColor = RgbaColor.TRANSPARENT
+                tabItem.style.backgroundColor = RgbaColor.TRANSPARENT
             }
         }
 
@@ -1691,10 +1727,10 @@ open class TabbedFragment(
             isVisible = false
             maxLines = 1
             addClass("gui-tab-icon")
-            getStyle().apply {
-                setColor(textColor)
-                setFontSizePx(12f)
-                setPointerEvents(CssPointerEvents.NONE)
+            style.update {
+                color = textColor
+                fontSize = CssLength.px(12f)
+                pointerEvents = CssPointerEvents.NONE
             }
         }
         tabItem.addChild(fallbackBadgeLabel)
@@ -1702,15 +1738,15 @@ open class TabbedFragment(
         val titleLabel = Label(spec.title).apply {
             maxLines = 1
             addClass("gui-tab-title", "genericui-tabbed-title")
-            getStyle().apply {
-                setColor(textColor)
-                setFontSizePx(12.5f)
-                setFlexGrow(1f)
-                setMinWidthPx(0)
-                setWhiteSpace(CssWhiteSpace.NOWRAP)
-                setOverflow(OverflowBehavior.HIDDEN)
-                setTextOverflow(TextOverflow.ELLIPSIS)
-                setPointerEvents(CssPointerEvents.NONE)
+            style.update {
+                color = textColor
+                fontSize = CssLength.px(12.5f)
+                flexGrow = 1f
+                minWidth = CssLength.ZERO
+                whiteSpace = CssWhiteSpace.NOWRAP
+                overflow = OverflowBehavior.HIDDEN
+                textOverflow = TextOverflow.ELLIPSIS
+                pointerEvents = CssPointerEvents.NONE
             }
         }
         tabItem.addChild(titleLabel)
@@ -1720,10 +1756,10 @@ open class TabbedFragment(
             badgeLabel = Label(spec.badgeText).apply {
                 maxLines = 1
                 addClass("gui-tab-badge")
-                getStyle().apply {
-                    setColor(textColor)
-                    setFontSizePx(11f)
-                    setPointerEvents(CssPointerEvents.NONE)
+                style.update {
+                    color = textColor
+                    fontSize = CssLength.px(11f)
+                    pointerEvents = CssPointerEvents.NONE
                 }
             }
             tabItem.addChild(badgeLabel)
@@ -1738,31 +1774,32 @@ open class TabbedFragment(
                 size = BootstrapSize.SM
             ).apply {
                 addClass("gui-tab-close-btn", "genericui-tabbed-close-btn")
-                backgroundColor = RgbaColor.TRANSPARENT
-                hoverBackgroundColor = palette.controlHoverSurface
-                activeBackgroundColor = palette.controlActiveSurface
-                hoverTextColor = palette.activeText
-                activeTextColor = palette.activeText
-                getStyle().apply {
-                    setColor(textColor)
-                    setWidthPx(18)
-                    setHeightPx(18)
-                    setMinWidthPx(18)
-                    setMinHeightPx(18)
-                    setPadding(CssEdgeLengths.ZERO)
-                    setBorderRadius(CssCornerRadii.px(999))
-                    setBorderWidth(CssEdgeLengths.ZERO)
-                    setBorderStyle(CssBorderStyle.NONE)
-                    setFontSizePx(12f)
-                    setCursor(CssCursor.POINTER)
+                val btnDim = CssLength.px(18)
+                style.update {
+                    width = btnDim
+                    height = btnDim
+                    minWidth = btnDim
+                    minHeight = btnDim
+                    padding = CssEdgeLengths.ZERO
+                    borderRadius = CssCornerRadii.px(999)
+                    borderWidth = CssEdgeLengths.ZERO
+                    borderStyle = CssBorderStyle.NONE
+                    fontSize = CssLength.px(12f)
+                    cursor = CssCursor.POINTER
                 }
+                applyChromeControlStates(
+                    button = this,
+                    baseBackground = RgbaColor.TRANSPARENT,
+                    hoverBackground = palette.controlHoverSurface,
+                    activeBackground = palette.controlActiveSurface,
+                    baseText = textColor,
+                    activeText = palette.activeText,
+                    onExtraEnter = if (!isActive) {
+                        { tabItem.style.backgroundColor = palette.inactiveTabHoverSurface }
+                    } else null
+                )
                 setOnClick {
                     closeTab(spec.tabId)
-                }
-                if (!isActive) {
-                    setOnPointerEnter {
-                        tabItem.backgroundColor = palette.inactiveTabHoverSurface
-                    }
                 }
             }
             tabItem.addChild(closeBtn)
@@ -1879,8 +1916,8 @@ open class TabbedFragment(
         mobileHeaderBarContainer.addChild(mobileActiveTabTitleLabel)
 
         val trailingActions = FlexBox().apply {
-            flexDirection = FlexDirection.ROW
-            alignItems = AlignItems.CENTER
+            bootstrap.flexDirection = FlexDirection.ROW
+            bootstrap.alignItems = AlignItems.CENTER
             addClass("gap-2")
         }
         if (config.showNewTabButton) {
@@ -1905,15 +1942,15 @@ open class TabbedFragment(
         for (spec in tabSpecs) {
             val isActive = spec.tabId == activeTabId
             val card = FlexBox().apply {
-                flexDirection = FlexDirection.COLUMN
+                bootstrap.flexDirection = FlexDirection.COLUMN
                 addClass("genericui-tabbed-overview-card", "gap-2")
                 if (isActive) addClass("active")
             }
 
             val cardHeader = FlexBox().apply {
-                flexDirection = FlexDirection.ROW
-                alignItems = AlignItems.CENTER
-                justifyContent = JustifyContent.BETWEEN
+                bootstrap.flexDirection = FlexDirection.ROW
+                bootstrap.alignItems = AlignItems.CENTER
+                bootstrap.justifyContent = JustifyContent.BETWEEN
                 addClass("gap-1")
             }
             val titleBtn = Button(

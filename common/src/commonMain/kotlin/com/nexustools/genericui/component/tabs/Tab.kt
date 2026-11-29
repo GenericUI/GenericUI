@@ -31,7 +31,7 @@ open class Tab(
     iconRes: ResourceID? = null,
     image: Image? = null,
     tintImageToTheme: Boolean? = null,
-    iconSizePx: Int = image?.widthPx ?: image?.heightPx ?: 20,
+    iconSizePx: Int = image?.style?.width?.resolvePx()?.toInt() ?: image?.style?.height?.resolvePx()?.toInt() ?: 20,
     iconPlacement: TabIconPlacement = TabIconPlacement.START,
     closable: Boolean = false,
     onCloseRequested: (() -> Boolean)? = null,
@@ -155,7 +155,7 @@ open class Tab(
                 if (resolvedTint && value.tintMode == ImageTintMode.NONE) {
                     value.setMonocolorThemeRecolor(true)
                 }
-                val explicitSize = value.widthPx ?: value.heightPx
+                val explicitSize = value.style.width?.resolvePx()?.toInt() ?: value.style.height?.resolvePx()?.toInt()
                 if (explicitSize != null && explicitSize > 0) {
                     iconSizePx = explicitSize
                 }
@@ -395,7 +395,7 @@ open class Tab(
                 } finally {
                     isSyncingIconState = false
                 }
-                if (image.widthPx == null && image.heightPx == null) {
+                if (image.style.width == null && image.style.height == null) {
                     this.iconSizePx = initialSizePx
                 }
             }

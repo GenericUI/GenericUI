@@ -14,7 +14,7 @@ class Well(
     init {
         htmlTag = "genericui:well"
         if (type != BootstrapType.NONE) {
-            this.type = type
+            bootstrap.type = type
         }
     }
 

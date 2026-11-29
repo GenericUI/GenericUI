@@ -8,18 +8,46 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.imageio.ImageIO
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class Wave4PluginFeaturesTest {
+private fun writeSolidRgbaPng(file: File, size: Int, color: Color) {
+    file.parentFile?.mkdirs()
+    val img = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+    val g = img.createGraphics()
+    g.color = color
+    g.fillRect(0, 0, size, size)
+    g.dispose()
+    ImageIO.write(img, "PNG", file)
+}
+private fun decodeLargestPngChunkFromIcns(icnsFile: File): BufferedImage? {
+    val bytes = icnsFile.readBytes()
+    if (bytes.size < 16) return null
+    var offset = 8
+    var best: BufferedImage? = null
+    var bestArea = -1
+    while (offset + 8 <= bytes.size) {
+        val chunkLen = ByteBuffer.wrap(bytes, offset + 4, 4).order(ByteOrder.BIG_ENDIAN).int
+        if (chunkLen < 8 || offset + chunkLen > bytes.size) break
+        val payload = bytes.copyOfRange(offset + 8, offset + chunkLen)
+        if (payload.size >= 8 && payload[0] == 0x89.toByte() && payload[1] == 0x50.toByte()) {
+            val img = ImageIO.read(ByteArrayInputStream(payload))
+            if (img != null && img.width * img.height > bestArea) {
+                best = img
+                bestArea = img.width * img.height
+            }
+        }
+        offset += chunkLen
+    }
+    return best
+}
 
-    @Test
-    fun `categorized extension coordinates support gamepad engine engine2d and engine3d with dsl and transitive providers`() {
+@JestSuite
+val wave4PluginFeaturesSuite: JestSuiteNode = jestSuite("Wave4PluginFeaturesTest") {
+
+    it("categorized extension coordinates support gamepad engine engine2d and engine3d with dsl and transitive providers") {
+
         val project = ProjectBuilder.builder().build()
         project.pluginManager.apply("com.nexustools.genericui")
         val ext = project.extensions.getByType(GenericUiExtension::class.java)
@@ -27,41 +55,38 @@ class Wave4PluginFeaturesTest {
         ext.extensions {
             gamepad()
         }
-        assertTrue(ext.extensions.gamepadEnabled)
-        assertEquals(listOf(":extensions:game:gamepad"), ext.extensions.enabledExtensionModulePaths())
+        expect(ext.extensions.gamepadEnabled).toBe(true)
+        expect(ext.extensions.enabledExtensionModulePaths()).toEqual(listOf(":extensions:game:gamepad"))
 
         ext.extensions {
             engine()
         }
-        assertTrue(ext.extensions.engineEnabled)
-        assertTrue(ext.extensions.gamepadEnabled)
-        assertEquals(
-            listOf(":extensions:game:gamepad", ":extensions:game:engine"),
-            ext.extensions.enabledExtensionModulePaths()
-        )
+        expect(ext.extensions.engineEnabled).toBe(true)
+        expect(ext.extensions.gamepadEnabled).toBe(true)
+        expect(ext.extensions.enabledExtensionModulePaths()).toEqual(listOf(":extensions:game:gamepad", ":extensions:game:engine"))
 
         ext.extensions {
             engine2d()
             dsl()
         }
         val engine2dModules = ext.extensions.enabledExtensionModulePaths()
-        assertTrue(":extensions:game:engine2d" in engine2dModules)
-        assertTrue(":extensions:game:engine" in engine2dModules)
-        assertTrue(":extensions:game:gamepad" in engine2dModules)
-        assertTrue(":extensions:physics:box2d" in engine2dModules)
-        assertTrue(":extensions:graphics:canvas2d" in engine2dModules)
-        assertTrue(":extensions:graphics:imageprocessing" in engine2dModules)
-        assertTrue(":extensions:graphics:gpu" in engine2dModules)
-        assertTrue(":extensions:ui:overlay" in engine2dModules)
-        assertTrue(":extensions:ui:dsl" in engine2dModules)
-        assertTrue(":extensions:game:engine2d:dsl" in engine2dModules)
-        assertTrue(":extensions:game:engine:dsl" in engine2dModules)
-        assertFalse(":extensions:game:gamepad:dsl" in engine2dModules)
+        expect(":extensions:game:engine2d" in engine2dModules).toBe(true)
+        expect(":extensions:game:engine" in engine2dModules).toBe(true)
+        expect(":extensions:game:gamepad" in engine2dModules).toBe(true)
+        expect(":extensions:physics:box2d" in engine2dModules).toBe(true)
+        expect(":extensions:graphics:canvas2d" in engine2dModules).toBe(true)
+        expect(":extensions:graphics:imageprocessing" in engine2dModules).toBe(true)
+        expect(":extensions:graphics:gpu" in engine2dModules).toBe(true)
+        expect(":extensions:ui:overlay" in engine2dModules).toBe(true)
+        expect(":extensions:ui:dsl" in engine2dModules).toBe(true)
+        expect(":extensions:game:engine2d:dsl" in engine2dModules).toBe(true)
+        expect(":extensions:game:engine:dsl" in engine2dModules).toBe(true)
+        expect(":extensions:game:gamepad:dsl" in engine2dModules).toBe(false)
 
         val macProviders = ext.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.MACOS)
-        assertTrue("com.nexustools.genericui.ext.gpu.desktop.DesktopGpuProvider.install()" in macProviders)
-        assertTrue("com.nexustools.genericui.ext.imageprocessing.context2d.SystemGpuImageBuffer.installFactory()" in macProviders)
-        assertTrue("com.nexustools.genericui.ext.canvas2d.desktop.DesktopCanvas2DProvider.install()" in macProviders)
+        expect("com.nexustools.genericui.ext.gpu.desktop.DesktopGpuProvider.install()" in macProviders).toBe(true)
+        expect("com.nexustools.genericui.ext.imageprocessing.context2d.SystemGpuImageBuffer.installFactory()" in macProviders).toBe(true)
+        expect("com.nexustools.genericui.ext.canvas2d.desktop.DesktopCanvas2DProvider.install()" in macProviders).toBe(true)
 
         val project3d = ProjectBuilder.builder().build()
         project3d.pluginManager.apply("com.nexustools.genericui")
@@ -71,36 +96,49 @@ class Wave4PluginFeaturesTest {
             dsl()
         }
         val modules3d = ext3d.extensions.enabledExtensionModulePaths()
-        assertTrue(":extensions:game:engine3d" in modules3d)
-        assertTrue(":extensions:graphics:threejs" in modules3d)
-        assertTrue(":extensions:physics:box3d" in modules3d)
-        assertTrue(":extensions:graphics:canvas3d" in modules3d)
-        assertTrue(":extensions:game:engine3d:dsl" in modules3d)
+        expect(":extensions:game:engine3d" in modules3d).toBe(true)
+        expect(":extensions:graphics:threejs" in modules3d).toBe(true)
+        expect(":extensions:physics:box3d" in modules3d).toBe(true)
+        expect(":extensions:graphics:canvas3d" in modules3d).toBe(true)
+        expect(":extensions:game:engine3d:dsl" in modules3d).toBe(true)
 
         val ipadosProviders = ext3d.extensions.providerInstallerCallsForBackend(GenericUiVariantScope.IPADOS)
-        assertTrue("com.nexustools.genericui.ext.gpu.mobile.MobileGpuProvider.install()" in ipadosProviders)
-        assertTrue("com.nexustools.genericui.ext.canvas3d.mobile.MobileCanvas3DProvider.install()" in ipadosProviders)
+        expect("com.nexustools.genericui.ext.gpu.mobile.MobileGpuProvider.install()" in ipadosProviders).toBe(true)
+        expect("com.nexustools.genericui.ext.canvas3d.mobile.MobileCanvas3DProvider.install()" in ipadosProviders).toBe(true)
 
-        assertTrue(":extensions:ui:webview" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":extensions:ui:pip" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertFalse(":extensions:ui:pip:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":extensions:data:schema" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":extensions:data:schema:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":extensions:system:ipc" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":extensions:system:serviceworker" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertFalse(":extensions:system:serviceworker:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":extensions:graphics:svg" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":extensions:graphics:svg:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":extensions:graphics:svg:alien" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":system" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":jvm" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":apple" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertTrue(":tests" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES)
-        assertEquals(52, GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES.size)
+        expect(":extensions:ui:webview" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:ui:pip" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:ui:remote" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:graphics:svg:remote" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:graphics:canvas2d:remote" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:graphics:canvas3d:remote" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:media:media:remote" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:system:daemongui" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":curses" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:ui:pip:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(false)
+        expect(":extensions:data:schema" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:data:schema:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:system:ipc" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(false)
+        expect(":extensions:system:serviceworker" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:system:serviceworker:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(false)
+        expect(":extensions:graphics:svg" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:graphics:svg:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:graphics:svg:alien" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":system" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":jvm" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":apple" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":tests" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:graphics:gpuprocess" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:ui:webviewdevtools" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:ui:wysiwyg" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(":extensions:ui:wysiwyg:dsl" in GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES).toBe(true)
+        expect(GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES.size).toEqual(62)
+
     }
 
-    @Test
-    fun `webview desktop worker replaces legacy c stub bundle task cleanly`() {
+
+    it("webview desktop worker replaces legacy c stub bundle task cleanly") {
+
         val project = ProjectBuilder.builder().withName("webview-consumer").build()
         project.pluginManager.apply("com.nexustools.genericui")
         val ext = project.extensions.getByType(GenericUiExtension::class.java)
@@ -108,18 +146,14 @@ class Wave4PluginFeaturesTest {
             webView()
         }
 
-        assertNull(
-            project.tasks.findByName("bundleGenericUiWebViewProcess"),
-            "Legacy bundleGenericUiWebViewProcess C-stub task must not be registered"
-        )
-        assertNotNull(
-            project.tasks.findByName("generateGenericUiBinaryCodecs"),
-            "generateGenericUiBinaryCodecs task must be registered cleanly"
-        )
+        expect(project.tasks.findByName("bundleGenericUiWebViewProcess")).toBeNull()
+        expect(project.tasks.findByName("generateGenericUiBinaryCodecs")).toBeNotNull()
+
     }
 
-    @Test
-    fun `ipados backend generates UIDeviceFamily 2 Xcode project shared apple jvm modules and dual ios ipados frameworks`() {
+
+    it("ipados backend generates UIDeviceFamily 2 Xcode project shared apple jvm modules and dual ios ipados frameworks") {
+
         val project = ProjectBuilder.builder().withName("tablet-suite").build()
         project.group = "com.example.tablet"
         project.version = "2.1.0"
@@ -144,41 +178,41 @@ class Wave4PluginFeaturesTest {
             ipados(true)
         }
 
-        assertTrue(ext.backends.requiresAppleModule)
-        assertTrue(ext.backends.requiresMobileModule)
-        assertTrue(":apple" in ext.backends.enabledBackendModulePaths())
-        assertTrue(":mobile" in ext.backends.enabledBackendModulePaths())
-        assertTrue(":system" in ext.backends.enabledBackendModulePaths())
+        expect(ext.backends.requiresAppleModule).toBe(true)
+        expect(ext.backends.requiresMobileModule).toBe(true)
+        expect(":apple" in ext.backends.enabledBackendModulePaths()).toBe(true)
+        expect(":mobile" in ext.backends.enabledBackendModulePaths()).toBe(true)
+        expect(":system" in ext.backends.enabledBackendModulePaths()).toBe(true)
 
         val kmp = project.extensions.getByType(org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension::class.java)
         val ss = kmp.sourceSets
-        assertTrue("appleCommon" in ss.names)
-        assertTrue("appleMain" in ss.names)
-        assertTrue("iosCommon" in ss.names)
-        assertTrue("iosMain" in ss.names)
-        assertTrue("ipadosMain" in ss.names)
-        assertTrue("ipadosTest" in ss.names)
+        expect("appleCommon" in ss.names).toBe(true)
+        expect("appleMain" in ss.names).toBe(true)
+        expect("iosCommon" in ss.names).toBe(true)
+        expect("iosMain" in ss.names).toBe(true)
+        expect("ipadosMain" in ss.names).toBe(true)
+        expect("ipadosTest" in ss.names).toBe(true)
 
-        assertNotNull(project.tasks.findByName("developmentIos"))
-        assertNotNull(project.tasks.findByName("developmentIpados"))
-        assertNotNull(project.tasks.findByName("productionIpados"))
-        assertNotNull(project.tasks.findByName("testIpados"))
+        expect(project.tasks.findByName("developmentIos")).toBeNotNull()
+        expect(project.tasks.findByName("developmentIpados")).toBeNotNull()
+        expect(project.tasks.findByName("productionIpados")).toBeNotNull()
+        expect(project.tasks.findByName("testIpados")).toBeNotNull()
 
         for (targetName in listOf("iosArm64", "iosSimulatorArm64")) {
             val nativeTarget = kmp.targets.getByName(targetName)
             val binaries = nativeTarget.javaClass.getMethod("getBinaries").invoke(nativeTarget) as Collection<*>
             val binaryNames = binaries.mapNotNull { it?.javaClass?.getMethod("getName")?.invoke(it) as? String }
-            assertTrue("debugFramework" in binaryNames, "Expected iOS debugFramework on $targetName, found $binaryNames")
-            assertTrue("ipadosDebugFramework" in binaryNames, "Expected ipadosDebugFramework on $targetName, found $binaryNames")
-            assertTrue("ipadosReleaseFramework" in binaryNames, "Expected ipadosReleaseFramework on $targetName, found $binaryNames")
+            expect("debugFramework" in binaryNames).toBe(true)
+            expect("ipadosDebugFramework" in binaryNames).toBe(true)
+            expect("ipadosReleaseFramework" in binaryNames).toBe(true)
         }
 
         val iosAppTask = project.tasks.getByName("generateGenericUiIosApp") as GenericUiGenerateIosAppTask
         iosAppTask.generateIosApp()
         val iosOutDir = iosAppTask.outputDirectory.get().asFile
-        assertTrue(File(iosOutDir, "Info.plist").readText().contains("<integer>1</integer>"))
-        assertTrue(File(iosOutDir, "project.yml").readText().contains("TARGETED_DEVICE_FAMILY: \"1\""))
-        assertTrue(File(iosOutDir, "iosApp.xcodeproj/project.pbxproj").readText().contains("TARGETED_DEVICE_FAMILY = \"1\";"))
+        expect(File(iosOutDir, "Info.plist").readText().contains("<integer>1</integer>")).toBe(true)
+        expect(File(iosOutDir, "project.yml").readText().contains("TARGETED_DEVICE_FAMILY: \"1\"")).toBe(true)
+        expect(File(iosOutDir, "iosApp.xcodeproj/project.pbxproj").readText().contains("TARGETED_DEVICE_FAMILY = \"1\";")).toBe(true)
 
         val ipadosAppTask = project.tasks.getByName("generateGenericUiIpadosApp") as GenericUiGenerateIosAppTask
         ipadosAppTask.generateIosApp()
@@ -186,17 +220,19 @@ class Wave4PluginFeaturesTest {
         val ipadosPlist = File(ipadosOutDir, "Info.plist").readText()
         val ipadosYml = File(ipadosOutDir, "project.yml").readText()
         val ipadosPbxproj = File(ipadosOutDir, "ipadosApp.xcodeproj/project.pbxproj").readText()
-        assertTrue(ipadosPlist.contains("<key>UIDeviceFamily</key>"))
-        assertTrue(ipadosPlist.contains("<integer>2</integer>"))
-        assertFalse(ipadosPlist.contains("<integer>1</integer>"))
-        assertTrue(ipadosYml.contains("TARGETED_DEVICE_FAMILY: \"2\""))
-        assertTrue(ipadosYml.contains("ipadosDebugFramework"))
-        assertTrue(ipadosPbxproj.contains("TARGETED_DEVICE_FAMILY = \"2\";"))
-        assertTrue(ipadosPbxproj.contains("ipadosDebugFramework"))
+        expect(ipadosPlist.contains("<key>UIDeviceFamily</key>")).toBe(true)
+        expect(ipadosPlist.contains("<integer>2</integer>")).toBe(true)
+        expect(ipadosPlist.contains("<integer>1</integer>")).toBe(false)
+        expect(ipadosYml.contains("TARGETED_DEVICE_FAMILY: \"2\"")).toBe(true)
+        expect(ipadosYml.contains("ipadosDebugFramework")).toBe(true)
+        expect(ipadosPbxproj.contains("TARGETED_DEVICE_FAMILY = \"2\";")).toBe(true)
+        expect(ipadosPbxproj.contains("ipadosDebugFramework")).toBe(true)
+
     }
 
-    @Test
-    fun `window alwaysOnTop and client viewport aspectRatio validate and emit into generated descriptors`() {
+
+    it("window alwaysOnTop and client viewport aspectRatio validate and emit into generated descriptors") {
+
         val project = ProjectBuilder.builder().withName("pip-window").build()
         project.group = "com.example.pip"
         project.version = "1.0.0"
@@ -223,28 +259,36 @@ class Wave4PluginFeaturesTest {
             }
         }
 
-        assertFailsWith<IllegalArgumentException> {
+        var caughtFailure1: Throwable? = null
+        try {
             ext.windows {
                 window {
                     aspectRatio(0, 9)
                 }
             }
+        } catch (t: Throwable) {
+            caughtFailure1 = t
         }
-        assertFailsWith<IllegalArgumentException> {
+        expect(caughtFailure1 is IllegalArgumentException).toBe(true)
+        var caughtFailure2: Throwable? = null
+        try {
             ext.windows {
                 window {
                     aspectRatio(16, -9)
                 }
             }
+        } catch (t: Throwable) {
+            caughtFailure2 = t
         }
+        expect(caughtFailure2 is IllegalArgumentException).toBe(true)
 
         val winResolved = GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.WINDOWS)
-        assertTrue(winResolved.windowAlwaysOnTop)
-        assertEquals(16.0 / 9.0, winResolved.windowAspectRatio)
+        expect(winResolved.windowAlwaysOnTop).toBe(true)
+        expect(winResolved.windowAspectRatio).toEqual(16.0 / 9.0)
 
         val macResolved = GenericUiVariantResolver.resolve(ext, GenericUiVariantScope.MACOS)
-        assertFalse(macResolved.windowAlwaysOnTop)
-        assertEquals(4.0 / 3.0, macResolved.windowAspectRatio)
+        expect(macResolved.windowAlwaysOnTop).toBe(false)
+        expect(macResolved.windowAspectRatio).toEqual(4.0 / 3.0)
 
         val srcDir = File(project.projectDir, "src/commonMain/kotlin/com/example/pip").apply { mkdirs() }
         File(srcDir, "PipFragment.kt").writeText(
@@ -264,26 +308,28 @@ class Wave4PluginFeaturesTest {
         val launchersRoot = launchersTask.outputDirectory.get().asFile
 
         val winDesc = File(launchersRoot, "windows/kotlin/com/example/pip/generated/GeneratedWindowsAppDescriptor.kt").readText()
-        assertTrue(winDesc.contains("windowAlwaysOnTop = true"))
-        assertTrue(winDesc.contains("windowAspectRatio = ${16.0 / 9.0}"))
+        expect(winDesc.contains("windowAlwaysOnTop = true")).toBe(true)
+        expect(winDesc.contains("windowAspectRatio = ${16.0 / 9.0}")).toBe(true)
 
         val macDesc = File(launchersRoot, "macos/kotlin/com/example/pip/generated/GeneratedMacosAppDescriptor.kt").readText()
-        assertTrue(macDesc.contains("windowAlwaysOnTop = false"))
-        assertTrue(macDesc.contains("windowAspectRatio = ${4.0 / 3.0}"))
+        expect(macDesc.contains("windowAlwaysOnTop = false")).toBe(true)
+        expect(macDesc.contains("windowAspectRatio = ${4.0 / 3.0}")).toBe(true)
 
         val ipadDesc = File(launchersRoot, "ipados/kotlin/com/example/pip/generated/GeneratedIpadosAppDescriptor.kt").readText()
-        assertTrue(ipadDesc.contains("windowAlwaysOnTop = true"))
-        assertTrue(ipadDesc.contains("windowAspectRatio = ${16.0 / 9.0}"))
+        expect(ipadDesc.contains("windowAlwaysOnTop = true")).toBe(true)
+        expect(ipadDesc.contains("windowAspectRatio = ${16.0 / 9.0}")).toBe(true)
 
         val androidActTask = project.tasks.getByName("generateGenericUiAndroidActivities") as GenericUiGenerateAndroidActivitiesTask
         androidActTask.generate()
         val androidApp = File(androidActTask.outputDirectory.get().asFile, "com/example/pip/GeneratedAndroidApplication.kt").readText()
-        assertTrue(androidApp.contains("windowAlwaysOnTop = true"))
-        assertTrue(androidApp.contains("windowAspectRatio = ${16.0 / 9.0}"))
+        expect(androidApp.contains("windowAlwaysOnTop = true")).toBe(true)
+        expect(androidApp.contains("windowAspectRatio = ${16.0 / 9.0}")).toBe(true)
+
     }
 
-    @Test
-    fun `apple icon precedence and Chrome white squircle auto wrapping produce expected descriptor flag and output pixels`() {
+
+    it("apple icon precedence and Chrome white squircle auto wrapping produce expected descriptor flag and output pixels") {
+
         // Case 1: Only generic icon configured -> auto-wrapped Chrome-style white squircle (macOS) & opaque white tile (iOS/iPadOS)
         val projectGeneric = ProjectBuilder.builder().withName("generic-icon-app").build()
         projectGeneric.group = "com.example.icons"
@@ -319,10 +365,10 @@ class Wave4PluginFeaturesTest {
         val resolvedMacGeneric = GenericUiVariantResolver.resolve(extGeneric, GenericUiVariantScope.MACOS)
         val resolvedIosGeneric = GenericUiVariantResolver.resolve(extGeneric, GenericUiVariantScope.IOS)
         val resolvedIpadGeneric = GenericUiVariantResolver.resolve(extGeneric, GenericUiVariantScope.IPADOS)
-        assertFalse(resolvedMacGeneric.appleIconExplicitlyProvided)
-        assertFalse(resolvedIosGeneric.appleIconExplicitlyProvided)
-        assertFalse(resolvedIpadGeneric.appleIconExplicitlyProvided)
-        assertEquals("brand.png", resolvedMacGeneric.iconPath)
+        expect(resolvedMacGeneric.appleIconExplicitlyProvided).toBe(false)
+        expect(resolvedIosGeneric.appleIconExplicitlyProvided).toBe(false)
+        expect(resolvedIpadGeneric.appleIconExplicitlyProvided).toBe(false)
+        expect(resolvedMacGeneric.iconPath).toEqual("brand.png")
 
         val launchersGeneric = projectGeneric.tasks.getByName("generateGenericUiLaunchers") as GenericUiGenerateLaunchersTask
         launchersGeneric.generateLaunchers()
@@ -330,38 +376,38 @@ class Wave4PluginFeaturesTest {
             launchersGeneric.outputDirectory.get().asFile,
             "macos/kotlin/com/example/icons/generated/GeneratedMacosAppDescriptor.kt"
         ).readText()
-        assertTrue(macDescText.contains("appleIconExplicitlyProvided = false"))
+        expect(macDescText.contains("appleIconExplicitlyProvided = false")).toBe(true)
 
         val desktopResTask = projectGeneric.tasks.getByName("prepareGenericUiDesktopResources") as GenericUiDesktopResourceTask
         desktopResTask.generateDesktopResources()
         val macIcnsFile = File(desktopResTask.outputDirectory.get().asFile, "macos/icon.icns")
-        assertTrue(macIcnsFile.isFile)
+        expect(macIcnsFile.isFile).toBe(true)
         val macIcnsLargestPng = decodeLargestPngChunkFromIcns(macIcnsFile)
-        assertNotNull(macIcnsLargestPng)
+        expect(macIcnsLargestPng).toBeNotNull(); if (macIcnsLargestPng == null) throw AssertionError("Expected macIcnsLargestPng to be non-null")
         // Outer corner pixel must be transparent (squircle margin around Chrome-style tile)
         val cornerAlpha = (macIcnsLargestPng.getRGB(2, 2) ushr 24) and 0xFF
-        assertTrue(cornerAlpha < 15, "Expected transparent corner around macOS squircle tile, got alpha=$cornerAlpha")
+        expect(cornerAlpha < 15).toBe(true)
         // Top rim inside the squircle padding must be bright near-white
         val topWhiteRgb = macIcnsLargestPng.getRGB(macIcnsLargestPng.width / 2, (macIcnsLargestPng.height * 0.14).toInt())
         val topR = (topWhiteRgb ushr 16) and 0xFF
         val topG = (topWhiteRgb ushr 8) and 0xFF
         val topB = topWhiteRgb and 0xFF
-        assertTrue(topR >= 240 && topG >= 240 && topB >= 240, "Expected bright white squircle border at top-center, got rgb=($topR,$topG,$topB)")
+        expect(topR >= 240 && topG >= 240 && topB >= 240).toBe(true)
         // Center pixel must be the red brand artwork
         val centerRgb = macIcnsLargestPng.getRGB(macIcnsLargestPng.width / 2, macIcnsLargestPng.height / 2)
         val centerR = (centerRgb ushr 16) and 0xFF
         val centerG = (centerRgb ushr 8) and 0xFF
-        assertTrue(centerR > 180 && centerG < 80, "Expected red artwork at center of macOS tile, got R=$centerR, G=$centerG")
+        expect(centerR > 180 && centerG < 80).toBe(true)
 
         val iosAppTask = projectGeneric.tasks.getByName("generateGenericUiIosApp") as GenericUiGenerateIosAppTask
         iosAppTask.generateIosApp()
         val iosAppIconPng = ImageIO.read(File(iosAppTask.outputDirectory.get().asFile, "Assets.xcassets/AppIcon.appiconset/icon.png"))
-        assertEquals(Color(255, 255, 255, 255).rgb, iosAppIconPng.getRGB(0, 0), "iOS AppIcon outer corner must be solid opaque white")
+        expect(iosAppIconPng.getRGB(0, 0)).toEqual(Color(255, 255, 255, 255).rgb)
 
         val ipadosAppTask = projectGeneric.tasks.getByName("generateGenericUiIpadosApp") as GenericUiGenerateIosAppTask
         ipadosAppTask.generateIosApp()
         val ipadosAppIconPng = ImageIO.read(File(ipadosAppTask.outputDirectory.get().asFile, "Assets.xcassets/AppIcon.appiconset/icon.png"))
-        assertEquals(Color(255, 255, 255, 255).rgb, ipadosAppIconPng.getRGB(0, 0), "iPadOS AppIcon outer corner must be solid opaque white")
+        expect(ipadosAppIconPng.getRGB(0, 0)).toEqual(Color(255, 255, 255, 255).rgb)
 
         // Case 2 & 3: Explicit shared appleIcon vs per-target override (ipados { icon = File(...) })
         val projectExplicit = ProjectBuilder.builder().withName("explicit-apple-app").build()
@@ -411,16 +457,16 @@ class Wave4PluginFeaturesTest {
         val iosExplicit = GenericUiVariantResolver.resolve(extExplicit, GenericUiVariantScope.IOS)
         val ipadExplicit = GenericUiVariantResolver.resolve(extExplicit, GenericUiVariantScope.IPADOS)
 
-        assertEquals("generic.png", winResolved.iconPath)
-        assertFalse(winResolved.appleIconExplicitlyProvided)
-        assertNull(winResolved.windowAspectRatio)
+        expect(winResolved.iconPath).toEqual("generic.png")
+        expect(winResolved.appleIconExplicitlyProvided).toBe(false)
+        expect(winResolved.windowAspectRatio).toBeNull()
 
-        assertEquals("apple-shared.png", macExplicit.iconPath)
-        assertTrue(macExplicit.appleIconExplicitlyProvided)
-        assertEquals("apple-shared.png", iosExplicit.iconPath)
-        assertTrue(iosExplicit.appleIconExplicitlyProvided)
-        assertEquals(ipadFile.path, ipadExplicit.iconPath)
-        assertTrue(ipadExplicit.appleIconExplicitlyProvided)
+        expect(macExplicit.iconPath).toEqual("apple-shared.png")
+        expect(macExplicit.appleIconExplicitlyProvided).toBe(true)
+        expect(iosExplicit.iconPath).toEqual("apple-shared.png")
+        expect(iosExplicit.appleIconExplicitlyProvided).toBe(true)
+        expect(ipadExplicit.iconPath).toEqual(ipadFile.path)
+        expect(ipadExplicit.appleIconExplicitlyProvided).toBe(true)
 
         val launchersExplicit = projectExplicit.tasks.getByName("generateGenericUiLaunchers") as GenericUiGenerateLaunchersTask
         launchersExplicit.generateLaunchers()
@@ -428,17 +474,17 @@ class Wave4PluginFeaturesTest {
             launchersExplicit.outputDirectory.get().asFile,
             "macos/kotlin/com/example/explicit/generated/GeneratedMacosAppDescriptor.kt"
         ).readText()
-        assertTrue(macExplicitDesc.contains("appleIconExplicitlyProvided = true"))
+        expect(macExplicitDesc.contains("appleIconExplicitlyProvided = true")).toBe(true)
 
         val explicitMacRes = projectExplicit.tasks.getByName("prepareGenericUiDesktopResources") as GenericUiDesktopResourceTask
         explicitMacRes.generateDesktopResources()
         val unwrappedMacIcns = decodeLargestPngChunkFromIcns(File(explicitMacRes.outputDirectory.get().asFile, "macos/icon.icns"))
-        assertNotNull(unwrappedMacIcns)
+        expect(unwrappedMacIcns).toBeNotNull(); if (unwrappedMacIcns == null) throw AssertionError("Expected unwrappedMacIcns to be non-null")
         // Explicit shared blue apple icon must remain unwrapped at corners (blue, not white/transparent tile!)
         val unwrappedCorner = unwrappedMacIcns.getRGB(2, 2)
         val unwrappedCornerB = unwrappedCorner and 0xFF
         val unwrappedCornerR = (unwrappedCorner ushr 16) and 0xFF
-        assertTrue(unwrappedCornerB > 200 && unwrappedCornerR < 60, "Explicit Apple icon must remain unwrapped at macOS corners")
+        expect(unwrappedCornerB > 200 && unwrappedCornerR < 60).toBe(true)
 
         val explicitIpadosTask = projectExplicit.tasks.getByName("generateGenericUiIpadosApp") as GenericUiGenerateIosAppTask
         explicitIpadosTask.generateIosApp()
@@ -446,48 +492,17 @@ class Wave4PluginFeaturesTest {
         val ipadCorner = explicitIpadosIcon.getRGB(0, 0)
         val ipadCornerG = (ipadCorner ushr 8) and 0xFF
         val ipadCornerR = (ipadCorner ushr 16) and 0xFF
-        assertTrue(ipadCornerG > 140 && ipadCornerR < 60, "Explicit ipados icon override must remain unwrapped green at corners")
+        expect(ipadCornerG > 140 && ipadCornerR < 60).toBe(true)
 
         // Verify compileGenericUiResources also translates per-target Apple icons (apple/, ios/, ipados/)
         val compileResTask = projectExplicit.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
         compileResTask.compileResources()
         val backendResRoot = compileResTask.backendOutputDirectory.get().asFile
         val compiledIosIcon = ImageIO.read(File(backendResRoot, "ios/Assets.xcassets/AppIcon.appiconset/icon.png"))
-        assertTrue((compiledIosIcon.getRGB(0, 0) and 0xFF) > 200, "Compiled ios AppIcon should preserve unwrapped blue corner")
-        assertFalse(File(backendResRoot, "apple/Assets.xcassets").exists(), "macOS must not emit loose Assets.xcassets")
+        expect((compiledIosIcon.getRGB(0, 0) and 0xFF) > 200).toBe(true)
+        expect(File(backendResRoot, "apple/Assets.xcassets").exists()).toBe(false)
         val compiledIpadosIcon = ImageIO.read(File(backendResRoot, "ipados/Assets.xcassets/AppIcon.appiconset/icon.png"))
-        assertTrue(((compiledIpadosIcon.getRGB(0, 0) ushr 8) and 0xFF) > 140, "Compiled ipados AppIcon should preserve unwrapped green corner")
-    }
+        expect(((compiledIpadosIcon.getRGB(0, 0) ushr 8) and 0xFF) > 140).toBe(true)
 
-    private fun writeSolidRgbaPng(file: File, size: Int, color: Color) {
-        file.parentFile?.mkdirs()
-        val img = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
-        val g = img.createGraphics()
-        g.color = color
-        g.fillRect(0, 0, size, size)
-        g.dispose()
-        ImageIO.write(img, "PNG", file)
-    }
-
-    private fun decodeLargestPngChunkFromIcns(icnsFile: File): BufferedImage? {
-        val bytes = icnsFile.readBytes()
-        if (bytes.size < 16) return null
-        var offset = 8
-        var best: BufferedImage? = null
-        var bestArea = -1
-        while (offset + 8 <= bytes.size) {
-            val chunkLen = ByteBuffer.wrap(bytes, offset + 4, 4).order(ByteOrder.BIG_ENDIAN).int
-            if (chunkLen < 8 || offset + chunkLen > bytes.size) break
-            val payload = bytes.copyOfRange(offset + 8, offset + chunkLen)
-            if (payload.size >= 8 && payload[0] == 0x89.toByte() && payload[1] == 0x50.toByte()) {
-                val img = ImageIO.read(ByteArrayInputStream(payload))
-                if (img != null && img.width * img.height > bestArea) {
-                    best = img
-                    bestArea = img.width * img.height
-                }
-            }
-            offset += chunkLen
-        }
-        return best
     }
 }

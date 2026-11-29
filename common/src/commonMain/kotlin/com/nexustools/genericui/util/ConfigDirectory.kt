@@ -2,10 +2,10 @@ package com.nexustools.genericui.util
 
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.io.Readable
-import com.nexustools.genericui.io.Writable
 import com.nexustools.genericui.nativeimpl.system.UserDirectoryNativeImpl
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.io.KNodeWritable
 
 /**
  * Cross-platform user configuration directory (`<userConfigDir>/<appName>[/<subdirectory>]`) extending [UserDirectory].
@@ -64,24 +64,24 @@ open class ConfigDirectory internal constructor(
     fun resolveKeyPath(key: String, extensionWithDot: String): String =
         resolvePath(fileNameForKey(key, extensionWithDot))
 
-    suspend fun readKey(key: String, extensionWithDot: String): ByteBuffer? =
+    suspend fun readKey(key: String, extensionWithDot: String): KNodeBuffer? =
         read(fileNameForKey(key, extensionWithDot))
 
     suspend fun writeKey(
         key: String,
         extensionWithDot: String,
-        buffer: ByteBuffer,
+        buffer: KNodeBuffer,
         append: Boolean = false
     ): Boolean = write(fileNameForKey(key, extensionWithDot), buffer, append)
 
-    suspend fun openKeyReadable(key: String, extensionWithDot: String): Readable? =
+    suspend fun openKeyReadable(key: String, extensionWithDot: String): KNodeReadable? =
         openReadable(fileNameForKey(key, extensionWithDot))
 
     suspend fun openKeyWritable(
         key: String,
         extensionWithDot: String,
         append: Boolean = false
-    ): Writable = openWritable(fileNameForKey(key, extensionWithDot), append)
+    ): KNodeWritable = openWritable(fileNameForKey(key, extensionWithDot), append)
 
     fun writeKeyBytes(key: String, extensionWithDot: String, bytes: ByteArray): Boolean =
         writeBytes(fileNameForKey(key, extensionWithDot), bytes)

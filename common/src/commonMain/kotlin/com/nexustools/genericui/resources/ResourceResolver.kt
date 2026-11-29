@@ -4,12 +4,12 @@ import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.ImageDecodeOptions
 import com.nexustools.genericui.image.ImageLoader
-import com.nexustools.genericui.io.ByteBuffer
-import com.nexustools.genericui.io.Readable
-import com.nexustools.genericui.io.ReadableByteBuffer
 import com.nexustools.genericui.res.DrawableResource
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.io.KNodeReadable
+import com.nexustools.knode.modules.stream.KNodeStream
 
 /**
  * Unified cross-platform resource resolver delegating to the active backend's
@@ -73,33 +73,34 @@ object ResourceResolver {
     fun getBytes(resId: ResourceID): ByteArray? =
         currentResolver().resolveBytes(resId) ?: Resources.activeTable.getRawBytes(resId)
 
-    fun getBuffer(resId: ResourceID): ByteBuffer? =
-        getBytes(resId)?.let { ByteBuffer.wrap(it) }
+    fun getBuffer(resId: ResourceID): KNodeBuffer? =
+        getBytes(resId)?.let { KNodeBuffer.wrap(it) }
 
     /**
-     * Asynchronously opens a non-blocking [Readable] stream for [resId].
+     * Asynchronously opens a non-blocking [KNodeReadable] stream for [resId].
      */
-    suspend fun openReadable(resId: ResourceID): Readable? {
+    suspend fun openReadable(resId: ResourceID): KNodeReadable? {
         currentResolver().openReadable(resId)?.let { return it }
         fallbackResolver.openReadable(resId)?.let { return it }
-        return getBytes(resId)?.let { ReadableByteBuffer(ByteBuffer.wrap(it)) }
+        return getBytes(resId)?.let { KNodeStream.readableFromBytes(it) }
     }
 
     /**
-     * Asynchronously opens a non-blocking [Readable] stream for [resId].
+     * Asynchronously opens a non-blocking [KNodeReadable] stream for [resId].
      */
-    suspend fun openStream(resId: ResourceID): Readable? =
+    suspend fun openStream(resId: ResourceID): KNodeReadable? =
         openReadable(resId)
 
     fun getImageBuffer(
         resId: ResourceID,
         options: ImageDecodeOptions = ImageDecodeOptions()
     ): ImageBuffer? {
-        runCatching {
+        try {
             val loaded = ImageLoader.load(resId, options)
             if (loaded.width > 0 && loaded.height > 0) {
                 return loaded
             }
+        } catch (_: Throwable) {
         }
         val bytes = getBytes(resId) ?: return null
         if (bytes.isEmpty()) return null

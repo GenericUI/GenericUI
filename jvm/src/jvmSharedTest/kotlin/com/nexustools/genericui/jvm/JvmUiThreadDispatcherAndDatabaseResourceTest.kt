@@ -1,6 +1,5 @@
 package com.nexustools.genericui.jvm
 
-import com.nexustools.genericui.io.ByteBuffer
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceType
@@ -10,18 +9,16 @@ import com.nexustools.genericui.util.db.DatabaseFilter
 import com.nexustools.genericui.util.db.DatabaseQuery
 import com.nexustools.genericui.util.db.DatabaseRecord
 import com.nexustools.genericui.util.db.DatabaseTableSchema
-import java.io.File
-import kotlinx.coroutines.runBlocking
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import com.nexustools.knode.buffer.KNodeBufferEncoding
+import com.nexustools.knode.jest.dsl.JestSuite
+import com.nexustools.knode.jest.dsl.JestSuiteNode
+import com.nexustools.knode.jest.dsl.jestSuite
 
-class JvmUiThreadDispatcherAndDatabaseResourceTest {
+@JestSuite
+val jvmUiThreadDispatcherAndDatabaseResourceSuite: JestSuiteNode = jestSuite("JvmUiThreadDispatcherAndDatabaseResourceTest") {
 
-    @Test
-    fun uiThreadDispatcherSeparatesLogicAndUiThreadsAndSupportsBlockingRoundTrip() {
+    it("uiThreadDispatcherSeparatesLogicAndUiThreadsAndSupportsBlockingRoundTrip") {
+
         var fakeMainThread: Thread? = Thread.currentThread()
         val postedToUi = ArrayList<() -> Unit>()
         val dispatcher = object : JvmUiThreadDispatcherBase("GenericUI-Test-Logic") {
@@ -31,33 +28,33 @@ class JvmUiThreadDispatcherAndDatabaseResourceTest {
             }
         }
 
-        assertTrue(dispatcher.isSplitThreadingEnabled)
-        assertTrue(dispatcher.isOnUiThread())
-        assertFalse(dispatcher.isOnLogicThread())
+        expect(dispatcher.isSplitThreadingEnabled).toBe(true)
+        expect(dispatcher.isOnUiThread()).toBe(true)
+        expect(dispatcher.isOnLogicThread()).toBe(false)
 
         val trace = ArrayList<String>()
         dispatcher.dispatchToLogic {
-            assertTrue(dispatcher.isOnLogicThread())
-            assertFalse(dispatcher.isOnUiThread())
+            expect(dispatcher.isOnLogicThread()).toBe(true)
+            expect(dispatcher.isOnUiThread()).toBe(false)
             trace.add("logic-start")
 
             val syncValue = dispatcher.runOnUiBlocking {
-                assertTrue(dispatcher.isOnUiThread())
-                assertFalse(dispatcher.isOnLogicThread())
+                expect(dispatcher.isOnUiThread()).toBe(true)
+                expect(dispatcher.isOnLogicThread()).toBe(false)
                 "from-ui-sync"
             }
             trace.add("sync:$syncValue")
 
             dispatcher.dispatchToUi {
-                assertTrue(dispatcher.isOnUiThread())
-                assertFalse(dispatcher.isOnLogicThread())
+                expect(dispatcher.isOnUiThread()).toBe(true)
+                expect(dispatcher.isOnLogicThread()).toBe(false)
                 trace.add("ui-queued")
             }
-            assertTrue(dispatcher.isOnLogicThread())
+            expect(dispatcher.isOnLogicThread()).toBe(true)
             trace.add("logic-end")
         }
 
-        assertEquals(listOf("logic-start", "sync:from-ui-sync", "logic-end", "ui-queued"), trace)
+        expect(trace).toEqual(listOf("logic-start", "sync:from-ui-sync", "logic-end", "ui-queued"))
 
         // When invoked asynchronously off the toolkit UI thread, posts wakeup via postToToolkitUiThread
         // instead of executing UI mutations directly on the caller's background thread.
@@ -65,15 +62,17 @@ class JvmUiThreadDispatcherAndDatabaseResourceTest {
         dispatcher.dispatchToUi {
             trace.add("async-ui")
         }
-        assertFalse(trace.contains("async-ui"))
-        assertEquals(1, postedToUi.size)
+        expect(trace.contains("async-ui")).toBe(false)
+        expect(postedToUi.size).toEqual(1)
         fakeMainThread = Thread.currentThread()
         postedToUi.removeAt(0).invoke()
-        assertTrue(trace.contains("async-ui"))
+        expect(trace.contains("async-ui")).toBe(true)
+
     }
 
-    @Test
-    fun databaseBaseAndResourceResolverBaseHandleQueriesBlobsAndLocalFiles(): Unit = runBlocking {
+
+    it("databaseBaseAndResourceResolverBaseHandleQueriesBlobsAndLocalFiles") {
+
         val db = object : JvmDatabaseBase(databaseName = "JvmBaseDb", filePath = ":memory:") {}
         val schema = DatabaseTableSchema(
             tableName = "tracks",
@@ -84,52 +83,53 @@ class JvmUiThreadDispatcherAndDatabaseResourceTest {
                 DatabaseColumnSpec("durationMs", DatabaseColumnType.INT64, nullable = false)
             )
         )
-        assertTrue(db.defineTable(schema))
-        assertTrue(db.putRecord("tracks", DatabaseRecord("t1").withString("title", "Song One").withLong("durationMs", 180_000L)))
-        assertTrue(db.exists("tracks", "t1"))
-        assertEquals("Song One", db.getRecord("tracks", "t1")?.getString("title"))
-        assertEquals(listOf("t1"), db.keys("tracks", "t"))
-        assertEquals(1L, db.count(DatabaseQuery.from("tracks").where(DatabaseFilter.eq("title", "Song One"))))
+        expect(db.defineTable(schema)).toBe(true)
+        expect(db.putRecord("tracks", DatabaseRecord("t1").withString("title", "Song One").withLong("durationMs", 180_000L))).toBe(true)
+        expect(db.exists("tracks", "t1")).toBe(true)
+        expect(db.getRecord("tracks", "t1")?.getString("title")).toEqual("Song One")
+        expect(db.keys("tracks", "t")).toEqual(listOf("t1"))
+        expect(db.count(DatabaseQuery.from("tracks").where(DatabaseFilter.eq("title", "Song One")))).toEqual(1L)
 
         val writable = db.openWritable("blobs", "cover")
-        writable.write(ByteBuffer.fromString("blob-payload"))
-        writable.end()
-        assertTrue(db.totalByteSize("blobs") > 0L)
+        writable.write("blob-payload")
+        writable.end().await()
+        expect(db.totalByteSize("blobs") > 0L).toBe(true)
         val readable = db.openReadable("blobs", "cover")
-        assertNotNull(readable)
-        assertEquals("blob-payload", readable.readAllText())
-        readable.close()
-        assertTrue(db.delete("tracks", "t1"))
-        assertFalse(db.exists("tracks", "t1"))
-        assertEquals(":memory:", JvmDatabaseBase.resolveDatabaseFilePath("Test", ":memory:"))
+        expect(readable).toBeNotNull(); if (readable == null) throw AssertionError("Expected readable to be non-null")
+        expect(readable.readAll().await().toString(KNodeBufferEncoding.UTF8)).toEqual("blob-payload")
+        readable.close().await()
+        expect(db.delete("tracks", "t1")).toBe(true)
+        expect(db.exists("tracks", "t1")).toBe(false)
+        expect(JvmDatabaseBase.resolveDatabaseFilePath("Test", ":memory:")).toEqual(":memory:")
         db.dispose()
 
-        val tempDir = File(System.getProperty("java.io.tmpdir", "."), "gui_res_base_${System.nanoTime()}").apply {
+        val tempDir = java.io.File(System.getProperty("java.io.tmpdir", "."), "gui_res_base_${System.nanoTime()}").apply {
             mkdirs()
         }
         try {
-            val localFile = File(tempDir, "shader.txt")
+            val localFile = java.io.File(tempDir, "shader.txt")
             localFile.writeText("precision highp float;")
             val resolver = object : JvmResourceResolverBase() {
-                override fun findLocalResourceFile(resId: ResourceID): File? =
+                override fun findLocalResourceFile(resId: ResourceID): java.io.File? =
                     if (resId.name == "local_shader") localFile else super.findLocalResourceFile(resId)
             }
             val fileResId = ResourceID(0x7f079001, ResourceType.RAW, "local_shader", "raw/local_shader.txt")
-            assertEquals("precision highp float;", resolver.resolveBytes(fileResId)?.decodeToString())
-            assertTrue(resolver.resolveUrl(fileResId).startsWith("file:"))
+            expect(resolver.resolveBytes(fileResId)?.decodeToString()).toEqual("precision highp float;")
+            expect(resolver.resolveUrl(fileResId).startsWith("file:")).toBe(true)
             val fileStream = resolver.openResourceStream(fileResId)
-            assertNotNull(fileStream)
-            assertEquals("precision highp float;", fileStream.readAllText())
-            fileStream.close()
+            expect(fileStream).toBeNotNull(); if (fileStream == null) throw AssertionError("Expected fileStream to be non-null")
+            expect(fileStream.readAll().await().toString(KNodeBufferEncoding.UTF8)).toEqual("precision highp float;")
+            fileStream.close().await()
 
             val memResId = ResourceID(0x7f079002, ResourceType.RAW, "mem_cfg", "raw/mem_cfg.json")
             Resources.activeTable.registerRawText(memResId, "{\"ok\":1}")
             val memStream = resolver.openResourceStream(memResId)
-            assertNotNull(memStream)
-            assertEquals("{\"ok\":1}", memStream.readAllText())
-            memStream.close()
+            expect(memStream).toBeNotNull(); if (memStream == null) throw AssertionError("Expected memStream to be non-null")
+            expect(memStream.readAll().await().toString(KNodeBufferEncoding.UTF8)).toEqual("{\"ok\":1}")
+            memStream.close().await()
         } finally {
             tempDir.deleteRecursively()
         }
+
     }
 }

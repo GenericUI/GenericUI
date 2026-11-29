@@ -1,15 +1,15 @@
 package com.nexustools.genericui.nativeimpl.system
 
 import com.nexustools.genericui.component.system.PreferenceChangeListener
-import com.nexustools.genericui.component.system.PreferenceElement
 import com.nexustools.genericui.core.Disposable
+import com.nexustools.knode.codecs.BinaryValue
 
 /**
  * Native backend contract for [com.nexustools.genericui.component.system.PreferenceStore].
  *
  * Each platform backend stores preference keys using its native per-key mechanism:
- * - **Windows / Linux (`:desktop:windows`, `:desktop:gtk`, `:desktop:kde`)**: `<configDir>/<appName>/<key>.bson` encoded with [com.nexustools.genericui.util.BinaryJson].
- * - **macOS / iOS (`:desktop:macos`, `:mobile:ios`)**: `<configDir>/<appName>/<key>.plist` encoded with [com.nexustools.genericui.util.BinaryPlist] (`bplist00`).
+ * - **Windows / Linux (`:desktop:windows`, `:desktop:gtk`, `:desktop:kde`)**: `<configDir>/<appName>/<key>.bson` encoded with [com.nexustools.knode.codecs.BinaryJson].
+ * - **macOS / iOS (`:desktop:macos`, `:mobile:ios`)**: `<configDir>/<appName>/<key>.plist` encoded with [com.nexustools.knode.codecs.BinaryPlist] (`bplist00`).
  * - **Swing (`:desktop:swing`)**: `<configDir>/<appName>/<key>.plist` (`BinaryPlist` on macOS) or `<configDir>/<appName>/<key>.bson` (`BinaryJson` on Windows/Linux) + Java NIO `WatchService`.
  * - **Android (`:mobile:android`)**: `android.content.SharedPreferences` (`context.getSharedPreferences(appName, Context.MODE_PRIVATE)`) + `OnSharedPreferenceChangeListener`.
  * - **Web (`:web`)**: `window.localStorage` storing `key` directly (`localStorage.getItem(key)` / `localStorage.setItem(key, json)`) + `window.addEventListener("storage", ...)`.
@@ -19,8 +19,8 @@ interface PreferenceStoreNativeImpl : Disposable {
     val storageLocationDescription: String
     val usesNativeChangeListener: Boolean
 
-    fun writeElement(key: String, element: PreferenceElement)
-    fun readElement(key: String): PreferenceElement?
+    fun writeValue(key: String, value: BinaryValue)
+    fun readValue(key: String): BinaryValue?
 
     fun contains(key: String): Boolean
     fun keys(): Set<String>
