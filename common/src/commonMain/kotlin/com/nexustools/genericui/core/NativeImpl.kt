@@ -48,6 +48,7 @@ interface NativeImpl<out W> : Disposable {
     fun applyComputedStyle(style: ComputedStyle)
     fun applyComponentStyle(style: ComponentStyle) {}
     fun applyComponentBootstrap(bootstrap: ComponentBootstrap) {}
+    fun onThemeChanged() {}
     fun beginBatchAttach() {}
     fun endBatchAttach() {}
 
@@ -77,6 +78,8 @@ interface NativeImpl<out W> : Disposable {
     fun scheduleDelayed(delayMs: Int, action: () -> Unit): Boolean = false
 
     fun setOnBeforeTargetFramePresent(listener: ((frameSwapCount: Long, timestampMs: Double?) -> Unit)?) {}
+
+    fun setOnLayoutSizeChanged(listener: ((widthDp: Int, heightDp: Int) -> Unit)?) {}
 
     // Event Listeners
     fun setOnClick(listener: (() -> Unit)?)

@@ -20,4 +20,12 @@ data class ExtensionBuildContext(
     val discoveredFragments: List<GenericUiDiscoveredFragment> = emptyList(),
     val discoveredSymbols: List<GenericUiDiscoveredSymbol> = emptyList(),
     val extensionOptions: Map<String, String> = emptyMap()
-)
+) {
+    companion object {
+        const val OPTION_ENABLED_BACKENDS: String = "genericui.enabledBackends"
+        const val OPTION_RESOURCES_ENABLED: String = "genericui.resourcesEnabled"
+        const val OPTION_RESOURCE_PACKAGE: String = "genericui.resourcePackageName"
+        const val OPTION_SCHEMA_ENABLED: String = "genericui.schemaEnabled"
+        const val OPTION_BINARY_CODECS_ENABLED: String = "genericui.binaryCodecsEnabled"
+    }
+}

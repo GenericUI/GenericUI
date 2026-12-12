@@ -1,6 +1,7 @@
 package com.nexustools.genericui.plugin
 
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Configures `<trust-anchors>` inside Android `network_security_config.xml` (`<base-config>`,
@@ -38,4 +39,15 @@ open class GenericUiAndroidTrustAnchorsSpec : Serializable {
         copy.trustUser = trustUser
         copy.certificateResources.addAll(certificateResources)
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is GenericUiAndroidTrustAnchorsSpec) return false
+        return trustSystem == other.trustSystem &&
+            trustUser == other.trustUser &&
+            certificateResources == other.certificateResources
+    }
+
+    override fun hashCode(): Int =
+        Objects.hash(trustSystem, trustUser, certificateResources)
 }

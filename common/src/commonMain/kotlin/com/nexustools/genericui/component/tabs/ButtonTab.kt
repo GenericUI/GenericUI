@@ -64,4 +64,10 @@ open class ButtonTab(
         if (!isEnabled) return
         onClick?.invoke()
     }
+
+    override fun performDefaultAction(): Boolean {
+        if (!isEnabled) return false
+        performClick()
+        return true
+    }
 }

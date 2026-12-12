@@ -23,7 +23,7 @@ abstract class BlinkStyleSheet : PrecompiledStyleSheet {
 
     override val styleSheet: CssStyleSheet by lazy {
         CssStyleSheet(
-            rules = emptyList(),
+            rules = compiledRules.map { it.toCssRule() },
             keyframes = keyframes,
             isPrecompiled = true,
             sourceCssText = ""

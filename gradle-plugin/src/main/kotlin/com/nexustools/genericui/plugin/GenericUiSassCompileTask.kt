@@ -223,7 +223,7 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
                     targetFile.parentFile?.mkdirs()
 
                     val nativeResolvedContent = resolveResourceTokens(
-                        source = bootstrapHeader + "\n" + rawContent,
+                        source = rawContent,
                         forWeb = false,
                         resources = resourceIndex
                     )
@@ -238,7 +238,7 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
 
                     if (shouldEmitWebCss) {
                         val webResolvedContent = resolveResourceTokens(
-                            source = bootstrapHeader + "\n" + rawContent,
+                            source = rawContent,
                             forWeb = true,
                             resources = resourceIndex
                         )
@@ -1042,13 +1042,13 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
         }
         working = working.replace(pseudoRegex, "")
 
-        // Map attribute selectors like [data-bs-theme="dark"] into class token used by BlinkStyleEngine
-        if (working.contains("[data-bs-theme=\"dark\"]", ignoreCase = true) ||
-            working.contains("[data-bs-theme='dark']", ignoreCase = true)
-        ) {
+        // Map attribute selectors like [data-bs-theme="dark"] / [data-bs-theme="light"] into class tokens used by BlinkStyleEngine
+        if (working.contains("data-bs-theme", ignoreCase = true)) {
             working = working
                 .replace("[data-bs-theme=\"dark\"]", ".bs-theme-dark", ignoreCase = true)
                 .replace("[data-bs-theme='dark']", ".bs-theme-dark", ignoreCase = true)
+                .replace("[data-bs-theme=\"light\"]", ".bs-theme-light", ignoreCase = true)
+                .replace("[data-bs-theme='light']", ".bs-theme-light", ignoreCase = true)
         }
         working = working.replace(Regex("\\[[^]]*]"), "")
 
@@ -1293,6 +1293,7 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
                     "space-evenly" to "CssAlignContent.SPACE_EVENLY"
                 )
             )?.let { assignPropStmt(out, "alignContent", it, "ALIGN_CONTENT", isImp) }
+            "flex" -> emitFlexShorthandStatements(out, cleanVal, isImp)
             "flex-grow" -> cleanVal.toFloatOrNull()?.let { assignPropStmt(out, "flexGrow", "${it}f", "FLEX_GROW", isImp) }
             "flex-shrink" -> cleanVal.toFloatOrNull()?.let { assignPropStmt(out, "flexShrink", "${it}f", "FLEX_SHRINK", isImp) }
             "flex-basis" -> emitLengthExpr(cleanVal)?.let { assignPropStmt(out, "flexBasis", it, "FLEX_BASIS", isImp) }
@@ -1546,6 +1547,73 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
             }
             emitLengthExpr(tok)?.let {
                 assignPropStmt(out, "outlineWidth", it, "OUTLINE_WIDTH", isImp)
+            }
+        }
+    }
+
+    private fun emitFlexShorthandStatements(out: MutableList<String>, cleanVal: String, isImp: Boolean) {
+        val cleaned = cleanVal.trim()
+        when (cleaned.lowercase()) {
+            "none" -> {
+                assignPropStmt(out, "flexGrow", "0.0f", "FLEX_GROW", isImp)
+                assignPropStmt(out, "flexShrink", "0.0f", "FLEX_SHRINK", isImp)
+                assignPropStmt(out, "flexBasis", "CssLength.AUTO", "FLEX_BASIS", isImp)
+                return
+            }
+            "auto" -> {
+                assignPropStmt(out, "flexGrow", "1.0f", "FLEX_GROW", isImp)
+                assignPropStmt(out, "flexShrink", "1.0f", "FLEX_SHRINK", isImp)
+                assignPropStmt(out, "flexBasis", "CssLength.AUTO", "FLEX_BASIS", isImp)
+                return
+            }
+            "initial" -> {
+                assignPropStmt(out, "flexGrow", "0.0f", "FLEX_GROW", isImp)
+                assignPropStmt(out, "flexShrink", "1.0f", "FLEX_SHRINK", isImp)
+                assignPropStmt(out, "flexBasis", "CssLength.AUTO", "FLEX_BASIS", isImp)
+                return
+            }
+        }
+        val toks = splitTokensPreservingParens(cleaned)
+        when (toks.size) {
+            1 -> {
+                val g = toks[0].toFloatOrNull()
+                if (g != null) {
+                    assignPropStmt(out, "flexGrow", "${g}f", "FLEX_GROW", isImp)
+                    assignPropStmt(out, "flexShrink", "1.0f", "FLEX_SHRINK", isImp)
+                    assignPropStmt(out, "flexBasis", "CssLength(0.0f, CssUnit.PERCENT)", "FLEX_BASIS", isImp)
+                } else {
+                    emitLengthExpr(toks[0])?.let { basis ->
+                        assignPropStmt(out, "flexGrow", "1.0f", "FLEX_GROW", isImp)
+                        assignPropStmt(out, "flexShrink", "1.0f", "FLEX_SHRINK", isImp)
+                        assignPropStmt(out, "flexBasis", basis, "FLEX_BASIS", isImp)
+                    }
+                }
+            }
+            2 -> {
+                toks[0].toFloatOrNull()?.let { g ->
+                    assignPropStmt(out, "flexGrow", "${g}f", "FLEX_GROW", isImp)
+                }
+                val secondNum = toks[1].toFloatOrNull()
+                if (secondNum != null) {
+                    assignPropStmt(out, "flexShrink", "${secondNum}f", "FLEX_SHRINK", isImp)
+                    assignPropStmt(out, "flexBasis", "CssLength(0.0f, CssUnit.PERCENT)", "FLEX_BASIS", isImp)
+                } else {
+                    assignPropStmt(out, "flexShrink", "1.0f", "FLEX_SHRINK", isImp)
+                    emitLengthExpr(toks[1])?.let { basis ->
+                        assignPropStmt(out, "flexBasis", basis, "FLEX_BASIS", isImp)
+                    }
+                }
+            }
+            3 -> {
+                toks[0].toFloatOrNull()?.let { g ->
+                    assignPropStmt(out, "flexGrow", "${g}f", "FLEX_GROW", isImp)
+                }
+                toks[1].toFloatOrNull()?.let { s ->
+                    assignPropStmt(out, "flexShrink", "${s}f", "FLEX_SHRINK", isImp)
+                }
+                emitLengthExpr(toks[2])?.let { basis ->
+                    assignPropStmt(out, "flexBasis", basis, "FLEX_BASIS", isImp)
+                }
             }
         }
     }
@@ -3156,6 +3224,7 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
                 val dark = palette[GenericUiThemeConfig.KEY_DARK] ?: "#212529"
                 val background = palette[GenericUiThemeConfig.KEY_BACKGROUND] ?: "#ffffff"
                 val surface = palette[GenericUiThemeConfig.KEY_SURFACE] ?: "#f8f9fa"
+                val surfaceElevated = palette[GenericUiThemeConfig.KEY_SURFACE_ELEVATED] ?: surface
                 val textPrimary = palette[GenericUiThemeConfig.KEY_TEXT_PRIMARY] ?: "#212529"
                 val textSecondary = palette[GenericUiThemeConfig.KEY_TEXT_SECONDARY] ?: "#6c757d"
                 val border = palette[GenericUiThemeConfig.KEY_BORDER] ?: "#dee2e6"
@@ -3172,10 +3241,22 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
                 vars["${prefix}dark"] = dark
                 vars["${prefix}background"] = background
                 vars["${prefix}surface"] = surface
+                vars["${prefix}surface-elevated"] = surfaceElevated
                 vars["${prefix}text-primary"] = textPrimary
                 vars["${prefix}text"] = textPrimary
                 vars["${prefix}text-secondary"] = textSecondary
+                vars["${prefix}text-muted"] = textSecondary
                 vars["${prefix}border"] = border
+                vars["${prefix}on-primary"] = contrastOnColorStatic(primary)
+                vars["${prefix}on-secondary"] = contrastOnColorStatic(secondary)
+                vars["${prefix}on-accent"] = contrastOnColorStatic(accent)
+                vars["${prefix}on-success"] = contrastOnColorStatic(success)
+                vars["${prefix}on-danger"] = contrastOnColorStatic(danger)
+                vars["${prefix}on-error"] = contrastOnColorStatic(danger)
+                vars["${prefix}on-warning"] = contrastOnColorStatic(warning)
+                vars["${prefix}on-info"] = contrastOnColorStatic(info)
+                vars["${prefix}on-light"] = contrastOnColorStatic(light)
+                vars["${prefix}on-dark"] = contrastOnColorStatic(dark)
             }
 
             populatePalette("", activePalette)
@@ -3183,6 +3264,51 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
             populatePalette("dark-", darkPalette)
             vars["theme-mode"] = modeName
             return vars
+        }
+
+        private val STATE_RULE_SUFFIX_REGEX = Regex(
+            """^(?:\.active|:hover|:focus-visible|:focus-within|:focus|:active|:checked|:disabled|\[disabled\])(?:\.active|:hover|:focus-visible|:focus-within|:focus|:active|:checked|:disabled|:enabled|:not\([^)]+\)|\[disabled\])*$"""
+        )
+
+        internal fun srgbRelativeLuminanceStatic(hexOrColor: String): Double {
+            val c = parseSassColorStatic(hexOrColor) ?: return 0.0
+            fun linear(channel: Int): Double {
+                val v = channel.coerceIn(0, 255) / 255.0
+                return if (v <= 0.03928) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+        }
+
+        internal fun contrastOnColorStatic(hexOrColor: String): String =
+            if (srgbRelativeLuminanceStatic(hexOrColor) > 0.30) "#121212" else "#ffffff"
+
+        private fun scopeSelectorWithThemeAttrStatic(
+            rawSelector: String,
+            themeAttr: String,
+            targetBackendMask: Int?
+        ): String {
+            val delimChars = charArrayOf('.', '#', ':', '[', ' ', '>', '+', '~')
+            if (rawSelector == ":root" || (rawSelector.startsWith(":root") && rawSelector[5] in delimChars)) {
+                return ":root$themeAttr" + rawSelector.substring(5)
+            }
+            if (rawSelector == "html" || (rawSelector.startsWith("html") && rawSelector[4] in delimChars)) {
+                return "html$themeAttr" + rawSelector.substring(4)
+            }
+            val isSystemOnlyTarget = targetBackendMask != null &&
+                (targetBackendMask and GenericUiBackendStyleMask.WEB) == 0
+            if (isSystemOnlyTarget) {
+                val appPrefix = when {
+                    rawSelector == "genericui\\:app" ||
+                        (rawSelector.startsWith("genericui\\:app") && rawSelector[14] in delimChars) -> "genericui\\:app"
+                    rawSelector == "genericui:app" ||
+                        (rawSelector.startsWith("genericui:app") && rawSelector[13] in delimChars) -> "genericui:app"
+                    else -> null
+                }
+                if (appPrefix != null) {
+                    return appPrefix + themeAttr + rawSelector.substring(appPrefix.length)
+                }
+            }
+            return "$themeAttr $rawSelector"
         }
 
         internal fun compileThemeTemplatesToCss(
@@ -3244,58 +3370,109 @@ abstract class GenericUiSassCompileTask : DefaultTask() {
             val altRules = if (isDarkDefault) lightRules else darkRules
             val altAttr = if (isDarkDefault) "[data-bs-theme=\"light\"]" else "[data-bs-theme=\"dark\"]"
 
-            val baseByKey = LinkedHashMap<String, Map<String, String>>()
+            val baseByKey = LinkedHashMap<String, LinkedHashMap<String, String>>()
             for (r in baseRules) {
-                baseByKey["${r.backendMask}|${r.mediaMinWidthPx ?: ""}|${r.mediaMaxWidthPx ?: ""}|${r.selector}"] = r.declarations
+                val key = "${r.backendMask}|${r.mediaMinWidthPx ?: ""}|${r.mediaMaxWidthPx ?: ""}|${r.selector}"
+                baseByKey.getOrPut(key) { LinkedHashMap() }.putAll(r.declarations)
             }
 
-            val overrideBlocks = StringBuilder()
-            val keepMultiSystemWrapper = targetBackendMask == null ||
-                Integer.bitCount(targetBackendMask and GenericUiBackendStyleMask.ALL) > 1
+            data class MergedAltRule(
+                val backendMask: Int,
+                val mediaMinWidthPx: Int?,
+                val mediaMaxWidthPx: Int?,
+                val selector: String,
+                val declarations: LinkedHashMap<String, String>
+            )
+
+            val altMerged = LinkedHashMap<String, MergedAltRule>()
             for (r in altRules) {
-                if (r.selector.contains("[data-bs-theme=", ignoreCase = true) ||
-                    r.selector.startsWith(":root")
-                ) {
+                if (r.selector.contains("[data-bs-theme=", ignoreCase = true)) {
                     continue
                 }
                 val key = "${r.backendMask}|${r.mediaMinWidthPx ?: ""}|${r.mediaMaxWidthPx ?: ""}|${r.selector}"
+                val prev = altMerged.remove(key)
+                val mergedDecls = LinkedHashMap<String, String>()
+                if (prev != null) mergedDecls.putAll(prev.declarations)
+                mergedDecls.putAll(r.declarations)
+                altMerged[key] = MergedAltRule(
+                    backendMask = r.backendMask,
+                    mediaMinWidthPx = r.mediaMinWidthPx,
+                    mediaMaxWidthPx = r.mediaMaxWidthPx,
+                    selector = r.selector,
+                    declarations = mergedDecls
+                )
+            }
+
+            val changedDeclsByKey = LinkedHashMap<String, Map<String, String>>()
+            val emittedBaseSelectorsByMask = LinkedHashMap<Int, MutableSet<String>>()
+            for ((key, r) in altMerged) {
                 val baseDecls = baseByKey[key]
                 if (baseDecls == r.declarations) continue
-
                 val changedDecls = if (baseDecls != null) {
                     r.declarations.filter { (k, v) -> baseDecls[k] != v }
                 } else {
                     r.declarations
                 }
                 if (changedDecls.isEmpty()) continue
+                changedDeclsByKey[key] = changedDecls
+                emittedBaseSelectorsByMask.getOrPut(r.backendMask) { LinkedHashSet() }.add(r.selector)
+            }
 
-                val scopedSelector = "$altAttr ${r.selector}"
+            val baseDeltaBlocks = StringBuilder()
+            val stateDeltaBlocks = StringBuilder()
+            val keepMultiSystemWrapper = targetBackendMask == null ||
+                Integer.bitCount(targetBackendMask and GenericUiBackendStyleMask.ALL) > 1
+
+            fun isAssociatedStateSelector(backendMask: Int, selector: String): Boolean {
+                val baseSet = emittedBaseSelectorsByMask[backendMask] ?: return false
+                return baseSet.any { baseSel ->
+                    selector.length > baseSel.length &&
+                        selector.startsWith(baseSel) &&
+                        STATE_RULE_SUFFIX_REGEX.matches(selector.substring(baseSel.length))
+                }
+            }
+
+            for ((key, r) in altMerged) {
+                val isAssocState = isAssociatedStateSelector(r.backendMask, r.selector)
+                val declsToEmit: Map<String, String> = when {
+                    isAssocState -> r.declarations
+                    else -> changedDeclsByKey[key] ?: continue
+                }
+                if (declsToEmit.isEmpty()) continue
+
+                val scopedSelector = scopeSelectorWithThemeAttrStatic(r.selector, altAttr, targetBackendMask)
                 val mediaConds = listOfNotNull(
                     r.mediaMinWidthPx?.let { "(min-width: ${it}px)" },
                     r.mediaMaxWidthPx?.let { "(max-width: ${it}px)" }
                 )
-                val declBody = changedDecls.entries.joinToString("; ") { (k, v) -> "$k: $v" } + ";"
+                val declBody = declsToEmit.entries.joinToString("; ") { (k, v) -> "$k: $v" } + ";"
                 val wrapBackend = keepMultiSystemWrapper &&
                     targetBackendMask != GenericUiBackendStyleMask.WEB &&
                     r.backendMask != GenericUiBackendStyleMask.ALL
                 val indent = if (wrapBackend) "  " else ""
+                val targetBuf = if (isAssocState) stateDeltaBlocks else baseDeltaBlocks
                 if (wrapBackend) {
-                    overrideBlocks.append(GenericUiBackendStyleMask.formatCanonicalDirective(r.backendMask)).append(" {\n")
+                    targetBuf.append(GenericUiBackendStyleMask.formatCanonicalDirective(r.backendMask)).append(" {\n")
                 }
                 if (mediaConds.isNotEmpty()) {
-                    overrideBlocks.append("${indent}@media ${mediaConds.joinToString(" and ")} {\n")
-                    overrideBlocks.append("${indent}  $scopedSelector { $declBody }\n")
-                    overrideBlocks.append("${indent}}\n")
+                    targetBuf.append("${indent}@media ${mediaConds.joinToString(" and ")} {\n")
+                    targetBuf.append("${indent}  $scopedSelector { $declBody }\n")
+                    targetBuf.append("${indent}}\n")
                 } else {
-                    overrideBlocks.append("${indent}$scopedSelector {\n")
-                    for ((k, v) in changedDecls) {
-                        overrideBlocks.append("${indent}  $k: $v;\n")
+                    targetBuf.append("${indent}$scopedSelector {\n")
+                    for ((k, v) in declsToEmit) {
+                        targetBuf.append("${indent}  $k: $v;\n")
                     }
-                    overrideBlocks.append("${indent}}\n")
+                    targetBuf.append("${indent}}\n")
                 }
                 if (wrapBackend) {
-                    overrideBlocks.append("}\n")
+                    targetBuf.append("}\n")
                 }
+            }
+
+            val overrideBlocks = StringBuilder().apply {
+                append(baseDeltaBlocks)
+                append(stateDeltaBlocks)
             }
 
             val merged = buildString {

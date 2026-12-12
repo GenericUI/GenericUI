@@ -10,7 +10,7 @@ import com.nexustools.knode.gradle.KNodeExtensionsConfig
  * - **Physics**: `:extensions:physics:box2d`, `:extensions:physics:box3d`
  * - **Game & Input**: `:extensions:game:gamepad`, `:extensions:game:engine`,
  *   `:extensions:game:engine2d`, `:extensions:game:engine3d`
- * - **Media**: `:extensions:media:media`, `:extensions:media:mediacontrols`
+ * - **Media**: `:extensions:media:media`, `:extensions:media:mediacontrols`, `:extensions:media:text2speech`
  * - **UI**: `:extensions:ui:dsl`, `:extensions:ui:overlay`, `:extensions:ui:alien`,
  *   `:extensions:ui:webview`, `:extensions:ui:codeeditor`, `:extensions:ui:aichat`, `:extensions:ui:pip`
  */
@@ -26,14 +26,26 @@ open class GenericUiExtensionsConfig {
     var canvas3dEnabled: Boolean = false
     var mediaEnabled: Boolean = false
     var mediaControlsEnabled: Boolean = false
+    var mediaCaptureEnabled: Boolean = false
+    var speech2textEnabled: Boolean = false
+    var text2speechEnabled: Boolean = false
+    var xrEnabled: Boolean = false
+    var paymentsEnabled: Boolean = false
     var schemaEnabled: Boolean = false
-    var ipcEnabled: Boolean = false
     var serviceWorkerEnabled: Boolean = false
 
     val serviceWorkerConfig: GenericUiServiceWorkerExtensionSpec = GenericUiServiceWorkerExtensionSpec()
+    var notificationsEnabled: Boolean = false
+    val notificationsConfig: GenericUiNotificationsExtensionSpec = GenericUiNotificationsExtensionSpec()
+    var serviceNotificationsEnabled: Boolean = false
+    val serviceNotificationsConfig: GenericUiServiceNotificationsExtensionSpec = GenericUiServiceNotificationsExtensionSpec()
+    var pushNotificationsEnabled: Boolean = false
+
+    val pushNotificationsConfig: GenericUiPushNotificationsExtensionSpec = GenericUiPushNotificationsExtensionSpec()
     var webViewEnabled: Boolean = false
 
     val webViewConfig: GenericUiWebViewExtensionSpec = GenericUiWebViewExtensionSpec()
+    internal val activeKNodeExtensionPaths: LinkedHashSet<String> = linkedSetOf()
     var webViewDevToolsEnabled: Boolean = false
     val webViewDevToolsConfig: GenericUiWebViewDevToolsExtensionSpec = GenericUiWebViewDevToolsExtensionSpec()
     var wysiwygEnabled: Boolean = false
@@ -127,13 +139,25 @@ open class GenericUiExtensionsConfig {
         syncGpuProcessExtensionOptions()
     }
 
+    internal fun isDesktopGpuProcessActive(
+        rawGpuProcess: Boolean = gpuProcessEnabled || gpuProcessConfig.enabled,
+        gpuProcessOverridePresent: Boolean = false
+    ): Boolean {
+        val effectiveExplicit = gpuProcessExplicitlySet || gpuProcessOverridePresent
+        return rawGpuProcess ||
+            (webViewEnabled &&
+                (webViewConfig.enableGpuProcessExplicit ?: !effectiveExplicit) &&
+                (!effectiveExplicit || rawGpuProcess))
+    }
+
     internal fun syncGpuProcessExtensionOptions() {
-        val active = gpuProcessEnabled || gpuProcessConfig.enabled || (webViewEnabled && !gpuProcessExplicitlySet)
-        val effConfig = if (gpuProcessExplicitlySet) gpuProcessConfig else gpuProcessConfig.apply { enabled = active }
+        val active = isDesktopGpuProcessActive()
+        val opts = gpuProcessConfig.toOptionsMap()
         if (active) {
-            extensionOptions.putAll(effConfig.toOptionsMap())
+            extensionOptions.putAll(opts)
+            extensionOptions[GenericUiGpuProcessExtensionSpec.OPTION_ENABLED] = "true"
         } else {
-            for (k in effConfig.toOptionsMap().keys) {
+            for (k in opts.keys) {
                 extensionOptions.remove(k)
             }
         }
@@ -160,38 +184,40 @@ open class GenericUiExtensionsConfig {
 
     /**
      * Includes `:extensions:graphics:canvas2d` (`Canvas2D`, `Canvas2DContext`, `CurveEditor`).
-     * Automatically enables `imageProcessing` and `overlay`.
+     * Automatically enables `imageProcessing`.
      */
     fun canvas2d(enabled: Boolean = true) {
         canvas2dEnabled = enabled
         if (enabled) {
             imageProcessing(true)
-            overlay(true)
         }
     }
 
     /**
-     * Includes `:extensions:graphics:canvas3d` (`Canvas3D`, `ScrollCanvas3D`, `Canvas3DOverlayHost`).
-     * Automatically enables `gpu`, `canvas2d`, and `overlay`.
+     * Includes `:extensions:graphics:canvas3d` (`Canvas3D`, `ScrollCanvas3D`).
+     * Automatically enables `gpu`.
      */
     fun canvas3d(enabled: Boolean = true) {
         canvas3dEnabled = enabled
         if (enabled) {
             gpu(true)
-            canvas2d(true)
-            overlay(true)
+        }
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
         }
     }
 
     /**
      * Includes `:extensions:media:media` (`VideoPlayer`, `AudioPlayer`, `AudioAnalyzer`, `WebVttSrtParser`).
-     * Automatically enables `overlay` and `schema`.
+     * Automatically enables `schema`.
      */
     fun media(enabled: Boolean = true) {
         mediaEnabled = enabled
         if (enabled) {
-            overlay(true)
             schema(true)
+        }
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
         }
     }
 
@@ -211,6 +237,9 @@ open class GenericUiExtensionsConfig {
     fun serviceWorker(enabled: Boolean = true) {
         serviceWorkerEnabled = enabled
         syncServiceWorkerExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
     }
 
     /**
@@ -221,47 +250,165 @@ open class GenericUiExtensionsConfig {
         serviceWorkerEnabled = true
         configure.execute(serviceWorkerConfig)
         syncServiceWorkerExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
     }
 
     fun serviceWorker(configure: GenericUiServiceWorkerExtensionSpec.() -> Unit) {
         serviceWorkerEnabled = true
         serviceWorkerConfig.configure()
         syncServiceWorkerExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
     }
 
     internal fun syncServiceWorkerExtensionOptions() {
-        extensionOptions["serviceWorker.autostart"] = serviceWorkerConfig.autostart.toString()
-        extensionOptions["serviceWorker.openWindowOnLaunch"] = serviceWorkerConfig.openWindowOnLaunch.toString()
-        extensionOptions["serviceWorker.androidForegroundServiceType"] =
-            serviceWorkerConfig.androidForegroundServiceType.trim().ifEmpty { "specialUse" }
-        extensionOptions["serviceWorker.androidSpecialUseFgsSubtype"] =
-            serviceWorkerConfig.androidSpecialUseFgsSubtype.trim()
-        val trayIcon = serviceWorkerConfig.trayIcon?.trim().orEmpty()
-        if (trayIcon.isNotEmpty()) {
-            extensionOptions["serviceWorker.trayIcon"] = trayIcon
-        } else {
-            extensionOptions.remove("serviceWorker.trayIcon")
+        for (key in GenericUiServiceWorkerExtensionSpec.ALL_OPTION_KEYS) {
+            extensionOptions.remove(key)
         }
-        val macosTrayIcon = serviceWorkerConfig.macosTrayIcon?.trim().orEmpty()
-        if (macosTrayIcon.isNotEmpty()) {
-            extensionOptions["serviceWorker.macosTrayIcon"] = macosTrayIcon
-        } else {
-            extensionOptions.remove("serviceWorker.macosTrayIcon")
+        extensionOptions.putAll(serviceWorkerConfig.toOptionsMap())
+    }
+
+    /**
+     * Includes `:extensions:system:pushnotifications` (cross-platform remote push notifications
+     * across FCM on Android, APNs on iOS/macOS, and Web Push + `@MainPushHandler`).
+     */
+    fun pushNotifications(enabled: Boolean = true) {
+        pushNotificationsEnabled = enabled
+        pushNotificationsConfig.enabled = enabled
+        syncPushNotificationsExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
         }
-        val localNetDesc = serviceWorkerConfig.macLocalNetworkUsageDescription?.trim().orEmpty()
-        if (localNetDesc.isNotEmpty()) {
-            extensionOptions["serviceWorker.macLocalNetworkUsageDescription"] = localNetDesc
-        } else {
-            extensionOptions.remove("serviceWorker.macLocalNetworkUsageDescription")
+    }
+
+    fun pushNotifications(configure: org.gradle.api.Action<GenericUiPushNotificationsExtensionSpec>) {
+        pushNotificationsEnabled = true
+        pushNotificationsConfig.enabled = true
+        configure.execute(pushNotificationsConfig)
+        syncPushNotificationsExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
         }
-        val bonjourServices = serviceWorkerConfig.macBonjourServices
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-        if (bonjourServices.isNotEmpty()) {
-            extensionOptions["serviceWorker.macBonjourServices"] = bonjourServices.joinToString(",")
-        } else {
-            extensionOptions.remove("serviceWorker.macBonjourServices")
+    }
+
+    fun pushNotifications(configure: GenericUiPushNotificationsExtensionSpec.() -> Unit) {
+        pushNotificationsEnabled = true
+        pushNotificationsConfig.enabled = true
+        pushNotificationsConfig.configure()
+        syncPushNotificationsExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
+    }
+
+    internal fun syncPushNotificationsExtensionOptions() {
+        extensionOptions.remove(GenericUiPushNotificationsExtensionSpec.OPTION_ENABLED)
+        extensionOptions.remove(GenericUiPushNotificationsExtensionSpec.OPTION_ANDROID_GOOGLE_SERVICES_FILE)
+        extensionOptions.remove(GenericUiPushNotificationsExtensionSpec.OPTION_IOS_APS_ENVIRONMENT)
+        extensionOptions.remove(GenericUiPushNotificationsExtensionSpec.OPTION_WEB_VAPID_PUBLIC_KEY)
+        if (pushNotificationsEnabled || pushNotificationsConfig.enabled) {
+            pushNotificationsConfig.enabled = true
+            extensionOptions.putAll(pushNotificationsConfig.toOptionsMap())
+        }
+    }
+
+    /**
+     * Includes `:extensions:system:notifications` (lightweight cross-platform OS local notification
+     * posting, channels, actions, permissions, and click dispatch; zero `serviceworker` or `ipc` dependency).
+     */
+    fun notifications(enabled: Boolean = true) {
+        notificationsEnabled = enabled
+        notificationsConfig.enabled = enabled
+        syncNotificationsExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
+    }
+
+    fun notifications(configure: org.gradle.api.Action<GenericUiNotificationsExtensionSpec>) {
+        notificationsEnabled = true
+        notificationsConfig.enabled = true
+        configure.execute(notificationsConfig)
+        syncNotificationsExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
+    }
+
+    fun notifications(configure: GenericUiNotificationsExtensionSpec.() -> Unit) {
+        notificationsEnabled = true
+        notificationsConfig.enabled = true
+        notificationsConfig.configure()
+        syncNotificationsExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
+    }
+
+    internal fun syncNotificationsExtensionOptions() {
+        extensionOptions.remove(GenericUiNotificationsExtensionSpec.OPTION_ENABLED)
+        extensionOptions.remove(GenericUiNotificationsExtensionSpec.OPTION_DEFAULT_CHANNEL_ID)
+        extensionOptions.remove(GenericUiNotificationsExtensionSpec.OPTION_DEFAULT_CHANNEL_NAME)
+        if (notificationsEnabled || notificationsConfig.enabled) {
+            notificationsConfig.enabled = true
+            extensionOptions.putAll(notificationsConfig.toOptionsMap())
+        }
+    }
+
+    /**
+     * Includes `:extensions:system:servicenotifications` (background polling notifications hosted by
+     * `:extensions:system:serviceworker` via `@MainNotificationPoller` and `PollingNotificationServiceWorkerModule`).
+     * Automatically enables `notifications` and `serviceWorker`.
+     */
+    fun serviceNotifications(enabled: Boolean = true) {
+        serviceNotificationsEnabled = enabled
+        serviceNotificationsConfig.enabled = enabled
+        if (enabled) {
+            notifications(true)
+            serviceWorker(true)
+        }
+        syncServiceNotificationsExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
+    }
+
+    fun serviceNotifications(configure: org.gradle.api.Action<GenericUiServiceNotificationsExtensionSpec>) {
+        serviceNotificationsEnabled = true
+        serviceNotificationsConfig.enabled = true
+        notifications(true)
+        serviceWorker(true)
+        configure.execute(serviceNotificationsConfig)
+        syncServiceNotificationsExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
+    }
+
+    fun serviceNotifications(configure: GenericUiServiceNotificationsExtensionSpec.() -> Unit) {
+        serviceNotificationsEnabled = true
+        serviceNotificationsConfig.enabled = true
+        notifications(true)
+        serviceWorker(true)
+        serviceNotificationsConfig.configure()
+        syncServiceNotificationsExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
+    }
+
+    internal fun syncServiceNotificationsExtensionOptions() {
+        extensionOptions.remove(GenericUiServiceNotificationsExtensionSpec.OPTION_ENABLED)
+        extensionOptions.remove(GenericUiServiceNotificationsExtensionSpec.OPTION_POLL_INTERVAL_MS)
+        extensionOptions.remove(GenericUiServiceNotificationsExtensionSpec.OPTION_AUTO_START)
+        extensionOptions.remove(GenericUiServiceNotificationsExtensionSpec.OPTION_DEFAULT_CHANNEL_ID)
+        extensionOptions.remove(GenericUiServiceNotificationsExtensionSpec.OPTION_DEFAULT_CHANNEL_NAME)
+        if (serviceNotificationsEnabled || serviceNotificationsConfig.enabled) {
+            serviceNotificationsConfig.enabled = true
+            extensionOptions.putAll(serviceNotificationsConfig.toOptionsMap())
         }
     }
 
@@ -274,19 +421,25 @@ open class GenericUiExtensionsConfig {
     }
 
     /**
+     * Includes `:extensions:media:text2speech` (cross-platform text-to-speech synthesis,
+     * voice discovery, utterance queue, and speech playback controls).
+     */
+    fun text2speech(enabled: Boolean = true) {
+        text2speechEnabled = enabled
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
+    }
+
+    /**
      * Includes `:extensions:graphics:svg` (`Svg`, pure-Kotlin software SVG rasterizer on system targets
      * and native `<svg>` DOM renderer on web targets).
      */
     fun svg(enabled: Boolean = true) {
         svgEnabled = enabled
-    }
-
-    /**
-     * Enables KNode's `:extensions:ipc` (target-scoped Desktop + Android cross-process IPC runtime;
-     * never wired to Web or iOS targets).
-     */
-    fun ipc(enabled: Boolean = true) {
-        ipcEnabled = enabled
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
     }
 
     /**
@@ -295,6 +448,7 @@ open class GenericUiExtensionsConfig {
     fun webView(enabled: Boolean = true) {
         webViewEnabled = enabled
         syncWebViewExtensionOptions()
+        syncGpuProcessExtensionOptions()
     }
 
     /**
@@ -304,18 +458,47 @@ open class GenericUiExtensionsConfig {
         webViewEnabled = true
         configure.execute(webViewConfig)
         syncWebViewExtensionOptions()
+        syncGpuProcessExtensionOptions()
     }
 
     fun webView(configure: GenericUiWebViewExtensionSpec.() -> Unit) {
         webViewEnabled = true
         webViewConfig.configure()
         syncWebViewExtensionOptions()
+        syncGpuProcessExtensionOptions()
     }
 
     internal fun syncWebViewExtensionOptions() {
-        for ((k, v) in webViewConfig.toOptionsMap()) {
-            extensionOptions[k] = v
+        val opts = webViewConfig.toOptionsMap().toMutableMap()
+        val preWebViewSeeds = directEnabledModuleSeeds(includeWebViewCapabilities = false)
+        val preWebViewClosure = expandRequiredModules(preWebViewSeeds, GenericUiVariantScope.DESKTOP_COMMON, emptyMap())
+        val descriptors = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry.allDescriptors()
+
+        // Evaluate non-transitive capabilities first, then propagate `alsoRequiresExtensionPaths`
+        // (for example pushNotifications -> serviceWorker) declaratively across passes.
+        val resolvedCapabilities = linkedMapOf<String, Boolean>()
+        repeat(2) {
+            for (desc in descriptors) {
+                val cap = desc.webViewCapability ?: continue
+                val (currentSpecVal, explicitSpecVal) = webViewConfig.capabilityState(cap.specProperty) ?: continue
+                val triggerPath = (cap.triggerModulePath ?: desc.modulePath).trim()
+                val triggerActive = if (isKNodeTriggerPath(triggerPath)) {
+                    resolveKNodeTriggerModulePath(triggerPath) in activeKNodeExtensionPaths
+                } else {
+                    triggerPath in activeKNodeExtensionPaths ||
+                        triggerPath in preWebViewClosure ||
+                        descriptors.any { other ->
+                            val otherCap = other.webViewCapability ?: return@any false
+                            triggerPath in otherCap.alsoRequiresExtensionPaths &&
+                                resolvedCapabilities[otherCap.optionKey] == true
+                        }
+                }
+                val effective = explicitSpecVal ?: (currentSpecVal || triggerActive)
+                resolvedCapabilities[cap.optionKey] = effective
+                opts[cap.optionKey] = effective.toString()
+            }
         }
+        extensionOptions.putAll(opts)
     }
 
     /** Includes `:extensions:ui:webviewdevtools` (`WebViewDevToolsFragment` & DOM/CSS/Console/Network/GPU DevTools). */
@@ -415,6 +598,9 @@ open class GenericUiExtensionsConfig {
             gpu(true)
             canvas3d(true)
         }
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
     }
 
     /**
@@ -429,6 +615,9 @@ open class GenericUiExtensionsConfig {
             canvas3d(true)
         }
         syncBoxPhysicsExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
     }
 
     fun box2d(configure: org.gradle.api.Action<GenericUiBox2dExtensionSpec>) {
@@ -461,6 +650,9 @@ open class GenericUiExtensionsConfig {
             threeJs(true)
         }
         syncBoxPhysicsExtensionOptions()
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
     }
 
     fun box3d(configure: org.gradle.api.Action<GenericUiBox3dExtensionSpec>) {
@@ -504,6 +696,46 @@ open class GenericUiExtensionsConfig {
      */
     fun gamepad(enabled: Boolean = true) {
         gamepadEnabled = enabled
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
+    }
+
+    /** Includes `:extensions:media:capture` (camera, microphone, screen capture, and WAV/WebM recording). */
+    fun mediaCapture(enabled: Boolean = true) {
+        mediaCaptureEnabled = enabled
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
+    }
+
+    /** Includes `:extensions:media:speech2text` (cross-platform speech recognition). */
+    fun speech2text(enabled: Boolean = true) {
+        speech2textEnabled = enabled
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
+    }
+
+    /** Alias for [speech2text]. */
+    fun speech2Text(enabled: Boolean = true) {
+        speech2text(enabled)
+    }
+
+    /** Includes `:extensions:graphics:xr` (OpenXR / WebXR spatial session API). */
+    fun xr(enabled: Boolean = true) {
+        xrEnabled = enabled
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
+    }
+
+    /** Includes `:extensions:system:payments` (PaymentRequest & native payment handler API). */
+    fun payments(enabled: Boolean = true) {
+        paymentsEnabled = enabled
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
     }
 
     /**
@@ -514,6 +746,9 @@ open class GenericUiExtensionsConfig {
         engineEnabled = enabled
         if (enabled) {
             gamepad(true)
+        }
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
         }
     }
 
@@ -529,6 +764,9 @@ open class GenericUiExtensionsConfig {
             canvas2d(true)
             imageProcessing(true)
             box2d(true)
+        }
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
         }
     }
 
@@ -549,6 +787,9 @@ open class GenericUiExtensionsConfig {
             threeJs(true)
             box3d(true)
         }
+        if (webViewEnabled) {
+            syncWebViewExtensionOptions()
+        }
     }
 
     /** Alias for [engine3d]. */
@@ -568,20 +809,16 @@ open class GenericUiExtensionsConfig {
     }
 
     /**
-     * Includes `:extensions:ui:pip` (cross-platform Picture-in-Picture & overlay transport controls).
-     * Automatically enables `overlay`.
+     * Includes `:extensions:ui:pip` (cross-platform Picture-in-Picture & compact floating transport).
      */
     fun pip(enabled: Boolean = true) {
         pipEnabled = enabled
-        if (enabled) {
-            overlay(true)
-        }
     }
 
     /**
      * Includes `:extensions:ui:remote` and automatically enables companion `:remote` modules
-     * (`:extensions:graphics:{svg,canvas2d,canvas3d}:remote`, `:extensions:media:media:remote`)
-     * for every matching graphics/media extension enabled on the project.
+     * (`:extensions:graphics:{svg,canvas2d,canvas3d}:remote`, `:extensions:media:{media,text2speech}:remote`,
+     * `:extensions:system:daemongui:remote`) for every matching extension enabled on the project.
      */
     fun remote(enabled: Boolean = true) {
         remoteEnabled = enabled
@@ -589,8 +826,9 @@ open class GenericUiExtensionsConfig {
 
     /**
      * Includes `:extensions:system:daemongui` (`DaemonSupervisor`, `DaemonIpcBridge`, tray,
-     * `DaemonSettingsFragment`, `DaemonLogViewerFragment`, `DaemonCursesSession`, and
-     * `DaemonRemoteBridge`). Automatically enables `serviceWorker`, `schema`, and `remote`.
+     * `DaemonSettingsFragment`, `DaemonLogViewerFragment`, `DaemonCursesSession`).
+     * Automatically enables `serviceWorker` and `schema`; when `remote()` is also enabled,
+     * includes `:extensions:system:daemongui:remote` (`DaemonRemoteBridge`).
      */
     fun daemonGui(enabled: Boolean = true) {
         daemonGuiEnabled = enabled
@@ -598,7 +836,6 @@ open class GenericUiExtensionsConfig {
         if (enabled) {
             serviceWorker(true)
             schema(true)
-            remote(true)
         }
         syncDaemonGuiExtensionOptions()
     }
@@ -610,7 +847,6 @@ open class GenericUiExtensionsConfig {
         configure.execute(daemonGuiConfig)
         serviceWorker(true)
         schema(true)
-        remote(true)
         syncDaemonGuiExtensionOptions()
     }
 
@@ -620,28 +856,11 @@ open class GenericUiExtensionsConfig {
         daemonGuiConfig.configure()
         serviceWorker(true)
         schema(true)
-        remote(true)
         syncDaemonGuiExtensionOptions()
     }
 
     internal fun syncDaemonGuiExtensionOptions() {
-        for (key in com.nexustools.genericui.plugin.spi.DaemonGuiExtensionContributor.let {
-            listOf(
-                it.OPTION_ENABLED,
-                it.OPTION_DAEMON_BINARY_PROJECT,
-                it.OPTION_DAEMON_EXECUTABLE_NAME,
-                it.OPTION_DAEMON_ID,
-                it.OPTION_DAEMON_DISPLAY_NAME,
-                it.OPTION_CO_BUNDLE_DAEMON,
-                it.OPTION_AUTO_START_ON_LOGIN,
-                it.OPTION_IPC_ENDPOINT_NAME,
-                it.OPTION_ENABLE_REMOTE_BRIDGE,
-                it.OPTION_ENABLE_CURSES_ATTACH,
-                it.OPTION_TRAY_ICON,
-                it.OPTION_MACOS_TRAY_ICON,
-                it.OPTION_OPEN_WINDOW_ON_LAUNCH
-            )
-        }) {
+        for (key in GenericUiDaemonGuiExtensionSpec.ALL_OPTION_KEYS) {
             extensionOptions.remove(key)
         }
         if (daemonGuiEnabled || daemonGuiConfig.enabled) {
@@ -668,6 +887,11 @@ open class GenericUiExtensionsConfig {
         canvas3d(true)
         media(true)
         mediaControls(true)
+        mediaCapture(true)
+        speech2text(true)
+        text2speech(true)
+        xr(true)
+        payments(true)
         webView(true)
         webViewDevTools(true)
         wysiwyg(true)
@@ -683,12 +907,21 @@ open class GenericUiExtensionsConfig {
         alien(true)
         pip(true)
         schema(true)
-        ipc(true)
         serviceWorker(true)
+        pushNotifications(true)
+        notifications(true)
+        serviceNotifications(true)
         remote(true)
         daemonGui(true)
         dsl(true)
     }
+
+    internal fun isCommonServiceWorkerEnabled(): Boolean =
+        serviceWorkerEnabled ||
+            daemonGuiEnabled ||
+            daemonGuiConfig.enabled ||
+            serviceNotificationsEnabled ||
+            serviceNotificationsConfig.enabled
 
     /**
      * Evaluates transitive extension dependencies in case boolean properties were set directly,
@@ -701,168 +934,73 @@ open class GenericUiExtensionsConfig {
     fun enabledExtensionModulePaths(): List<String> =
         enabledExtensionModulePathsForTarget(GenericUiVariantScope.COMMON)
 
-    /** Returns `true` when `:extensions:data:schema` is active across common targets (explicit `schema()` or `media()`). */
+    /** Returns `true` when `:extensions:data:schema` is active across common targets (explicit `schema()`, `media()`, or transitive `requiredExtensionModulePaths` such as `aiChat()`). */
     fun isCommonSchemaEnabled(): Boolean =
-        ":extensions:data:schema" in enabledExtensionModulePathsForTarget(GenericUiVariantScope.COMMON)
+        ":extensions:data:schema" in enabledExtensionModulePathsForTarget(GenericUiVariantScope.COMMON) ||
+            ":extensions:data:schema" in resolveTransitivelyRequiredModulePaths(GenericUiVariantScope.COMMON)
 
-    /** Returns `true` when `:extensions:data:schema` is active on Desktop (including transitive `webView()` media/audio). */
+    /** Returns `true` when `:extensions:data:schema` is active on Desktop (including transitive `webView()` media/audio or contributor `requiredExtensionModulePaths`). */
     fun isDesktopSchemaEnabled(backends: GenericUiBackendsConfig): Boolean {
         val hasDesktop = backends.windowsEnabled ||
             backends.macosEnabled ||
             backends.gtkEnabled ||
             backends.kdeEnabled ||
             backends.swingConfig.enabled
-        return hasDesktop &&
-            (":extensions:data:schema" in enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON))
+        return hasDesktop && (
+            ":extensions:data:schema" in enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON) ||
+                ":extensions:data:schema" in resolveTransitivelyRequiredModulePaths(GenericUiVariantScope.DESKTOP_COMMON)
+            )
     }
 
-    /** Returns `true` when `:extensions:data:schema` is active on Common or any enabled Desktop target. */
+    /** Returns `true` when `:extensions:data:schema` is active on Common or any enabled Desktop target (including virtual/transitive `requiredExtensionModulePaths`). */
     fun isAnySchemaEnabled(backends: GenericUiBackendsConfig): Boolean =
         isCommonSchemaEnabled() || isDesktopSchemaEnabled(backends)
+
+    private fun resolveTransitivelyRequiredModulePaths(targetScope: GenericUiVariantScope): Set<String> {
+        val graph = resolveModuleGraph(targetScope, emptyMap())
+        val descriptors = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            .allDescriptors(projectRootDirHint)
+        val byPath = descriptors.associateBy { it.modulePath.trim() }
+        val collected = LinkedHashSet<String>(graph.allActiveIncludingVirtual)
+        val queue = ArrayDeque<String>(collected)
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            val desc = byPath[current] ?: continue
+            val required = desc.requiredExtensionModulePaths +
+                com.nexustools.genericui.plugin.spi.GenericUiExtensionContributor
+                    .resolveMostSpecificList(desc.scopedRequiredExtensionModulePaths, targetScope)
+            for (req in required) {
+                if (collected.add(req)) {
+                    queue.addLast(req)
+                }
+            }
+        }
+        return collected
+    }
+
+    @Transient
+    internal var projectRootDirHint: java.io.File? = null
+
+    /**
+     * Returns virtual active extension module paths (where `emitModuleDependency == false`)
+     * resolved for [targetScope] so SPI validation, KNode requirement syncing, and runtime
+     * provider registration see them without emitting Gradle `project(...)` dependency lines.
+     */
+    internal fun activeVirtualModulePathsForTarget(
+        targetScope: GenericUiVariantScope,
+        extensionOverrides: Map<String, Boolean> = emptyMap()
+    ): Set<String> {
+        val graph = resolveModuleGraph(targetScope, extensionOverrides)
+        val emitted = graph.emittedModules.toSet()
+        return graph.allActiveIncludingVirtual.filterTo(linkedSetOf()) { it !in emitted }
+    }
 
     /**
      * Returns the ordered list of enabled extension module paths resolved specifically for [targetScope],
      * including Desktop-only Alien + capability companion modules when `webView` is enabled.
      */
-    fun enabledExtensionModulePathsForTarget(targetScope: GenericUiVariantScope): List<String> {
-        val isDesktop = isDesktopTargetScope(targetScope)
-        val isIpcSupported = isIpcSupportedScope(targetScope)
-        val webViewDesktopActive = isDesktop && webViewEnabled
-        val resolvedEngine3d = engine3dEnabled
-        val resolvedEngine2d = engine2dEnabled
-        val resolvedBox3d = box3dEnabled || resolvedEngine3d
-        val resolvedBox2d = box2dEnabled || resolvedEngine2d
-        val resolvedThreeJs = threeJsEnabled || resolvedBox3d || resolvedEngine3d
-        val resolvedEngine = engineEnabled || resolvedEngine2d || resolvedEngine3d
-        val resolvedGamepad = gamepadEnabled || resolvedEngine
-        val resolvedAiChat = aiChatEnabled
-        val resolvedCodeEditor = codeEditorEnabled || resolvedAiChat
-        val resolvedWysiwyg = wysiwygEnabled || resolvedCodeEditor
-        val resolvedAlien = alienEnabled || webViewDesktopActive
-        val resolvedPip = pipEnabled
-        val resolvedDaemonGui = daemonGuiEnabled || daemonGuiConfig.enabled
-        val resolvedRemote = remoteEnabled || resolvedDaemonGui
-        val resolvedWebView = webViewEnabled
-        val resolvedWebViewDevTools = webViewDevToolsEnabled || webViewDevToolsConfig.enabled && webViewDevToolsEnabled
-        val resolvedMedia = mediaEnabled ||
-            (webViewDesktopActive && (webViewConfig.enableMedia || webViewConfig.enableWebAudio))
-        val resolvedMediaControls = mediaControlsEnabled
-        val resolvedSchema = schemaEnabled || resolvedMedia || resolvedDaemonGui
-        val resolvedServiceWorker = serviceWorkerEnabled || resolvedDaemonGui
-        syncServiceWorkerExtensionOptions()
-        syncDaemonGuiExtensionOptions()
-        syncWebViewExtensionOptions()
-        syncWebViewDevToolsExtensionOptions()
-        syncGpuProcessExtensionOptions()
-        syncBoxPhysicsExtensionOptions()
-        val resolvedSvg = svgEnabled || (webViewDesktopActive && webViewConfig.enableSvg)
-        val resolvedGpuProcess = isDesktop &&
-            (gpuProcessEnabled || gpuProcessConfig.enabled || (webViewDesktopActive && !gpuProcessExplicitlySet))
-        val resolvedIpc = isIpcSupported && (ipcEnabled || resolvedServiceWorker || resolvedDaemonGui || webViewDesktopActive || resolvedGpuProcess)
-        val resolvedCanvas3d = canvas3dEnabled ||
-            resolvedThreeJs ||
-            resolvedBox2d ||
-            resolvedBox3d ||
-            resolvedEngine3d ||
-            (webViewDesktopActive && webViewConfig.enableWebGL)
-        val resolvedCanvas2d = canvas2dEnabled ||
-            resolvedCanvas3d ||
-            resolvedBox2d ||
-            resolvedAlien ||
-            resolvedEngine2d ||
-            (webViewDesktopActive && (webViewConfig.enableCanvas2D || webViewConfig.enableWebGL))
-        val resolvedOverlay = overlayEnabled || resolvedMedia || resolvedCanvas2d || resolvedCanvas3d || resolvedPip
-        val resolvedImageProcessing = imageProcessingEnabled || resolvedCanvas2d || resolvedEngine2d
-        val resolvedGpu = gpuEnabled || resolvedImageProcessing || resolvedCanvas3d || resolvedThreeJs || resolvedBox2d || resolvedBox3d || resolvedGpuProcess
-        val resolvedDsl = dslEnabled
-
-        return buildList {
-            if (resolvedGpu) add(":extensions:graphics:gpu")
-            if (resolvedGpuProcess) add(":extensions:graphics:gpuprocess")
-            if (resolvedImageProcessing) add(":extensions:graphics:imageprocessing")
-            if (resolvedSvg) add(":extensions:graphics:svg")
-            if (resolvedOverlay) add(":extensions:ui:overlay")
-            if (resolvedSchema) add(":extensions:data:schema")
-            if (resolvedCanvas2d) add(":extensions:graphics:canvas2d")
-            if (resolvedCanvas3d) add(":extensions:graphics:canvas3d")
-            if (resolvedMedia) add(":extensions:media:media")
-            if (resolvedMediaControls) add(":extensions:media:mediacontrols")
-            if (resolvedWebView) add(":extensions:ui:webview")
-            if (resolvedWebViewDevTools) add(":extensions:ui:webviewdevtools")
-            if (resolvedWysiwyg) add(":extensions:ui:wysiwyg")
-            if (resolvedCodeEditor) add(":extensions:ui:codeeditor")
-            if (resolvedAiChat) add(":extensions:ui:aichat")
-            if (resolvedThreeJs) add(":extensions:graphics:threejs")
-            if (resolvedBox2d) add(":extensions:physics:box2d")
-            if (resolvedBox3d) add(":extensions:physics:box3d")
-            if (resolvedGamepad) add(":extensions:game:gamepad")
-            if (resolvedEngine) add(":extensions:game:engine")
-            if (resolvedEngine2d) add(":extensions:game:engine2d")
-            if (resolvedEngine3d) add(":extensions:game:engine3d")
-            if (resolvedAlien) add(":extensions:ui:alien")
-            if (resolvedAlien) {
-                if (resolvedSvg) add(":extensions:graphics:svg:alien")
-                if (resolvedCanvas2d) add(":extensions:graphics:canvas2d:alien")
-                if (resolvedCanvas3d) add(":extensions:graphics:canvas3d:alien")
-                if (resolvedMedia) add(":extensions:media:media:alien")
-            }
-            if (resolvedPip) add(":extensions:ui:pip")
-            if (resolvedRemote) {
-                add(":extensions:ui:remote")
-                if (resolvedSvg) add(":extensions:graphics:svg:remote")
-                if (resolvedCanvas2d) add(":extensions:graphics:canvas2d:remote")
-                if (resolvedCanvas3d) add(":extensions:graphics:canvas3d:remote")
-                if (resolvedMedia) add(":extensions:media:media:remote")
-            }
-            if (resolvedServiceWorker) add(":extensions:system:serviceworker")
-            if (resolvedDaemonGui) add(":extensions:system:daemongui")
-            for (customMod in customModulePaths) {
-                add(customMod)
-            }
-            if (resolvedDsl) {
-                add(":extensions:ui:dsl")
-                if (resolvedOverlay) add(":extensions:ui:overlay:dsl")
-                if (resolvedSchema) add(":extensions:data:schema:dsl")
-                if (resolvedSvg) add(":extensions:graphics:svg:dsl")
-                if (resolvedCanvas2d) add(":extensions:graphics:canvas2d:dsl")
-                if (resolvedCanvas3d) add(":extensions:graphics:canvas3d:dsl")
-                if (resolvedMedia) add(":extensions:media:media:dsl")
-                if (resolvedWebView) add(":extensions:ui:webview:dsl")
-                if (resolvedWysiwyg) add(":extensions:ui:wysiwyg:dsl")
-                if (resolvedCodeEditor) add(":extensions:ui:codeeditor:dsl")
-                if (resolvedAiChat) add(":extensions:ui:aichat:dsl")
-                if (resolvedThreeJs) add(":extensions:graphics:threejs:dsl")
-                if (resolvedBox2d) add(":extensions:physics:box2d:dsl")
-                if (resolvedBox3d) add(":extensions:physics:box3d:dsl")
-                if (resolvedEngine) add(":extensions:game:engine:dsl")
-                if (resolvedEngine2d) add(":extensions:game:engine2d:dsl")
-                if (resolvedEngine3d) add(":extensions:game:engine3d:dsl")
-                if (resolvedAlien) add(":extensions:ui:alien:dsl")
-                for (customMod in customModulePaths) {
-                    val dslMod = if (customMod.endsWith(":dsl")) customMod else "$customMod:dsl"
-                    if (dslMod !in this) add(dslMod)
-                }
-            }
-            for (customDsl in customDslModulePaths) {
-                if (customDsl !in this) add(customDsl)
-            }
-        }
-    }
-
-    private fun isDesktopTargetScope(scope: GenericUiVariantScope): Boolean = when (scope) {
-        GenericUiVariantScope.WINDOWS,
-        GenericUiVariantScope.MACOS,
-        GenericUiVariantScope.GTK,
-        GenericUiVariantScope.KDE,
-        GenericUiVariantScope.SWING,
-        GenericUiVariantScope.LINUX_COMMON,
-        GenericUiVariantScope.NATIVE_DESKTOP_COMMON,
-        GenericUiVariantScope.DESKTOP_COMMON -> true
-        else -> false
-    }
-
-    private fun isIpcSupportedScope(scope: GenericUiVariantScope): Boolean =
-        isDesktopTargetScope(scope) || scope == GenericUiVariantScope.ANDROID
+    fun enabledExtensionModulePathsForTarget(targetScope: GenericUiVariantScope): List<String> =
+        resolveModuleGraph(targetScope, emptyMap()).emittedModules
 
     /**
      * Returns the ordered list of fully-qualified Kotlin provider registration / installation
@@ -876,442 +1014,492 @@ open class GenericUiExtensionsConfig {
         generatedPackageName: String = "",
         baseName: String = ""
     ): List<String> {
-        fun overrideOrDefault(defaultVal: Boolean, vararg keys: String): Boolean {
-            for (k in keys) {
-                extensionOverrides[k]?.let { return it }
-            }
-            return defaultVal
+        syncAllExtensionOptions()
+        val graph = resolveModuleGraph(backendScope, extensionOverrides)
+        val spiEnabledPaths = graph.allActiveIncludingVirtual.filterTo(linkedSetOf()) {
+            it !in customModulePaths
         }
-
-        val isDesktop = isDesktopTargetScope(backendScope)
-        val isIpcSupported = isIpcSupportedScope(backendScope)
-        val rawEngine3d = overrideOrDefault(engine3dEnabled, "engine3d", "engine3D")
-        val rawEngine2d = overrideOrDefault(engine2dEnabled, "engine2d", "engine2D")
-        val rawBox3d = overrideOrDefault(box3dEnabled, "box3d")
-        val rawBox2d = overrideOrDefault(box2dEnabled, "box2d")
-        val rawThreeJs = overrideOrDefault(threeJsEnabled, "threeJs", "threejs")
-        val rawAiChat = overrideOrDefault(aiChatEnabled, "aiChat", "aichat")
-        val rawCodeEditor = overrideOrDefault(codeEditorEnabled, "codeEditor", "codeeditor")
-        val rawWysiwyg = overrideOrDefault(wysiwygEnabled, "wysiwyg")
-        val rawAlien = overrideOrDefault(alienEnabled, "alien")
-        val rawPip = overrideOrDefault(pipEnabled, "pip", "PiP")
-        val rawDaemonGui = overrideOrDefault(daemonGuiEnabled || daemonGuiConfig.enabled, "daemonGui", "daemongui")
-        val rawRemote = overrideOrDefault(remoteEnabled, "remote")
-        val rawWebView = overrideOrDefault(webViewEnabled, "webView", "webview")
-        val rawWebViewDevTools = overrideOrDefault(webViewDevToolsEnabled, "webViewDevTools", "webviewdevtools", "devtools")
-        val rawGpuProcess = overrideOrDefault(
-            gpuProcessEnabled || gpuProcessConfig.enabled,
-            "gpuProcess",
-            "gpuprocess"
+        val customPaths = customModulePaths.toSet()
+        if (spiEnabledPaths.isEmpty() && customPaths.isEmpty()) {
+            return emptyList()
+        }
+        val buildCtx = com.nexustools.genericui.plugin.spi.ExtensionBuildContext(
+            projectRootDir = projectRootDirHint ?: java.io.File("."),
+            projectName = "",
+            appId = "",
+            appName = "",
+            appVersion = "",
+            baseName = baseName,
+            generatedPackageName = generatedPackageName,
+            enabledExtensionModulePaths = spiEnabledPaths,
+            customExtensionModulePaths = customPaths,
+            extensionOptions = graph.effectiveOptions
         )
-        val rawMedia = overrideOrDefault(mediaEnabled, "media")
-        val rawMediaControls = overrideOrDefault(mediaControlsEnabled, "mediaControls", "mediacontrols")
-        val rawSchema = overrideOrDefault(schemaEnabled, "schema")
-        val rawSvg = overrideOrDefault(svgEnabled, "svg")
-        val rawIpc = overrideOrDefault(ipcEnabled, "ipc")
-        val rawServiceWorker = overrideOrDefault(serviceWorkerEnabled, "serviceWorker", "serviceworker")
-        val rawCanvas3d = overrideOrDefault(canvas3dEnabled, "canvas3d")
-        val rawCanvas2d = overrideOrDefault(canvas2dEnabled, "canvas2d")
-        val rawImageProcessing = overrideOrDefault(imageProcessingEnabled, "imageProcessing", "imageprocessing")
-        val rawGpu = overrideOrDefault(gpuEnabled, "gpu")
+        return com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            .collectProviderInstallerCalls(backendScope, buildCtx)
+    }
 
+    private data class ResolvedModuleGraph(
+        val emittedModules: List<String>,
+        val allActiveIncludingVirtual: Set<String>,
+        val effectiveOptions: Map<String, String>
+    )
+
+    internal fun syncAllExtensionOptions() {
+        syncServiceWorkerExtensionOptions()
+        syncNotificationsExtensionOptions()
+        syncServiceNotificationsExtensionOptions()
+        syncPushNotificationsExtensionOptions()
+        syncDaemonGuiExtensionOptions()
         syncWebViewExtensionOptions()
         syncWebViewDevToolsExtensionOptions()
         syncGpuProcessExtensionOptions()
         syncBoxPhysicsExtensionOptions()
-        syncDaemonGuiExtensionOptions()
+    }
+
+    private fun resolveModuleGraph(
+        targetScope: GenericUiVariantScope,
+        extensionOverrides: Map<String, Boolean>
+    ): ResolvedModuleGraph {
+        if (extensionOverrides.isEmpty()) {
+            syncAllExtensionOptions()
+        }
+        val descriptors = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            .allDescriptors(projectRootDirHint)
+        val descriptorsByPath = descriptors.associateBy { it.modulePath.trim() }
+        val isDesktop = isDesktopTargetScope(targetScope)
+
+        val seeds = directEnabledModuleSeeds(includeWebViewCapabilities = true, extensionOverrides = extensionOverrides)
+        val rawWebView = ":extensions:ui:webview" in seeds
         val webViewDesktopActive = isDesktop && rawWebView
-        val resolvedBox3d = rawBox3d || rawEngine3d
-        val resolvedBox2d = rawBox2d || rawEngine2d
-        val resolvedThreeJs = rawThreeJs || resolvedBox3d || rawEngine3d
-        val resolvedCodeEditor = rawCodeEditor || rawAiChat
-        val resolvedWysiwyg = rawWysiwyg || resolvedCodeEditor
-        val resolvedAlien = rawAlien || webViewDesktopActive
-        val resolvedPip = rawPip
-        val resolvedDaemonGui = rawDaemonGui
-        val resolvedRemote = rawRemote || resolvedDaemonGui
-        val resolvedWebView = rawWebView
-        val resolvedWebViewDevTools = rawWebViewDevTools
-        val resolvedGpuProcess = isDesktop && (rawGpuProcess || (webViewDesktopActive && !gpuProcessExplicitlySet))
-        val resolvedMedia = rawMedia ||
-            (webViewDesktopActive && (webViewConfig.enableMedia || webViewConfig.enableWebAudio))
-        val resolvedMediaControls = rawMediaControls
-        val resolvedSchema = rawSchema || resolvedMedia || resolvedDaemonGui
-        val resolvedSvg = rawSvg || (webViewDesktopActive && webViewConfig.enableSvg)
-        val resolvedIpc = isIpcSupported && (rawIpc || rawServiceWorker || resolvedDaemonGui || webViewDesktopActive || resolvedGpuProcess)
-        val resolvedCanvas3d = rawCanvas3d ||
-            resolvedThreeJs ||
-            resolvedBox2d ||
-            resolvedBox3d ||
-            rawEngine3d ||
-            (webViewDesktopActive && webViewConfig.enableWebGL)
-        val resolvedCanvas2d = rawCanvas2d ||
-            resolvedCanvas3d ||
-            resolvedBox2d ||
-            resolvedAlien ||
-            rawEngine2d ||
-            (webViewDesktopActive && (webViewConfig.enableCanvas2D || webViewConfig.enableWebGL))
-        val resolvedImageProcessing = rawImageProcessing || resolvedCanvas2d || rawEngine2d
-        val resolvedGpu = rawGpu || resolvedImageProcessing || resolvedCanvas3d || resolvedThreeJs || resolvedBox2d || resolvedBox3d || resolvedGpuProcess
 
-        return buildList {
-            if (resolvedGpu) {
-                when (backendScope) {
-                    GenericUiVariantScope.WINDOWS,
-                    GenericUiVariantScope.MACOS,
-                    GenericUiVariantScope.GTK,
-                    GenericUiVariantScope.KDE,
-                    GenericUiVariantScope.LINUX_COMMON,
-                    GenericUiVariantScope.NATIVE_DESKTOP_COMMON,
-                    GenericUiVariantScope.DESKTOP_COMMON ->
-                        add("com.nexustools.genericui.ext.gpu.desktop.DesktopGpuProvider.install()")
-                    GenericUiVariantScope.SWING ->
-                        add("com.nexustools.genericui.ext.gpu.swing.SwingGpuProvider.install()")
-                    GenericUiVariantScope.ANDROID,
-                    GenericUiVariantScope.IOS,
-                    GenericUiVariantScope.IPADOS,
-                    GenericUiVariantScope.IOS_COMMON,
-                    GenericUiVariantScope.MOBILE_COMMON ->
-                        add("com.nexustools.genericui.ext.gpu.mobile.MobileGpuProvider.install()")
-                    GenericUiVariantScope.WEB ->
-                        add("com.nexustools.genericui.ext.gpu.web.WebGpuProvider.install()")
-                    else -> Unit
+        if (webViewDesktopActive) {
+            applyWebViewSeedCapabilities(
+                seeds = seeds,
+                descriptors = descriptors,
+                extensionOverrides = extensionOverrides
+            )
+        } else if (isDesktop && isDesktopGpuProcessActive(
+                rawGpuProcess = ":extensions:graphics:gpuprocess" in seeds,
+                gpuProcessOverridePresent = hasExplicitOverride(
+                    descriptorsByPath[":extensions:graphics:gpuprocess"],
+                    ":extensions:graphics:gpuprocess",
+                    extensionOverrides
+                )
+            )
+        ) {
+            seeds.add(":extensions:graphics:gpuprocess")
+        }
+
+        val expanded = expandRequiredModules(seeds, targetScope, extensionOverrides)
+        val activeAll = linkedSetOf<String>()
+        for (mod in expanded) {
+            val desc = descriptorsByPath[mod]
+            if (desc == null || desc.matchesTargetScope(targetScope)) {
+                activeAll.add(mod)
+            }
+        }
+
+        val effectiveOptions = computeEffectiveOptions(
+            activeModules = activeAll,
+            descriptors = descriptors,
+            extensionOverrides = extensionOverrides
+        )
+
+        if (webViewDesktopActive) {
+            addWebViewCapabilityCompanions(
+                activeAll = activeAll,
+                descriptors = descriptors,
+                descriptorsByPath = descriptorsByPath,
+                effectiveOptions = effectiveOptions,
+                targetScope = targetScope,
+                extensionOverrides = extensionOverrides
+            )
+            val reExpanded = expandRequiredModules(activeAll, targetScope, extensionOverrides)
+            for (mod in reExpanded) {
+                val desc = descriptorsByPath[mod]
+                if (desc == null || desc.matchesTargetScope(targetScope)) {
+                    activeAll.add(mod)
                 }
             }
+        }
 
-            if (resolvedImageProcessing) {
-                when (backendScope) {
-                    GenericUiVariantScope.WEB ->
-                        add("com.nexustools.genericui.ext.imageprocessing.context2d.WebImageBuffer.installFactory()")
-                    GenericUiVariantScope.WINDOWS,
-                    GenericUiVariantScope.MACOS,
-                    GenericUiVariantScope.GTK,
-                    GenericUiVariantScope.KDE,
-                    GenericUiVariantScope.SWING,
-                    GenericUiVariantScope.ANDROID,
-                    GenericUiVariantScope.IOS,
-                    GenericUiVariantScope.IPADOS,
-                    GenericUiVariantScope.IOS_COMMON,
-                    GenericUiVariantScope.LINUX_COMMON,
-                    GenericUiVariantScope.NATIVE_DESKTOP_COMMON,
-                    GenericUiVariantScope.DESKTOP_COMMON,
-                    GenericUiVariantScope.MOBILE_COMMON,
-                    GenericUiVariantScope.APPLE_COMMON,
-                    GenericUiVariantScope.JVM_COMMON,
-                    GenericUiVariantScope.SYSTEM_COMMON ->
-                        add("com.nexustools.genericui.ext.imageprocessing.context2d.SystemGpuImageBuffer.installFactory()")
-                    else -> Unit
+        val emitted = buildList {
+            for (mod in activeAll) {
+                val desc = descriptorsByPath[mod]
+                if (desc != null && (!desc.emitModuleDependency || !desc.matchesTargetScope(targetScope))) {
+                    continue
                 }
+                if (mod !in this) add(mod)
             }
-
-            if (resolvedCanvas2d) {
-                when (backendScope) {
-                    GenericUiVariantScope.WINDOWS,
-                    GenericUiVariantScope.MACOS,
-                    GenericUiVariantScope.GTK,
-                    GenericUiVariantScope.KDE,
-                    GenericUiVariantScope.LINUX_COMMON,
-                    GenericUiVariantScope.NATIVE_DESKTOP_COMMON,
-                    GenericUiVariantScope.DESKTOP_COMMON ->
-                        add("com.nexustools.genericui.ext.canvas2d.desktop.DesktopCanvas2DProvider.install()")
-                    GenericUiVariantScope.SWING ->
-                        add("com.nexustools.genericui.ext.canvas2d.swing.SwingCanvas2DProvider.install()")
-                    GenericUiVariantScope.ANDROID,
-                    GenericUiVariantScope.IOS,
-                    GenericUiVariantScope.IPADOS,
-                    GenericUiVariantScope.IOS_COMMON,
-                    GenericUiVariantScope.MOBILE_COMMON ->
-                        add("com.nexustools.genericui.ext.canvas2d.mobile.MobileCanvas2DProvider.install()")
-                    GenericUiVariantScope.WEB ->
-                        add("com.nexustools.genericui.ext.canvas2d.web.WebCanvas2DProvider.install()")
-                    else -> Unit
-                }
-            }
-
-            if (resolvedCanvas3d) {
-                when (backendScope) {
-                    GenericUiVariantScope.WINDOWS,
-                    GenericUiVariantScope.MACOS,
-                    GenericUiVariantScope.GTK,
-                    GenericUiVariantScope.KDE,
-                    GenericUiVariantScope.LINUX_COMMON,
-                    GenericUiVariantScope.NATIVE_DESKTOP_COMMON,
-                    GenericUiVariantScope.DESKTOP_COMMON ->
-                        add("com.nexustools.genericui.ext.canvas3d.desktop.DesktopCanvas3DProvider.install()")
-                    GenericUiVariantScope.SWING ->
-                        add("com.nexustools.genericui.ext.canvas3d.swing.SwingCanvas3DProvider.install()")
-                    GenericUiVariantScope.ANDROID,
-                    GenericUiVariantScope.IOS,
-                    GenericUiVariantScope.IPADOS,
-                    GenericUiVariantScope.IOS_COMMON,
-                    GenericUiVariantScope.MOBILE_COMMON ->
-                        add("com.nexustools.genericui.ext.canvas3d.mobile.MobileCanvas3DProvider.install()")
-                    GenericUiVariantScope.WEB ->
-                        add("com.nexustools.genericui.ext.canvas3d.web.WebCanvas3DProvider.install()")
-                    else -> Unit
-                }
-            }
-
-            if (resolvedMedia) {
-                when (backendScope) {
-                    GenericUiVariantScope.WINDOWS,
-                    GenericUiVariantScope.MACOS,
-                    GenericUiVariantScope.GTK,
-                    GenericUiVariantScope.KDE,
-                    GenericUiVariantScope.LINUX_COMMON,
-                    GenericUiVariantScope.NATIVE_DESKTOP_COMMON,
-                    GenericUiVariantScope.DESKTOP_COMMON ->
-                        add("com.nexustools.genericui.ext.media.desktop.DesktopVlcMediaExtensionProvider.install()")
-                    GenericUiVariantScope.SWING ->
-                        add("com.nexustools.genericui.ext.media.swing.SwingMediaExtensionProvider.install()")
-                    GenericUiVariantScope.ANDROID ->
-                        add("com.nexustools.genericui.android.AndroidMediaProvider.install()")
-                    GenericUiVariantScope.IOS,
-                    GenericUiVariantScope.IPADOS,
-                    GenericUiVariantScope.IOS_COMMON ->
-                        add("com.nexustools.genericui.ios.IosMediaProvider.install()")
-                    GenericUiVariantScope.MOBILE_COMMON ->
-                        add("com.nexustools.genericui.ext.media.mobile.MobileMediaExtensionProvider.install()")
-                    GenericUiVariantScope.WEB ->
-                        add("com.nexustools.genericui.ext.media.web.WebMediaExtensionProvider.install()")
-                    else -> Unit
-                }
-            }
-
-            if (resolvedMediaControls) {
-                when (backendScope) {
-                    GenericUiVariantScope.WINDOWS ->
-                        add("com.nexustools.genericui.ext.mediacontrols.windows.WindowsMediaControlsProvider.register()")
-                    GenericUiVariantScope.MACOS ->
-                        add("com.nexustools.genericui.ext.mediacontrols.macos.MacosMediaControlsProvider.register()")
-                    GenericUiVariantScope.GTK ->
-                        add("com.nexustools.genericui.ext.mediacontrols.gtk.GtkMediaControlsProvider.register()")
-                    GenericUiVariantScope.KDE ->
-                        add("com.nexustools.genericui.ext.mediacontrols.kde.KdeMediaControlsProvider.register()")
-                    GenericUiVariantScope.SWING ->
-                        add("com.nexustools.genericui.ext.mediacontrols.swing.SwingMediaControlsProvider.register()")
-                    GenericUiVariantScope.ANDROID ->
-                        add("com.nexustools.genericui.ext.mediacontrols.android.AndroidMediaControlsProvider.register()")
-                    GenericUiVariantScope.IOS,
-                    GenericUiVariantScope.IPADOS,
-                    GenericUiVariantScope.IOS_COMMON ->
-                        add("com.nexustools.genericui.ext.mediacontrols.ios.IosMediaControlsProvider.register()")
-                    GenericUiVariantScope.WEB ->
-                        add("com.nexustools.genericui.ext.mediacontrols.web.WebMediaControlsProvider.register()")
-                    else -> Unit
-                }
-            }
-
-            if (resolvedSvg) {
-                when (backendScope) {
-                    GenericUiVariantScope.WEB ->
-                        add("com.nexustools.genericui.ext.svg.web.WebSvgProvider.install()")
-                    GenericUiVariantScope.WINDOWS,
-                    GenericUiVariantScope.MACOS,
-                    GenericUiVariantScope.GTK,
-                    GenericUiVariantScope.KDE,
-                    GenericUiVariantScope.SWING,
-                    GenericUiVariantScope.ANDROID,
-                    GenericUiVariantScope.IOS,
-                    GenericUiVariantScope.IPADOS,
-                    GenericUiVariantScope.IOS_COMMON,
-                    GenericUiVariantScope.LINUX_COMMON,
-                    GenericUiVariantScope.NATIVE_DESKTOP_COMMON,
-                    GenericUiVariantScope.DESKTOP_COMMON,
-                    GenericUiVariantScope.MOBILE_COMMON,
-                    GenericUiVariantScope.APPLE_COMMON,
-                    GenericUiVariantScope.JVM_COMMON,
-                    GenericUiVariantScope.SYSTEM_COMMON ->
-                        add("com.nexustools.genericui.ext.svg.system.SystemSvgProvider.install()")
-                    else -> Unit
-                }
-            }
-
-            if (resolvedIpc) {
-                add("com.nexustools.knode.ipc.IpcExtension.registerProviders()")
-            }
-
-            if (resolvedWebView) {
-                if (isDesktop) {
-                    val resolvedWebViewGenPkg = generatedPackageName.trim().ifEmpty {
-                        com.nexustools.genericui.plugin.spi.WebViewExtensionContributor.DEFAULT_GENERATED_PACKAGE
-                    }
-                    val resolvedWebViewWorkerBase = com.nexustools.genericui.plugin.spi.WebViewExtensionContributor
-                        .resolveWorkerBinaryBaseName(baseName.trim().ifEmpty { "app" })
-                    for (propCall in com.nexustools.genericui.plugin.spi.WebViewExtensionContributor.buildDesktopRuntimePropertyCalls(
-                        backendScope = backendScope,
-                        genPkg = resolvedWebViewGenPkg,
-                        workerBaseName = resolvedWebViewWorkerBase,
-                        options = extensionOptions
-                    )) {
-                        if (propCall !in this) {
-                            add(propCall)
+            val dslActive = overrideValue(dslEnabled, listOf("dsl", ":extensions:ui:dsl"), extensionOverrides)
+            if (dslActive) {
+                if (":extensions:ui:dsl" !in this) add(":extensions:ui:dsl")
+                for (mod in activeAll) {
+                    val desc = descriptorsByPath[mod]
+                    if (desc != null && !desc.emitModuleDependency) continue
+                    val dslMod = desc?.dslModulePath?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: if (desc == null && mod in customModulePaths) {
+                            if (mod.endsWith(":dsl")) mod else "$mod:dsl"
+                        } else {
+                            null
+                        }
+                    if (dslMod != null && dslMod !in this) {
+                        val dslDesc = descriptorsByPath[dslMod]
+                        if (dslDesc == null || dslDesc.matchesTargetScope(targetScope)) {
+                            add(dslMod)
                         }
                     }
                 }
-                when (backendScope) {
-                    GenericUiVariantScope.WINDOWS,
-                    GenericUiVariantScope.MACOS,
-                    GenericUiVariantScope.GTK,
-                    GenericUiVariantScope.KDE,
-                    GenericUiVariantScope.LINUX_COMMON,
-                    GenericUiVariantScope.NATIVE_DESKTOP_COMMON,
-                    GenericUiVariantScope.DESKTOP_COMMON ->
-                        add("com.nexustools.genericui.ext.webview.desktop.DesktopWebViewExtensionProvider.install()")
-                    GenericUiVariantScope.SWING ->
-                        add("com.nexustools.genericui.ext.webview.swing.SwingWebViewExtensionProvider.install()")
-                    GenericUiVariantScope.ANDROID ->
-                        add("com.nexustools.genericui.android.AndroidWebViewExtensionProvider.install()")
-                    GenericUiVariantScope.IOS,
-                    GenericUiVariantScope.IPADOS,
-                    GenericUiVariantScope.IOS_COMMON ->
-                        add("com.nexustools.genericui.ios.IosWebViewExtensionProvider.install()")
-                    GenericUiVariantScope.MOBILE_COMMON ->
-                        add("com.nexustools.genericui.ext.webview.mobile.MobileWebViewExtensionProvider.install(false)")
-                    GenericUiVariantScope.WEB ->
-                        add("com.nexustools.genericui.ext.webview.web.WebWebViewExtensionProvider.install()")
-                    else -> Unit
+            }
+            for (customDsl in customDslModulePaths) {
+                if (customDsl !in this) add(customDsl)
+            }
+        }
+
+        return ResolvedModuleGraph(
+            emittedModules = emitted,
+            allActiveIncludingVirtual = activeAll,
+            effectiveOptions = effectiveOptions
+        )
+    }
+
+    private fun directEnabledModuleSeeds(
+        includeWebViewCapabilities: Boolean,
+        extensionOverrides: Map<String, Boolean> = emptyMap()
+    ): LinkedHashSet<String> {
+        val result = linkedSetOf<String>()
+        val bindings = listOf(
+            Triple(":extensions:graphics:gpu", gpuEnabled, listOf("gpu")),
+            Triple(
+                ":extensions:graphics:gpuprocess",
+                gpuProcessEnabled || gpuProcessConfig.enabled,
+                listOf("gpuProcess", "gpuprocess")
+            ),
+            Triple(":extensions:graphics:imageprocessing", imageProcessingEnabled, listOf("imageProcessing", "imageprocessing")),
+            Triple(":extensions:graphics:svg", svgEnabled, listOf("svg")),
+            Triple(":extensions:ui:overlay", overlayEnabled, listOf("overlay")),
+            Triple(":extensions:data:schema", schemaEnabled, listOf("schema")),
+            Triple(":extensions:graphics:canvas2d", canvas2dEnabled, listOf("canvas2d")),
+            Triple(":extensions:graphics:canvas3d", canvas3dEnabled, listOf("canvas3d")),
+            Triple(":extensions:media:media", mediaEnabled, listOf("media")),
+            Triple(":extensions:media:mediacontrols", mediaControlsEnabled, listOf("mediaControls", "mediacontrols")),
+            Triple(":extensions:media:capture", mediaCaptureEnabled, listOf("mediaCapture", "capture")),
+            Triple(":extensions:media:speech2text", speech2textEnabled, listOf("speech2text", "speech2Text")),
+            Triple(":extensions:media:text2speech", text2speechEnabled, listOf("text2speech", "textToSpeech")),
+            Triple(":extensions:graphics:xr", xrEnabled, listOf("xr")),
+            Triple(":extensions:system:payments", paymentsEnabled, listOf("payments")),
+            Triple(":extensions:ui:webview", webViewEnabled, listOf("webView", "webview")),
+            Triple(
+                ":extensions:ui:webviewdevtools",
+                webViewDevToolsEnabled,
+                listOf("webViewDevTools", "webviewdevtools", "devtools")
+            ),
+            Triple(":extensions:ui:wysiwyg", wysiwygEnabled, listOf("wysiwyg")),
+            Triple(":extensions:ui:codeeditor", codeEditorEnabled, listOf("codeEditor", "codeeditor")),
+            Triple(":extensions:ui:aichat", aiChatEnabled, listOf("aiChat", "aichat")),
+            Triple(":extensions:graphics:threejs", threeJsEnabled, listOf("threeJs", "threejs")),
+            Triple(":extensions:physics:box2d", box2dEnabled, listOf("box2d")),
+            Triple(":extensions:physics:box3d", box3dEnabled, listOf("box3d")),
+            Triple(":extensions:game:gamepad", gamepadEnabled, listOf("gamepad")),
+            Triple(":extensions:game:engine", engineEnabled, listOf("engine")),
+            Triple(":extensions:game:engine2d", engine2dEnabled, listOf("engine2d", "engine2D")),
+            Triple(":extensions:game:engine3d", engine3dEnabled, listOf("engine3d", "engine3D")),
+            Triple(":extensions:ui:alien", alienEnabled, listOf("alien")),
+            Triple(":extensions:ui:pip", pipEnabled, listOf("pip", "PiP")),
+            Triple(":extensions:ui:remote", remoteEnabled, listOf("remote")),
+            Triple(":extensions:system:serviceworker", serviceWorkerEnabled, listOf("serviceWorker", "serviceworker")),
+            Triple(
+                ":extensions:system:notifications",
+                notificationsEnabled || notificationsConfig.enabled,
+                listOf("notifications")
+            ),
+            Triple(
+                ":extensions:system:servicenotifications",
+                serviceNotificationsEnabled || serviceNotificationsConfig.enabled,
+                listOf("serviceNotifications", "servicenotifications")
+            ),
+            Triple(
+                ":extensions:system:pushnotifications",
+                pushNotificationsEnabled || pushNotificationsConfig.enabled,
+                listOf("pushNotifications", "pushnotifications")
+            ),
+            Triple(
+                ":extensions:system:daemongui",
+                daemonGuiEnabled || daemonGuiConfig.enabled,
+                listOf("daemonGui", "daemongui")
+            )
+        )
+        for ((modPath, defaultVal, keys) in bindings) {
+            if (overrideValue(defaultVal, keys + modPath, extensionOverrides)) {
+                result.add(modPath)
+            }
+        }
+        for (customMod in customModulePaths) {
+            val trimmed = customMod.trim()
+            if (trimmed.isNotEmpty() && overrideValue(true, listOf(trimmed), extensionOverrides)) {
+                result.add(trimmed)
+            }
+        }
+        if (extensionOverrides.isNotEmpty()) {
+            val descriptors = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                .allDescriptors(projectRootDirHint)
+            for (desc in descriptors) {
+                val explicit = explicitOverride(desc, desc.modulePath, extensionOverrides)
+                if (explicit == true) {
+                    result.add(desc.modulePath)
+                } else if (explicit == false) {
+                    result.remove(desc.modulePath)
                 }
+            }
+        }
+        if (!includeWebViewCapabilities && !webViewEnabled) {
+            result.remove(":extensions:ui:webview")
+        }
+        return result
+    }
+
+    private fun applyWebViewSeedCapabilities(
+        seeds: LinkedHashSet<String>,
+        descriptors: List<com.nexustools.genericui.plugin.spi.GenericUiExtensionDescriptor>,
+        extensionOverrides: Map<String, Boolean>
+    ) {
+        val byPath = descriptors.associateBy { it.modulePath.trim() }
+        for (desc in descriptors) {
+            val cap = desc.webViewCapability ?: continue
+            val ov = explicitOverride(desc, desc.modulePath, extensionOverrides)
+            if (ov == false) continue
+
+            if (desc.modulePath == ":extensions:graphics:gpuprocess") {
+                val rawGpuProcess = desc.modulePath in seeds
+                val ovPresent = ov != null
+                if (isDesktopGpuProcessActive(rawGpuProcess = rawGpuProcess, gpuProcessOverridePresent = ovPresent)) {
+                    seeds.add(desc.modulePath)
+                } else {
+                    seeds.remove(desc.modulePath)
+                }
+                continue
             }
 
-            if (resolvedAlien) {
-                val alienBootstrapInstalled = when (backendScope) {
-                    GenericUiVariantScope.WEB -> {
-                        add("com.nexustools.genericui.ext.alien.web.WebAlienBootstrap.install()")
-                        true
-                    }
-                    GenericUiVariantScope.WINDOWS,
-                    GenericUiVariantScope.MACOS,
-                    GenericUiVariantScope.GTK,
-                    GenericUiVariantScope.KDE,
-                    GenericUiVariantScope.SWING,
-                    GenericUiVariantScope.ANDROID,
-                    GenericUiVariantScope.IOS,
-                    GenericUiVariantScope.IPADOS,
-                    GenericUiVariantScope.IOS_COMMON,
-                    GenericUiVariantScope.LINUX_COMMON,
-                    GenericUiVariantScope.NATIVE_DESKTOP_COMMON,
-                    GenericUiVariantScope.DESKTOP_COMMON,
-                    GenericUiVariantScope.MOBILE_COMMON,
-                    GenericUiVariantScope.APPLE_COMMON,
-                    GenericUiVariantScope.JVM_COMMON,
-                    GenericUiVariantScope.SYSTEM_COMMON -> {
-                        add("com.nexustools.genericui.ext.alien.system.SystemAlienBootstrap.install()")
-                        true
-                    }
-                    else -> false
+            val triggerPath = (cap.triggerModulePath ?: desc.modulePath).trim()
+            if (isKNodeTriggerPath(triggerPath) || triggerPath in activeKNodeExtensionPaths) {
+                val (specVal, explicitSpecVal) = webViewConfig.capabilityState(cap.specProperty) ?: continue
+                val resolvedKNodePath = if (isKNodeTriggerPath(triggerPath)) {
+                    resolveKNodeTriggerModulePath(triggerPath)
+                } else {
+                    triggerPath
                 }
-                if (alienBootstrapInstalled) {
-                    if (resolvedSvg) {
-                        add("com.nexustools.genericui.ext.svg.alien.SvgAlienExtension.register()")
-                    }
-                    if (resolvedCanvas2d) {
-                        add("com.nexustools.genericui.ext.canvas2d.alien.Canvas2DAlienExtension.register()")
-                    }
-                    if (resolvedCanvas3d) {
-                        add("com.nexustools.genericui.ext.canvas3d.alien.Canvas3DAlienExtension.register()")
-                    }
-                    if (resolvedMedia) {
-                        add("com.nexustools.genericui.ext.media.alien.MediaAlienExtension.register()")
-                    }
+                val active = explicitSpecVal ?: (specVal || (resolvedKNodePath in activeKNodeExtensionPaths))
+                if (active) {
+                    seeds.add(desc.modulePath)
                 }
+                continue
             }
 
-            if (resolvedPip) {
-                when (backendScope) {
-                    GenericUiVariantScope.WINDOWS ->
-                        add("com.nexustools.genericui.ext.pip.windows.WindowsPipProvider.register()")
-                    GenericUiVariantScope.MACOS ->
-                        add("com.nexustools.genericui.ext.pip.macos.MacosPipProvider.register()")
-                    GenericUiVariantScope.GTK ->
-                        add("com.nexustools.genericui.ext.pip.gtk.GtkPipProvider.register()")
-                    GenericUiVariantScope.KDE ->
-                        add("com.nexustools.genericui.ext.pip.kde.KdePipProvider.register()")
-                    GenericUiVariantScope.LINUX_COMMON,
-                    GenericUiVariantScope.NATIVE_DESKTOP_COMMON,
-                    GenericUiVariantScope.DESKTOP_COMMON ->
-                        add("com.nexustools.genericui.ext.pip.desktop.DesktopPipProvider.register()")
-                    GenericUiVariantScope.SWING ->
-                        add("com.nexustools.genericui.ext.pip.swing.SwingPipProvider.register()")
-                    GenericUiVariantScope.ANDROID ->
-                        add("com.nexustools.genericui.ext.pip.android.AndroidPipProvider.register()")
-                    GenericUiVariantScope.IOS,
-                    GenericUiVariantScope.IPADOS,
-                    GenericUiVariantScope.IOS_COMMON ->
-                        add("com.nexustools.genericui.ext.pip.ios.IosPipProvider.register()")
-                    GenericUiVariantScope.WEB ->
-                        add("com.nexustools.genericui.ext.pip.web.WebPipProvider.register()")
-                    else -> Unit
-                }
+            if (!cap.enableTriggerOnWebViewOptIn && desc.modulePath == cap.companionModulePath) {
+                continue
             }
-
-            val spiEnabledPaths = enabledExtensionModulePathsForTarget(backendScope).toMutableSet().apply {
-                if (resolvedSchema) {
-                    add(":extensions:data:schema")
-                } else {
-                    remove(":extensions:data:schema")
-                }
-                if (resolvedRemote) {
-                    add(":extensions:ui:remote")
-                    if (resolvedSvg) add(":extensions:graphics:svg:remote")
-                    if (resolvedCanvas2d) add(":extensions:graphics:canvas2d:remote")
-                    if (resolvedCanvas3d) add(":extensions:graphics:canvas3d:remote")
-                    if (resolvedMedia) add(":extensions:media:media:remote")
-                } else {
-                    remove(":extensions:ui:remote")
-                    remove(":extensions:graphics:svg:remote")
-                    remove(":extensions:graphics:canvas2d:remote")
-                    remove(":extensions:graphics:canvas3d:remote")
-                    remove(":extensions:media:media:remote")
-                }
-                if (resolvedDaemonGui) {
-                    add(":extensions:system:daemongui")
-                    add(":extensions:system:serviceworker")
-                } else {
-                    remove(":extensions:system:daemongui")
-                }
-                if (resolvedGpuProcess) {
-                    add(":extensions:graphics:gpuprocess")
-                } else {
-                    remove(":extensions:graphics:gpuprocess")
-                }
-                if (resolvedWebViewDevTools) {
-                    add(":extensions:ui:webviewdevtools")
-                } else {
-                    remove(":extensions:ui:webviewdevtools")
-                }
-                if (resolvedWysiwyg) {
-                    add(":extensions:ui:wysiwyg")
-                } else {
-                    remove(":extensions:ui:wysiwyg")
-                }
-                if (resolvedBox2d) {
-                    add(":extensions:physics:box2d")
-                }
-                if (resolvedBox3d) {
-                    add(":extensions:physics:box3d")
-                }
-            }
-            val spiPaths = customModulePaths + spiEnabledPaths
-            if (spiPaths.isNotEmpty()) {
-                val stubCtx = com.nexustools.genericui.plugin.spi.ExtensionBuildContext(
-                    projectRootDir = java.io.File("."),
-                    projectName = "",
-                    appId = "",
-                    appName = "",
-                    appVersion = "",
-                    baseName = baseName,
-                    generatedPackageName = generatedPackageName,
-                    enabledExtensionModulePaths = spiEnabledPaths,
-                    customExtensionModulePaths = customModulePaths.toSet(),
-                    extensionOptions = extensionOptions.toMap()
-                )
-                for (call in com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry.collectProviderInstallerCalls(backendScope, stubCtx)) {
-                    if (call !in this) {
-                        add(call)
+            val (specVal, _) = webViewConfig.capabilityState(cap.specProperty) ?: continue
+            if (specVal) {
+                seeds.add(desc.modulePath)
+                for (alsoReq in cap.alsoRequiresExtensionPaths) {
+                    val alsoDesc = byPath[alsoReq]
+                    val alsoOv = explicitOverride(alsoDesc, alsoReq, extensionOverrides)
+                    if (alsoOv == false) continue
+                    val alsoCap = alsoDesc?.webViewCapability
+                    val alsoCapExplicit = alsoCap?.let { webViewConfig.capabilityState(it.specProperty)?.second }
+                    if (alsoCapExplicit != false) {
+                        seeds.add(alsoReq)
                     }
                 }
             }
         }
     }
+
+    private fun expandRequiredModules(
+        initialSeeds: Set<String>,
+        targetScope: GenericUiVariantScope,
+        extensionOverrides: Map<String, Boolean>
+    ): LinkedHashSet<String> {
+        val descriptors = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            .allDescriptors(projectRootDirHint)
+        val byPath = descriptors.associateBy { it.modulePath.trim() }
+        val active = linkedSetOf<String>().apply { addAll(initialSeeds) }
+        var changed: Boolean
+        do {
+            changed = false
+            val snapshot = active.toList()
+            for (mod in snapshot) {
+                val desc = byPath[mod] ?: continue
+                if (!desc.matchesTargetScope(targetScope)) continue
+
+                val required = desc.requiredExtensionModulePaths +
+                    com.nexustools.genericui.plugin.spi.GenericUiExtensionContributor
+                        .resolveMostSpecificList(desc.scopedRequiredExtensionModulePaths, targetScope)
+                for (req in required) {
+                    val reqDesc = byPath[req]
+                    if (reqDesc != null && !reqDesc.matchesTargetScope(targetScope)) continue
+                    if (explicitOverride(reqDesc, req, extensionOverrides) == false) continue
+                    if (active.add(req)) changed = true
+                }
+
+                for ((triggerPath, companionPath) in desc.companionModules) {
+                    if (triggerPath !in active) continue
+                    // WebView companions are gated via effective WebView capability flags below.
+                    if (triggerPath == ":extensions:ui:webview" && desc.webViewCapability != null) continue
+                    val compDesc = byPath[companionPath]
+                    if (compDesc != null && !compDesc.matchesTargetScope(targetScope)) continue
+                    if (explicitOverride(compDesc, companionPath, extensionOverrides) == false) continue
+                    if (active.add(companionPath)) changed = true
+                }
+            }
+        } while (changed)
+        return active
+    }
+
+    private fun computeEffectiveOptions(
+        activeModules: Set<String>,
+        descriptors: List<com.nexustools.genericui.plugin.spi.GenericUiExtensionDescriptor>,
+        extensionOverrides: Map<String, Boolean>
+    ): Map<String, String> {
+        val opts = LinkedHashMap(extensionOptions)
+        for (desc in descriptors) {
+            val cap = desc.webViewCapability ?: continue
+            val (_, explicitVal) = webViewConfig.capabilityState(cap.specProperty) ?: continue
+            val ov = explicitOverride(desc, desc.modulePath, extensionOverrides)
+            if (ov == false) {
+                opts[cap.optionKey] = "false"
+                continue
+            }
+            if (explicitVal == false) {
+                opts[cap.optionKey] = "false"
+                continue
+            }
+            val triggerPath = (cap.triggerModulePath ?: desc.modulePath).trim()
+            val resolvedTrigger = if (isKNodeTriggerPath(triggerPath)) {
+                resolveKNodeTriggerModulePath(triggerPath)
+            } else {
+                triggerPath
+            }
+            val isTriggered = triggerPath in activeModules ||
+                resolvedTrigger in activeModules ||
+                (isKNodeTriggerPath(triggerPath) && desc.modulePath in activeModules) ||
+                (resolvedTrigger in activeKNodeExtensionPaths && desc.modulePath in activeModules) ||
+                ov == true
+            if (isTriggered) {
+                opts[cap.optionKey] = "true"
+            }
+        }
+        return opts
+    }
+
+    private fun addWebViewCapabilityCompanions(
+        activeAll: MutableSet<String>,
+        descriptors: List<com.nexustools.genericui.plugin.spi.GenericUiExtensionDescriptor>,
+        descriptorsByPath: Map<String, com.nexustools.genericui.plugin.spi.GenericUiExtensionDescriptor>,
+        effectiveOptions: Map<String, String>,
+        targetScope: GenericUiVariantScope,
+        extensionOverrides: Map<String, Boolean>
+    ) {
+        for (desc in descriptors) {
+            val cap = desc.webViewCapability ?: continue
+            val companionPath = cap.companionModulePath.trim()
+            if (companionPath.isEmpty()) continue
+            val companionDesc = descriptorsByPath[companionPath]
+            if (companionDesc != null && !companionDesc.matchesTargetScope(targetScope)) continue
+            if (explicitOverride(companionDesc, companionPath, extensionOverrides) == false) continue
+
+            val optEnabled = effectiveOptions[cap.optionKey]?.toBooleanStrictOrNull() ?: cap.defaultEnabled
+            if (!optEnabled) continue
+
+            val triggerPath = (cap.triggerModulePath ?: desc.modulePath).trim()
+            val resolvedTrigger = if (isKNodeTriggerPath(triggerPath)) {
+                resolveKNodeTriggerModulePath(triggerPath)
+            } else {
+                triggerPath
+            }
+            val sourceActive = if (isKNodeTriggerPath(triggerPath)) {
+                desc.modulePath in activeAll ||
+                    resolvedTrigger in activeAll ||
+                    resolvedTrigger in activeKNodeExtensionPaths ||
+                    optEnabled
+            } else {
+                desc.modulePath in activeAll ||
+                    triggerPath in activeAll ||
+                    triggerPath in activeKNodeExtensionPaths
+            }
+            if (sourceActive) {
+                activeAll.add(companionPath)
+            }
+        }
+        for (companionPath in com.nexustools.genericui.plugin.spi.WebViewExtensionContributor
+            .companionModulePathsFor(activeAll + activeKNodeExtensionPaths, effectiveOptions)
+        ) {
+            val compDesc = descriptorsByPath[companionPath]
+            if (compDesc != null && !compDesc.matchesTargetScope(targetScope)) continue
+            if (explicitOverride(compDesc, companionPath, extensionOverrides) == false) continue
+            activeAll.add(companionPath)
+        }
+    }
+
+    private fun overrideValue(
+        defaultValue: Boolean,
+        keys: Collection<String>,
+        extensionOverrides: Map<String, Boolean>
+    ): Boolean {
+        for (k in keys) {
+            extensionOverrides[k]?.let { return it }
+        }
+        return defaultValue
+    }
+
+    private fun explicitOverride(
+        descriptor: com.nexustools.genericui.plugin.spi.GenericUiExtensionDescriptor?,
+        modulePath: String,
+        extensionOverrides: Map<String, Boolean>
+    ): Boolean? {
+        if (extensionOverrides.isEmpty()) return null
+        extensionOverrides[modulePath]?.let { return it }
+        if (descriptor != null) {
+            descriptor.dslAlias?.let { alias ->
+                extensionOverrides[alias]?.let { return it }
+            }
+            for (alias in descriptor.dslAliases) {
+                extensionOverrides[alias]?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun hasExplicitOverride(
+        descriptor: com.nexustools.genericui.plugin.spi.GenericUiExtensionDescriptor?,
+        modulePath: String,
+        extensionOverrides: Map<String, Boolean>
+    ): Boolean = explicitOverride(descriptor, modulePath, extensionOverrides) != null
+
+    private fun isKNodeTriggerPath(rawPath: String): Boolean =
+        rawPath.trim().startsWith("knode:", ignoreCase = true)
+
+    private fun resolveKNodeTriggerModulePath(rawPath: String): String {
+        val token = rawPath.trim().substringAfter(':').trim()
+        return KNodeExtensionsConfig.normalizeExtensionPath(
+            when (token.lowercase()) {
+                "websockets-client", "websockets:client" -> KNodeExtensionsConfig.MODULE_WEBSOCKETS_CLIENT
+                "binary-codecs" -> KNodeExtensionsConfig.MODULE_BINARY_CODECS
+                "fetchcache" -> KNodeExtensionsConfig.MODULE_FETCHCACHE
+                "nulllogger" -> KNodeExtensionsConfig.MODULE_NULLLOGGER
+                "aitooling" -> KNodeExtensionsConfig.MODULE_AITOOLING
+                "webrtc" -> KNodeExtensionsConfig.MODULE_WEBRTC
+                "location" -> KNodeExtensionsConfig.MODULE_LOCATION
+                "bluetooth" -> KNodeExtensionsConfig.MODULE_BLUETOOTH
+                "usb" -> KNodeExtensionsConfig.MODULE_USB
+                "webauthn" -> KNodeExtensionsConfig.MODULE_WEBAUTHN
+                "schema" -> KNodeExtensionsConfig.MODULE_SCHEMA
+                else -> token
+            }
+        )
+    }
+
+    private fun isDesktopTargetScope(scope: GenericUiVariantScope): Boolean =
+        GenericUiVariantScope.DESKTOP_COMMON.matchesBackend(scope)
 }

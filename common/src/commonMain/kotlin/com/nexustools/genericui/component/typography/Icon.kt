@@ -14,16 +14,16 @@ open class Icon(
     sizePx = sizePx
 ) {
     constructor(resId: ResourceID) : this(
-        iconNameOrSvg = resId.toResourceUri(),
+        iconNameOrSvg = "",
         sizePx = 20
     ) {
-        this.iconRes = resId
+        setIcon(resId)
     }
 
     constructor(resId: ResourceID, sizePx: Int) : this(
-        iconNameOrSvg = resId.toResourceUri(),
+        iconNameOrSvg = "",
         sizePx = sizePx
     ) {
-        this.iconRes = resId
+        setIcon(resId)
     }
 }

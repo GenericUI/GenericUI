@@ -71,7 +71,7 @@ object ResourceResolver {
         currentResolver().resolveUrl(resId)
 
     fun getBytes(resId: ResourceID): ByteArray? =
-        currentResolver().resolveBytes(resId) ?: Resources.activeTable.getRawBytes(resId)
+        currentResolver().resolveBytes(resId)
 
     fun getBuffer(resId: ResourceID): KNodeBuffer? =
         getBytes(resId)?.let { KNodeBuffer.wrap(it) }
@@ -80,6 +80,9 @@ object ResourceResolver {
      * Asynchronously opens a non-blocking [KNodeReadable] stream for [resId].
      */
     suspend fun openReadable(resId: ResourceID): KNodeReadable? {
+        require(resId.type.isReadable) {
+            "Resource type ${resId.type} is not Readable-compatible: $resId"
+        }
         currentResolver().openReadable(resId)?.let { return it }
         fallbackResolver.openReadable(resId)?.let { return it }
         return getBytes(resId)?.let { KNodeStream.readableFromBytes(it) }

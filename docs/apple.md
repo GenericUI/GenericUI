@@ -58,4 +58,4 @@ While `:apple` shares Foundation/CoreGraphics/Network primitives uniformly, macO
   - See [Apple Icon Configuration & Chrome Squircle Auto-Wrapping (`gradle-plugin.md`)](./gradle-plugin.md#4-apple-icon-pipeline--chrome-style-squircle-wrapping) for `appleIcon`, `macIcon`, `iosIcon`, and `ipadosIcon`.
 - **Consolidated `:apple` Test Suite**:
   - Five shared Darwin test suites in `apple/src/appleTest/kotlin/com/nexustools/genericui/apple/` (`AppleFileSystemAndPreferencesTest`, `AppleImageIoAndSvgTest`, `AppleSocketsAndHttpTest`, `AppleSqliteDatabaseTest`, `AppleThreadingTimerAndSystemTest`).
-  - Run on Apple hosts via `./gradlew :apple:macosArm64Test :apple:iosSimulatorArm64Test`.
+  - Run on Apple hosts via `./gradlew :apple:jestMacosArm64 :apple:jestIosSimulatorArm64` (or `:apple:jest` / `:apple:verifyKNodeJestOnlyTests`).

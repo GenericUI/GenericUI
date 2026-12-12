@@ -138,7 +138,7 @@ data class CssFilter(
         val rgba = buffer.asRgba8888()
         val w = rgba.width
         val h = rgba.height
-        if (w <= 0 || h <= 0) return buffer
+        if (w <= 0 || h <= 0 || rgba.bytes.size < w * h * 4) return buffer
         val argb = IntArray(w * h)
         var sIdx = 0
         for (p in argb.indices) {

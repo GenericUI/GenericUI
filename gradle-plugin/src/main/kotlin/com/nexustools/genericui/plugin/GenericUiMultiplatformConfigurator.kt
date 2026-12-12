@@ -6,14 +6,20 @@ import com.nexustools.knode.gradle.KNodeExtensionsConfig
 import com.nexustools.knode.gradle.KNodeMultiplatformConfigurator
 import com.nexustools.knode.gradle.KNodeTargetScope
 import com.nexustools.knode.gradle.spi.KNodeExtensionBuildContext
+import com.nexustools.knode.jest.gradle.KJestSourceSetHierarchyConfigurator
 import org.gradle.api.Action
 import org.gradle.api.GradleException
 import org.gradle.api.NamedDomainObjectCollection
 import org.gradle.api.NamedDomainObjectContainer
 import org.gradle.api.Project
+import org.gradle.api.artifacts.Configuration
 import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.plugins.ExtensionAware
 import org.gradle.api.tasks.TaskProvider
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
+import org.jetbrains.kotlin.gradle.plugin.KotlinSourceSet
+import org.jetbrains.kotlin.gradle.plugin.KotlinTarget
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -158,31 +164,16 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
             super.configureSourceSetsAndDependencies(project, kotlinExt, extension, generatedBootstrapRoot)
             return
         }
-        super.configureSourceSetsAndDependencies(project, kotlinExt, extension, generatedBootstrapRoot)
-        wireGenericUiIntermediateKNodeDependencies(project, kotlinExt, guiExt, extension)
+        // Pass null to super so KNode doesn't register generatedBootstrapRoot onto leaf/jvm/web
+        // source sets that overlap with GenericUI's intermediate sourceSet hierarchy.
+        super.configureSourceSetsAndDependencies(project, kotlinExt, extension, null)
+        wireGenericUiIntermediateKNodeDependencies(project, kotlinExt, guiExt, extension, generatedBootstrapRoot)
     }
 
     override fun buildSpiContext(project: Project, extension: KNodeExtension): KNodeExtensionBuildContext {
         val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
             ?: return super.buildSpiContext(project, extension)
-        val appId = guiExt.app.id.trim().ifEmpty { guiExt.application.appId.trim() }.ifEmpty { extension.app.appId }
-        val appName = guiExt.app.name.trim().ifEmpty { guiExt.application.appName.trim() }.ifEmpty { project.name }
-        val appVersion = guiExt.app.version.trim().ifEmpty { guiExt.application.appVersion.trim() }
-        val baseName = guiExt.application.baseName.trim().ifEmpty { project.name }
-        val knodePaths = LinkedHashSet(extension.extensions.enabledExtensionModulePaths())
-        return KNodeExtensionBuildContext(
-            projectRootDir = project.projectDir,
-            projectName = project.name,
-            appId = appId,
-            appName = appName,
-            appVersion = appVersion,
-            baseName = baseName,
-            generatedPackageName = guiExt.app.resolveGeneratedPackageName(),
-            enabledExtensionModulePaths = knodePaths,
-            customExtensionModulePaths = extension.extensions.customModulePaths,
-            enabledTargetScopes = extension.backends.enabledTargetScopes().toSet(),
-            extensionOptions = guiExt.extensions.extensionOptions + extension.extensions.extensionOptions
-        )
+        return buildGenericUiKNodeSpiContext(project, guiExt, extension)
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -190,7 +181,8 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
         project: Project,
         kotlinExt: Any,
         guiExt: GenericUiExtension,
-        knodeExt: KNodeExtension
+        knodeExt: KNodeExtension,
+        generatedBootstrapRoot: File?
     ) {
         val ssContainer = invokeNoArg(kotlinExt, "getSourceSets") as? NamedDomainObjectContainer<*> ?: return
         val knodeVer = knodeExt.knodeVersion
@@ -209,6 +201,26 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
             }
         }
 
+        val cursesMainScopes = buildList {
+            if (backends.cursesEnabled) {
+                if (backends.cursesConfig.enableJvm && !backends.swingConfig.enabled) {
+                    add(KNodeTargetScope.JVM)
+                }
+                if (backends.cursesConfig.enableMingwX64 && !backends.windowsEnabled) {
+                    add(KNodeTargetScope.WINDOWS)
+                }
+                if (backends.cursesConfig.enableMacosArm64 && !backends.macosEnabled) {
+                    add(KNodeTargetScope.MACOS)
+                }
+                if ((backends.cursesConfig.enableLinuxX64 || backends.cursesConfig.enableLinuxArm64) &&
+                    !backends.gtkEnabled && !backends.kdeEnabled
+                ) {
+                    add(KNodeTargetScope.LINUX)
+                }
+            }
+        }
+        val soleCursesMainScope = cursesMainScopes.singleOrNull()
+
         if (backends.requiresSystemModule && ssContainer.findByName("systemMain") != null) {
             addToConfigIfPresent("systemMainImplementation", ":system")
             addKNodeExtensionListToConfig("systemMainImplementation", KNodeTargetScope.SYSTEM_COMMON)
@@ -216,6 +228,12 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
         if (backends.requiresJvmModule && ssContainer.findByName("jvmCommon") != null) {
             addToConfigIfPresent("jvmCommonImplementation", ":jvm")
             addKNodeExtensionListToConfig("jvmCommonImplementation", KNodeTargetScope.JVM)
+        } else if (soleCursesMainScope == KNodeTargetScope.JVM && ssContainer.findByName("cursesMain") != null) {
+            addToConfigIfPresent("cursesMainImplementation", ":jvm")
+            addKNodeExtensionListToConfig("cursesMainImplementation", KNodeTargetScope.JVM)
+        } else if (backends.cursesEnabled && backends.cursesConfig.enableJvm && ssContainer.findByName("jvmMain") != null) {
+            addToConfigIfPresent("jvmMainImplementation", ":jvm")
+            addKNodeExtensionListToConfig("jvmMainImplementation", KNodeTargetScope.JVM)
         }
         if (backends.requiresAppleModule && ssContainer.findByName("appleMain") != null) {
             addToConfigIfPresent("appleMainImplementation", ":apple")
@@ -246,11 +264,138 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 }
             }
         }
+
+        if (generatedBootstrapRoot != null && knodeExt.generateBootstrap) {
+            fun addBootstrapDirIfPresent(ssName: String, scope: KNodeTargetScope): Boolean {
+                val ssObj = ssContainer.findByName(ssName) ?: return false
+                addKotlinSrcDir(ssObj, File(generatedBootstrapRoot, scope.id))
+                return true
+            }
+
+            if (backends.windowsEnabled || (backends.cursesEnabled && backends.cursesConfig.enableMingwX64)) {
+                val addedToCurses = !backends.windowsEnabled &&
+                    soleCursesMainScope == KNodeTargetScope.WINDOWS &&
+                    addBootstrapDirIfPresent("cursesMain", KNodeTargetScope.WINDOWS)
+                if (!addedToCurses && !addBootstrapDirIfPresent("windowsMain", KNodeTargetScope.WINDOWS)) {
+                    for (ss in listOf("mingwX64Main", "mingwArm64Main", "mingwX86Main")) {
+                        addBootstrapDirIfPresent(ss, KNodeTargetScope.WINDOWS)
+                    }
+                }
+            }
+            if (backends.macosEnabled || (backends.cursesEnabled && backends.cursesConfig.enableMacosArm64)) {
+                val addedToCurses = !backends.macosEnabled &&
+                    soleCursesMainScope == KNodeTargetScope.MACOS &&
+                    addBootstrapDirIfPresent("cursesMain", KNodeTargetScope.MACOS)
+                if (!addedToCurses &&
+                    !addBootstrapDirIfPresent("macMain", KNodeTargetScope.MACOS) &&
+                    !addBootstrapDirIfPresent("macosMain", KNodeTargetScope.MACOS)
+                ) {
+                    for (ss in listOf("macosArm64Main", "macosX64Main")) {
+                        addBootstrapDirIfPresent(ss, KNodeTargetScope.MACOS)
+                    }
+                }
+            }
+            if (backends.linuxEnabled || (backends.cursesEnabled && (backends.cursesConfig.enableLinuxX64 || backends.cursesConfig.enableLinuxArm64))) {
+                val addedToCurses = !backends.linuxEnabled &&
+                    soleCursesMainScope == KNodeTargetScope.LINUX &&
+                    addBootstrapDirIfPresent("cursesMain", KNodeTargetScope.LINUX)
+                if (!addedToCurses &&
+                    !addBootstrapDirIfPresent("linuxCommon", KNodeTargetScope.LINUX) &&
+                    !addBootstrapDirIfPresent("linuxMain", KNodeTargetScope.LINUX)
+                ) {
+                    for (ss in listOf("linuxX64Main", "linuxArm64Main")) {
+                        addBootstrapDirIfPresent(ss, KNodeTargetScope.LINUX)
+                    }
+                }
+            }
+            if (backends.jvmEnabled || (backends.cursesEnabled && backends.cursesConfig.enableJvm)) {
+                if (!(backends.swingConfig.enabled && addBootstrapDirIfPresent("swingMain", KNodeTargetScope.JVM))) {
+                    if (!(soleCursesMainScope == KNodeTargetScope.JVM && addBootstrapDirIfPresent("cursesMain", KNodeTargetScope.JVM))) {
+                        addBootstrapDirIfPresent("jvmMain", KNodeTargetScope.JVM)
+                    }
+                }
+            }
+            if (backends.androidEnabled) {
+                addBootstrapDirIfPresent("androidMain", KNodeTargetScope.ANDROID)
+            }
+            if (backends.iosEnabled) {
+                if (!addBootstrapDirIfPresent("iosCommon", KNodeTargetScope.IOS) &&
+                    !addBootstrapDirIfPresent("iosMain", KNodeTargetScope.IOS)
+                ) {
+                    for (ss in listOf("iosArm64Main", "iosSimulatorArm64Main", "iosX64Main")) {
+                        addBootstrapDirIfPresent(ss, KNodeTargetScope.IOS)
+                    }
+                }
+            } else if (backends.ipadosEnabled) {
+                if (!addBootstrapDirIfPresent("ipadosMain", KNodeTargetScope.IPADOS)) {
+                    for (ss in listOf("iosArm64Main", "iosSimulatorArm64Main", "iosX64Main")) {
+                        addBootstrapDirIfPresent(ss, KNodeTargetScope.IPADOS)
+                    }
+                }
+            }
+            if (backends.webEnabled) {
+                if (!addBootstrapDirIfPresent("webMain", KNodeTargetScope.WEB)) {
+                    val disambiguate = backends.requiresDualWebAndNodeDisambiguation()
+                    if (backends.jsWebEnabled) {
+                        addBootstrapDirIfPresent(if (disambiguate) "jsWebMain" else "jsMain", KNodeTargetScope.WEB)
+                    }
+                    if (backends.wasmJsWebEnabled) {
+                        addBootstrapDirIfPresent(if (disambiguate) "wasmJsWebMain" else "wasmJsMain", KNodeTargetScope.WEB)
+                    }
+                }
+            }
+            if (backends.nodejsEnabled) {
+                val disambiguate = backends.requiresDualWebAndNodeDisambiguation()
+                if (backends.jsNodeEnabled) {
+                    addBootstrapDirIfPresent(if (disambiguate) "jsNodeMain" else "jsMain", KNodeTargetScope.NODEJS)
+                }
+                if (backends.wasmJsNodeEnabled) {
+                    addBootstrapDirIfPresent(if (disambiguate) "wasmJsNodeMain" else "wasmJsMain", KNodeTargetScope.NODEJS)
+                }
+            }
+        }
     }
 
     companion object : GenericUiMultiplatformConfigurator() {
 
-    const val DEFAULT_COROUTINES_VERSION: String = "1.10.1"
+    internal fun buildGenericUiKNodeSpiContext(
+        project: Project,
+        guiExt: GenericUiExtension,
+        knodeExt: KNodeExtension
+    ): KNodeExtensionBuildContext {
+        val appId = guiExt.app.id.trim()
+            .ifEmpty { guiExt.application.appId.trim() }
+            .ifEmpty { knodeExt.app.appId }
+        val appName = guiExt.app.name.trim()
+            .ifEmpty { guiExt.application.appName.trim() }
+            .ifEmpty { project.name }
+        val appVersion = guiExt.app.version.trim()
+            .ifEmpty { guiExt.application.appVersion.trim() }
+        val baseName = guiExt.application.baseName.trim()
+            .ifEmpty { project.name }
+        val mergedExtensionPaths = LinkedHashSet(knodeExt.extensions.enabledExtensionModulePaths())
+        mergedExtensionPaths.addAll(guiExt.extensions.enabledExtensionModulePaths())
+        for (scope in GenericUiGenerateLaunchersTask.enabledAllBackendScopes(guiExt.backends)) {
+            mergedExtensionPaths.addAll(guiExt.extensions.enabledExtensionModulePathsForTarget(scope))
+        }
+        val mergedCustomPaths = LinkedHashSet(knodeExt.extensions.customModulePaths)
+        mergedCustomPaths.addAll(guiExt.extensions.customModulePaths)
+        return KNodeExtensionBuildContext(
+            projectRootDir = project.projectDir,
+            projectName = project.name,
+            appId = appId,
+            appName = appName,
+            appVersion = appVersion,
+            baseName = baseName,
+            generatedPackageName = guiExt.app.resolveGeneratedPackageName(),
+            enabledExtensionModulePaths = mergedExtensionPaths,
+            customExtensionModulePaths = mergedCustomPaths,
+            enabledTargetScopes = knodeExt.backends.enabledTargetScopes().toSet(),
+            extensionOptions = guiExt.extensions.extensionOptions + knodeExt.extensions.extensionOptions
+        )
+    }
+
+    const val DEFAULT_COROUTINES_VERSION: String = "1.11.0"
     const val EXTRA_DEPENDENCY_BUILD_TASKS: String = "com.nexustools.genericui.dependencyBuildTasks"
     const val EXTRA_GENERATED_KOTLIN_DIRS: String = "com.nexustools.genericui.generatedKotlinDirs"
     const val EXTRA_EXTERNAL_DEPENDENCIES: String = "com.nexustools.genericui.externalDependencies"
@@ -369,17 +514,45 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
             targets.findByName("iosSimulatorArm64")
         }
 
+        val disambiguateWebNode = backends.requiresDualWebAndNodeDisambiguation()
         if (backends.webEnabled) {
-            val existingWasmJs = targets.findByName("wasmJs")
-            val wasmJsTarget = existingWasmJs ?: invokeNoArg(kmp, "wasmJs")
-            if (wasmJsTarget != null) {
-                configureJsTarget(wasmJsTarget, app)
+            val wasmName = if (disambiguateWebNode) "wasmJsWeb" else "wasmJs"
+            val jsName = if (disambiguateWebNode) "jsWeb" else "js"
+            if (backends.wasmJsWebEnabled) {
+                val wasmJsTarget = targets.findByName(wasmName) ?: invokeTargetFactory(kmp, "wasmJs", wasmName)
+                if (wasmJsTarget != null) {
+                    if (disambiguateWebNode) {
+                        configureJsTarget(wasmJsTarget, app, browser = true, nodejs = false)
+                    } else {
+                        configureJsTarget(wasmJsTarget, app)
+                    }
+                }
             }
-
-            val existingJs = targets.findByName("js")
-            val jsTarget = existingJs ?: invokeNoArg(kmp, "js")
-            if (jsTarget != null) {
-                configureJsTarget(jsTarget, app)
+            if (backends.jsWebEnabled) {
+                val jsTarget = targets.findByName(jsName) ?: invokeTargetFactory(kmp, "js", jsName)
+                if (jsTarget != null) {
+                    if (disambiguateWebNode) {
+                        configureJsTarget(jsTarget, app, browser = true, nodejs = false)
+                    } else {
+                        configureJsTarget(jsTarget, app)
+                    }
+                }
+            }
+        }
+        if (backends.nodejsEnabled) {
+            val wasmName = if (disambiguateWebNode) "wasmJsNode" else "wasmJs"
+            val jsName = if (disambiguateWebNode) "jsNode" else "js"
+            if (backends.wasmJsNodeEnabled) {
+                val wasmJsTarget = targets.findByName(wasmName) ?: invokeTargetFactory(kmp, "wasmJs", wasmName)
+                if (wasmJsTarget != null) {
+                    configureJsTarget(wasmJsTarget, app, browser = !disambiguateWebNode && backends.webEnabled, nodejs = true)
+                }
+            }
+            if (backends.jsNodeEnabled) {
+                val jsTarget = targets.findByName(jsName) ?: invokeTargetFactory(kmp, "js", jsName)
+                if (jsTarget != null) {
+                    configureJsTarget(jsTarget, app, browser = !disambiguateWebNode && backends.webEnabled, nodejs = true)
+                }
             }
         }
 
@@ -427,12 +600,18 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
             val webTest = ss.maybeCreate("webTest").also {
                 dependsOnIfNotConnected(it, commonTest)
                 addKotlinSrcDir(it, "src/webTest/kotlin")
-                addKotlinSrcDir(it, project.layout.buildDirectory.dir("generated/genericui/launchers/webTest/kotlin"))
             }
-            ss.findByName("jsMain")?.let { dependsOnIfNotConnected(it, webMain) }
-            ss.findByName("jsTest")?.let { dependsOnIfNotConnected(it, webTest) }
-            ss.findByName("wasmJsMain")?.let { dependsOnIfNotConnected(it, webMain) }
-            ss.findByName("wasmJsTest")?.let { dependsOnIfNotConnected(it, webTest) }
+            if (disambiguateWebNode) {
+                ss.findByName("jsWebMain")?.let { dependsOnIfNotConnected(it, webMain) }
+                ss.findByName("jsWebTest")?.let { dependsOnIfNotConnected(it, webTest) }
+                ss.findByName("wasmJsWebMain")?.let { dependsOnIfNotConnected(it, webMain) }
+                ss.findByName("wasmJsWebTest")?.let { dependsOnIfNotConnected(it, webTest) }
+            } else {
+                ss.findByName("jsMain")?.let { dependsOnIfNotConnected(it, webMain) }
+                ss.findByName("jsTest")?.let { dependsOnIfNotConnected(it, webTest) }
+                ss.findByName("wasmJsMain")?.let { dependsOnIfNotConnected(it, webMain) }
+                ss.findByName("wasmJsTest")?.let { dependsOnIfNotConnected(it, webTest) }
+            }
         }
 
         val anyDesktop = backends.windowsEnabled ||
@@ -552,7 +731,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 dependsOnIfNotConnected(it, desktopTest)
                 if (jvmCommonTest != null) dependsOnIfNotConnected(it, jvmCommonTest)
                 addKotlinSrcDir(it, "src/swingTest/kotlin")
-                addKotlinSrcDir(it, project.layout.buildDirectory.dir("generated/genericui/launchers/swingTest/kotlin"))
             }
             ss.findByName("jvmMain")?.let { dependsOnIfNotConnected(it, swingMain) }
             ss.findByName("jvmTest")?.let { dependsOnIfNotConnected(it, swingTest) }
@@ -575,7 +753,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
             val cursesTest = ss.maybeCreate("cursesTest").also {
                 dependsOnIfNotConnected(it, systemTest)
                 addKotlinSrcDir(it, "src/cursesTest/kotlin")
-                addKotlinSrcDir(it, project.layout.buildDirectory.dir("generated/genericui/launchers/cursesTest/kotlin"))
             }
             if (backends.cursesConfig.enableJvm && !backends.swingConfig.enabled) {
                 ss.findByName("jvmMain")?.let { dependsOnIfNotConnected(it, cursesMain) }
@@ -654,7 +831,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
             val windowsTest = ss.maybeCreate("windowsTest").also {
                 dependsOnIfNotConnected(it, nativeDesktopTest)
                 addKotlinSrcDir(it, "src/windowsTest/kotlin")
-                addKotlinSrcDir(it, project.layout.buildDirectory.dir("generated/genericui/launchers/windowsTest/kotlin"))
             }
             ss.findByName("mingwMain")?.let { dependsOnIfNotConnected(it, windowsMain) }
             ss.findByName("mingwX64Main")?.let { dependsOnIfNotConnected(it, windowsMain) }
@@ -689,7 +865,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
             val macosTest = ss.maybeCreate("macosTest").also {
                 dependsOnIfNotConnected(it, macTest)
                 addKotlinSrcDir(it, "src/macosTest/kotlin")
-                addKotlinSrcDir(it, project.layout.buildDirectory.dir("generated/genericui/launchers/macosTest/kotlin"))
             }
             ss.findByName("macosArm64Main")?.let { dependsOnIfNotConnected(it, macosMain) }
             ss.findByName("macosArm64Test")?.let { dependsOnIfNotConnected(it, macosTest) }
@@ -739,7 +914,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 val gtkTest = ss.maybeCreate("gtkTest").also {
                     dependsOnIfNotConnected(it, linuxTest)
                     addKotlinSrcDir(it, "src/gtkTest/kotlin")
-                    addKotlinSrcDir(it, project.layout.buildDirectory.dir("generated/genericui/launchers/gtkTest/kotlin"))
                 }
                 for (lt in linuxTargets) {
                     val comps = invokeNoArg(lt, "getCompilations") as? NamedDomainObjectContainer<*>
@@ -774,7 +948,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 val kdeTest = ss.maybeCreate("kdeTest").also {
                     dependsOnIfNotConnected(it, linuxTest)
                     addKotlinSrcDir(it, "src/kdeTest/kotlin")
-                    addKotlinSrcDir(it, project.layout.buildDirectory.dir("generated/genericui/launchers/kdeTest/kotlin"))
                 }
                 for (lt in linuxTargets) {
                     val comps = invokeNoArg(lt, "getCompilations") as? NamedDomainObjectContainer<*>
@@ -830,10 +1003,21 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                     dependsOnIfNotConnected(it, mobileTest)
                     if (jvmCommonTest != null) dependsOnIfNotConnected(it, jvmCommonTest)
                     addKotlinSrcDir(it, "src/androidTest/kotlin")
-                    addKotlinSrcDir(it, project.layout.buildDirectory.dir("generated/genericui/launchers/androidTest/kotlin"))
                 }
                 ss.findByName("androidUnitTest")?.let { dependsOnIfNotConnected(it, androidTest) }
-                ss.findByName("androidHostTest")?.let { dependsOnIfNotConnected(it, androidTest) }
+                val androidTargetForHostCheck = (kmp as? KotlinMultiplatformExtension)?.targets?.firstOrNull {
+                    it.platformType == KotlinPlatformType.androidJvm || it.name == "android"
+                }
+                val hostTestCompForCheck = androidTargetForHostCheck?.compilations?.firstOrNull {
+                    it.name == "hostTest" || it.name == "androidHostTest" || it.name == "jestElectricRunner"
+                }
+                val hostTestInCustomTree = hostTestCompForCheck != null && (
+                    KJestSourceSetHierarchyConfigurator.isCompilationInTree(hostTestCompForCheck, "jestElectricRunner") ||
+                        KJestSourceSetHierarchyConfigurator.isCompilationInTree(hostTestCompForCheck, "jest")
+                )
+                if (!hostTestInCustomTree) {
+                    ss.findByName("androidHostTest")?.let { dependsOnIfNotConnected(it, androidTest) }
+                }
             }
 
             if (backends.iosEnabled || backends.ipadosEnabled) {
@@ -869,7 +1053,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                     val iosTest = ss.maybeCreate("iosTest").also {
                         dependsOnIfNotConnected(it, iosCommonTest)
                         addKotlinSrcDir(it, "src/iosTest/kotlin")
-                        addKotlinSrcDir(it, project.layout.buildDirectory.dir("generated/genericui/launchers/iosTest/kotlin"))
                     }
                     ss.findByName("iosArm64Main")?.let { dependsOnIfNotConnected(it, iosMain) }
                     ss.findByName("iosSimulatorArm64Main")?.let { dependsOnIfNotConnected(it, iosMain) }
@@ -899,7 +1082,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                         dependsOnIfNotConnected(it, iosCommonTest)
                         addKotlinSrcDir(it, "src/ipadosTest/kotlin")
                         addKotlinSrcDir(it, "src/ipadTest/kotlin")
-                        addKotlinSrcDir(it, project.layout.buildDirectory.dir("generated/genericui/launchers/ipadosTest/kotlin"))
                     }
                     for (itgt in iosTargets) {
                         val comps = invokeNoArg(itgt, "getCompilations") as? NamedDomainObjectContainer<*>
@@ -918,6 +1100,14 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 }
             }
         }
+
+        // 2b. Create and wire GenericUI *JestElectricRunner compilations & sourceSet hierarchy
+        configureJestElectricRunnerHierarchy(
+            project = project,
+            kmp = kmp,
+            ss = ss,
+            extension = extension
+        )
 
         // 3. Configure native desktop executable binaries (mingwX64, macosArm64, linuxX64, linuxArm64)
         configureNativeDesktopBinaries(
@@ -1010,11 +1200,17 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 )
             }
         }
-        if (extension.testing.enabled && project.configurations.findByName("commonTestImplementation") != null) {
-            project.dependencies.add(
-                "commonTestImplementation",
-                resolveModuleDependency(project, ":jest:core", extension.knodeVersion)
-            )
+        if (extension.testing.enabled) {
+            val allowLegacyBridge = resolveAllowLegacyTestSourceSets(project, extension)
+            val jestCoreDep = resolveModuleDependency(project, ":jest:core", extension.knodeVersion)
+            if (project.configurations.findByName("commonJestElectricRunnerImplementation") != null) {
+                project.dependencies.add("commonJestElectricRunnerImplementation", jestCoreDep)
+            } else if (project.configurations.findByName("jestElectricRunnerImplementation") != null) {
+                project.dependencies.add("jestElectricRunnerImplementation", jestCoreDep)
+            }
+            if (allowLegacyBridge && project.configurations.findByName("commonTestImplementation") != null) {
+                project.dependencies.add("commonTestImplementation", jestCoreDep)
+            }
         }
 
         for (spec in extension.sourceSets.allSpecs()) {
@@ -1032,6 +1228,7 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                             ?: ssContainer?.findByName("desktopNativeMain")
                             ?: ssContainer?.findByName("mingwX64Main")
                     "desktopCommon" -> ssContainer?.findByName("desktopMain") ?: ssContainer?.findByName("commonMain")
+                    "macJestElectricRunner" -> ssContainer?.findByName("macosJestElectricRunner")
                     else -> null
                 }
 
@@ -1044,10 +1241,11 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 }
             }
 
-            val configPrefix = if (targetSs != null) {
-                spec.name
-            } else {
-                "commonMain"
+            val configPrefix = when {
+                targetSs != null -> spec.name
+                spec.name.endsWith("JestElectricRunner") -> "commonJestElectricRunner"
+                spec.name.endsWith("Test") -> "commonTest"
+                else -> "commonMain"
             }
             addSpecDepsToConfig(project, "${configPrefix}Implementation", spec.implementationDependencies)
             addSpecDepsToConfig(project, "${configPrefix}Api", spec.apiDependencies)
@@ -1060,6 +1258,15 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
         if (deps.isEmpty()) return
         val cfg = project.configurations.findByName(configName)
             ?: when {
+                configName.endsWith("JestElectricRunnerImplementation") ->
+                    project.configurations.findByName("commonJestElectricRunnerImplementation")
+                        ?: project.configurations.findByName("jestElectricRunnerImplementation")
+                configName.endsWith("JestElectricRunnerApi") ->
+                    project.configurations.findByName("commonJestElectricRunnerApi")
+                configName.endsWith("JestElectricRunnerCompileOnly") ->
+                    project.configurations.findByName("commonJestElectricRunnerCompileOnly")
+                configName.endsWith("JestElectricRunnerRuntimeOnly") ->
+                    project.configurations.findByName("commonJestElectricRunnerRuntimeOnly")
                 configName.startsWith("linux") ->
                     project.configurations.findByName("linuxMainImplementation")
                         ?: project.configurations.findByName("linuxCommonImplementation")
@@ -1111,9 +1318,18 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
     }
 
     private fun configureJsTarget(jsTarget: Any, app: GenericUiApplicationConfig) {
+        configureJsTarget(jsTarget, app, browser = true, nodejs = true)
+    }
+
+    private fun configureJsTarget(
+        jsTarget: Any,
+        app: GenericUiApplicationConfig,
+        browser: Boolean,
+        nodejs: Boolean
+    ) {
         try {
-            invokeNoArg(jsTarget, "browser")
-            invokeNoArg(jsTarget, "nodejs")
+            if (browser) invokeNoArg(jsTarget, "browser")
+            if (nodejs) invokeNoArg(jsTarget, "nodejs")
             if (app.createExecutableBinaries) {
                 val binaries = invokeNoArg(jsTarget, "getBinaries")
                 invokeNoArg(binaries, "executable")
@@ -1121,6 +1337,408 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
         } catch (_: Throwable) {
             // Ignore optional JS/Wasm DSL failures.
         }
+    }
+
+    private fun invokeTargetFactory(kotlinExt: Any, methodName: String, targetName: String): Any? {
+        if (targetName == methodName) {
+            return invokeNoArg(kotlinExt, methodName)
+        }
+        val namedMethod = kotlinExt.javaClass.methods.firstOrNull {
+            it.name == methodName &&
+                it.parameterCount == 1 &&
+                it.parameterTypes[0] == String::class.java
+        }
+        if (namedMethod != null) {
+            return try {
+                namedMethod.invoke(kotlinExt, targetName)
+            } catch (_: Throwable) {
+                invokeNoArg(kotlinExt, methodName)
+            }
+        }
+        return invokeNoArg(kotlinExt, methodName)
+    }
+
+    internal fun resolveAllowLegacyTestSourceSets(project: Project, extension: GenericUiExtension): Boolean {
+        val prop = project.providers.gradleProperty("kjest.allowLegacyTestSourceSets").orNull?.trim()
+        return extension.testing.allowLegacyTestSourceSets && !prop.equals("false", ignoreCase = true)
+    }
+
+    internal fun bridgeLegacyConfigurations(
+        project: Project,
+        legacySourceSetName: String,
+        electricSourceSetName: String
+    ) {
+        if (legacySourceSetName == electricSourceSetName) return
+        for (suffix in listOf("Implementation", "CompileOnly", "RuntimeOnly", "Api")) {
+            val legacyCfg = project.configurations.findByName("$legacySourceSetName$suffix") ?: continue
+            val electricCfg = project.configurations.findByName("$electricSourceSetName$suffix") ?: continue
+            if (legacyCfg !== electricCfg &&
+                legacyCfg !in electricCfg.extendsFrom &&
+                !transitivelyExtends(legacyCfg, electricCfg)
+            ) {
+                electricCfg.extendsFrom(legacyCfg)
+            }
+        }
+    }
+
+    private fun transitivelyExtends(root: Configuration, target: Configuration): Boolean {
+        val visited = HashSet<Configuration>()
+        val queue = ArrayDeque<Configuration>()
+        queue.add(root)
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            if (current === target) return true
+            if (!visited.add(current)) continue
+            queue.addAll(current.extendsFrom)
+        }
+        return false
+    }
+
+    private fun addLauncherKotlinSrcDirOnce(
+        project: Project,
+        sourceSet: KotlinSourceSet,
+        scopeId: String
+    ) {
+        val key = "com.nexustools.genericui.electricLauncherSrc.${sourceSet.name}.$scopeId"
+        val extras = project.extensions.extraProperties
+        if (extras.has(key)) return
+        extras.set(key, true)
+        sourceSet.kotlin.srcDir(
+            project.layout.buildDirectory.dir("generated/genericui/launchers/${scopeId}JestElectricRunner/kotlin")
+        )
+    }
+
+    private fun configureJestElectricRunnerHierarchy(
+        project: Project,
+        kmp: Any,
+        ss: NamedDomainObjectContainer<*>,
+        extension: GenericUiExtension
+    ) {
+        val kmpExt = kmp as? KotlinMultiplatformExtension ?: return
+        val backends = extension.backends
+        val allowLegacyBridge = resolveAllowLegacyTestSourceSets(project, extension)
+        val disambiguateWebNode = backends.requiresDualWebAndNodeDisambiguation()
+
+        val targetElectricSourceSets = linkedMapOf<String, KotlinSourceSet>()
+        for (target in kmpExt.targets) {
+            if (target.platformType == KotlinPlatformType.common ||
+                target.platformType == KotlinPlatformType.androidJvm ||
+                target.name == "android"
+            ) {
+                continue
+            }
+            val mainComp = target.compilations.findByName("main") ?: continue
+            val electricComp = target.compilations.maybeCreate("jestElectricRunner")
+            if (mainComp !in electricComp.associatedCompilations) {
+                electricComp.associateWith(mainComp)
+            }
+            targetElectricSourceSets[target.name] = electricComp.defaultSourceSet
+        }
+
+        val registeredElectricSourceSets = linkedSetOf<KotlinSourceSet>()
+        fun ensureElectricSourceSet(
+            name: String,
+            legacyNames: List<String> = emptyList(),
+            launcherScopeId: String? = null,
+            extraDirNames: List<String> = emptyList()
+        ): KotlinSourceSet {
+            val electricSs = kmpExt.sourceSets.maybeCreate(name)
+            electricSs.kotlin.srcDir("src/$name/kotlin")
+            electricSs.resources.srcDir("src/$name/resources")
+            for (extra in extraDirNames) {
+                electricSs.kotlin.srcDir("src/$extra/kotlin")
+                electricSs.resources.srcDir("src/$extra/resources")
+            }
+            if (launcherScopeId != null) {
+                addLauncherKotlinSrcDirOnce(project, electricSs, launcherScopeId)
+            }
+            if (allowLegacyBridge) {
+                for (legacyName in legacyNames) {
+                    electricSs.kotlin.srcDir("src/$legacyName/kotlin")
+                    electricSs.resources.srcDir("src/$legacyName/resources")
+                    bridgeLegacyConfigurations(project, legacyName, name)
+                }
+            }
+            registeredElectricSourceSets.add(electricSs)
+            return electricSs
+        }
+
+        val commonElectric = ensureElectricSourceSet(
+            name = "commonJestElectricRunner",
+            legacyNames = listOf("commonTest")
+        )
+
+        fun wireTargetElectric(targetName: String, legacyTargetName: String, vararg parents: KotlinSourceSet) {
+            val targetSs = targetElectricSourceSets[targetName]
+                ?: (ss.findByName("${targetName}JestElectricRunner") as? KotlinSourceSet)
+                ?: return
+            targetSs.kotlin.srcDir("src/${targetSs.name}/kotlin")
+            targetSs.resources.srcDir("src/${targetSs.name}/resources")
+            for (parent in parents) {
+                dependsOnIfNotConnected(targetSs, parent)
+            }
+            if (allowLegacyBridge) {
+                targetSs.kotlin.srcDir("src/$legacyTargetName/kotlin")
+                targetSs.resources.srcDir("src/$legacyTargetName/resources")
+                bridgeLegacyConfigurations(project, legacyTargetName, targetSs.name)
+            }
+            registeredElectricSourceSets.add(targetSs)
+        }
+
+        if (backends.webEnabled) {
+            val webElectric = ensureElectricSourceSet(
+                name = "webJestElectricRunner",
+                legacyNames = listOf("webTest"),
+                launcherScopeId = "web"
+            )
+            dependsOnIfNotConnected(webElectric, commonElectric)
+            if (disambiguateWebNode) {
+                wireTargetElectric("jsWeb", "jsWebTest", webElectric)
+                wireTargetElectric("wasmJsWeb", "wasmJsWebTest", webElectric)
+            } else {
+                if (backends.jsWebEnabled) wireTargetElectric("js", "jsTest", webElectric)
+                if (backends.wasmJsWebEnabled) wireTargetElectric("wasmJs", "wasmJsTest", webElectric)
+            }
+        }
+
+        if (backends.nodejsEnabled) {
+            val nodeElectric = ensureElectricSourceSet(
+                name = "nodeJestElectricRunner",
+                legacyNames = listOf("nodeTest")
+            )
+            dependsOnIfNotConnected(nodeElectric, commonElectric)
+            if (disambiguateWebNode) {
+                wireTargetElectric("jsNode", "jsNodeTest", nodeElectric)
+                wireTargetElectric("wasmJsNode", "wasmJsNodeTest", nodeElectric)
+            } else {
+                if (backends.jsNodeEnabled) wireTargetElectric("js", "jsTest", nodeElectric)
+                if (backends.wasmJsNodeEnabled) wireTargetElectric("wasmJs", "wasmJsTest", nodeElectric)
+            }
+        }
+
+        val anyDesktop = backends.windowsEnabled ||
+            backends.macosEnabled ||
+            backends.gtkEnabled ||
+            backends.kdeEnabled ||
+            backends.swingConfig.enabled
+        val anyNativeDesktop = backends.windowsEnabled ||
+            backends.macosEnabled ||
+            backends.gtkEnabled ||
+            backends.kdeEnabled
+        val anyMobile = backends.androidEnabled || backends.iosEnabled || backends.ipadosEnabled
+        val anyApple = backends.macosEnabled || backends.iosEnabled || backends.ipadosEnabled
+        val anyJvm = backends.swingConfig.enabled || backends.androidEnabled
+        val anySystem = anyDesktop || anyMobile || backends.cursesEnabled
+
+        val systemElectric = if (anySystem) {
+            ensureElectricSourceSet(
+                name = "systemJestElectricRunner",
+                legacyNames = listOf("systemTest", "systemCommonTest")
+            ).also { dependsOnIfNotConnected(it, commonElectric) }
+        } else {
+            null
+        }
+
+        val appleElectric = if (anyApple && systemElectric != null) {
+            ensureElectricSourceSet(
+                name = "appleJestElectricRunner",
+                legacyNames = listOf("appleTest", "appleCommonTest")
+            ).also { dependsOnIfNotConnected(it, systemElectric) }
+        } else {
+            null
+        }
+
+        val jvmCommonElectric = if (anyJvm && systemElectric != null) {
+            ensureElectricSourceSet(
+                name = "jvmCommonJestElectricRunner",
+                legacyNames = listOf("jvmCommonTest")
+            ).also { dependsOnIfNotConnected(it, systemElectric) }
+        } else {
+            null
+        }
+
+        val desktopElectric = if (anyDesktop && systemElectric != null) {
+            ensureElectricSourceSet(
+                name = "desktopJestElectricRunner",
+                legacyNames = listOf("desktopTest")
+            ).also { dependsOnIfNotConnected(it, systemElectric) }
+        } else {
+            null
+        }
+
+        if (backends.swingConfig.enabled && desktopElectric != null) {
+            val swingElectric = ensureElectricSourceSet(
+                name = "swingJestElectricRunner",
+                legacyNames = listOf("swingTest"),
+                launcherScopeId = "swing"
+            )
+            dependsOnIfNotConnected(swingElectric, desktopElectric)
+            if (jvmCommonElectric != null) dependsOnIfNotConnected(swingElectric, jvmCommonElectric)
+            wireTargetElectric("jvm", "jvmTest", swingElectric)
+        }
+
+        if (backends.cursesEnabled && systemElectric != null) {
+            val cursesElectric = ensureElectricSourceSet(
+                name = "cursesJestElectricRunner",
+                legacyNames = listOf("cursesTest"),
+                launcherScopeId = "curses"
+            )
+            dependsOnIfNotConnected(cursesElectric, systemElectric)
+            if (backends.cursesConfig.enableJvm && !backends.swingConfig.enabled) {
+                wireTargetElectric("jvm", "jvmTest", cursesElectric)
+            }
+            if (backends.cursesConfig.enableMingwX64 && !backends.windowsEnabled) {
+                wireTargetElectric("mingwX64", "mingwX64Test", cursesElectric)
+            }
+            if (backends.cursesConfig.enableMacosArm64 && !backends.macosEnabled) {
+                wireTargetElectric("macosArm64", "macosArm64Test", cursesElectric)
+            }
+            if (backends.cursesConfig.enableLinuxX64 && !backends.gtkEnabled && !backends.kdeEnabled) {
+                wireTargetElectric("linuxX64", "linuxX64Test", cursesElectric)
+            }
+            if (backends.cursesConfig.enableLinuxArm64 && !backends.gtkEnabled && !backends.kdeEnabled) {
+                wireTargetElectric("linuxArm64", "linuxArm64Test", cursesElectric)
+            }
+        }
+
+        val nativeDesktopElectric = if (anyNativeDesktop && desktopElectric != null) {
+            ensureElectricSourceSet(
+                name = "nativeDesktopJestElectricRunner",
+                legacyNames = listOf("nativeDesktopTest", "desktopNativeTest"),
+                extraDirNames = listOf("desktopNativeJestElectricRunner")
+            ).also { dependsOnIfNotConnected(it, desktopElectric) }
+        } else {
+            null
+        }
+
+        if (backends.windowsEnabled && nativeDesktopElectric != null) {
+            val windowsElectric = ensureElectricSourceSet(
+                name = "windowsJestElectricRunner",
+                legacyNames = listOf("windowsTest"),
+                launcherScopeId = "windows"
+            )
+            dependsOnIfNotConnected(windowsElectric, nativeDesktopElectric)
+            wireTargetElectric("mingwX64", "mingwX64Test", windowsElectric)
+        }
+
+        if (backends.macosEnabled && nativeDesktopElectric != null) {
+            val macElectric = ensureElectricSourceSet(
+                name = "macJestElectricRunner",
+                legacyNames = listOf("macTest")
+            )
+            dependsOnIfNotConnected(macElectric, nativeDesktopElectric)
+            if (appleElectric != null) dependsOnIfNotConnected(macElectric, appleElectric)
+
+            val macosElectric = ensureElectricSourceSet(
+                name = "macosJestElectricRunner",
+                legacyNames = listOf("macosTest"),
+                launcherScopeId = "macos"
+            )
+            dependsOnIfNotConnected(macosElectric, macElectric)
+            wireTargetElectric("macosArm64", "macosArm64Test", macosElectric)
+        }
+
+        if ((backends.gtkEnabled || backends.kdeEnabled) && nativeDesktopElectric != null) {
+            val linuxElectric = ensureElectricSourceSet(
+                name = "linuxJestElectricRunner",
+                legacyNames = listOf("linuxTest", "linuxCommonTest")
+            )
+            dependsOnIfNotConnected(linuxElectric, nativeDesktopElectric)
+            wireTargetElectric("linuxX64", "linuxX64Test", linuxElectric)
+            wireTargetElectric("linuxArm64", "linuxArm64Test", linuxElectric)
+
+            if (backends.gtkEnabled) {
+                val gtkElectric = ensureElectricSourceSet(
+                    name = "gtkJestElectricRunner",
+                    legacyNames = listOf("gtkTest"),
+                    launcherScopeId = "gtk"
+                )
+                dependsOnIfNotConnected(gtkElectric, linuxElectric)
+                wireTargetElectric("linuxX64", "linuxX64Test", gtkElectric)
+                wireTargetElectric("linuxArm64", "linuxArm64Test", gtkElectric)
+            }
+            if (backends.kdeEnabled) {
+                val kdeElectric = ensureElectricSourceSet(
+                    name = "kdeJestElectricRunner",
+                    legacyNames = listOf("kdeTest"),
+                    launcherScopeId = "kde"
+                )
+                dependsOnIfNotConnected(kdeElectric, linuxElectric)
+                wireTargetElectric("linuxX64", "linuxX64Test", kdeElectric)
+                wireTargetElectric("linuxArm64", "linuxArm64Test", kdeElectric)
+            }
+        }
+
+        if (anyMobile && systemElectric != null) {
+            val mobileElectric = ensureElectricSourceSet(
+                name = "mobileJestElectricRunner",
+                legacyNames = listOf("mobileTest")
+            )
+            dependsOnIfNotConnected(mobileElectric, systemElectric)
+
+            if (backends.androidEnabled) {
+                val androidElectric = ensureElectricSourceSet(
+                    name = "androidJestElectricRunner",
+                    legacyNames = listOf("androidTest", "androidUnitTest"),
+                    launcherScopeId = "android"
+                )
+                dependsOnIfNotConnected(androidElectric, mobileElectric)
+                if (jvmCommonElectric != null) dependsOnIfNotConnected(androidElectric, jvmCommonElectric)
+
+                val androidTarget = kmpExt.targets.firstOrNull {
+                    it.platformType == KotlinPlatformType.androidJvm || it.name == "android"
+                }
+                val hostTestComp = androidTarget?.compilations?.firstOrNull {
+                    it.name == "hostTest" || it.name == "androidHostTest" || it.name == "jestElectricRunner"
+                }
+                if (hostTestComp != null &&
+                    KJestSourceSetHierarchyConfigurator.isCompilationInTree(hostTestComp, "jestElectricRunner")
+                ) {
+                    dependsOnIfNotConnected(hostTestComp.defaultSourceSet, androidElectric)
+                    registeredElectricSourceSets.add(hostTestComp.defaultSourceSet)
+                } else if (allowLegacyBridge) {
+                    bridgeLegacyConfigurations(project, "androidHostTest", androidElectric.name)
+                    androidElectric.kotlin.srcDir("src/androidHostTest/kotlin")
+                    androidElectric.resources.srcDir("src/androidHostTest/resources")
+                }
+            }
+
+            if (backends.iosEnabled || backends.ipadosEnabled) {
+                val iosCommonElectric = ensureElectricSourceSet(
+                    name = "iosCommonJestElectricRunner",
+                    legacyNames = listOf("iosCommonTest")
+                )
+                dependsOnIfNotConnected(iosCommonElectric, mobileElectric)
+                if (appleElectric != null) dependsOnIfNotConnected(iosCommonElectric, appleElectric)
+
+                if (backends.iosEnabled) {
+                    val iosElectric = ensureElectricSourceSet(
+                        name = "iosJestElectricRunner",
+                        legacyNames = listOf("iosTest"),
+                        launcherScopeId = "ios"
+                    )
+                    dependsOnIfNotConnected(iosElectric, iosCommonElectric)
+                    wireTargetElectric("iosArm64", "iosArm64Test", iosElectric)
+                    wireTargetElectric("iosSimulatorArm64", "iosSimulatorArm64Test", iosElectric)
+                }
+
+                if (backends.ipadosEnabled) {
+                    val ipadosElectric = ensureElectricSourceSet(
+                        name = "ipadosJestElectricRunner",
+                        legacyNames = listOf("ipadosTest", "ipadTest"),
+                        launcherScopeId = "ipados",
+                        extraDirNames = listOf("ipadJestElectricRunner")
+                    )
+                    dependsOnIfNotConnected(ipadosElectric, iosCommonElectric)
+                    wireTargetElectric("iosArm64", "iosArm64Test", ipadosElectric)
+                    wireTargetElectric("iosSimulatorArm64", "iosSimulatorArm64Test", ipadosElectric)
+                }
+            }
+        }
+
+        val kotlinDirs = registeredElectricSourceSets.flatMap { it.kotlin.srcDirs }.distinct()
+        val resourceDirs = registeredElectricSourceSets.flatMap { it.resources.srcDirs }.distinct()
+        KJestSourceSetHierarchyConfigurator.registerIdeaTestRoots(project, kotlinDirs, resourceDirs)
     }
 
     private fun applyLinkerOptsToAllBinaries(nativeTarget: Any, opts: List<String>) {
@@ -1258,7 +1876,22 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                     secWinOpts.add(appResourcesObj.absolutePath)
                     secWinDeps.add("compileGenericUiWindowsResources")
                 }
-                secWinOpts.addAll(sec.windowsExtraLibs)
+                secWinOpts.addAll(
+                    sec.windowsExtraLibs.mapNotNull { rawLib ->
+                        val trimmed = rawLib.trim()
+                        when {
+                            trimmed.isEmpty() -> null
+                            trimmed.startsWith("-") ||
+                                trimmed.endsWith(".a", ignoreCase = true) ||
+                                trimmed.endsWith(".lib", ignoreCase = true) ||
+                                trimmed.endsWith(".o", ignoreCase = true) ||
+                                trimmed.endsWith(".res", ignoreCase = true) ||
+                                trimmed.contains('/') ||
+                                trimmed.contains('\\') -> trimmed
+                            else -> "-l$trimmed"
+                        }
+                    }
+                )
                 val safePrefix = sanitizeBinaryNamePrefix(sec.binaryBaseName)
                 configureTargetExecutable(
                     nativeTarget = mingwTarget,
@@ -1400,12 +2033,14 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
         }
     }
 
-    private fun sanitizeBinaryNamePrefix(binaryBaseName: String): String =
+    @JvmName("sanitizeBinaryNamePrefix")
+    internal fun sanitizeBinaryNamePrefix(binaryBaseName: String): String =
         binaryBaseName.replace(Regex("[^A-Za-z0-9]"), "")
             .ifEmpty { "secondary" }
             .replaceFirstChar { it.lowercaseChar() }
 
-    private fun collectDesktopContextAndSecondaryExecutables(
+    @JvmName("collectDesktopContextAndSecondaryExecutables")
+    internal fun collectDesktopContextAndSecondaryExecutables(
         project: Project,
         extension: GenericUiExtension
     ): Pair<
@@ -1447,28 +2082,32 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
         )
         val desktopOptions = LinkedHashMap<String, String>(extension.extensions.extensionOptions).apply {
             put(
-                com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_ENABLED_BACKENDS,
+                com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_ENABLED_BACKENDS,
                 GenericUiGenerateLaunchersTask.enabledAllBackendScopes(extension.backends).joinToString(",") { it.id }
             )
             put(
-                com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_RESOURCES_ENABLED,
+                com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_RESOURCES_ENABLED,
                 extension.resources.enabled.toString()
             )
             val resPkg = extension.resources.packageName.trim()
             if (resPkg.isNotEmpty()) {
                 put(
-                    com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_RESOURCE_PACKAGE,
+                    com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_RESOURCE_PACKAGE,
                     resPkg
                 )
             }
-            val schemaEnabled =
-                com.nexustools.genericui.plugin.spi.SchemaExtensionContributor.SCHEMA_MODULE_PATH in enabledExtPathsSet
+            val schemaEnabled = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                .allDescriptors(project.projectDir)
+                .any { desc ->
+                    desc.codegenContributions.any { it.kind == GenericUiCodegenTask.KIND_SCHEMA } &&
+                        desc.modulePath in enabledExtPathsSet
+                }
             put(
-                com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_SCHEMA_ENABLED,
+                com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_SCHEMA_ENABLED,
                 schemaEnabled.toString()
             )
             put(
-                com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_BINARY_CODECS_ENABLED,
+                com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_BINARY_CODECS_ENABLED,
                 extension.includeCommon.toString()
             )
         }
@@ -1771,11 +2410,50 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
 
     private fun ensureExtensionNativeBundleTasksRegistered(project: Project, extension: GenericUiExtension) {
         if (project.tasks.findByName("bundleGenericUiVlc") == null) {
-            project.tasks.register("bundleGenericUiVlc", VlcNativeBundleTask::class.java) {
+            project.tasks.register("bundleGenericUiVlc", GenericUiNativeBundleTask::class.java) {
                 group = GenericUiGradlePlugin.TASK_GROUP
                 description = "Stages LibVLC native runtime libraries (libvlc, libvlccore, plugins/) for desktop media targets."
-                bundleVlcOnDesktop.set(project.provider { isMediaExtensionEnabled(extension) })
+                bundleId.set("vlc")
+                bundleKind.set("vlc")
+                bundleEnabled.set(project.provider {
+                    extension.graphics.bundleVlcOnDesktop && isMediaExtensionEnabled(extension)
+                })
+                options.set(project.provider {
+                    mapOf(
+                        GenericUiNativeBundleTask.OPT_VLC_HDR_TONEMAPPING to extension.graphics.enableVlcHdrToneMapping.toString(),
+                        GenericUiNativeBundleTask.OPT_VLC_HARDWARE_DECODE to extension.graphics.enableVlcHardwareDecode.toString()
+                    )
+                })
                 outputDirectory.set(project.layout.buildDirectory.dir("generated/genericui/nativeBundle/vlc"))
+            }
+        }
+        val desktopPaths = extension.extensions
+            .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+        val ctx = com.nexustools.genericui.plugin.spi.ExtensionBuildContext(
+            projectRootDir = project.projectDir,
+            projectName = project.name,
+            appId = extension.app.id,
+            appName = extension.app.name,
+            appVersion = extension.app.version,
+            baseName = extension.application.baseName.trim().ifEmpty { project.name },
+            generatedPackageName = extension.app.packageName,
+            enabledExtensionModulePaths = desktopPaths,
+            customExtensionModulePaths = extension.extensions.customModulePaths.toSet(),
+            extensionOptions = extension.extensions.extensionOptions
+        )
+        for (bundleSpec in com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            .collectNativeBundleSpecs(ctx)
+        ) {
+            if (bundleSpec.taskName.isBlank() || bundleSpec.kind == "daemongui") continue
+            if (project.tasks.findByName(bundleSpec.taskName) == null) {
+                project.tasks.register(bundleSpec.taskName, GenericUiNativeBundleTask::class.java) {
+                    group = GenericUiGradlePlugin.TASK_GROUP
+                    description = bundleSpec.description.ifBlank { "Stages ${bundleSpec.id} native bundle." }
+                    bundleId.set(bundleSpec.id)
+                    bundleKind.set(bundleSpec.kind)
+                    bundleEnabled.set(true)
+                    outputDirectory.set(project.layout.buildDirectory.dir(bundleSpec.outputRelativeDir))
+                }
             }
         }
     }
@@ -1803,7 +2481,7 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
         }
     }
 
-    private fun stageWindowsNativeExtensionBundles(
+    internal fun stageWindowsNativeExtensionBundles(
         buildDir: File,
         distDir: File,
         candidateBinDirs: List<File>,
@@ -1975,10 +2653,21 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
             }
         }
 
-        val swConfig = extension.extensions.serviceWorkerConfig
-        val localNetDesc = swConfig.macLocalNetworkUsageDescription?.trim()?.takeIf { it.isNotEmpty() }
+        extension.extensions.syncAllExtensionOptions()
+        val desktopModules = extension.extensions
+            .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+        val localNetDescKeys = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            .collectMacosLocalNetworkDescOptionKeys(desktopModules, project.projectDir)
+        val bonjourKeys = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            .collectMacosBonjourServicesOptionKeys(desktopModules, project.projectDir)
+        val extOpts = extension.extensions.extensionOptions
+        val localNetDesc = localNetDescKeys
+            .firstNotNullOfOrNull { key -> extOpts[key]?.trim()?.takeIf { it.isNotEmpty() } }
             ?: extension.application.desktop.macLocalNetworkUsageDescription.trim().takeIf { it.isNotEmpty() }
-        val bonjourServices = (swConfig.macBonjourServices + extension.application.desktop.macBonjourServices)
+        val bonjourServices = (
+            bonjourKeys.flatMap { key -> extOpts[key]?.split(',').orEmpty() } +
+                extension.application.desktop.macBonjourServices
+            )
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
@@ -2623,6 +3312,27 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                     val dynamicExtensionTasks = buildList {
                         if (isDesktopDist) {
                             add("prepareGenericUiDesktopResources")
+                            val desktopPaths = extension.extensions
+                                .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+                            val bundleCtx = com.nexustools.genericui.plugin.spi.ExtensionBuildContext(
+                                projectRootDir = project.projectDir,
+                                projectName = project.name,
+                                appId = extension.app.id,
+                                appName = extension.app.name,
+                                appVersion = extension.app.version,
+                                baseName = extension.application.baseName.trim().ifEmpty { project.name },
+                                generatedPackageName = extension.app.packageName,
+                                enabledExtensionModulePaths = desktopPaths,
+                                customExtensionModulePaths = extension.extensions.customModulePaths.toSet(),
+                                extensionOptions = extension.extensions.extensionOptions
+                            )
+                            for (bundleSpec in com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                                .collectNativeBundleSpecs(bundleCtx)
+                            ) {
+                                if (bundleSpec.taskName.isNotBlank() && project.tasks.findByName(bundleSpec.taskName) != null) {
+                                    add(bundleSpec.taskName)
+                                }
+                            }
                             if (isMediaExtensionEnabled(extension)) {
                                 add("bundleGenericUiVlc")
                             }
@@ -2640,7 +3350,12 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                         ) + dynamicExtensionTasks + effectiveCandidateTasks
                     ).distinct().mapNotNull { taskName -> project.tasks.findByName(taskName) }
                     val depBuildTasks = resolveCompanionDependencyBuildTasks(project, extension)
-                    baseTasks + depBuildTasks
+                    val daemonCoBundleTasks = if (isDesktopDist) {
+                        resolveDaemonCoBundleTasks(project, extension, effectiveCandidateTasks)
+                    } else {
+                        emptyList()
+                    }
+                    baseTasks + depBuildTasks + daemonCoBundleTasks
                 })
                 doLast {
                     val buildDir = buildDirProvider.get()
@@ -2839,32 +3554,17 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                             purgeExcludedStaticCoreLibraries(distDir)
                         }
                     }
+                    if (isDesktopDist) {
+                        stageDaemonCoBundleIntoDesktopDist(
+                            project = project,
+                            extension = extension,
+                            distRelativePath = distRelativePath,
+                            distDir = distDir,
+                            candidateSourceDirs = candidateSourceDirs,
+                            taskName = name
+                        )
+                    }
                 }
-            }
-        }
-
-        fun registerTestTargetTask(
-            name: String,
-            desc: String,
-            candidateTaskNames: List<String>
-        ): TaskProvider<*> {
-            val existing = project.tasks.findByName(name)
-            if (existing != null) {
-                return project.tasks.named(name)
-            }
-            return project.tasks.register(name) {
-                group = "genericui test"
-                description = desc
-                dependsOn(project.provider {
-                    val baseTasks = (
-                        listOf(
-                            "generateGenericUiLaunchers",
-                            "compileGenericUiResources"
-                        ) + candidateTaskNames
-                    ).distinct().mapNotNull { taskName -> project.tasks.findByName(taskName) }
-                    val depBuildTasks = resolveCompanionDependencyBuildTasks(project, extension)
-                    baseTasks + depBuildTasks
-                })
             }
         }
 
@@ -2993,17 +3693,9 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 )
             )
 
-            val isWindowsHost = System.getProperty("os.name").orEmpty().lowercase().contains("win")
             val buildDirProvider = project.layout.buildDirectory.asFile
             project.tasks.matching {
-                (it.name.startsWith("link") && it.name.endsWith("ExecutableMingwX64")) ||
-                    it.name in setOf(
-                        "linkDebugTestMingwX64",
-                        "linkKjestRunnerDebugExecutableMingwX64",
-                        "mingwX64Test",
-                        "kjestMingwX64Test",
-                        "windowsVisualTest"
-                    )
+                it.name.startsWith("link") && it.name.endsWith("ExecutableMingwX64")
             }.configureEach {
                 dependsOn(project.provider {
                     buildList {
@@ -3015,25 +3707,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                         }
                     }.mapNotNull { taskName -> project.tasks.findByName(taskName) }
                 })
-                doFirst {
-                    if (name == "mingwX64Test" || name == "kjestMingwX64Test" || name == "windowsVisualTest") {
-                        val bDir = buildDirProvider.get()
-                        val debugExeDir = File(bDir, "bin/mingwX64/debugExecutable")
-                        val debugTestDir = if (name == "kjestMingwX64Test") {
-                            File(bDir, "bin/mingwX64/kjestRunnerDebugExecutable")
-                        } else {
-                            File(bDir, "bin/mingwX64/debugTest")
-                        }
-                        stageWindowsNativeExtensionBundles(
-                            buildDir = bDir,
-                            distDir = debugTestDir,
-                            candidateBinDirs = listOf(debugExeDir, debugTestDir),
-                            mode = "development",
-                            mediaEnabled = isMediaExtensionEnabled(extension),
-                            gpuEnabled = isGpuExtensionEnabled(extension)
-                        )
-                    }
-                }
                 doLast {
                     if (name.startsWith("link")) {
                         val bDir = buildDirProvider.get()
@@ -3041,8 +3714,7 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                         val modeStr = if (isRelease) "production" else "development"
                         val destProp = invokeNoArg(this, "getDestinationDirectory") as? org.gradle.api.file.DirectoryProperty
                         val targetBinDir = destProp?.orNull?.asFile ?: when {
-                            name.contains("kjestRunner", ignoreCase = true) -> File(bDir, "bin/mingwX64/kjestRunnerDebugExecutable")
-                            name.contains("Test") -> File(bDir, "bin/mingwX64/debugTest")
+                            name.contains("jestRunner", ignoreCase = true) -> File(bDir, "bin/mingwX64/jestRunnerDebugExecutable")
                             isRelease -> File(bDir, "bin/mingwX64/releaseExecutable")
                             else -> File(bDir, "bin/mingwX64/debugExecutable")
                         }
@@ -3057,56 +3729,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                     }
                 }
             }
-            val winX64TestCandidates = buildList {
-                add("compileKjestTestKotlinMingwX64")
-                add("linkKjestRunnerDebugExecutableMingwX64")
-                add("compileTestKotlinMingwX64")
-                add("linkDebugTestMingwX64")
-                if (isWindowsHost) {
-                    if (project.tasks.findByName("kjestMingwX64Test") != null) {
-                        add("kjestMingwX64Test")
-                    } else {
-                        add("mingwX64Test")
-                    }
-                    if (extension.testing.visualOnWindows) {
-                        add("windowsVisualTest")
-                    }
-                }
-            }
-            registerTestTargetTask(
-                name = "testWindowsX64",
-                desc = "Runs Windows x64 tests (kjestMingwX64Test / windowsVisualTest).",
-                candidateTaskNames = winX64TestCandidates
-            )
-            registerTestTargetTask(
-                name = "testWindowsX32",
-                desc = "Verifies Windows x32 test compilation and readiness.",
-                candidateTaskNames = listOf(
-                    "mingwX86Test",
-                    "windowsX32Test",
-                    "compileTestKotlinMingwX86",
-                    "compileTestKotlinWindowsX32",
-                    "compileTestKotlinMingwX64",
-                    "developmentWindowsX32"
-                )
-            )
-            registerTestTargetTask(
-                name = "testWindowsArm64",
-                desc = "Verifies Windows Arm64 test compilation and readiness.",
-                candidateTaskNames = listOf(
-                    "mingwArm64Test",
-                    "windowsArm64Test",
-                    "compileTestKotlinMingwArm64",
-                    "compileTestKotlinWindowsArm64",
-                    "compileTestKotlinMingwX64",
-                    "developmentWindowsArm64"
-                )
-            )
-            registerTestTargetTask(
-                name = "testWindows",
-                desc = "Runs the Windows test suite (delegates to testWindowsX64).",
-                candidateTaskNames = listOf("testWindowsX64")
-            )
         }
 
         // 2. macOS (Apple Silicon Arm64 Only — macosX64 Removed)
@@ -3158,18 +3780,9 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 candidateSourceDirs = macProdSources
             )
 
-            val isMacHost = System.getProperty("os.name").orEmpty().lowercase().let {
-                it.contains("mac") || it.contains("darwin")
-            }
             val macBuildDirProvider = project.layout.buildDirectory.asFile
             project.tasks.matching {
-                (it.name.startsWith("link") && it.name.endsWith("ExecutableMacosArm64")) ||
-                    it.name in setOf(
-                        "linkDebugTestMacosArm64",
-                        "linkKjestRunnerDebugExecutableMacosArm64",
-                        "macosArm64Test",
-                        "kjestMacosArm64Test"
-                    )
+                it.name.startsWith("link") && it.name.endsWith("ExecutableMacosArm64")
             }.configureEach {
                 dependsOn(project.provider {
                     buildList {
@@ -3177,32 +3790,13 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                         if (isMediaExtensionEnabled(extension)) add("bundleGenericUiVlc")
                     }.mapNotNull { taskName -> project.tasks.findByName(taskName) }
                 })
-                doFirst {
-                    if ((name == "macosArm64Test" || name == "kjestMacosArm64Test") && isMediaExtensionEnabled(extension)) {
-                        val bDir = macBuildDirProvider.get()
-                        val opusFixSrc = File(bDir, "generated/genericui/nativeBundle/vlc/macos/opus_fix_plugins")
-                        val debugTestDir = if (name == "kjestMacosArm64Test") {
-                            File(bDir, "bin/macosArm64/kjestRunnerDebugExecutable")
-                        } else {
-                            File(bDir, "bin/macosArm64/debugTest")
-                        }
-                        if (opusFixSrc.isDirectory && debugTestDir.isDirectory) {
-                            copyFilteredDirectoryContents(
-                                opusFixSrc,
-                                File(debugTestDir, "opus_fix_plugins"),
-                                setExecutableOnBinaries = true
-                            )
-                        }
-                    }
-                }
                 doLast {
                     if (name.startsWith("link") && isMediaExtensionEnabled(extension)) {
                         val bDir = macBuildDirProvider.get()
                         val opusFixSrc = File(bDir, "generated/genericui/nativeBundle/vlc/macos/opus_fix_plugins")
                         if (opusFixSrc.isDirectory) {
                             val targetBinDir = when {
-                                name.contains("kjestRunner", ignoreCase = true) -> File(bDir, "bin/macosArm64/kjestRunnerDebugExecutable")
-                                name.contains("Test") -> File(bDir, "bin/macosArm64/debugTest")
+                                name.contains("jestRunner", ignoreCase = true) -> File(bDir, "bin/macosArm64/jestRunnerDebugExecutable")
                                 name.contains("Release") -> File(bDir, "bin/macosArm64/releaseExecutable")
                                 else -> File(bDir, "bin/macosArm64/debugExecutable")
                             }
@@ -3217,38 +3811,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                     }
                 }
             }
-            registerTestTargetTask(
-                name = "testMacArm64",
-                desc = "Runs macOS Arm64 tests (kjestMacosArm64Test on macOS hosts; compiles/links test binary otherwise).",
-                candidateTaskNames = buildList {
-                    add("compileKjestTestKotlinMacosArm64")
-                    add("linkKjestRunnerDebugExecutableMacosArm64")
-                    add("compileTestKotlinMacosArm64")
-                    add("linkDebugTestMacosArm64")
-                    if (isMacHost) {
-                        if (project.tasks.findByName("kjestMacosArm64Test") != null) {
-                            add("kjestMacosArm64Test")
-                        } else {
-                            add("macosArm64Test")
-                        }
-                    }
-                }
-            )
-            registerTestTargetTask(
-                name = "testMacosArm64",
-                desc = "Runs macOS Arm64 tests (alias for testMacArm64).",
-                candidateTaskNames = listOf("testMacArm64")
-            )
-            registerTestTargetTask(
-                name = "testMac",
-                desc = "Runs the macOS test suite (delegates to testMacArm64).",
-                candidateTaskNames = listOf("testMacArm64")
-            )
-            registerTestTargetTask(
-                name = "testMacos",
-                desc = "Runs the macOS test suite (delegates to testMac).",
-                candidateTaskNames = listOf("testMac")
-            )
         }
 
         // 3. Linux GTK (X32, X64, Arm32, Arm64 + Aggregate)
@@ -3408,64 +3970,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 )
             )
 
-            val isLinuxHost = System.getProperty("os.name").orEmpty().lowercase().contains("linux")
-            registerTestTargetTask(
-                name = "testLinuxGtkX64",
-                desc = "Runs Linux GTK x64 tests (kjestLinuxX64Test on Linux hosts; compiles/links test binary otherwise).",
-                candidateTaskNames = buildList {
-                    add("compileKjestTestKotlinLinuxX64")
-                    add("linkKjestRunnerDebugExecutableLinuxX64")
-                    add("compileTestKotlinLinuxX64")
-                    add("linkDebugTestLinuxX64")
-                    if (isLinuxHost) {
-                        if (project.tasks.findByName("kjestLinuxX64Test") != null) {
-                            add("kjestLinuxX64Test")
-                        } else {
-                            add("linuxX64Test")
-                        }
-                    }
-                }
-            )
-            registerTestTargetTask(
-                name = "testLinuxGtkArm64",
-                desc = "Runs Linux GTK Arm64 tests.",
-                candidateTaskNames = listOf(
-                    "compileKjestTestKotlinLinuxArm64",
-                    "linkKjestRunnerDebugExecutableLinuxArm64",
-                    "compileTestKotlinLinuxArm64",
-                    "linkDebugTestLinuxArm64",
-                    "kjestLinuxArm64Test",
-                    "linuxArm64Test"
-                )
-            )
-            registerTestTargetTask(
-                name = "testLinuxGtkX32",
-                desc = "Verifies Linux GTK x32 test compilation and readiness.",
-                candidateTaskNames = listOf(
-                    "compileTestKotlinLinuxX32",
-                    "compileTestKotlinLinuxX64",
-                    "developmentLinuxGtkX32"
-                )
-            )
-            registerTestTargetTask(
-                name = "testLinuxGtkArm32",
-                desc = "Verifies Linux GTK Arm32 test compilation and readiness.",
-                candidateTaskNames = listOf(
-                    "compileTestKotlinLinuxArm32Hfp",
-                    "compileTestKotlinLinuxArm64",
-                    "developmentLinuxGtkArm32"
-                )
-            )
-            registerTestTargetTask(
-                name = "testLinuxGtk",
-                desc = "Runs the Linux GTK test suite (delegates to testLinuxGtkX64).",
-                candidateTaskNames = listOf("testLinuxGtkX64")
-            )
-            registerTestTargetTask(
-                name = "testGtk",
-                desc = "Runs the Linux GTK test suite (delegates to testLinuxGtk).",
-                candidateTaskNames = listOf("testLinuxGtk")
-            )
         }
 
         // 4. Linux KDE (X32, X64, Arm32, Arm64 + Aggregate)
@@ -3625,75 +4129,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 )
             )
 
-            val isLinuxHost = System.getProperty("os.name").orEmpty().lowercase().contains("linux")
-            registerTestTargetTask(
-                name = "testLinuxKdeX64",
-                desc = "Runs Linux KDE x64 tests (kjestLinuxX64Test on Linux hosts; compiles/links test binary otherwise).",
-                candidateTaskNames = buildList {
-                    add("compileKjestTestKotlinLinuxX64")
-                    add("linkKjestRunnerDebugExecutableLinuxX64")
-                    add("compileTestKotlinLinuxX64")
-                    add("linkDebugTestLinuxX64")
-                    if (isLinuxHost) {
-                        if (project.tasks.findByName("kjestLinuxX64Test") != null) {
-                            add("kjestLinuxX64Test")
-                        } else {
-                            add("linuxX64Test")
-                        }
-                    }
-                }
-            )
-            registerTestTargetTask(
-                name = "testLinuxKdeArm64",
-                desc = "Runs Linux KDE Arm64 tests.",
-                candidateTaskNames = listOf(
-                    "compileKjestTestKotlinLinuxArm64",
-                    "linkKjestRunnerDebugExecutableLinuxArm64",
-                    "compileTestKotlinLinuxArm64",
-                    "linkDebugTestLinuxArm64",
-                    "kjestLinuxArm64Test",
-                    "linuxArm64Test"
-                )
-            )
-            registerTestTargetTask(
-                name = "testLinuxKdeX32",
-                desc = "Verifies Linux KDE x32 test compilation and readiness.",
-                candidateTaskNames = listOf(
-                    "compileTestKotlinLinuxX32",
-                    "compileTestKotlinLinuxX64",
-                    "developmentLinuxKdeX32"
-                )
-            )
-            registerTestTargetTask(
-                name = "testLinuxKdeArm32",
-                desc = "Verifies Linux KDE Arm32 test compilation and readiness.",
-                candidateTaskNames = listOf(
-                    "compileTestKotlinLinuxArm32Hfp",
-                    "compileTestKotlinLinuxArm64",
-                    "developmentLinuxKdeArm32"
-                )
-            )
-            registerTestTargetTask(
-                name = "testLinuxKde",
-                desc = "Runs the Linux KDE test suite (delegates to testLinuxKdeX64).",
-                candidateTaskNames = listOf("testLinuxKdeX64")
-            )
-            registerTestTargetTask(
-                name = "testKde",
-                desc = "Runs the Linux KDE test suite (delegates to testLinuxKde).",
-                candidateTaskNames = listOf("testLinuxKde")
-            )
-        }
-
-        if (backends.gtkEnabled || backends.kdeEnabled) {
-            registerTestTargetTask(
-                name = "testLinux",
-                desc = "Runs all enabled Linux backend test suites (GTK and/or KDE).",
-                candidateTaskNames = buildList {
-                    if (backends.gtkEnabled) add("testLinuxGtk")
-                    if (backends.kdeEnabled) add("testLinuxKde")
-                }
-            )
         }
 
         // 5. Android (Pure Java/DEX Universal APK + CPU-Specific Kotlin/Native Targets X32, X64, Arm32, Arm64)
@@ -3919,68 +4354,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 )
             )
 
-            registerTestTargetTask(
-                name = "testAndroidDex",
-                desc = "Runs Android DEX / host JVM tests via knode:jest.",
-                candidateTaskNames = listOf(
-                    "generateGenericUiAndroidManifest",
-                    "generateGenericUiAndroidActivities",
-                    "kjestAndroidHostTest",
-                    "testDebugUnitTest",
-                    "testAndroidHostTest",
-                    "compileDebugUnitTestKotlinAndroid",
-                    "compileAndroidMain"
-                )
-            )
-            registerTestTargetTask(
-                name = "testAndroidX32",
-                desc = "Runs Android x32 tests.",
-                candidateTaskNames = listOf(
-                    "androidNativeX86Test",
-                    "compileTestKotlinAndroidNativeX86",
-                    "testAndroidDex"
-                )
-            )
-            registerTestTargetTask(
-                name = "testAndroidX64",
-                desc = "Runs Android x64 tests.",
-                candidateTaskNames = listOf(
-                    "androidNativeX64Test",
-                    "compileTestKotlinAndroidNativeX64",
-                    "testAndroidDex"
-                )
-            )
-            registerTestTargetTask(
-                name = "testAndroidArm32",
-                desc = "Runs Android Arm32 tests.",
-                candidateTaskNames = listOf(
-                    "androidNativeArm32Test",
-                    "compileTestKotlinAndroidNativeArm32",
-                    "testAndroidDex"
-                )
-            )
-            registerTestTargetTask(
-                name = "testAndroidArm64",
-                desc = "Runs Android Arm64 tests.",
-                candidateTaskNames = listOf(
-                    "androidNativeArm64Test",
-                    "compileTestKotlinAndroidNativeArm64",
-                    "testAndroidDex"
-                )
-            )
-            if (project.plugins.hasPlugin("com.android.kotlin.multiplatform.library") && "testAndroid" !in project.tasks.names) {
-                project.tasks.matching { it.name == "testAndroid" }.configureEach {
-                    group = "genericui test"
-                    description = "Runs the Android test suite (delegates to testAndroidDex)."
-                    dependsOn("testAndroidDex")
-                }
-            } else {
-                registerTestTargetTask(
-                    name = "testAndroid",
-                    desc = "Runs the Android test suite (delegates to testAndroidDex).",
-                    candidateTaskNames = listOf("testAndroidDex")
-                )
-            }
         }
 
         // 6. iOS (Arm64 Device & SimulatorArm64 Apple Silicon Simulator + Aggregate — iosX64 Removed)
@@ -4072,39 +4445,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 )
             )
 
-            val isMacHost = System.getProperty("os.name").orEmpty().lowercase().let {
-                it.contains("mac") || it.contains("darwin")
-            }
-            registerTestTargetTask(
-                name = "testIosSimulatorArm64",
-                desc = "Runs iOS Simulator Arm64 tests via knode:jest (kjestIosSimulatorArm64Test on macOS hosts; compiles/links test binary otherwise).",
-                candidateTaskNames = buildList {
-                    add("compileKjestTestKotlinIosSimulatorArm64")
-                    add("compileTestKotlinIosSimulatorArm64")
-                    add("linkKjestRunnerDebugFrameworkIosSimulatorArm64")
-                    add("linkDebugTestIosSimulatorArm64")
-                    if (isMacHost) {
-                        if (project.tasks.findByName("kjestIosSimulatorArm64Test") != null) {
-                            add("kjestIosSimulatorArm64Test")
-                        } else {
-                            add("iosSimulatorArm64Test")
-                        }
-                    }
-                }
-            )
-            registerTestTargetTask(
-                name = "testIosArm64",
-                desc = "Compiles and links iOS Arm64 device test binaries.",
-                candidateTaskNames = listOf(
-                    "compileTestKotlinIosArm64",
-                    "linkDebugTestIosArm64"
-                )
-            )
-            registerTestTargetTask(
-                name = "testIos",
-                desc = "Runs the iOS test suite (delegates to testIosSimulatorArm64).",
-                candidateTaskNames = listOf("testIosSimulatorArm64")
-            )
         }
 
         // 6b. iPadOS (Arm64 Device & SimulatorArm64 Apple Silicon Simulator + Aggregate)
@@ -4206,39 +4546,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 )
             )
 
-            val isMacHost = System.getProperty("os.name").orEmpty().lowercase().let {
-                it.contains("mac") || it.contains("darwin")
-            }
-            registerTestTargetTask(
-                name = "testIpadosSimulatorArm64",
-                desc = "Runs iPadOS Simulator Arm64 tests via knode:jest (kjestIosSimulatorArm64Test on macOS hosts; compiles/links test binary otherwise).",
-                candidateTaskNames = buildList {
-                    add("compileKjestTestKotlinIosSimulatorArm64")
-                    add("compileTestKotlinIosSimulatorArm64")
-                    add("linkKjestRunnerDebugFrameworkIosSimulatorArm64")
-                    add("linkDebugTestIosSimulatorArm64")
-                    if (isMacHost) {
-                        if (project.tasks.findByName("kjestIosSimulatorArm64Test") != null) {
-                            add("kjestIosSimulatorArm64Test")
-                        } else {
-                            add("iosSimulatorArm64Test")
-                        }
-                    }
-                }
-            )
-            registerTestTargetTask(
-                name = "testIpadosArm64",
-                desc = "Compiles and links iPadOS Arm64 device test binaries.",
-                candidateTaskNames = listOf(
-                    "compileTestKotlinIosArm64",
-                    "linkDebugTestIosArm64"
-                )
-            )
-            registerTestTargetTask(
-                name = "testIpados",
-                desc = "Runs the iPadOS test suite (delegates to testIpadosSimulatorArm64).",
-                candidateTaskNames = listOf("testIpadosSimulatorArm64")
-            )
         }
 
         // 7. Swing & Web (Unified, No Sub-Targets)
@@ -4268,19 +4575,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 ),
                 candidateSourceDirs = emptyList()
             )
-            registerTestTargetTask(
-                name = "testSwing",
-                desc = "Runs the Java Swing (JVM) test suite via knode:jest (kjestJvmTest).",
-                candidateTaskNames = buildList {
-                    add("compileTestKotlinJvm")
-                    if (project.tasks.findByName("kjestJvmTest") != null) {
-                        add("kjestJvmTest")
-                    } else {
-                        add("jvmTest")
-                        add("test")
-                    }
-                }
-            )
         }
 
         if (backends.cursesEnabled) {
@@ -4293,7 +4587,8 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                         "generateGenericUiLaunchers",
                         "compileKotlinJvm",
                         "jvmProcessResources",
-                        "jvmJar"
+                        "jvmJar",
+                        "packageGenericUiCursesJvmDevelopmentJar"
                     ),
                     candidateSourceDirs = emptyList()
                 )
@@ -4305,27 +4600,12 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                         "generateGenericUiLaunchers",
                         "compileKotlinJvm",
                         "jvmProcessResources",
-                        "jvmJar"
+                        "jvmJar",
+                        "packageGenericUiCursesJvmProductionJar"
                     ),
                     candidateSourceDirs = emptyList()
                 )
             }
-            registerTestTargetTask(
-                name = "testCurses",
-                desc = "Runs the Curses Terminal UI test suite via knode:jest.",
-                candidateTaskNames = buildList {
-                    if (backends.cursesConfig.enableJvm) {
-                        add("compileTestKotlinJvm")
-                        if (project.tasks.findByName("kjestJvmTest") != null) {
-                            add("kjestJvmTest")
-                        } else {
-                            add("jvmTest")
-                        }
-                    } else if (project.tasks.findByName("allTests") != null) {
-                        add("allTests")
-                    }
-                }
-            )
         }
 
         if (backends.webEnabled) {
@@ -4371,63 +4651,9 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                     "packageGenericUiWebProductionDistribution"
                 )
             )
-
-            val webTestDistTask = if (project.tasks.findByName("packageGenericUiWebTestDistribution") != null) {
-                project.tasks.named("packageGenericUiWebTestDistribution", GenericUiWebDistributionTask::class.java)
-            } else {
-                project.tasks.register(
-                    "packageGenericUiWebTestDistribution",
-                    GenericUiWebDistributionTask::class.java
-                ) {
-                    GenericUiGradlePlugin.configureWebDistributionTaskInstance(
-                        project = project,
-                        extension = extension,
-                        task = this,
-                        variant = "development",
-                        outputRelPath = "distributions/web/test"
-                    )
-                    includeTestScripts.set(true)
-                    dependsOn(project.provider {
-                        listOf(
-                            "generateGenericUiLaunchers",
-                            "compileGenericUiResources",
-                            "compileGenericUiSass",
-                            "wasmJsProcessResources",
-                            "jsProcessResources",
-                            "compileDevelopmentExecutableKotlinWasmJs",
-                            "wasmJsDevelopmentExecutableCompileSync",
-                            "compileKotlinWasmJs",
-                            "compileDevelopmentExecutableKotlinJs",
-                            "jsDevelopmentExecutableCompileSync",
-                            "compileKotlinJs",
-                            "compileTestDevelopmentExecutableKotlinJs",
-                            "jsTestDevelopmentExecutableCompileSync",
-                            "compileTestKotlinJs"
-                        ).mapNotNull { taskName -> project.tasks.findByName(taskName) } +
-                            resolveCompanionDependencyBuildTasks(project, extension)
-                    })
-                }
-            }
-
-            if (project.tasks.findByName("testWeb") == null) {
-                project.tasks.register("testWeb", GenericUiWebTestTask::class.java) {
-                    group = "genericui test"
-                    description = "Packages the Web test distribution and executes Web tests in the GenericUI native WebView test runner."
-                    webTestDistributionDir.set(webTestDistTask.flatMap { it.outputDirectory })
-                    reportDir.set(project.layout.buildDirectory.dir("reports/tests/testWeb"))
-                    genericUiRootDir.set(project.provider {
-                        listOfNotNull(
-                            File(project.rootProject.projectDir, "lib/GenericUI").takeIf { it.isDirectory },
-                            File(project.projectDir, "lib/GenericUI").takeIf { it.isDirectory },
-                            project.rootProject.projectDir.takeIf { File(it, "tests/web-test-runner").isDirectory },
-                            File("D:/IdeaProjects/GenericUI").takeIf { it.isDirectory }
-                        ).firstOrNull()?.absolutePath ?: project.rootProject.projectDir.absolutePath
-                    })
-                    timeoutSeconds.set(project.provider { extension.testing.testTimeoutSeconds })
-                    dependsOn(webTestDistTask)
-                }
-            }
         }
+
+        GenericUiJestRunnerConfigurator.configure(project, extension)
     }
 
     private fun configureAndroidTargetIfPresent(
@@ -4471,10 +4697,21 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 it.name == "setMinSdk" && it.parameterCount == 1 && it.parameterTypes[0] == Int::class.javaObjectType
             }?.invoke(androidExt, minSdk)
 
-            configureHostTest(androidExt)
+            val treeName = extension.testing.sourceSetTreeName.trim().ifEmpty { "jestElectricRunner" }
+            configureHostTest(androidExt, treeName)
         } catch (_: Throwable) {
             // Ignore Android target property failures when AGP DSL differs.
         }
+    }
+
+    private fun applyHostTestBuilderTreeName(builder: Any?, treeName: String) {
+        if (builder == null) return
+        val cls = builder::class.java
+        cls.methods.firstOrNull {
+            it.name == "setSourceSetTreeName" &&
+                it.parameterCount == 1 &&
+                it.parameterTypes[0] == String::class.java
+        }?.invoke(builder, treeName)
     }
 
     private fun applyHostTestOptions(builder: Any?) {
@@ -4489,6 +4726,87 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
     }
 
     private fun configureHostTest(androidExt: Any) {
+        configureHostTest(androidExt, "jestElectricRunner")
+    }
+
+    private fun configureHostTest(androidExt: Any, treeName: String) {
+        val builderFn1Method = androidExt::class.java.methods.firstOrNull {
+            it.name == "withHostTestBuilder" &&
+                it.parameterCount == 1 &&
+                Function1::class.java.isAssignableFrom(it.parameterTypes[0])
+        }
+        if (builderFn1Method != null) {
+            try {
+                val builderCfg: (Any?) -> Unit = { builder ->
+                    applyHostTestBuilderTreeName(builder, treeName)
+                }
+                val configurableValue = builderFn1Method.invoke(androidExt, builderCfg)
+                if (configurableValue != null) {
+                    val configureFn1 = configurableValue::class.java.methods.firstOrNull {
+                        it.name == "configure" &&
+                            it.parameterCount == 1 &&
+                            Function1::class.java.isAssignableFrom(it.parameterTypes[0])
+                    }
+                    if (configureFn1 != null) {
+                        val hostTestCfg: (Any?) -> Unit = { hostTest -> applyHostTestOptions(hostTest) }
+                        configureFn1.invoke(configurableValue, hostTestCfg)
+                        return
+                    }
+                    val configureAction = configurableValue::class.java.methods.firstOrNull {
+                        it.name == "configure" &&
+                            it.parameterCount == 1 &&
+                            org.gradle.api.Action::class.java.isAssignableFrom(it.parameterTypes[0])
+                    }
+                    if (configureAction != null) {
+                        configureAction.invoke(configurableValue, org.gradle.api.Action<Any> {
+                            applyHostTestOptions(this)
+                        })
+                        return
+                    }
+                }
+                return
+            } catch (_: Throwable) {
+                // Fall through to Action overload / legacy withHostTest.
+            }
+        }
+        val builderActionMethod = androidExt::class.java.methods.firstOrNull {
+            it.name == "withHostTestBuilder" &&
+                it.parameterCount == 1 &&
+                org.gradle.api.Action::class.java.isAssignableFrom(it.parameterTypes[0])
+        }
+        if (builderActionMethod != null) {
+            try {
+                val configurableValue = builderActionMethod.invoke(androidExt, org.gradle.api.Action<Any> {
+                    applyHostTestBuilderTreeName(this, treeName)
+                })
+                if (configurableValue != null) {
+                    val configureAction = configurableValue::class.java.methods.firstOrNull {
+                        it.name == "configure" &&
+                            it.parameterCount == 1 &&
+                            org.gradle.api.Action::class.java.isAssignableFrom(it.parameterTypes[0])
+                    }
+                    if (configureAction != null) {
+                        configureAction.invoke(configurableValue, org.gradle.api.Action<Any> {
+                            applyHostTestOptions(this)
+                        })
+                        return
+                    }
+                    val configureFn1 = configurableValue::class.java.methods.firstOrNull {
+                        it.name == "configure" &&
+                            it.parameterCount == 1 &&
+                            Function1::class.java.isAssignableFrom(it.parameterTypes[0])
+                    }
+                    if (configureFn1 != null) {
+                        val hostTestCfg: (Any?) -> Unit = { hostTest -> applyHostTestOptions(hostTest) }
+                        configureFn1.invoke(configurableValue, hostTestCfg)
+                        return
+                    }
+                }
+                return
+            } catch (_: Throwable) {
+                // Fall through to legacy withHostTest.
+            }
+        }
         val actionMethod = androidExt::class.java.methods.firstOrNull {
             it.name == "withHostTest" &&
                 it.parameterCount == 1 &&
@@ -4577,6 +4895,113 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
             }
         }
         return result
+    }
+
+    private fun resolveDaemonCoBundleTasks(
+        project: Project,
+        extension: GenericUiExtension,
+        candidateTaskNames: List<String>
+    ): List<Any> {
+        val daemonCfg = extension.extensions.daemonGuiConfig
+        if (!extension.extensions.daemonGuiEnabled && !daemonCfg.enabled) return emptyList()
+        if (!daemonCfg.coBundleDaemon) return emptyList()
+        val daemonPath = daemonCfg.daemonBinaryProject?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        val linkPattern = Regex("^link(?:Gtk|Kde)?(Debug|Release)Executable(.+)$")
+        val coLinkTasks = candidateTaskNames.mapNotNull { cand ->
+            val match = linkPattern.matchEntire(cand) ?: return@mapNotNull null
+            val mode = match.groupValues[1]
+            val targetSuffix = match.groupValues[2]
+            project.tasks.findByName("linkCoBundledDaemon${mode}Executable${targetSuffix}")
+        }.distinct()
+        if (coLinkTasks.isNotEmpty()) return coLinkTasks
+
+        val daemonProject = project.rootProject.findProject(daemonPath) ?: project.findProject(daemonPath) ?: return emptyList()
+        val linkCandidates = candidateTaskNames.filter { it.startsWith("link") }
+        val resolved = linkCandidates.mapNotNull { linkName -> daemonProject.tasks.findByName(linkName) }
+        return resolved.ifEmpty {
+            listOfNotNull(daemonProject.tasks.findByName("assemble"))
+        }
+    }
+
+    private fun stageDaemonCoBundleIntoDesktopDist(
+        project: Project,
+        extension: GenericUiExtension,
+        distRelativePath: String,
+        distDir: File,
+        candidateSourceDirs: List<String>,
+        taskName: String
+    ) {
+        val daemonCfg = extension.extensions.daemonGuiConfig
+        if (!extension.extensions.daemonGuiEnabled && !daemonCfg.enabled) return
+        val daemonPath = daemonCfg.daemonBinaryProject?.trim()?.takeIf { it.isNotEmpty() }
+        val daemonProject = daemonPath?.let { project.rootProject.findProject(it) ?: project.findProject(it) }
+        val resolvedDaemonId = daemonCfg.daemonId.trim().ifEmpty { "daemon" }
+        val execName = daemonCfg.daemonExecutableName.trim().ifEmpty { resolvedDaemonId }
+        val resolvedEndpoint = daemonCfg.ipcEndpointName.trim().ifEmpty { resolvedDaemonId }
+
+        val normalizedRel = distRelativePath.replace('\\', '/').lowercase()
+        val isWindows = normalizedRel.contains("windows/")
+        val isMac = normalizedRel.contains("mac/")
+        val isProduction = normalizedRel.endsWith("/production") || taskName.startsWith("production")
+        val modeLower = if (isProduction) "release" else "debug"
+        val targetDirName = when {
+            normalizedRel.contains("windows/x64") -> "mingwX64"
+            normalizedRel.contains("windows/x32") -> "mingwX86"
+            normalizedRel.contains("windows/arm64") -> "mingwArm64"
+            normalizedRel.contains("mac/") -> "macosArm64"
+            normalizedRel.contains("/arm64/") -> "linuxArm64"
+            normalizedRel.contains("/x32/") -> "linuxX86"
+            normalizedRel.contains("/arm32/") -> "linuxArm32Hfp"
+            normalizedRel.contains("linux") -> "linuxX64"
+            else -> ""
+        }
+        val distExeName = GenericUiDaemonCoBundler.formatDistExecutableName(execName, isWindows)
+        val buildDir = project.layout.buildDirectory.asFile.get()
+        val coLinkedExe = if (targetDirName.isNotEmpty()) {
+            val candidate = File(buildDir, "genericui/daemongui/$targetDirName/$modeLower/$distExeName")
+            val kexeSibling = if (!isWindows) File(candidate.parentFile, "${candidate.name}.kexe") else null
+            when {
+                candidate.isFile -> candidate
+                kexeSibling != null && kexeSibling.isFile -> kexeSibling
+                else -> null
+            }
+        } else {
+            null
+        }
+
+        val daemonBuildDir = daemonProject?.layout?.buildDirectory?.asFile?.orNull
+        val sourceDirs = if (coLinkedExe == null && daemonBuildDir != null) {
+            candidateSourceDirs.map { rel -> File(daemonBuildDir, rel) }.filter { it.exists() }.toSet()
+        } else {
+            emptySet()
+        }
+        val assetBaseDir = daemonProject?.projectDir ?: project.projectDir
+        val resolvedAssets = daemonCfg.daemonAssets.map { asset ->
+            val src = File(asset.sourceRelativePath).let { f ->
+                if (f.isAbsolute) f else File(assetBaseDir, f.path)
+            }
+            src to asset.distRelativePath
+        }
+        val outDir = project.layout.buildDirectory.dir("generated/genericui/daemongui/$distRelativePath").get().asFile
+        GenericUiDaemonCoBundler.stageBundle(
+            outDir = outDir,
+            execName = execName,
+            resolvedDaemonId = resolvedDaemonId,
+            resolvedDisplayName = daemonCfg.daemonDisplayName.trim().ifEmpty { "Daemon" },
+            resolvedEndpoint = resolvedEndpoint,
+            shouldCoBundle = daemonCfg.coBundleDaemon,
+            autostart = daemonCfg.autoStartOnLogin,
+            remoteEnabled = daemonCfg.enableRemoteBridge,
+            cursesEnabled = daemonCfg.enableCursesAttach,
+            tray = daemonCfg.trayIcon?.trim().orEmpty(),
+            sourceProject = daemonPath.orEmpty(),
+            linkedDaemonExecutable = coLinkedExe,
+            sourceBinaryFiles = sourceDirs,
+            desktopDistDirectories = setOf(distDir),
+            daemonAssets = resolvedAssets,
+            isWindowsTarget = isWindows,
+            isMacTarget = isMac
+        )
     }
 
     private fun addKotlinSrcDir(sourceSetObj: Any?, srcDir: Any) {

@@ -20,6 +20,7 @@ interface LazyListNativeImpl<out W> : AbstractContainerNativeImpl<W> {
         totalContentExtentPx: Float
     ) {}
     fun setOnViewportScrollChanged(listener: ((scrollOffsetPx: Float, viewportExtentPx: Float) -> Unit)?) {}
+    fun setOnItemExtentMeasured(listener: ((index: Int, extentPx: Float) -> Unit)?) {}
     fun beginViewportScrollScope() {}
     fun endViewportScrollScope() {}
 }

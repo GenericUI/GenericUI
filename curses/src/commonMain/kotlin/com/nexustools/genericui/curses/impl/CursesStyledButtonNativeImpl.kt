@@ -7,6 +7,7 @@ import com.nexustools.genericui.curses.terminal.CursesInputEvent
 import com.nexustools.genericui.curses.terminal.CursesScreenBuffer
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.nativeimpl.action.StyledButtonNativeImpl
+import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.style.css.StyledVisualSpec
 
 /**
@@ -29,6 +30,7 @@ class CursesStyledButtonNativeImpl(
 
     private var textState: String = component.text
     private var iconState: String? = component.icon
+    private var iconResState: ResourceID? = component.iconRes
     private var baseVisuals: StyledVisualSpec = StyledVisualSpec()
     private var hoverVisuals: StyledVisualSpec? = null
     private var focusVisuals: StyledVisualSpec? = null
@@ -69,7 +71,7 @@ class CursesStyledButtonNativeImpl(
         val fg = visuals.textColor?.toCursesColor() ?: resolveWidgetForeground(nativeWidget, CURSES_DEFAULT_FG)
         val bg = visuals.backgroundColor?.toCursesColor()
             ?: if (focused) CURSES_SELECTED_BG else CURSES_PANEL_BG
-        val label = textState.ifBlank { iconState?.substringAfterLast('/') ?: "Button" }
+        val label = textState.ifBlank { iconResState?.name ?: iconState?.substringAfterLast('/') ?: "Button" }
 
         if (h >= 3 && w >= 4) {
             paintStyledVisualsBox(buffer, x, y, w, h, visuals, focused = focused)
@@ -93,7 +95,14 @@ class CursesStyledButtonNativeImpl(
     override fun getText(): String = textState
 
     override fun setIcon(icon: String?) {
+        iconResState = null
         iconState = icon
+        nativeWidget.invalidate()
+    }
+
+    override fun setIconResource(resId: ResourceID?) {
+        iconResState = resId
+        iconState = resId?.name
         nativeWidget.invalidate()
     }
 

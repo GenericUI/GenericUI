@@ -27,7 +27,11 @@ object GenericUiExtensionRegistry {
     fun setExtensionProperty(key: String, value: Any?) {
         val trimmed = key.trim()
         if (trimmed.isNotEmpty()) {
-            extensionProperties[trimmed] = value
+            if (value == null) {
+                extensionProperties.remove(trimmed)
+            } else {
+                extensionProperties[trimmed] = value
+            }
         }
     }
 

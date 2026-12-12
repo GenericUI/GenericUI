@@ -150,6 +150,22 @@ abstract class GenericUiDesktopResourceTask : DefaultTask() {
     @get:Optional
     abstract val extensionOptions: org.gradle.api.provider.MapProperty<String, String>
 
+    @get:Input
+    @get:Optional
+    abstract val trayIconOptionKeys: ListProperty<String>
+
+    @get:Input
+    @get:Optional
+    abstract val macosTrayIconOptionKeys: ListProperty<String>
+
+    @get:Input
+    @get:Optional
+    abstract val macosLocalNetworkDescOptionKeys: ListProperty<String>
+
+    @get:Input
+    @get:Optional
+    abstract val macosBonjourServicesOptionKeys: ListProperty<String>
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
@@ -157,6 +173,10 @@ abstract class GenericUiDesktopResourceTask : DefaultTask() {
         macAppleIconExplicitlyProvided.convention(false)
         enabledExtensionModulePaths.convention(emptyList())
         extensionOptions.convention(emptyMap())
+        trayIconOptionKeys.convention(emptyList())
+        macosTrayIconOptionKeys.convention(emptyList())
+        macosLocalNetworkDescOptionKeys.convention(emptyList())
+        macosBonjourServicesOptionKeys.convention(emptyList())
     }
 
     @TaskAction
@@ -285,7 +305,18 @@ abstract class GenericUiDesktopResourceTask : DefaultTask() {
         } else {
             "icon.icns"
         }
-        val customTrayPath = extensionOptions.getOrElse(emptyMap())["serviceWorker.trayIcon"]?.trim()?.takeIf { it.isNotEmpty() }
+        val extOpts = extensionOptions.getOrElse(emptyMap())
+        val activePaths = enabledExtensionModulePaths.getOrElse(emptyList()).toSet()
+        val resolvedTrayKeys = trayIconOptionKeys.getOrElse(emptyList()).ifEmpty {
+            com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                .collectTrayIconOptionKeys(activePaths, rootDir)
+        }
+        val resolvedMacTrayKeys = macosTrayIconOptionKeys.getOrElse(emptyList()).ifEmpty {
+            com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                .collectMacosTrayIconOptionKeys(activePaths, rootDir)
+        }
+        val customTrayPath = resolvedTrayKeys
+            .firstNotNullOfOrNull { key -> extOpts[key]?.trim()?.takeIf { it.isNotEmpty() } }
         val explicitSwTrayFile = if (customTrayPath != null) {
             resolveIconFile(rootDir, customTrayPath, null, emptyList())
         } else {
@@ -305,7 +336,7 @@ abstract class GenericUiDesktopResourceTask : DefaultTask() {
             macTraySource.copyTo(File(macDir, "tray_icon.svg"), overwrite = true)
         }
         val explicitMacosTrayPath = macosTrayIconPath.orNull?.trim()?.takeIf { it.isNotEmpty() }
-            ?: extensionOptions.getOrElse(emptyMap())["serviceWorker.macosTrayIcon"]?.trim()?.takeIf { it.isNotEmpty() }
+            ?: resolvedMacTrayKeys.firstNotNullOfOrNull { key -> extOpts[key]?.trim()?.takeIf { it.isNotEmpty() } }
         val explicitMacosTrayFile = if (explicitMacosTrayPath != null) {
             resolveIconFile(rootDir, explicitMacosTrayPath, null, emptyList())
         } else {
@@ -462,13 +493,22 @@ abstract class GenericUiDesktopResourceTask : DefaultTask() {
         }
         val infoPlistFile = File(macDir, "Info.plist")
         val macIconName = if (macIcnsFile.exists()) macIcnsFile.name else (macIconFile?.name ?: "icon.icns")
-        val extOpts = extensionOptions.getOrElse(emptyMap())
+        val resolvedBonjourKeys = macosBonjourServicesOptionKeys.getOrElse(emptyList()).ifEmpty {
+            com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                .collectMacosBonjourServicesOptionKeys(activePaths, rootDir)
+        }
+        val resolvedLocalNetworkKeys = macosLocalNetworkDescOptionKeys.getOrElse(emptyList()).ifEmpty {
+            com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                .collectMacosLocalNetworkDescOptionKeys(activePaths, rootDir)
+        }
         val bonjourServices = buildList {
             addAll(macBonjourServices.getOrElse(emptyList()))
-            extOpts["serviceWorker.macBonjourServices"]?.split(',')?.let { addAll(it) }
+            for (key in resolvedBonjourKeys) {
+                extOpts[key]?.split(',')?.let { addAll(it) }
+            }
         }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val localNetworkDesc = macLocalNetworkUsageDescription.orNull?.trim()?.takeIf { it.isNotEmpty() }
-            ?: extOpts["serviceWorker.macLocalNetworkUsageDescription"]?.trim()?.takeIf { it.isNotEmpty() }
+            ?: resolvedLocalNetworkKeys.firstNotNullOfOrNull { key -> extOpts[key]?.trim()?.takeIf { it.isNotEmpty() } }
             ?: if (bonjourServices.isNotEmpty()) {
                 "$resolvedAppName accesses devices on your local network."
             } else {

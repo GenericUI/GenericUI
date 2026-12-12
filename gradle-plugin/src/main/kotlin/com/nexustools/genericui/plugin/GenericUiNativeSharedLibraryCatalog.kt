@@ -91,6 +91,12 @@ open class GenericUiNativeSharedLibraryCatalog(
                 isCoreRuntime = false
             )
         }
+        if (uniqueName.startsWith("com.nexustools.jitdynamo:")) {
+            return KNodeSharedLibraryGroupPlan(
+                stem = JITDYNAMO_GROUP_ID,
+                tierOrder = TIER_JITDYNAMO
+            )
+        }
         if (uniqueName.startsWith("com.nexustools.njs:")) {
             return KNodeSharedLibraryGroupPlan(
                 stem = NJS_GROUP_ID,
@@ -126,9 +132,21 @@ open class GenericUiNativeSharedLibraryCatalog(
                         val extLeaf = sub.substringAfterLast('.').lowercase(Locale.ROOT)
                         "genericui-ext-$extLeaf-alien"
                     }
+                    artifactPart == "remote" && sub.contains('.') -> {
+                        val extLeaf = sub.substringAfterLast('.').lowercase(Locale.ROOT)
+                        "genericui-ext-$extLeaf-remote"
+                    }
+                    artifactPart == "webview" && sub.contains('.') -> {
+                        val extLeaf = sub.substringAfterLast('.').lowercase(Locale.ROOT)
+                        "genericui-ext-$extLeaf-webview"
+                    }
+                    artifactPart == "websockets" && sub.contains('.') -> {
+                        val extLeaf = sub.substringAfterLast('.').lowercase(Locale.ROOT)
+                        "genericui-ext-$extLeaf-websockets"
+                    }
                     else -> "genericui-ext-${artifactPart.lowercase(Locale.ROOT)}"
                 }
-                val tier = if (stem.endsWith("-dsl") || stem.endsWith("-alien")) {
+                val tier = if (isSubExtensionGroupId(stem)) {
                     TIER_GENERICUI_EXT_SUB
                 } else {
                     TIER_GENERICUI_EXT
@@ -359,10 +377,12 @@ open class GenericUiNativeSharedLibraryCatalog(
             } else {
                 ""
             }
-            val defaultSharedPlatformOwner = if (KNodeNativeSharedLibraryCatalog.CORE_STEM in cachedNonPlatformGroups) {
-                KNodeNativeSharedLibraryCatalog.CORE_STEM
-            } else {
-                CORE_GROUP_ID
+            val defaultSharedPlatformOwner = when {
+                KNodeNativeSharedLibraryCatalog.KLIB_STEM in cachedNonPlatformGroups ->
+                    KNodeNativeSharedLibraryCatalog.KLIB_STEM
+                KNodeNativeSharedLibraryCatalog.CORE_STEM in cachedNonPlatformGroups ->
+                    KNodeNativeSharedLibraryCatalog.CORE_STEM
+                else -> CORE_GROUP_ID
             }
             for ((platName, consumers) in platformConsumers) {
                 groupByUniqueName[platName] = when {
@@ -449,10 +469,19 @@ open class GenericUiNativeSharedLibraryCatalog(
                 }
             }
         }
+        val klibStem = KNodeNativeSharedLibraryCatalog.KLIB_STEM
+        if (klibStem in groupKlibs) {
+            for (gid in groupKlibs.keys) {
+                if (gid != klibStem && groupDirectUpstream[gid]!!.add(klibStem)) {
+                    groupDependents[klibStem]!!.add(gid)
+                    groupInDegree[gid] = (groupInDegree[gid] ?: 0) + 1
+                }
+            }
+        }
         val knodeCore = KNodeNativeSharedLibraryCatalog.CORE_STEM
         if (knodeCore in groupKlibs) {
             for (gid in groupKlibs.keys) {
-                if (gid != knodeCore && groupDirectUpstream[gid]!!.add(knodeCore)) {
+                if (gid != klibStem && gid != knodeCore && groupDirectUpstream[gid]!!.add(knodeCore)) {
                     groupDependents[knodeCore]!!.add(gid)
                     groupInDegree[gid] = (groupInDegree[gid] ?: 0) + 1
                 }
@@ -521,26 +550,28 @@ open class GenericUiNativeSharedLibraryCatalog(
 
     private fun groupRank(groupId: String): Int {
         return when {
-            groupId == KNodeNativeSharedLibraryCatalog.CORE_STEM -> 0
+            groupId == KNodeNativeSharedLibraryCatalog.KLIB_STEM -> 0
+            groupId == KNodeNativeSharedLibraryCatalog.CORE_STEM -> 1
             groupId == "knode-macos" ||
                 groupId == "knode-windows" ||
-                groupId == "knode-linux" -> 1
-            groupId == CORE_GROUP_ID -> 2
+                groupId == "knode-linux" -> 2
+            groupId == CORE_GROUP_ID -> 3
             groupId.startsWith("genericui-macos") ||
                 groupId.startsWith("genericui-windows") ||
                 groupId.startsWith("genericui-gtk") ||
                 groupId.startsWith("genericui-kde") ||
                 groupId.startsWith("genericui-linux") ||
-                groupId.startsWith("genericui-curses") -> 3
-            groupId.startsWith("knode-mod-") -> 4
-            groupId.startsWith("knode-ext-") -> 5
-            groupId == NJS_GROUP_ID -> 6
-            groupId == "genericui-ext-dsl" -> 7
-            groupId.startsWith("genericui-ext-") && !groupId.endsWith("-dsl") && !groupId.endsWith("-alien") -> 8
-            groupId.startsWith("genericui-ext-") && (groupId.endsWith("-dsl") || groupId.endsWith("-alien")) -> 9
-            groupId == KNodeNativeSharedLibraryCatalog.JEST_STEM -> 10
-            groupId == TESTS_GROUP_ID -> 11
-            else -> 12
+                groupId.startsWith("genericui-curses") -> 4
+            groupId.startsWith("knode-mod-") -> 5
+            groupId.startsWith("knode-ext-") -> 6
+            groupId == JITDYNAMO_GROUP_ID -> 7
+            groupId == NJS_GROUP_ID -> 8
+            groupId == "genericui-ext-dsl" -> 9
+            groupId.startsWith("genericui-ext-") && !isSubExtensionGroupId(groupId) -> 10
+            groupId.startsWith("genericui-ext-") && isSubExtensionGroupId(groupId) -> 11
+            groupId == KNodeNativeSharedLibraryCatalog.JEST_STEM -> 12
+            groupId == TESTS_GROUP_ID -> 13
+            else -> 14
         }
     }
 
@@ -577,16 +608,25 @@ open class GenericUiNativeSharedLibraryCatalog(
 
     companion object : GenericUiNativeSharedLibraryCatalog() {
         const val CORE_GROUP_ID: String = "genericui"
+        const val JITDYNAMO_GROUP_ID: String = "jitdynamo"
         const val NJS_GROUP_ID: String = "njs"
         const val TESTS_GROUP_ID: String = "genericui-tests"
 
         private const val TIER_GENERICUI_CORE = 15
         private const val TIER_GENERICUI_DESKTOP = 25
+        private const val TIER_JITDYNAMO = 30
         private const val TIER_NJS = 35
         private const val TIER_GENERICUI_EXT_DSL = 43
         private const val TIER_GENERICUI_EXT = 45
         private const val TIER_GENERICUI_EXT_SUB = 47
         private const val TIER_GENERICUI_TESTS = 55
+
+        private fun isSubExtensionGroupId(groupId: String): Boolean =
+            groupId.endsWith("-dsl") ||
+                groupId.endsWith("-alien") ||
+                groupId.endsWith("-remote") ||
+                groupId.endsWith("-webview") ||
+                groupId.endsWith("-websockets")
 
         private val GENERICUI_CORE_UNIQUE_NAMES: Set<String> = setOf(
             "com.nexustools.genericui:common",

@@ -193,9 +193,6 @@ open class PageHostContainer(
         val active = currentPage
         if (active != null) {
             themeStyleSheet?.let { active.applyStyleSheet(it, viewportWidthPx) }
-            if (!loading) {
-                active.onResize(viewportWidthPx, viewportHeightPx)
-            }
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.nexustools.genericui.plugin
 
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Specification for a `<data>` element inside an Android `<intent-filter>` or `<queries><intent>`.
@@ -34,4 +35,19 @@ open class GenericUiAndroidIntentDataSpec : Serializable {
         copy.pathPattern = pathPattern
         copy.mimeType = mimeType
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is GenericUiAndroidIntentDataSpec) return false
+        return scheme == other.scheme &&
+            host == other.host &&
+            port == other.port &&
+            path == other.path &&
+            pathPrefix == other.pathPrefix &&
+            pathPattern == other.pathPattern &&
+            mimeType == other.mimeType
+    }
+
+    override fun hashCode(): Int =
+        Objects.hash(scheme, host, port, path, pathPrefix, pathPattern, mimeType)
 }

@@ -2,6 +2,7 @@ package com.nexustools.genericui.plugin
 
 import org.gradle.api.Action
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Specification for an Android `<service>` entry configured via
@@ -68,4 +69,39 @@ open class GenericUiAndroidServiceSpec(val className: String) : Serializable {
         copy.properties.putAll(properties)
         copy.autoAddForegroundServicePermission = autoAddForegroundServicePermission
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+        other as GenericUiAndroidServiceSpec
+        return className == other.className &&
+            exported == other.exported &&
+            enabled == other.enabled &&
+            foregroundServiceType == other.foregroundServiceType &&
+            permission == other.permission &&
+            process == other.process &&
+            stopWithTask == other.stopWithTask &&
+            isolatedProcess == other.isolatedProcess &&
+            intentActions == other.intentActions &&
+            intentFilters == other.intentFilters &&
+            metaDataList == other.metaDataList &&
+            properties == other.properties &&
+            autoAddForegroundServicePermission == other.autoAddForegroundServicePermission
+    }
+
+    override fun hashCode(): Int = Objects.hash(
+        className,
+        exported,
+        enabled,
+        foregroundServiceType,
+        permission,
+        process,
+        stopWithTask,
+        isolatedProcess,
+        intentActions,
+        intentFilters,
+        metaDataList,
+        properties,
+        autoAddForegroundServicePermission
+    )
 }

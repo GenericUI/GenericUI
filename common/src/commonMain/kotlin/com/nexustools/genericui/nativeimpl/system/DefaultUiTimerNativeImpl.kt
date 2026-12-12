@@ -1,5 +1,8 @@
 package com.nexustools.genericui.nativeimpl.system
 
+import com.nexustools.genericui.threading.PlatformReentrantLock
+import com.nexustools.genericui.threading.withLock
+
 /**
  * Pure Kotlin Multiplatform implementation of [UiTimerNativeImpl] providing deterministic virtual-clock
  * timer tracking ([advanceTimeBy], [flushAll]) for headless tests and native targets.
@@ -13,6 +16,7 @@ open class DefaultUiTimerNativeImpl : UiTimerNativeImpl {
         val callback: () -> Unit
     )
 
+    private val lock = PlatformReentrantLock()
     private var nextTimerId: Int = 1
     private val entries = linkedMapOf<Int, ScheduledTimerEntry>()
 
@@ -23,12 +27,12 @@ open class DefaultUiTimerNativeImpl : UiTimerNativeImpl {
         protected set
 
     val activeTimerCount: Int
-        get() = entries.size
+        get() = lock.withLock { entries.size }
 
-    fun isTimerActive(timerId: Int): Boolean = entries.containsKey(timerId)
+    fun isTimerActive(timerId: Int): Boolean = lock.withLock { entries.containsKey(timerId) }
 
-    override fun setTimeout(delayMs: Int, callback: () -> Unit): Int {
-        if (isDisposed) return -1
+    override fun setTimeout(delayMs: Int, callback: () -> Unit): Int = lock.withLock {
+        if (isDisposed) return@withLock -1
         val id = nextTimerId++
         val normalizedDelay = delayMs.coerceAtLeast(0).toLong()
         entries[id] = ScheduledTimerEntry(
@@ -37,11 +41,11 @@ open class DefaultUiTimerNativeImpl : UiTimerNativeImpl {
             intervalMs = null,
             callback = callback
         )
-        return id
+        id
     }
 
-    override fun setInterval(intervalMs: Int, callback: () -> Unit): Int {
-        if (isDisposed) return -1
+    override fun setInterval(intervalMs: Int, callback: () -> Unit): Int = lock.withLock {
+        if (isDisposed) return@withLock -1
         val id = nextTimerId++
         val normalizedInterval = intervalMs.coerceAtLeast(1)
         entries[id] = ScheduledTimerEntry(
@@ -50,55 +54,75 @@ open class DefaultUiTimerNativeImpl : UiTimerNativeImpl {
             intervalMs = normalizedInterval,
             callback = callback
         )
-        return id
+        id
     }
 
     override fun clearTimer(timerId: Int) {
-        entries.remove(timerId)
+        lock.withLock {
+            entries.remove(timerId)
+        }
     }
 
     override fun clearAllTimers() {
-        entries.clear()
+        lock.withLock {
+            entries.clear()
+        }
     }
 
     override fun advanceTimeBy(deltaMs: Int): Int {
-        if (isDisposed) return 0
-        val targetTimeMs = currentTimeMs + deltaMs.coerceAtLeast(0).toLong()
+        val targetTimeMs = lock.withLock {
+            if (isDisposed) return 0
+            currentTimeMs + deltaMs.coerceAtLeast(0).toLong()
+        }
         var firedCount = 0
         var safetyCounter = 0
         while (safetyCounter < MAX_STEP_FIRINGS) {
-            val nextEntry = entries.values
-                .filter { it.dueAtMs <= targetTimeMs }
-                .minWithOrNull(compareBy<ScheduledTimerEntry> { it.dueAtMs }.thenBy { it.id })
-                ?: break
+            val nextEntry = lock.withLock {
+                if (isDisposed) return@withLock null
+                val selected = entries.values
+                    .filter { it.dueAtMs <= targetTimeMs }
+                    .minWithOrNull(compareBy<ScheduledTimerEntry> { it.dueAtMs }.thenBy { it.id })
+                    ?: return@withLock null
+                currentTimeMs = selected.dueAtMs
+                val interval = selected.intervalMs
+                if (interval != null) {
+                    selected.dueAtMs = currentTimeMs + interval.toLong()
+                } else {
+                    entries.remove(selected.id)
+                }
+                selected
+            } ?: break
             safetyCounter++
-            currentTimeMs = nextEntry.dueAtMs
-            val interval = nextEntry.intervalMs
-            if (interval != null) {
-                nextEntry.dueAtMs = currentTimeMs + interval.toLong()
-            } else {
-                entries.remove(nextEntry.id)
-            }
             nextEntry.callback.invoke()
             firedCount++
         }
-        currentTimeMs = targetTimeMs
+        lock.withLock {
+            if (!isDisposed && currentTimeMs < targetTimeMs) {
+                currentTimeMs = targetTimeMs
+            }
+        }
         return firedCount
     }
 
     override fun flushAll(): Int {
-        if (isDisposed || entries.isEmpty()) return 0
         var totalFired = 0
         var pass = 0
-        while (entries.isNotEmpty() && pass < MAX_FLUSH_PASSES) {
+        while (pass < MAX_FLUSH_PASSES) {
+            val passInfo = lock.withLock {
+                if (isDisposed || entries.isEmpty()) return@withLock null
+                val snapshotIds = entries.keys.toList()
+                val maxDue = entries.values.maxOfOrNull { it.dueAtMs } ?: currentTimeMs
+                val delta = (maxDue - currentTimeMs).coerceAtLeast(0L).toInt()
+                snapshotIds to delta
+            } ?: break
             pass++
-            val snapshotIds = entries.keys.toList()
-            val maxDue = entries.values.maxOfOrNull { it.dueAtMs } ?: currentTimeMs
-            val delta = (maxDue - currentTimeMs).coerceAtLeast(0L).toInt()
-            val firedInPass = advanceTimeBy(delta)
+            val firedInPass = advanceTimeBy(passInfo.second)
             totalFired += firedInPass
-            val hasRemainingOneShot = entries.values.any { it.intervalMs == null }
-            if (!hasRemainingOneShot || firedInPass == 0 || entries.keys.toList() == snapshotIds) {
+            val done = lock.withLock {
+                val hasRemainingOneShot = entries.values.any { it.intervalMs == null }
+                !hasRemainingOneShot || firedInPass == 0 || entries.keys.toList() == passInfo.first
+            }
+            if (done) {
                 break
             }
         }
@@ -106,8 +130,10 @@ open class DefaultUiTimerNativeImpl : UiTimerNativeImpl {
     }
 
     override fun dispose() {
-        isDisposed = true
-        clearAllTimers()
+        lock.withLock {
+            isDisposed = true
+            entries.clear()
+        }
     }
 
     companion object {

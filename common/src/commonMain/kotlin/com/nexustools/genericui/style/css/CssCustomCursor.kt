@@ -2,6 +2,7 @@ package com.nexustools.genericui.style.css
 
 import com.nexustools.genericui.enums.css.CssCursor
 import com.nexustools.genericui.image.ImageBuffer
+import com.nexustools.genericui.image.ImageDecodeOptions
 import com.nexustools.genericui.image.ImageLoader
 import com.nexustools.genericui.image.PixelFormat
 import com.nexustools.genericui.res.DrawableResource
@@ -48,19 +49,7 @@ data class CssCustomCursor(
         val targetH = heightPx.coerceIn(1, 256)
 
         if (resourceId != null) {
-            ResourceResolver.getImageBuffer(resourceId)?.let { return it.asRgba8888() }
-            ResourceResolver.getDrawable(resourceId)?.let { drawable ->
-                rasterizeDrawable(drawable, targetW, targetH)?.let { return it }
-            }
-            ResourceResolver.getBytes(resourceId)?.let { rawBytes ->
-                if (rawBytes.isNotEmpty()) {
-                    ImageLoader.loadFromBytes(rawBytes)?.let { return it.asRgba8888() }
-                    val text = rawBytes.decodeToString()
-                    if (text.contains("<svg", ignoreCase = true)) {
-                        return rasterizeSvgMarkup(text, targetW, targetH)
-                    }
-                }
-            }
+            resolveResourceIdToImageBuffer(resourceId, targetW, targetH)?.let { return it }
         }
 
         if (!svgMarkup.isNullOrBlank()) {
@@ -81,14 +70,32 @@ data class CssCustomCursor(
                 .substringAfterLast('/')
                 .substringBeforeLast('.')
             Resources.activeTable.findResourceId(ResourceType.DRAWABLE, normalizedName)?.let { foundId ->
-                ResourceResolver.getImageBuffer(foundId)?.let { return it.asRgba8888() }
-                ResourceResolver.getDrawable(foundId)?.let { drawable ->
-                    rasterizeDrawable(drawable, targetW, targetH)?.let { return it }
-                }
+                resolveResourceIdToImageBuffer(foundId, targetW, targetH)?.let { return it }
             }
         }
 
         return null
+    }
+
+    private fun resolveResourceIdToImageBuffer(id: ResourceID, targetW: Int, targetH: Int): ImageBuffer? {
+        ResourceResolver.getDrawable(id)?.let { drawable ->
+            rasterizeDrawable(drawable, targetW, targetH)?.let { return it }
+        }
+        ResourceResolver.getBytes(id)?.let { rawBytes ->
+            if (rawBytes.isNotEmpty()) {
+                val text = rawBytes.decodeToString()
+                if (text.contains("<svg", ignoreCase = true)) {
+                    return rasterizeSvgMarkup(text, targetW, targetH)
+                }
+                return ImageLoader.loadFromBytes(
+                    rawBytes,
+                    ImageDecodeOptions(targetWidth = targetW, targetHeight = targetH)
+                ).asRgba8888()
+            }
+        }
+        return ImageLoader.resolveMemoryBuffer(ResourceResolver.getUrl(id))?.asRgba8888()
+            ?: ImageLoader.getWeakImageReference(id.canonicalRelativePath)?.asRgba8888()
+            ?: ImageLoader.getWeakImageReference(id.canonicalStem)?.asRgba8888()
     }
 
     companion object {
@@ -219,32 +226,25 @@ data class CssCustomCursor(
         }
 
         private fun rasterizeDrawable(drawable: DrawableResource, widthPx: Int, heightPx: Int): ImageBuffer? {
-            Resources.activeTable.getImageBuffer(drawable.resId)?.let { return it.asRgba8888() }
-            if (!drawable.svgSource.isNullOrBlank()) {
-                return rasterizeSvgMarkup(
-                    svgMarkup = drawable.svgSource,
-                    widthPx = widthPx,
-                    heightPx = heightPx,
-                    defaultViewBoxW = drawable.viewBoxWidth.takeIf { it > 0f } ?: 24f,
-                    defaultViewBoxH = drawable.viewBoxHeight.takeIf { it > 0f } ?: 24f
-                )
-            }
-            if (drawable.svgPathDataList.isNotEmpty()) {
-                val syntheticSvg = buildString {
-                    append("<svg viewBox=\"0 0 ${drawable.viewBoxWidth} ${drawable.viewBoxHeight}\">")
-                    for (pathD in drawable.svgPathDataList) {
-                        append("<path d=\"$pathD\" fill=\"#ffffff\" stroke=\"#000000\" stroke-width=\"1.5\"/>")
+            ResourceResolver.getBytes(drawable.resId)?.let { rawBytes ->
+                if (rawBytes.isNotEmpty()) {
+                    val text = rawBytes.decodeToString()
+                    if (text.contains("<svg", ignoreCase = true)) {
+                        return rasterizeSvgMarkup(
+                            svgMarkup = text,
+                            widthPx = widthPx,
+                            heightPx = heightPx,
+                            defaultViewBoxW = drawable.viewBoxWidth.takeIf { it > 0f } ?: 24f,
+                            defaultViewBoxH = drawable.viewBoxHeight.takeIf { it > 0f } ?: 24f
+                        )
                     }
-                    append("</svg>")
+                    return ImageLoader.loadFromBytes(
+                        rawBytes,
+                        ImageDecodeOptions(targetWidth = widthPx, targetHeight = heightPx)
+                    ).asRgba8888()
                 }
-                return rasterizeSvgMarkup(
-                    svgMarkup = syntheticSvg,
-                    widthPx = widthPx,
-                    heightPx = heightPx,
-                    defaultViewBoxW = drawable.viewBoxWidth.takeIf { it > 0f } ?: 24f,
-                    defaultViewBoxH = drawable.viewBoxHeight.takeIf { it > 0f } ?: 24f
-                )
             }
+            Resources.activeTable.getImageBuffer(drawable.resId)?.let { return it.asRgba8888() }
             return null
         }
 

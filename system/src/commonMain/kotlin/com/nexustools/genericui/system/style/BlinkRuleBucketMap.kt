@@ -332,7 +332,9 @@ class BlinkRuleBucketMap(
         val EMPTY = BlinkRuleBucketMap()
 
         fun fromRules(rules: List<BlinkCompiledRule>): BlinkRuleBucketMap {
-            val sorted = rules.sortedWith(compareBy<BlinkCompiledRule> { it.specificity }.thenBy { it.sourceOrder })
+            val sorted = rules.sortedWith(
+                compareBy<BlinkCompiledRule> { it.cascadeLayer }.thenBy { it.specificity }.thenBy { it.sourceOrder }
+            )
             val idMap = linkedMapOf<String, ArrayList<BlinkCompiledRule>>()
             val classMap = linkedMapOf<String, ArrayList<BlinkCompiledRule>>()
             val tagMap = linkedMapOf<String, ArrayList<BlinkCompiledRule>>()

@@ -9,7 +9,7 @@ This document catalogs GenericUI's **100% asynchronous, non-blocking coroutine I
 
 ## 1. 100% Async Non-Blocking Coroutine I/O, Streams, & File Systems (`com.nexustools.genericui.io.*` & `com.nexustools.genericui.util.*`)
 
-All stream, file system, user directory, and database operations in GenericUI are **100% asynchronous, non-blocking Kotlin `suspend` functions** that never block the UI/main thread across all 9 platform backends.
+All stream, file system, user directory, and database operations in GenericUI are **100% asynchronous, non-blocking Kotlin `suspend` functions** that never block the UI/main thread across all 10 platform backends.
 
 ### 1.1 `ByteOrder` & `ByteBuffer` (`com.nexustools.genericui.io.*`)
 
@@ -108,7 +108,7 @@ All stream, file system, user directory, and database operations in GenericUI ar
 
 | Enum Entry | Meaning |
 | :--- | :--- |
-| **`FileSystemAvailability.Always`** | Operations succeed immediately without interactive permission prompts (all `UserDirectory` / `ConfigDirectory` / `CacheDirectory` instances across all 9 backends, Desktop `FileSystem`, and app-sandbox paths on Mobile). |
+| **`FileSystemAvailability.Always`** | Operations succeed immediately without interactive permission prompts (all `UserDirectory` / `ConfigDirectory` / `CacheDirectory` instances across all 10 backends, Desktop `FileSystem`, and app-sandbox paths on Mobile). |
 | **`FileSystemAvailability.WithPermission`** | Operations require an OS runtime permission grant or interactive user file/directory picker (`FileSystem` on Android SAF, iOS/iPadOS `UIDocumentPickerViewController`, and `:web` File System Access API / `<input type="file">`). |
 | **`FileSystemAvailability.Unavailable`** | Direct arbitrary path operations are unavailable in the current environment. |
 
@@ -159,7 +159,7 @@ All stream, file system, user directory, and database operations in GenericUI ar
   - [`ConfigDirectory.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/util/ConfigDirectory.kt) (`open class ConfigDirectory : UserDirectory`)
   - [`CacheDirectory.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/util/CacheDirectory.kt) (`class CacheDirectory : ConfigDirectory`)
 - **Architecture Across System Targets vs. `:web`**:
-  - **`isAvailable()`**: Always returns `FileSystemAvailability.Always` across all 9 backends.
+  - **`isAvailable()`**: Always returns `FileSystemAvailability.Always` across all 10 backends.
   - **System Targets (`windows`, `macos`, `gtk`, `kde`, `swing`, `android`, `ios`, `ipados`)**: Provide their base OS directory filepath (`directoryPath`) and delegate `IFileSystem` operations (`read`, `write`, `openReadable`, `openWritable`, `resolve`, `openDatabase`) to `FileSystem`.
   - **Web (`:web`)**: `ConfigDirectory` and `CacheDirectory` (`WebUserDirectoryNativeImpl`) use browser `window.indexedDB` **directly** (database `"genericui_user_dirs:<appName>"`, object stores `"config"` and `"cache"`) **without** using the `Database` class, while `PreferenceStore` remains on `window.localStorage`.
 
@@ -324,7 +324,7 @@ All networking APIs in GenericUI are **100% asynchronous, non-blocking Kotlin `s
   - [`HttpRequest.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/net/http/HttpRequest.kt) (`class HttpRequest : Writable`)
   - [`HttpResponse.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/net/http/HttpResponse.kt) (`class HttpResponse : Readable`)
   - [`HttpMethod.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/net/http/HttpMethod.kt) (`enum class HttpMethod { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS }`)
-- **Purpose**: 100% asynchronous, non-blocking HTTP/HTTPS client and streaming connection architecture across all 9 backends (`WinHTTP` on Windows, `:apple`'s `NSURLSession` on macOS/iOS/iPadOS, `libcurl` via `LinuxCurlHttpClientNativeImpl` on Linux GTK4 & KDE, `:jvm`'s `JvmHttpUrlConnectionClient` on Swing/Android, and `window.fetch()` on `:web`). `HttpRequest` is a `Writable` stream for streaming request bodies, `HttpResponse` is a `Readable` stream for streaming response bodies, and `HttpConnection` is a full-duplex `Stream` combining both.
+- **Purpose**: 100% asynchronous, non-blocking HTTP/HTTPS client and streaming connection architecture across all 10 backends (`WinHTTP` on Windows, `:apple`'s `NSURLSession` on macOS/iOS/iPadOS, `libcurl` via `LinuxCurlHttpClientNativeImpl` on Linux GTK4 & KDE, `:jvm`'s `JvmHttpUrlConnectionClient` on Swing/Android, and `window.fetch()` on `:web`). `HttpRequest` is a `Writable` stream for streaming request bodies, `HttpResponse` is a `Readable` stream for streaming response bodies, and `HttpConnection` is a full-duplex `Stream` combining both.
 
 | Method | Signature | Description |
 | :--- | :--- | :--- |
@@ -455,7 +455,7 @@ val restored: ViewportConfig? = BinaryJson.decode<ViewportConfig>(ReadableByteBu
 
 - **Source**: [`common/src/commonMain/kotlin/com/nexustools/genericui/component/system/PreferenceStore.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/component/system/PreferenceStore.kt)
 - **Native Contract**: [`PreferenceStoreNativeImpl`](../common/src/commonMain/kotlin/com/nexustools/genericui/nativeimpl/system/PreferenceStoreNativeImpl.kt) & [`DefaultPreferenceStoreNativeImpl`](../common/src/commonMain/kotlin/com/nexustools/genericui/nativeimpl/system/DefaultPreferenceStoreNativeImpl.kt)
-- **Purpose**: Unified, type-safe key-value preference store across all 9 platforms with automatic object serialization (`put(key, value)` / `set(key, value)` and `get(key, defaultValue)` / `get(key, targetClass)`), custom type adapters, and live change notifications. Accessible directly from any `IApplication` (`app.getPreferenceStore()`) or any `IFragment` (`fragment.getPreferenceStore()`), defaulting to `GenericUI.applicationName` configured by `genericui { app { name = "..." } }`.
+- **Purpose**: Unified, type-safe key-value preference store across all 10 platforms with automatic object serialization (`put(key, value)` / `set(key, value)` and `get(key, defaultValue)` / `get(key, targetClass)`), custom type adapters, and live change notifications. Accessible directly from any `IApplication` (`app.getPreferenceStore()`) or any `IFragment` (`fragment.getPreferenceStore()`), defaulting to `GenericUI.applicationName` configured by `genericui { app { name = "..." } }`.
 
 #### Platform Storage Matrix
 
@@ -509,7 +509,7 @@ val theme: EditorTheme = prefs.get("ui.theme", EditorTheme())
 | `Rect` | `com.nexustools.genericui.geometry` | [`Rect.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/geometry/Rect.kt) | Axis-aligned `(x, y, width, height)` bounding rectangle with intersection and hit-testing utilities. |
 | `EdgeInsets` | `com.nexustools.genericui.geometry` | [`EdgeInsets.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/geometry/EdgeInsets.kt) | `(top, right, bottom, left)` padding, margin, and safe-area inset utility. |
 | `KeyShortcut` | `com.nexustools.genericui.event` | [`KeyShortcut.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/event/KeyShortcut.kt) | Cross-platform keyboard accelerator parser and formatter (e.g. `"Ctrl+Shift+S"`, `"Cmd+N"`). |
-| `UiTimerScheduler` | `com.nexustools.genericui.core` | [`UiTimerScheduler.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/core/UiTimerScheduler.kt) | General-purpose, lifecycle-bound one-shot and repeating UI-thread timer across all 9 backends (`scheduleOnce`, `scheduleRepeating`, `cancel`). |
+| `UiTimerScheduler` | `com.nexustools.genericui.core` | [`UiTimerScheduler.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/core/UiTimerScheduler.kt) | General-purpose, lifecycle-bound one-shot and repeating UI-thread timer across all 10 backends (`scheduleOnce`, `scheduleRepeating`, `cancel`). |
 | `Dialogs` | `com.nexustools.genericui.component.dialog` | [`Dialogs.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/component/dialog/Dialogs.kt) | Static convenience factory for showing standard alert, confirm, prompt, choice, color, and file/folder dialogs. |
 | `FileTypeFilter` | `com.nexustools.genericui.component.dialog` | [`FileTypeFilter.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/component/dialog/FileTypeFilter.kt) | File extension, MIME type, and macOS/iOS/iPadOS `UTType` filter utility with `toWebAcceptAttribute()` helper. |
 
@@ -548,7 +548,7 @@ val theme: EditorTheme = prefs.get("ui.theme", EditorTheme())
 | `ImageCacheManager` & `ImageCacheEntry` | `com.nexustools.genericui.image.cache` | [`ImageCacheManager.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/image/cache/ImageCacheManager.kt), [`ImageCacheEntry.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/image/cache/ImageCacheEntry.kt) | Persistent OS `CacheDirectory` + in-memory `ImageBuffer` LRU cache on system targets; browser-managed pass-through no-op on `:web`. |
 | `LibJpegCodec`, `LibPngCodec`, `LibWebpCodec` | `com.nexustools.genericui.image.codec` | [`LibJpegCodec.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/image/codec/LibJpegCodec.kt), [`LibPngCodec.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/image/codec/LibPngCodec.kt), [`LibWebpCodec.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/image/codec/LibWebpCodec.kt) | Multiplatform JPEG, PNG, and WebP codecs with native C interop hooks. |
 | `DataUrlCodec` | `com.nexustools.genericui.res` | [`DataUrlCodec.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/res/DataUrlCodec.kt) | RFC 2397 `data:<mimeType>;base64,...` encoder, decoder, and MIME type resolver used by `:web` preloaded resources and image/stylesheet resolution. |
-| `ResourceID` & `ResourceResolver` | `com.nexustools.genericui.resources` | [`ResourceID.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/resources/ResourceID.kt), [`ResourceResolver.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/resources/ResourceResolver.kt) | Cross-platform resource identifier and runtime resolver (including `suspend fun openReadable(): Readable?` and `suspend fun openStream(): Readable?`) backing generated `Resource`, `R`, and `RC` objects across all 9 backends. See [`resources.md`](./resources.md). |
+| `ResourceID` & `ResourceResolver` | `com.nexustools.genericui.resources` | [`ResourceID.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/resources/ResourceID.kt), [`ResourceResolver.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/resources/ResourceResolver.kt) | Cross-platform resource identifier and runtime resolver (including `suspend fun openReadable(): Readable?` and `suspend fun openStream(): Readable?`) backing generated `Resource`, `R`, and `RC` objects across all 10 backends. See [`resources.md`](./resources.md). |
 | `Resources` & `ResourceTable` | `com.nexustools.genericui.res` / `resources` | [`Resources.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/res/Resources.kt), [`ResourceTable.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/resources/ResourceTable.kt) | Dual-indexed resource registry (`byNumericId`, `byCanonicalPath`, and app-preferring `byTypeAndName`) across partitioned module byte ranges (`0x7e` core, `0x60..0x7d` extensions, `0x7f` app). |
 | `PermissionManager` | `com.nexustools.genericui.permission` | [`PermissionManager.kt`](../common/src/commonMain/kotlin/com/nexustools/genericui/permission/PermissionManager.kt) | Cross-platform utility for checking and requesting OS permissions (`PermissionType`, `PermissionStatus`). |
 

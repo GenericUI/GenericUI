@@ -1,6 +1,7 @@
 package com.nexustools.genericui.plugin.packaging.tasks
 
 import com.nexustools.genericui.plugin.GenericUiExtension
+import com.nexustools.genericui.plugin.GenericUiVariantScope
 import com.nexustools.genericui.plugin.packaging.config.GenericUiPackagingConfig
 import com.nexustools.genericui.plugin.packaging.model.ReleaseCpuArch
 import com.nexustools.genericui.plugin.packaging.model.ReleasePackageFormat
@@ -301,6 +302,20 @@ object GenericUiReleasePackagingConfigurator {
             task.variantName.set(variant)
             task.formatIds.set(listOf(format.id))
             task.metadata.set(project.provider { GenericUiStagingCollector.resolveAppMetadata(project, extension) })
+            task.secondaryExecutableNames.set(project.provider {
+                val activePaths = extension.extensions
+                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+                com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectSecondaryExecutableNames(activePaths, project.rootDir)
+                    .toList()
+            })
+            task.secondaryExecutableSuffixes.set(project.provider {
+                val activePaths = extension.extensions
+                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+                com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectSecondaryExecutableSuffixes(activePaths, project.rootDir)
+                    .toList()
+            })
             task.packagingConfig.set(packagingConfig)
             task.writeChecksums.set(project.provider { packagingConfig.writeChecksums })
             task.distDirectory.set(project.layout.buildDirectory.dir(distRelativePath))

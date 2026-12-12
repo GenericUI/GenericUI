@@ -3,9 +3,11 @@ package com.nexustools.genericui.component.layout
 import com.nexustools.genericui.component.navigation.BottomNavigationBar
 import com.nexustools.genericui.component.tabs.ButtonTab
 import com.nexustools.genericui.component.tabs.TabContainer
+import com.nexustools.genericui.component.tabs.TabIconPlacement
 import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.core.NativeImpl
+import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.window.WindowConfiguration
 import kotlin.math.min
@@ -53,6 +55,12 @@ open class HybridSplitNavigationContainer(
             layout.onSectionSelected = value
         }
 
+    var topTabIconPlacement: TabIconPlacement
+        get() = layout.topTabIconPlacement
+        set(value) {
+            layout.topTabIconPlacement = value
+        }
+
     var inColumnMode: Boolean
         get() = layout.inColumnMode
         set(value) {
@@ -75,17 +83,45 @@ open class HybridSplitNavigationContainer(
         title: String,
         icon: String? = null,
         badge: String? = null,
-        content: AbstractComponent
+        content: AbstractComponent,
+        iconPlacement: TabIconPlacement = topTabIconPlacement
     ): HybridSplitNavigationContainer = apply {
-        layout.addSection(id, title, icon, badge, content)
+        layout.addSection(id, title, icon, badge, content, iconPlacement)
+    }
+
+    fun addSection(
+        id: String,
+        title: String,
+        iconRes: ResourceID,
+        badge: String? = null,
+        content: AbstractComponent,
+        iconPlacement: TabIconPlacement = topTabIconPlacement
+    ): HybridSplitNavigationContainer = apply {
+        layout.addSection(id, title, null, badge, content, iconPlacement)
+        layout.topTabLayout.getTab(id)?.setIcon(iconRes)
+        layout.bottomNavigationBar.setItemIconResource(id, iconRes)
     }
 
     fun addButtonSection(
         id: String,
         title: String,
         icon: String? = null,
+        iconPlacement: TabIconPlacement = topTabIconPlacement,
         onClick: () -> Unit = {}
-    ): ButtonTab = layout.addButtonSection(id, title, icon, onClick)
+    ): ButtonTab = layout.addButtonSection(id, title, icon, iconPlacement, onClick)
+
+    fun addButtonSection(
+        id: String,
+        title: String,
+        iconRes: ResourceID,
+        iconPlacement: TabIconPlacement = topTabIconPlacement,
+        onClick: () -> Unit = {}
+    ): ButtonTab {
+        val btnTab = layout.addButtonSection(id, title, null, iconPlacement, onClick)
+        btnTab.setIcon(iconRes)
+        layout.bottomNavigationBar.setItemIconResource(id, iconRes)
+        return btnTab
+    }
 
     fun addButtonSection(tab: ButtonTab): ButtonTab = layout.addButtonSection(tab)
 

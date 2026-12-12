@@ -21,18 +21,37 @@ open class GenericUiTestingConfig : KNodeTestingConfig() {
     var visualOnWindows: Boolean = true
 
     /**
-     * Delay in milliseconds pumped between visual UI interactions on Windows.
+     * Step delay (ms) between scripted visual UI interactions on Windows.
      */
     var visualStepDelayMs: Long = 24L
 
     /**
-     * Optional custom entry-point function or binary task name for `windowsVisualTest`.
+     * When `true` (or `-PvisualWebTests=true` / `-PvisualOnWindows=true`), shows live Swing WebView
+     * frames during `jestElectricRunnerWeb*` execution instead of headless execution.
      */
-    var windowsVisualTestTaskName: String = "mingwX64Test"
+    var visualWebTests: Boolean = false
 
     /**
-     * Maximum duration in seconds allowed for any Gradle test task (`jvmTest`, `jsTest`, `jsNodeTest`,
-     * `jsBrowserTest`, `wasmJsTest`, `mingwX64Test`, `kjestTest`, etc.) before it times out.
+     * Canonical KMP test sourceSet tree name used by GenericUI (`"jestElectricRunner"`).
+     */
+    override var sourceSetTreeName: String = "jestElectricRunner"
+
+    /**
+     * When `true` (opt-in D4 dual-tree mode), enables raw `jest*` tasks and the `commonJest` /
+     * `jest` sourceSet tree alongside GenericUI's canonical `jestElectricRunner*` matrix.
+     */
+    open var enableRawJestTasks: Boolean = false
+        set(value) {
+            field = value
+            suppressRawJestTasks = !value
+        }
+
+    init {
+        suppressRawJestTasks = true
+    }
+
+    /**
+     * Maximum duration in seconds allowed for any `jestElectricRunner*` task before it times out.
      */
     override var testTimeoutSeconds: Long = 120L
 

@@ -131,6 +131,10 @@ interface IApplication : Disposable {
     val supportsSystemMenuBar: Boolean
         get() = GenericUI.activeFactory?.supportsSystemMenuBar ?: false
 
+    /** `true` if the platform provides a customizable system-level Application Menu. */
+    val supportsSystemApplicationMenu: Boolean
+        get() = GenericUI.activeFactory?.supportsSystemApplicationMenu ?: false
+
     /** `true` if the platform renders `MenuBar` as a top `Navbar` with dropdown trigger (`Android`, `IOS`, `IPadOS`). */
     val supportsNavbarMenuBar: Boolean
         get() = titleCapabilities.supportsNavbarMenuBar
@@ -138,10 +142,6 @@ interface IApplication : Disposable {
     /** `true` if persistent OS system tray / status bar icons are supported. */
     val supportsSystemTray: Boolean
         get() = GenericUI.activeFactory?.supportsSystemTray ?: true
-
-    /** `true` if native OS desktop/mobile notifications are supported. */
-    val supportsNativeNotifications: Boolean
-        get() = true
 
     /** `true` if native OS file open/save dialogs are supported. */
     val supportsNativeFileDialogs: Boolean
@@ -317,13 +317,13 @@ interface IApplication : Disposable {
     fun getPreferenceStore(): PreferenceStore
 
     // Execution & Lifecycle
-    val isWebSplashSupported: Boolean
-        get() = GenericUI.activeFactory?.isWebSplashSupported == true
+    val isSplashScreenSupported: Boolean
+        get() = GenericUI.activeFactory?.isSplashScreenSupported == true
 
-    fun setWebSplashStatus(statusText: String, type: BootstrapType = BootstrapType.NONE) {}
-    fun setWebSplashProgress(progressPercent: Int, type: BootstrapType = BootstrapType.PRIMARY) {}
-    fun setWebSplashError(message: String, stackTrace: String? = null, title: String = "Error") {}
-    fun finishWebSplash() {}
+    fun setSplashScreenStatus(statusText: String, type: BootstrapType = BootstrapType.NONE) {}
+    fun setSplashScreenProgress(progressPercent: Int, type: BootstrapType = BootstrapType.PRIMARY) {}
+    fun setSplashScreenError(message: String, stackTrace: String? = null, title: String = "Error") {}
+    fun finishSplashScreen() {}
     fun run(factory: NativeFactory = GenericUI.requireFactory())
     fun exit(exitCode: Int = 0)
 }

@@ -45,44 +45,34 @@ open class CollapsibleBottomDockContainer(
     val isDockExpanded: Boolean
         get() = layout.isDockExpanded
 
-    var isDockHidden: Boolean
-        get() = layout.isDockHidden
+    var forcedDockVisibility: Boolean?
+        get() = layout.forcedDockVisibility
         set(value) {
-            layout.isDockHidden = value
+            layout.forcedDockVisibility = value
         }
 
-    @get:kotlin.jvm.JvmName("isFullscreenProperty")
-    @set:kotlin.jvm.JvmName("setFullscreenProperty")
-    var isFullscreen: Boolean
-        get() = layout.isFullscreen
+    fun setDockSuppressed(reason: String, suppressed: Boolean) =
+        layout.setDockSuppressed(reason, suppressed)
+
+    fun isDockSuppressed(reason: String): Boolean =
+        layout.isDockSuppressed(reason)
+
+    var hideInWideViewport: Boolean
+        get() = layout.hideInWideViewport
         set(value) {
-            layout.isFullscreen = value
+            layout.hideInWideViewport = value
         }
 
-    override fun isFullscreen(): Boolean = layout.isFullscreen
+    var isWideViewport: Boolean
+        get() = layout.isWideViewport
+        set(value) {
+            layout.isWideViewport = value
+        }
 
     override fun setFullscreen(fullscreen: Boolean) {
-        layout.isFullscreen = fullscreen
+        layout.setDockSuppressed("fullscreen", fullscreen)
         super.setFullscreen(fullscreen)
     }
-
-    var isInPictureInPictureMode: Boolean
-        get() = layout.isInPictureInPictureMode
-        set(value) {
-            layout.isInPictureInPictureMode = value
-        }
-
-    var hideWhenPrimaryColumnVisible: Boolean
-        get() = layout.hideWhenPrimaryColumnVisible
-        set(value) {
-            layout.hideWhenPrimaryColumnVisible = value
-        }
-
-    var isPrimaryColumnVisible: Boolean
-        get() = layout.isPrimaryColumnVisible
-        set(value) {
-            layout.isPrimaryColumnVisible = value
-        }
 
     var collapsedHeightPx: Int
         get() = layout.collapsedHeightPx

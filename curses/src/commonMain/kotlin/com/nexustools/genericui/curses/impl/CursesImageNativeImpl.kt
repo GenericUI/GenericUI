@@ -10,6 +10,8 @@ import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.ImageLoader
 import com.nexustools.genericui.image.PixelFormat
 import com.nexustools.genericui.nativeimpl.content.ImageNativeImpl
+import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.resources.ResourceResolver
 import com.nexustools.genericui.style.color.ImageTintMode
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssFilter
@@ -30,7 +32,9 @@ class CursesImageNativeImpl(
 ), ImageNativeImpl<CursesWidgetHandle> {
 
     private var sourceUrlState: String? = component.sourceUrl
+    private var sourceResState: ResourceID? = component.resourceId
     private var placeholderUrlState: String? = component.placeholderUrl
+    private var placeholderResState: ResourceID? = component.placeholderResourceId
     private var fallbackTextState: String? = component.fallbackText
     private var objectFitState: ObjectFit = component.objectFit
     private var antialiasingState: Boolean = true
@@ -56,7 +60,7 @@ class CursesImageNativeImpl(
         val attachedSpec = nativeWidget.runtimeAttributes["systemInteractiveSurfaceSpec"] as? SystemInteractiveSurfaceSpec
         if (attachedSpec != null) {
             val rendered = CursesSurfaceRenderHooks.renderInteractiveSurface?.invoke(
-                buffer, x, y, w, h, attachedSpec, attachedSpec.activeCaptionText()
+                buffer, x, y, w, h, attachedSpec, nativeWidget.onPostSurfaceRender
             ) == true
             if (rendered) return
         }
@@ -65,7 +69,7 @@ class CursesImageNativeImpl(
         if (imgBuf != null) {
             val spec = buildSpecForImageBuffer(imgBuf)
             val rendered = CursesSurfaceRenderHooks.renderInteractiveSurface?.invoke(
-                buffer, x, y, w, h, spec, null
+                buffer, x, y, w, h, spec, nativeWidget.onPostSurfaceRender
             ) == true
             if (rendered) return
         }
@@ -120,6 +124,7 @@ class CursesImageNativeImpl(
     }
 
     override fun setSourceUrl(url: String?) {
+        sourceResState = null
         sourceUrlState = url
         val trimmed = url?.trim()
         if (!trimmed.isNullOrEmpty() && trimmed.startsWith("memory://", ignoreCase = true)) {
@@ -132,6 +137,23 @@ class CursesImageNativeImpl(
             onLoadListener?.invoke()
         }
         nativeWidget.invalidate()
+    }
+
+    override fun setSourceResource(resId: ResourceID?) {
+        sourceResState = resId
+        sourceUrlState = resId?.let { ResourceResolver.getUrl(it).takeIf { u -> u.isNotBlank() } }
+        if (resId == null) {
+            setImageBuffer(null)
+            return
+        }
+        val bytes = ResourceResolver.getBytes(resId)?.takeIf { it.isNotEmpty() }
+        val decoded = bytes?.let { ImageLoader.loadFromBytes(it) }
+        if (decoded != null) {
+            setImageBuffer(decoded)
+        } else {
+            onLoadListener?.invoke()
+            nativeWidget.invalidate()
+        }
     }
 
     override fun getSourceUrl(): String? = sourceUrlState
@@ -152,7 +174,13 @@ class CursesImageNativeImpl(
     }
 
     override fun setPlaceholderUrl(url: String?) {
+        placeholderResState = null
         placeholderUrlState = url
+    }
+
+    override fun setPlaceholderResource(resId: ResourceID?) {
+        placeholderResState = resId
+        placeholderUrlState = resId?.let { ResourceResolver.getUrl(it).takeIf { u -> u.isNotBlank() } }
     }
 
     override fun getPlaceholderUrl(): String? = placeholderUrlState

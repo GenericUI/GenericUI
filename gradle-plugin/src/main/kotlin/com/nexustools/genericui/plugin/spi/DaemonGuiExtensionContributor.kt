@@ -29,12 +29,42 @@ object DaemonGuiExtensionContributor : GenericUiExtensionContributor {
     const val OPTION_TRAY_ICON: String = "daemonGui.trayIcon"
     const val OPTION_MACOS_TRAY_ICON: String = "daemonGui.macosTrayIcon"
     const val OPTION_OPEN_WINDOW_ON_LAUNCH: String = "daemonGui.openWindowOnLaunch"
+    const val OPTION_DAEMON_JVM_MAIN_CLASS: String = "daemonGui.daemonJvmMainClass"
+    const val OPTION_DAEMON_ASSETS: String = "daemonGui.daemonAssets"
 
     override val extensionModulePath: String = DAEMON_GUI_MODULE_PATH
 
+    override val dslAlias: String = "daemonGui"
+
     override val dslModulePath: String? = null
 
+    override val requiredExtensionModulePaths: List<String> = listOf(
+        ":extensions:system:serviceworker",
+        ":extensions:data:schema"
+    )
+
+    override val requiredKNodeExtensions: List<String> = listOf("daemon")
+
+    override val requiredKNodeBuiltins: List<String> = listOf("fs", "path", "os", "child_process")
+
+    override val trayIconOptionKeys: List<String> = listOf(OPTION_TRAY_ICON)
+
+    override val macosTrayIconOptionKeys: List<String> = listOf(OPTION_MACOS_TRAY_ICON)
+
     override val annotationScanSpecs: List<ExtensionAnnotationScanSpec> = emptyList()
+
+    override fun contributeNativeBundles(context: ExtensionBuildContext): List<ExtensionNativeBundleSpec> =
+        listOf(
+            ExtensionNativeBundleSpec(
+                id = "daemongui",
+                taskName = "stageGenericUiDaemonBundle",
+                kind = "daemongui",
+                outputRelativeDir = "generated/genericui/daemongui",
+                stageSubdir = "daemongui",
+                description = "Compiles and co-bundles the daemon executable/JVM main class with the GUI.",
+                targetScopes = listOf(GenericUiVariantScope.DESKTOP_COMMON)
+            )
+        )
 
     override fun requiredBuiltinModules(context: KNodeExtensionBuildContext): List<String> {
         val delegated = ServiceWorkerExtensionContributor.requiredBuiltinModules(
@@ -161,7 +191,7 @@ object DaemonGuiExtensionContributor : GenericUiExtensionContributor {
         )
     }
 
-    private fun buildDaemonGuiInstallerCall(context: ExtensionBuildContext): String {
+    internal fun buildDaemonGuiInstallerCall(context: ExtensionBuildContext): String {
         val opts = context.extensionOptions
         val daemonId = opts[OPTION_DAEMON_ID]?.trim()?.ifEmpty { null } ?: "daemon"
         val displayName = opts[OPTION_DAEMON_DISPLAY_NAME]?.trim()?.ifEmpty { null }

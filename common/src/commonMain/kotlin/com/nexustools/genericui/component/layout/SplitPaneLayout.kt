@@ -119,6 +119,67 @@ open class SplitPaneLayout(
      * Synchronizes flex direction, classes, and percentage sizing for [firstPaneHost], [dividerBar], and [secondPaneHost].
      */
     fun applySplitPaneState() {
+        val hasFirst = firstPane != null
+        val hasSecond = secondPane != null
+        val zeroLen = com.nexustools.genericui.style.css.CssLength.ZERO
+        val fullLen = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+
+        if (hasFirst && !hasSecond) {
+            firstPaneHost.isVisible = true
+            dividerBar.isVisible = false
+            secondPaneHost.isVisible = false
+            firstPaneHost.style.update {
+                width = fullLen
+                height = fullLen
+                flexGrow = 1f
+            }
+            secondPaneHost.style.update {
+                width = zeroLen
+                height = zeroLen
+                flexGrow = 0f
+            }
+            if (orientation == Orientation.HORIZONTAL) {
+                host.bootstrap.flexDirection = FlexDirection.ROW
+                host.addClass("gui-split-pane-horizontal")
+                host.removeClass("gui-split-pane-vertical")
+            } else {
+                host.bootstrap.flexDirection = FlexDirection.COLUMN
+                host.addClass("gui-split-pane-vertical")
+                host.removeClass("gui-split-pane-horizontal")
+            }
+            return
+        }
+
+        if (!hasFirst && hasSecond) {
+            firstPaneHost.isVisible = false
+            dividerBar.isVisible = false
+            secondPaneHost.isVisible = true
+            firstPaneHost.style.update {
+                width = zeroLen
+                height = zeroLen
+                flexGrow = 0f
+            }
+            secondPaneHost.style.update {
+                width = fullLen
+                height = fullLen
+                flexGrow = 1f
+            }
+            if (orientation == Orientation.HORIZONTAL) {
+                host.bootstrap.flexDirection = FlexDirection.ROW
+                host.addClass("gui-split-pane-horizontal")
+                host.removeClass("gui-split-pane-vertical")
+            } else {
+                host.bootstrap.flexDirection = FlexDirection.COLUMN
+                host.addClass("gui-split-pane-vertical")
+                host.removeClass("gui-split-pane-horizontal")
+            }
+            return
+        }
+
+        firstPaneHost.isVisible = true
+        dividerBar.isVisible = hasFirst && hasSecond
+        secondPaneHost.isVisible = hasSecond
+
         val firstPct = (dividerPosition * 100f).roundToInt().coerceIn(5, 95)
         val secondPct = (100 - firstPct).coerceIn(5, 95)
 
@@ -128,12 +189,12 @@ open class SplitPaneLayout(
             host.removeClass("gui-split-pane-vertical")
             firstPaneHost.style.update {
                 width = com.nexustools.genericui.style.css.CssLength.percent(firstPct)
-                height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                height = fullLen
                 flexGrow = dividerPosition
             }
             secondPaneHost.style.update {
                 width = com.nexustools.genericui.style.css.CssLength.percent(secondPct)
-                height = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                height = fullLen
                 flexGrow = 1f - dividerPosition
             }
         } else {
@@ -141,12 +202,12 @@ open class SplitPaneLayout(
             host.addClass("gui-split-pane-vertical")
             host.removeClass("gui-split-pane-horizontal")
             firstPaneHost.style.update {
-                width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                width = fullLen
                 height = com.nexustools.genericui.style.css.CssLength.percent(firstPct)
                 flexGrow = dividerPosition
             }
             secondPaneHost.style.update {
-                width = com.nexustools.genericui.style.css.CssLength.PERCENT_100
+                width = fullLen
                 height = com.nexustools.genericui.style.css.CssLength.percent(secondPct)
                 flexGrow = 1f - dividerPosition
             }

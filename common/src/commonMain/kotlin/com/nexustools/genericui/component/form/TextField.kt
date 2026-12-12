@@ -24,6 +24,15 @@ open class TextField(
     override val supportsFocus: Boolean
         get() = true
 
+    override val isFocusLeaf: Boolean
+        get() = true
+
+    override fun performDefaultAction(): Boolean {
+        if (!isEnabled) return false
+        isFocused = true
+        return true
+    }
+
     override val labelTargetComponent: AbstractComponent
         get() = this
 

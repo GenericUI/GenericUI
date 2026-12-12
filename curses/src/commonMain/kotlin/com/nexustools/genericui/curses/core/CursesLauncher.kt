@@ -13,6 +13,7 @@ import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.event.PointerEvent
 import com.nexustools.genericui.event.WheelEvent
 import com.nexustools.genericui.threading.GenericUiThreading
+import com.nexustools.knode.loop.KNodeEventLoop
 
 /**
  * Runtime launcher, event-loop coordinator, focus/input router, and terminal frame presenter
@@ -23,7 +24,6 @@ object CursesLauncher {
     var headlessMode: Boolean = false
     var activeDriver: CursesTerminalDriver? = null
     var activeRootHandle: CursesWidgetHandle? = null
-    var lastNotificationText: String? = null
     var exitRequested: Boolean = false
     var requestedExitCode: Int = 0
         private set
@@ -71,7 +71,6 @@ object CursesLauncher {
     fun resetRuntimeState() {
         exitRequested = false
         requestedExitCode = 0
-        lastNotificationText = null
         relayoutRequested = true
         repaintRequested = true
         focusManager.clearFocus()
@@ -184,6 +183,7 @@ object CursesLauncher {
             repaintRequested = true
         }
 
+        KNodeEventLoop.default.runOnce()
         GenericUiThreading.flushAllQueues()
 
         val root = activeRootHandle

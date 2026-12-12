@@ -9,8 +9,6 @@ import com.nexustools.genericui.component.fragment.FragmentLaunchCoordinator
 import com.nexustools.genericui.component.fragment.FragmentRegistry
 import com.nexustools.genericui.component.fragment.IFragment
 import com.nexustools.genericui.component.layout.Container
-import com.nexustools.genericui.component.layout.styled.StyledContainer
-import com.nexustools.genericui.component.surface.styled.StyledComponent
 import com.nexustools.genericui.component.system.PreferenceStore
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.GenericUiExtensionRegistry
@@ -320,11 +318,10 @@ open class Application(
     }
 
     /**
-     * macOS-specific Application Menu instance installed during [run] when running on
-     * [BackendTarget.MacOS], or `null` on all non-macOS targets (Windows, Linux, Swing,
-     * Android, iOS, iPadOS, Web).
+     * System-level Application Menu instance installed during [run] when supported by
+     * [NativeFactory.supportsSystemApplicationMenu], or `null` on unsupported backends.
      */
-    var macApplicationMenu: MacApplicationMenu? = null
+    var systemApplicationMenu: SystemApplicationMenu? = null
         private set
     private var applicationMenuAnchor: ApplicationMenuAnchorContainer? = null
     private var isSyncingApplicationMenu: Boolean = false
@@ -472,32 +469,29 @@ open class Application(
     override fun getMenuBar(): MenuBar? = mainWindow.getMenuBar()
 
     /**
-     * macOS-only lifecycle hook invoked by [run] exclusively when the active backend is
-     * [BackendTarget.MacOS] (`supportsSystemMenuBar = true`) to install macOS-specific items
-     * into the screen-top Application Menu (between "About <App>" and "Hide <App>").
-     *
-     * Never invoked on Windows, Linux, Swing, Android, iOS, iPadOS, or Web, keeping per-window
-     * cross-platform [Menu] / [MenuBar] instances completely isolated from the macOS App Menu.
+     * Lifecycle hook invoked by [run] when the active backend reports
+     * `supportsSystemApplicationMenu == true` to install items into the system-level
+     * Application Menu (isolated from per-window [Menu] / [MenuBar] instances).
      */
-    protected open fun onInstallMacApplicationMenu(menu: MacApplicationMenu) {}
+    protected open fun onInstallSystemApplicationMenu(menu: SystemApplicationMenu) {}
 
-    private fun installMacApplicationMenu(factory: NativeFactory, impl: ApplicationNativeImpl<*>) {
-        if (factory.backendTarget != BackendTarget.MacOS || !factory.supportsSystemMenuBar) {
+    private fun installSystemApplicationMenu(factory: NativeFactory, impl: ApplicationNativeImpl<*>) {
+        if (!factory.supportsSystemApplicationMenu) {
             return
         }
-        macApplicationMenu?.dispose()
+        systemApplicationMenu?.dispose()
         val menuTitle = mainWindow.getTitle()
             .takeIf { it.isNotBlank() && it != "GenericUI Application" }
             ?: GenericUI.applicationName.takeIf { it.isNotBlank() && it != "GenericUI" }
             ?: mainWindow.getTitle().ifBlank { "Application" }
-        val macMenu = MacApplicationMenu(label = menuTitle)
-        macApplicationMenu = macMenu
-        onInstallMacApplicationMenu(macMenu)
-        macMenu.onMutated = { syncMacApplicationMenuToNative() }
-        syncMacApplicationMenuToNative(factory = factory, impl = impl, appTitle = menuTitle)
+        val appMenu = SystemApplicationMenu(label = menuTitle)
+        systemApplicationMenu = appMenu
+        onInstallSystemApplicationMenu(appMenu)
+        appMenu.onMutated = { syncSystemApplicationMenuToNative() }
+        syncSystemApplicationMenuToNative(factory = factory, impl = impl, appTitle = menuTitle)
     }
 
-    private fun syncMacApplicationMenuToNative(
+    private fun syncSystemApplicationMenuToNative(
         factory: NativeFactory? = activeFactory ?: GenericUI.activeFactory,
         impl: ApplicationNativeImpl<*>? = appNativeImpl,
         appTitle: String = mainWindow.getTitle()
@@ -505,8 +499,8 @@ open class Application(
         if (isSyncingApplicationMenu) return
         val resolvedImpl = impl ?: return
         val resolvedFactory = factory ?: return
-        if (resolvedFactory.backendTarget != BackendTarget.MacOS || !resolvedFactory.supportsSystemMenuBar) return
-        val macMenu = macApplicationMenu ?: return
+        if (!resolvedFactory.supportsSystemApplicationMenu) return
+        val appMenu = systemApplicationMenu ?: return
         isSyncingApplicationMenu = true
         try {
             val anchor = applicationMenuAnchor ?: ApplicationMenuAnchorContainer(resolvedFactory).also {
@@ -514,12 +508,12 @@ open class Application(
             }
             anchor.bindFactory(resolvedFactory)
             anchor.ensureNativeImpl()
-            val backingMenu = macMenu.internalMenu()
+            val backingMenu = appMenu.internalMenu()
             if (backingMenu.parent == null) {
                 backingMenu.parent = anchor
             }
             realizeMenuSubtree(backingMenu)
-            resolvedImpl.setMacApplicationMenu(backingMenu.nativeImpl as? MenuNativeImpl<*>, appTitle)
+            resolvedImpl.setSystemApplicationMenu(backingMenu.nativeImpl as? MenuNativeImpl<*>, appTitle)
         } finally {
             isSyncingApplicationMenu = false
         }
@@ -595,7 +589,7 @@ open class Application(
     override fun addStyleSheet(styleSheetResourceId: ResourceID) {
         val resolved = StyleSheetRegistry.resolveByResourceId(styleSheetResourceId)
             ?: Resources.getStyleSheet(styleSheetResourceId)
-            ?: createFallbackStyleSheet(styleSheetResourceId.toResourceUri())
+            ?: createFallbackStyleSheet(styleSheetResourceId.canonicalRelativePath)
         StyleSheetRegistry.register(resolved, styleSheetResourceId)
         addStyleSheet(resolved)
     }
@@ -677,14 +671,16 @@ open class Application(
         if (registered != null && removeStyleSheet(registered)) {
             return true
         }
-        val uri = StyleSheetRegistry.normalizePath(styleSheetResourceId.toResourceUri())
+        val canonicalPath = StyleSheetRegistry.normalizePath(styleSheetResourceId.canonicalRelativePath)
+        val canonicalStem = StyleSheetRegistry.normalizePath(styleSheetResourceId.canonicalStem)
         val relPath = StyleSheetRegistry.normalizePath(styleSheetResourceId.relativePath)
         val allSheets = activeStyleSheets + builtInStyleSheets
         val byMatch = allSheets.firstOrNull {
             val src = StyleSheetRegistry.normalizePath(it.sourcePath)
             val css = StyleSheetRegistry.normalizePath(it.cssResourcePath)
             val name = StyleSheetRegistry.normalizePath(it.name)
-            src == uri ||
+            src == canonicalPath || css == canonicalPath ||
+                src == canonicalStem || css == canonicalStem ||
                 (relPath.isNotEmpty() && (src == relPath || css == relPath)) ||
                 name == StyleSheetRegistry.normalizePath(styleSheetResourceId.name)
         }
@@ -729,14 +725,16 @@ open class Application(
         val registered = StyleSheetRegistry.resolveByResourceId(styleSheetResourceId)
             ?: Resources.getStyleSheet(styleSheetResourceId)
         if (registered != null && (registered in activeStyleSheets || registered in builtInStyleSheets)) return true
-        val uri = StyleSheetRegistry.normalizePath(styleSheetResourceId.toResourceUri())
+        val canonicalPath = StyleSheetRegistry.normalizePath(styleSheetResourceId.canonicalRelativePath)
+        val canonicalStem = StyleSheetRegistry.normalizePath(styleSheetResourceId.canonicalStem)
         val relPath = StyleSheetRegistry.normalizePath(styleSheetResourceId.relativePath)
         val allSheets = activeStyleSheets + builtInStyleSheets
         return allSheets.any {
             val src = StyleSheetRegistry.normalizePath(it.sourcePath)
             val css = StyleSheetRegistry.normalizePath(it.cssResourcePath)
             val name = StyleSheetRegistry.normalizePath(it.name)
-            src == uri ||
+            src == canonicalPath || css == canonicalPath ||
+                src == canonicalStem || css == canonicalStem ||
                 (relPath.isNotEmpty() && (src == relPath || css == relPath)) ||
                 name == StyleSheetRegistry.normalizePath(styleSheetResourceId.name)
         }
@@ -844,26 +842,16 @@ open class Application(
         if (currentFragRoot != null && currentFragRoot !== content) {
             applyActiveStyleSheetsTo(currentFragRoot)
         }
+        for (dlg in mainWindow.attachedDialogWindows.toList()) {
+            if (dlg.isWindowShown) {
+                applyActiveStyleSheetsTo(dlg)
+            }
+        }
     }
 
     private fun refreshThemeDependentTree(component: com.nexustools.genericui.core.AbstractComponent) {
-        if (component is com.nexustools.genericui.component.content.ImageView) {
-            component.onThemeChanged()
-        }
-        if (component is com.nexustools.genericui.component.action.Button) {
-            component.onThemeChanged()
-        }
-        if (component is StyledContainer) {
-            component.onThemeChanged()
-        }
-        if (component is StyledComponent) {
-            component.onThemeChanged()
-        }
-        if (component is com.nexustools.genericui.component.form.styled.StyledTextField) {
-            component.onThemeChanged()
-        }
+        component.onThemeChanged()
         if (component is Composite) {
-            component.onThemeChanged()
             for (child in component.internalCompositeChildren()) {
                 refreshThemeDependentTree(child)
             }
@@ -1191,7 +1179,7 @@ open class Application(
         if (themeColorState != null) {
             impl.setThemeColor(themeColorState)
         }
-        installMacApplicationMenu(factory, impl)
+        installSystemApplicationMenu(factory, impl)
         for (builtInId in listOf(Resources.GENERICUI, Resources.BOOTSTRAP, Resources.BOOTSTRAP_ICONS)) {
             val builtInSheet = StyleSheetRegistry.resolveByResourceId(builtInId) ?: Resources.getStyleSheet(builtInId)
             if (builtInSheet != null) {
@@ -1227,28 +1215,28 @@ open class Application(
                 mainWindow.show(factory)
             }
             GenericUiExtensionRegistry.dispatchAppEventLoopStarted(this, factory)
-            finishWebSplash()
+            finishSplashScreen()
             checkExitIfNoFragmentsOpen()
         }
     }
 
-    override val isWebSplashSupported: Boolean
-        get() = (activeFactory ?: GenericUI.activeFactory)?.isWebSplashSupported == true
+    override val isSplashScreenSupported: Boolean
+        get() = (activeFactory ?: GenericUI.activeFactory)?.isSplashScreenSupported == true
 
-    override fun setWebSplashStatus(statusText: String, type: BootstrapType) {
-        (activeFactory ?: GenericUI.activeFactory)?.setWebSplashStatus(statusText, type)
+    override fun setSplashScreenStatus(statusText: String, type: BootstrapType) {
+        (activeFactory ?: GenericUI.activeFactory)?.setSplashScreenStatus(statusText, type)
     }
 
-    override fun setWebSplashProgress(progressPercent: Int, type: BootstrapType) {
-        (activeFactory ?: GenericUI.activeFactory)?.setWebSplashProgress(progressPercent, type)
+    override fun setSplashScreenProgress(progressPercent: Int, type: BootstrapType) {
+        (activeFactory ?: GenericUI.activeFactory)?.setSplashScreenProgress(progressPercent, type)
     }
 
-    override fun setWebSplashError(message: String, stackTrace: String?, title: String) {
-        (activeFactory ?: GenericUI.activeFactory)?.setWebSplashError(message, stackTrace, title)
+    override fun setSplashScreenError(message: String, stackTrace: String?, title: String) {
+        (activeFactory ?: GenericUI.activeFactory)?.setSplashScreenError(message, stackTrace, title)
     }
 
-    override fun finishWebSplash() {
-        (activeFactory ?: GenericUI.activeFactory)?.finishWebSplash()
+    override fun finishSplashScreen() {
+        (activeFactory ?: GenericUI.activeFactory)?.finishSplashScreen()
     }
 
     protected open fun onApplicationStarted() {}
@@ -1342,8 +1330,8 @@ open class Application(
         networkMonitorFactory = null
         offlineListeners.clear()
         onOfflineChangedCallback = null
-        macApplicationMenu?.dispose()
-        macApplicationMenu = null
+        systemApplicationMenu?.dispose()
+        systemApplicationMenu = null
         applicationMenuAnchor?.dispose()
         applicationMenuAnchor = null
         mainWindow.dispose()

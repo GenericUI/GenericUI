@@ -300,6 +300,12 @@ open class DockWorkspaceFragment(
     }
 
     fun detachDockPanel(panel: DockPanel, bounds: Rect = Rect(100, 100, 320, 480)): PanelWindow {
+        val activeFactory = resolveActiveFactory()
+        if (activeFactory != null && !activeFactory.supportsToolModalWindows) {
+            throw com.nexustools.genericui.exception.ToolModalWindowsUnsupportedException(
+                activeFactory.backendTarget.displayName
+            )
+        }
         (panel.parent as? com.nexustools.genericui.core.AbstractContainer)?.removeChild(panel)
         panel.setFloating(true)
         val mainWin = attachedWindow ?: dockWorkspace.findOwnerWindow()

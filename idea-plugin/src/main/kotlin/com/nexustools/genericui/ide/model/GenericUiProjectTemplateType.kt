@@ -1,73 +1,65 @@
 package com.nexustools.genericui.ide.model
 
 /**
- * Starter project template types available in the GenericUI New Project Wizard.
+ * Core starter project template types built into the GenericUI IDE plugin.
+ *
+ * Extension-specific templates (such as 2D/3D game stages or specialized extension workspaces)
+ * are discovered dynamically from `META-INF/genericui/extensions/<id>.json` via [GenericUiExtensionCatalog].
  */
 enum class GenericUiProjectTemplateType(
     val id: String,
     val displayName: String,
-    val description: String,
-    val defaultExtensions: Set<GenericUiExtensionModule>
+    val description: String
 ) {
     STANDARD_FRAGMENT(
         id = "standard_fragment",
         displayName = "Standard Fragment Application",
-        description = "Multiplatform application with a responsive Fragment, MenuBar, ToolBar, and Bootstrap/SASS styling.",
-        defaultExtensions = emptySet()
-    ),
-    DOCK_WORKSPACE(
-        id = "dock_workspace",
-        displayName = "DockWorkspaceFragment (GIMP Single/Multi-Window IDE)",
-        description = "GIMP-style dockable workspace supporting single-window docked panels and multi-window floating tear-offs.",
-        defaultExtensions = linkedSetOf(
-            GenericUiExtensionModule.CANVAS_2D,
-            GenericUiExtensionModule.CODE_EDITOR,
-            GenericUiExtensionModule.AI_CHAT
-        )
-    ),
-    OVERLAY_DOCK_3D(
-        id = "overlay_dock_3d",
-        displayName = "OverlayDockWorkspaceFragment (3D Three.js Canvas with Overlay Panels)",
-        description = "Full-bleed 3D Three.js viewport with translucent dockable overlay panels and HUD controls.",
-        defaultExtensions = linkedSetOf(
-            GenericUiExtensionModule.GPU,
-            GenericUiExtensionModule.CANVAS_2D,
-            GenericUiExtensionModule.CANVAS_3D,
-            GenericUiExtensionModule.THREE_JS
-        )
-    ),
-    ADAPTIVE_SPLIT_TAB(
-        id = "adaptive_split_tab",
-        displayName = "HybridColumnFragment (Desktop/Mobile Responsive Media App)",
-        description = "Adaptive master-detail split view on Desktop/Tablet that automatically transitions to tabbed navigation on Mobile.",
-        defaultExtensions = linkedSetOf(
-            GenericUiExtensionModule.MEDIA
-        )
-    ),
-    GAME_2D(
-        id = "game_2d",
-        displayName = "2D Game Stage (Engine2D + Box2D + Gamepad)",
-        description = "Hardware-accelerated 2D game loop with Game2DCanvasHost, Box2D physics, tilemaps, sprites, and gamepad navigation.",
-        defaultExtensions = linkedSetOf(
-            GenericUiExtensionModule.ENGINE_2D,
-            GenericUiExtensionModule.DSL
-        )
-    ),
-    GAME_3D(
-        id = "game_3d",
-        displayName = "3D Game Stage (Engine3D + Three.js + Box3D + Gamepad)",
-        description = "Hardware-accelerated 3D game loop with Game3DCanvasHost, Three.js scene graph, Box3D physics, and gamepad navigation.",
-        defaultExtensions = linkedSetOf(
-            GenericUiExtensionModule.ENGINE_3D,
-            GenericUiExtensionModule.DSL
-        )
+        description = "Multiplatform application with a responsive Fragment, MenuBar, ToolBar, and Bootstrap/SASS styling."
     ),
     WIZARD_PAGE_SYSTEM(
         id = "wizard_page_system",
         displayName = "CenteredMenuPageFragment & ValidatedStepPageFragment (Multi-Step Wizard)",
-        description = "Multi-page application with a centered launch menu and a step-by-step validated wizard flow.",
-        defaultExtensions = emptySet()
+        description = "Multi-page application with a centered launch menu and a step-by-step validated wizard flow."
     );
 
+    /** Converts this core enum entry into a [GenericUiStarterTemplate] descriptor model. */
+    fun toStarterTemplate(): GenericUiStarterTemplate = when (this) {
+        STANDARD_FRAGMENT -> GenericUiStarterTemplate(
+            id = id,
+            displayName = displayName,
+            description = description,
+            defaultExtensions = emptySet(),
+            fragmentTitleSuffix = "",
+            docLines = listOf(
+                "Primary application fragment for {{projectName}}.",
+                "Built on GenericUI's Fragment & Bootstrap/CSS/SASS styling system."
+            ),
+            onCreateLines = listOf(
+                "// Initialize GenericUI Fragment hierarchy, MenuBar, ToolBar, and responsive widgets"
+            )
+        )
+        WIZARD_PAGE_SYSTEM -> GenericUiStarterTemplate(
+            id = id,
+            displayName = displayName,
+            description = description,
+            defaultExtensions = emptySet(),
+            fragmentTitleSuffix = " - Multi-Step Wizard",
+            docLines = listOf(
+                "Multi-step CenteredMenuPageFragment & ValidatedStepPageFragment workflow for {{projectName}}."
+            ),
+            onCreateLines = listOf(
+                "// Configure CenteredMenuPageFragment and ValidatedStepPageFragment navigation stack"
+            )
+        )
+    }
+
     override fun toString(): String = displayName
+
+    companion object {
+        /** Looks up a core template by [id] (case-insensitive). */
+        fun fromId(id: String): GenericUiProjectTemplateType? {
+            val trimmed = id.trim()
+            return entries.firstOrNull { it.id.equals(trimmed, ignoreCase = true) }
+        }
+    }
 }

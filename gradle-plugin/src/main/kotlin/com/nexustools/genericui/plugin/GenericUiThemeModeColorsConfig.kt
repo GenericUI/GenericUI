@@ -19,6 +19,7 @@ open class GenericUiThemeModeColorsConfig {
     var darkColor: String? = null
     var backgroundColor: String? = null
     var surfaceColor: String? = null
+    var surfaceElevatedColor: String? = null
     var textPrimaryColor: String? = null
     var textSecondaryColor: String? = null
     var borderColor: String? = null
@@ -38,6 +39,7 @@ open class GenericUiThemeModeColorsConfig {
             !darkColor.isNullOrBlank() ||
             !backgroundColor.isNullOrBlank() ||
             !surfaceColor.isNullOrBlank() ||
+            !surfaceElevatedColor.isNullOrBlank() ||
             !textPrimaryColor.isNullOrBlank() ||
             !textSecondaryColor.isNullOrBlank() ||
             !borderColor.isNullOrBlank()
@@ -54,6 +56,7 @@ open class GenericUiThemeModeColorsConfig {
         other.darkColor?.trim()?.takeIf { it.isNotEmpty() }?.let { darkColor = it }
         other.backgroundColor?.trim()?.takeIf { it.isNotEmpty() }?.let { backgroundColor = it }
         other.surfaceColor?.trim()?.takeIf { it.isNotEmpty() }?.let { surfaceColor = it }
+        other.surfaceElevatedColor?.trim()?.takeIf { it.isNotEmpty() }?.let { surfaceElevatedColor = it }
         other.textPrimaryColor?.trim()?.takeIf { it.isNotEmpty() }?.let { textPrimaryColor = it }
         other.textSecondaryColor?.trim()?.takeIf { it.isNotEmpty() }?.let { textSecondaryColor = it }
         other.borderColor?.trim()?.takeIf { it.isNotEmpty() }?.let { borderColor = it }

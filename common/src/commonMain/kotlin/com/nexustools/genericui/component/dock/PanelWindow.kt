@@ -132,11 +132,20 @@ class PanelWindow(
         syncToolModalAttachmentToNative()
     }
 
-    override fun resolveActiveFactory(): NativeFactory? =
-        super.resolveActiveFactory()
-            ?: attachedMainWindow?.resolveActiveFactory()
-            ?: panel?.resolveActiveFactory()
-            ?: GenericUI.activeFactory
+    private var isResolvingActiveFactory: Boolean = false
+
+    override fun resolveActiveFactory(): NativeFactory? {
+        if (isResolvingActiveFactory) return null
+        isResolvingActiveFactory = true
+        return try {
+            super.resolveActiveFactory()
+                ?: attachedMainWindow?.resolveActiveFactory()
+                ?: panel?.takeIf { it.parent !== this }?.resolveActiveFactory()
+                ?: GenericUI.activeFactory
+        } finally {
+            isResolvingActiveFactory = false
+        }
+    }
 
     override fun show(factory: NativeFactory?) {
         val resolvedFactory = factory ?: ExplicitFactory ?: resolveActiveFactory() ?: GenericUI.activeFactory
@@ -148,7 +157,7 @@ class PanelWindow(
     }
 
     override fun hide() {
-        isVisible = false
+        super.hide()
     }
 
     override fun close() {

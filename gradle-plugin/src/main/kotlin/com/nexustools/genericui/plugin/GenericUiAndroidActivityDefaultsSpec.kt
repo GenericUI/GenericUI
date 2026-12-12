@@ -3,6 +3,7 @@ package com.nexustools.genericui.plugin
 import org.gradle.api.Action
 import org.gradle.api.GradleException
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Reusable activity attribute defaults and child-element configuration block used for
@@ -15,7 +16,6 @@ open class GenericUiAndroidActivityDefaultsSpec : Serializable {
     var windowSoftInputMode: String? = null
     var configChanges: String? = null
     var screenOrientation: String? = null
-    var supportsPictureInPicture: Boolean? = null
     var resizeableActivity: Boolean? = null
     var showWhenLocked: Boolean? = null
     var turnScreenOn: Boolean? = null
@@ -138,7 +138,6 @@ open class GenericUiAndroidActivityDefaultsSpec : Serializable {
         other.windowSoftInputMode?.let { windowSoftInputMode = it }
         other.configChanges?.let { configChanges = it }
         other.screenOrientation?.let { screenOrientation = it }
-        other.supportsPictureInPicture?.let { supportsPictureInPicture = it }
         other.resizeableActivity?.let { resizeableActivity = it }
         other.showWhenLocked?.let { showWhenLocked = it }
         other.turnScreenOn?.let { turnScreenOn = it }
@@ -168,7 +167,6 @@ open class GenericUiAndroidActivityDefaultsSpec : Serializable {
         target.windowSoftInputMode = windowSoftInputMode
         target.configChanges = configChanges
         target.screenOrientation = screenOrientation
-        target.supportsPictureInPicture = supportsPictureInPicture
         target.resizeableActivity = resizeableActivity
         target.showWhenLocked = showWhenLocked
         target.turnScreenOn = turnScreenOn
@@ -190,4 +188,57 @@ open class GenericUiAndroidActivityDefaultsSpec : Serializable {
     /** Returns an independent deep copy of this activity defaults spec. */
     open fun copyDefaults(): GenericUiAndroidActivityDefaultsSpec =
         GenericUiAndroidActivityDefaultsSpec().also { copyInto(it) }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+        other as GenericUiAndroidActivityDefaultsSpec
+        return activityClass == other.activityClass &&
+            launcher == other.launcher &&
+            launchMode == other.launchMode &&
+            windowSoftInputMode == other.windowSoftInputMode &&
+            configChanges == other.configChanges &&
+            screenOrientation == other.screenOrientation &&
+            resizeableActivity == other.resizeableActivity &&
+            showWhenLocked == other.showWhenLocked &&
+            turnScreenOn == other.turnScreenOn &&
+            excludeFromRecents == other.excludeFromRecents &&
+            taskAffinity == other.taskAffinity &&
+            theme == other.theme &&
+            exported == other.exported &&
+            noHistory == other.noHistory &&
+            documentLaunchMode == other.documentLaunchMode &&
+            maxRecents == other.maxRecents &&
+            hardwareAccelerated == other.hardwareAccelerated &&
+            lockTaskMode == other.lockTaskMode &&
+            properties == other.properties &&
+            metaDataList == other.metaDataList &&
+            intentFilters == other.intentFilters &&
+            rawAttributes == other.rawAttributes
+    }
+
+    override fun hashCode(): Int = Objects.hash(
+        activityClass,
+        launcher,
+        launchMode,
+        windowSoftInputMode,
+        configChanges,
+        screenOrientation,
+        resizeableActivity,
+        showWhenLocked,
+        turnScreenOn,
+        excludeFromRecents,
+        taskAffinity,
+        theme,
+        exported,
+        noHistory,
+        documentLaunchMode,
+        maxRecents,
+        hardwareAccelerated,
+        lockTaskMode,
+        properties,
+        metaDataList,
+        intentFilters,
+        rawAttributes
+    )
 }

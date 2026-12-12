@@ -75,15 +75,15 @@ data class TitleCapabilities(
      */
     val defaultControlsPlacement: TitleBarControlsPlacement = TitleBarControlsPlacement.TRAILING,
     /**
-     * `true` when overlay-embedded windowed titlebars should adopt a blurred, semi-transparent
-     * backdrop fill matching the OS vibrancy aesthetic (e.g. macOS).
+     * `true` when custom client-embedded windowed titlebars should adopt a translucent,
+     * blurred backdrop fill matching the OS vibrancy aesthetic (e.g. macOS).
      */
-    val prefersBlurredTranslucentOverlayTitleBar: Boolean = false,
+    val prefersTranslucentCustomTitleBarBackdrop: Boolean = false,
     /**
      * `true` when the host platform renders native window controls (such as macOS traffic lights)
-     * inside the overlay titlebar region rather than GenericUI-emulated caption buttons.
+     * inside the custom titlebar region rather than GenericUI-emulated caption buttons.
      */
-    val usesNativeOverlayTitleBarControls: Boolean = false
+    val usesNativeClientTitleBarControls: Boolean = false
 ) {
     /**
      * `true` when components added to [TitleBar] (`leadingComponents`, `centerComponents`, `trailingComponents`)
@@ -129,8 +129,8 @@ data class TitleCapabilities(
             menuBarRendersAsNavbar = false,
             menuBarMergesIntoTitleNavbar = false,
             defaultControlsPlacement = TitleBarControlsPlacement.TRAILING,
-            prefersBlurredTranslucentOverlayTitleBar = false,
-            usesNativeOverlayTitleBarControls = false
+            prefersTranslucentCustomTitleBarBackdrop = false,
+            usesNativeClientTitleBarControls = false
         )
     }
 }

@@ -23,7 +23,8 @@ class BlinkCompiledRule(
     val mediaMinWidthPx: Int = -1,
     val mediaMaxWidthPx: Int = -1,
     val themeFilter: Int = 0,
-    val backendMask: Int = BackendStyleMask.ALL
+    val backendMask: Int = BackendStyleMask.ALL,
+    val cascadeLayer: Int = 0
 ) {
     val subjectAtom: BlinkSelectorAtom?
         get() = selectorAtoms.lastOrNull()
@@ -76,7 +77,11 @@ class BlinkCompiledRule(
         const val THEME_LIGHT_ONLY: Int = 1
         const val THEME_DARK_ONLY: Int = 2
 
-        fun fromCompiledStyleRule(rule: CompiledStyleRule, fallbackOrder: Int = 0): BlinkCompiledRule {
+        fun fromCompiledStyleRule(
+            rule: CompiledStyleRule,
+            fallbackOrder: Int = 0,
+            cascadeLayer: Int = 0
+        ): BlinkCompiledRule {
             val atoms = rule.segments.mapIndexed { idx, seg ->
                 BlinkSelectorAtom.fromCompiledSegment(
                     seg = seg,
@@ -93,7 +98,8 @@ class BlinkCompiledRule(
                 mediaMinWidthPx = rule.mediaMinWidthPx ?: -1,
                 mediaMaxWidthPx = rule.mediaMaxWidthPx ?: -1,
                 themeFilter = THEME_ANY,
-                backendMask = rule.backendMask
+                backendMask = rule.backendMask,
+                cascadeLayer = cascadeLayer
             )
         }
     }

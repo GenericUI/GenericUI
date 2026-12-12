@@ -2,6 +2,7 @@ package com.nexustools.genericui.component.dock
 
 import com.nexustools.genericui.event.KeyShortcut
 import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.resources.ResourceResolver
 
 /**
  * Descriptor for a selectable tool inside a [ToolPalette] (e.g. Brush, Bezier Pen, Move, Eraser).
@@ -15,7 +16,8 @@ data class ToolPaletteItem(
     val iconSvgOrPath: String,
     val tooltip: String? = null,
     val shortcut: KeyShortcut? = null,
-    val category: String = "Default"
+    val category: String = "Default",
+    val iconRes: ResourceID? = null
 ) {
     val htmlTag: String = "genericui:toolpaletteitem"
 
@@ -29,9 +31,10 @@ data class ToolPaletteItem(
     ) : this(
         id = id,
         name = name,
-        iconSvgOrPath = iconRes.toResourceUri(),
+        iconSvgOrPath = ResourceResolver.getUrl(iconRes),
         tooltip = tooltip,
         shortcut = shortcut,
-        category = category
+        category = category,
+        iconRes = iconRes
     )
 }

@@ -3,7 +3,7 @@
 > **Root Repository**: [**GenericUI (`../README.md`)**](../README.md) | **Master Docs Index**: [**`docs/README.md`**](./README.md)  
 > **Related Guides**: [Shared JVM (`jvm.md`)](./jvm.md) · [Shared Apple (`apple.md`)](./apple.md) · [iPadOS (`ipados.md`)](./ipados.md) · [Gradle Plugin (`gradle-plugin.md`)](./gradle-plugin.md) · [Fragments & Windows (`fragments-and-windows.md`)](./fragments-and-windows.md) · [Application (`application.md`)](./application.md) · [Resources (`resources.md`)](./resources.md) · [Platform Backends (`backends.md`)](./backends.md)
 
-GenericUI is designed around a **Single-`commonMain` First** workflow: a standard application contains only `src/commonMain` (and `src/commonTest`), while the GenericUI Gradle plugin generates all backend launchers, 1:1 Android `AppCompatActivity` classes, iOS & iPadOS Xcode apps, manifests, and resource bindings automatically.
+GenericUI is designed around a **Single-`commonMain` First** workflow: a standard application contains only `src/commonMain` (and `src/commonJestElectricRunner`), while the GenericUI Gradle plugin generates all backend launchers, 1:1 Android `AppCompatActivity` classes, iOS & iPadOS Xcode apps, manifests, and resource bindings automatically.
 
 When an application or library needs target-specific dependencies or platform-specific code (such as an Android background `Service` in `src/androidMain` or shared Darwin code in `src/appleMain`), [`GenericUiMultiplatformConfigurator`](../gradle-plugin/src/main/kotlin/com/nexustools/genericui/plugin/GenericUiMultiplatformConfigurator.kt) and [`GenericUiSourceSetsConfig`](../gradle-plugin/src/main/kotlin/com/nexustools/genericui/plugin/GenericUiSourceSetsConfig.kt) provide a multi-tier **Kotlin Multiplatform SourceSet & Variant Scope Hierarchy** matching [`AppTarget`](../common/src/commonMain/kotlin/com/nexustools/genericui/enums/system/AppTarget.kt) and [`GenericUiVariantScope`](../gradle-plugin/src/main/kotlin/com/nexustools/genericui/plugin/GenericUiVariantScope.kt) (`0..6`). Intermediate source sets are created **only when configured or when their source directory exists on disk**, keeping single-`commonMain` projects completely clean.
 
@@ -12,16 +12,16 @@ When an application or library needs target-specific dependencies or platform-sp
 ## 1. Visual SourceSet & Variant Scope Hierarchy
 
 ```text
-common (commonMain / commonTest — rank 0)
-├── web (webMain / webTest — rank 6)
-│   ├── wasmJsMain / wasmJsTest  [Primary WebAssembly target]
-│   └── jsMain / jsTest          [Automatic JS IR fallback target]
-└── systemCommon (systemCommon / systemMain / systemTest — rank 1)
-    ├── jvmCommon (jvmCommon / jvmCommonTest — rank 2)      [JVM Swing + Android]
-    ├── appleCommon (appleMain / appleTest — rank 2)        [macOS + iOS + iPadOS]
-    ├── curses (cursesMain / cursesTest — rank 6)           [VT100/Win32 Console TUI]
+common (commonMain / commonJestElectricRunner — rank 0)
+├── web (webMain / webJestElectricRunner — rank 6)
+│   ├── wasmJsMain / wasmJsJestElectricRunner  [Primary WebAssembly target -> jestElectricRunnerWebWasmJs]
+│   └── jsMain / jsJestElectricRunner          [JS IR target -> jestElectricRunnerWebJs]
+└── systemCommon (systemCommon / systemMain / systemJestElectricRunner — rank 1)
+    ├── jvmCommon (jvmCommon / jvmCommonJestElectricRunner — rank 2)      [JVM Swing + Android]
+    ├── appleCommon (appleMain / appleJestElectricRunner — rank 2)        [macOS + iOS + iPadOS]
+    ├── curses (cursesMain / cursesJestElectricRunner — rank 6)           [VT100/Win32 Console TUI]
     ├── desktopCommon (desktopCommon / desktopMain — rank 3)
-    │   ├── swing (swingMain / swingTest -> jvmMain / jvmTest — rank 6)
+    │   ├── swing (swingMain / swingJestElectricRunner -> jvmMain / jvmJestElectricRunner — rank 6)
     │   └── nativeDesktopCommon (nativeDesktopCommon / nativeDesktopMain — rank 4)
     │       ├── windows (windowsMain -> mingwX64Main — rank 6)
     │       ├── macos / mac (macosMain / macMain -> macosArm64Main — rank 6)
@@ -39,10 +39,10 @@ common (commonMain / commonTest — rank 0)
 
 ```mermaid
 flowchart TD
-    common["common (rank 0)<br/>commonMain / commonTest"]
+    common["common (rank 0)<br/>commonMain / commonJestElectricRunner"]
     web["web (rank 6)<br/>wasmJsMain + jsMain"]
-    systemCommon["systemCommon (rank 1)<br/>systemMain / systemTest"]
-    appleCommon["appleCommon (rank 2)<br/>appleMain / appleTest"]
+    systemCommon["systemCommon (rank 1)<br/>systemMain / systemJestElectricRunner"]
+    appleCommon["appleCommon (rank 2)<br/>appleMain / appleJestElectricRunner"]
     jvmCommon["jvmCommon (rank 2)<br/>jvmCommon"]
     curses["curses (rank 6)<br/>cursesMain (VT100/Win32)"]
     desktopCommon["desktopCommon (rank 3)<br/>desktopMain"]
@@ -88,11 +88,11 @@ flowchart TD
 ## 2. SourceSet Tier, `AppTarget`, & GenericUI Consolidated Module Mapping
 
 > [!NOTE]
-> **Framework Modules vs. Consumer SourceSets**: Inside the **65-project** GenericUI repository (`62` `GenericUiGradlePlugin.KNOWN_GENERICUI_MODULES` plus `:gradle-plugin`, `:idea-plugin`, and `:tools:alien-parity-harness`, alongside composite builds `lib/knode` and `lib/NJS`), core implementations are organized into consolidated KMP modules (`:common`, `:system`, `:jvm`, `:apple`, `:desktop`, `:curses`, `:mobile`, `:web`) with multi-target source sets (`nativeDesktopMain`, `linuxMain`, `mingwMain`, `macosMain`, `jvmMain`, `androidMain`, `iosMain`, plus `:curses` `jvmMain`/`posixMain`/`mingwX64Main`). Consumer applications use **source sets inside their own single Gradle project** (`src/commonMain`, and optionally `src/appleMain`, `src/androidMain`, `src/cursesMain`, `src/ipadosMain`, etc.).
+> **Framework Modules vs. Consumer SourceSets**: Inside the **95-project** GenericUI repository (core layers, categorized extensions, `:tests`, `:tests:web-runner`, `:gradle-plugin`, `:idea-plugin`, and `:tools:alien-parity-harness`, alongside composite builds `lib/knode` and `lib/NJS`), core implementations are organized into consolidated KMP modules (`:common`, `:system`, `:jvm`, `:apple`, `:desktop`, `:curses`, `:mobile`, `:web`) with multi-target source sets (`nativeDesktopMain`, `linuxMain`, `mingwMain`, `macosMain`, `jvmMain`, `androidMain`, `iosMain`, plus `:curses` `jvmMain`/`posixMain`/`mingwX64Main`). Consumer applications use **source sets inside their own single Gradle project** (`src/commonMain`, and optionally `src/appleMain`, `src/androidMain`, `src/cursesMain`, `src/ipadosMain`, etc.).
 
 | Variant Scope (`GenericUiSourceSetsConfig`) | `AppTarget` Enum (`specificityRank`) | Backing GenericUI Module / SourceSet | Consumer Source Directories (Optional except `commonMain`) | Target Scope & Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| **`common`** | `AppTarget.COMMON` (`0`) | **`:common`** | `src/commonMain/kotlin`<br/>`src/commonTest/kotlin`<br/>`src/commonMain/resources` | **100% Cross-Platform Code**: `@MainAppFragment`, `@AppFragment`, UI components, layouts, `PreferenceStore`, `Resource` access, and tests shared across all 10 backends. |
+| **`common`** | `AppTarget.COMMON` (`0`) | **`:common`** | `src/commonMain/kotlin`<br/>`src/commonJestElectricRunner/kotlin`<br/>`src/commonMain/resources` | **100% Cross-Platform Code**: `@MainAppFragment`, `@AppFragment`, UI components, layouts, `PreferenceStore`, `Resource` access, and `JestElectricRunner.suite(...)` suites shared across all 10 backends (`src/commonJest/kotlin` is also wired when D4 dual-tree `enableRawJestTasks = true`). |
 | **`systemCommon`** | `AppTarget.SYSTEM_COMMON` (`1`) | **`:system`** | `src/systemCommon/kotlin`<br/>`src/systemMain/kotlin` | **All 9 Non-Web OS Targets**: Blink style/layout engines, pure-Kotlin system utilities, filesystem/socket logic (`Windows`, `MacOS`, `Gtk`, `Kde`, `Swing`, `Curses`, `Android`, `IOS`, `IPadOS`). |
 | **`appleCommon`** | `AppTarget.APPLE_COMMON` (`2`) | **`:apple`** | `src/appleMain/kotlin`<br/>`src/appleCommon/kotlin` | **All 3 Apple Darwin Targets (`MacOS`, `IOS`, `IPadOS`)**: `AppleStyledSurfaceHelper`, `AppleBackdropFilterController`, `Foundation`, `CoreFoundation`, `Security`, `Network`, `ImageIO`, `CoreGraphics`, `UniformTypeIdentifiers`, `UserNotifications`, and `libsqlite3` shared code. |
 | **`jvmCommon`** | `AppTarget.JVM_COMMON` (`2`) | **`:jvm`** | `src/jvmCommon/kotlin` | **Both JVM Targets (`Swing` + `Android`)**: Shared Java/JDK 11 NIO, HTTP, RFC 6455 WebSockets, JDBC/SQLite, `JvmIoExecutor`, `JvmBackdropCapturePlanner`, and pixel-tinting helpers. |
@@ -179,7 +179,7 @@ When enabled in `genericui { ... }`, `:gradle-plugin` automatically wires genera
 - **Scoped `R` / `RC` / `Resource` & Precompiled Stylesheets**: Emits typed `<appPkg>.res` classes and `.scss` `PrecompiledStyleSheet` objects into `build/generated/genericui/commonMain/kotlin`.
 - **Schema Codegen (`extensions { schema() }`)**: Emits `<ClassName>SchemaDescriptor.kt` and `GeneratedSchemaRegistrar.kt` from `@SchemaData` classes into `build/generated/genericui/schema/commonMain/kotlin`.
 - **ServiceWorker Codegen (`extensions { serviceWorker { ... } }`)**: Validates `@MainServiceWorker` and emits `<Msg>ServiceWorkerCodec.kt` and `GeneratedServiceWorkerCodecRegistrar.kt` from `@ServiceWorkerMessage` classes into `build/generated/genericui/serviceworker/commonMain/kotlin`.
-- **Variant-Scoped Native Libraries (`jni`, `cinterops`, `nativeLibraries`)**: Can be configured globally on `genericui { ... }` or inside any target/variant block (`windows { ... }`, `macos { ... }`, `android { ... }`, `linuxCommon { ... }`, etc.), staging `.so` libraries into Android APKs (`16KB` page-aligned) and host binaries into JVM Swing `META-INF/native/<os>-<arch>/` + `jvmTest` runtime paths.
+- **Variant-Scoped Native Libraries (`jni`, `cinterops`, `nativeLibraries`)**: Can be configured globally on `genericui { ... }` or inside any target/variant block (`windows { ... }`, `macos { ... }`, `android { ... }`, `linuxCommon { ... }`, etc.), staging `.so` libraries into Android APKs (`16KB` page-aligned) and host binaries into JVM Swing `META-INF/native/<os>-<arch>/` + `KJestExecTask` JVM runner paths (`jestJvm`, `jestAndroid`, `jestElectricRunnerSwing`, `jestElectricRunnerAndroid`).
 ```
 
 ---

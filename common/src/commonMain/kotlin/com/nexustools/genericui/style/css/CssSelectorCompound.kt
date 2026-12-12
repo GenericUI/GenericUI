@@ -21,6 +21,27 @@ data class CssSelectorCompound(
     val pseudoElement: String? = null,
     val combinatorToLeft: CssCombinator? = null
 ) {
+    internal data class ParsedHasSelector(
+        val leadingCombinator: CssCombinator,
+        val chain: List<CssSelectorCompound>
+    )
+
+    internal val parsedNotChains: List<List<CssSelectorCompound>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        notSelectors.map { parseChain(it) }
+    }
+
+    internal val parsedIsChains: List<List<List<CssSelectorCompound>>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        isSelectors.map { branches -> branches.map { parseChain(it) } }
+    }
+
+    internal val parsedWhereChains: List<List<List<CssSelectorCompound>>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        whereSelectors.map { branches -> branches.map { parseChain(it) } }
+    }
+
+    internal val parsedHasChains: List<List<ParsedHasSelector>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        hasSelectors.map { branches -> branches.mapNotNull { parseRelativeSelector(it) } }
+    }
+
     companion object {
         private const val NS_COLON_SENTINEL = "\u0001GUICLN\u0001"
 
@@ -296,16 +317,17 @@ data class CssSelectorCompound(
                 }
             }
 
-            val restoredBase = restoreNS(baseParts.toString()).trim()
-            val rawTag = if (restoredBase.isEmpty() || restoredBase == "*") {
+            val protectedBase = baseParts.toString().trim()
+            val rawTag = if (protectedBase.isEmpty() || protectedBase == "*") {
                 ""
             } else {
-                extractLeadingTag(restoredBase)
+                extractLeadingTag(protectedBase)
             }
-            if (restoredBase.isNotEmpty() && restoredBase != "*") {
-                extractTokensWithSigil(restoredBase, '#') { ids.add(it) }
-                extractTokensWithSigil(restoredBase, '.') { classes.add(it) }
+            if (protectedBase.isNotEmpty() && protectedBase != "*") {
+                extractTokensWithSigil(protectedBase, '#') { ids.add(restoreNS(it)) }
+                extractTokensWithSigil(protectedBase, '.') { classes.add(restoreNS(it)) }
             }
+            val restoredBase = restoreNS(protectedBase)
             val normalizedPosTok = when {
                 restoredBase.isNotEmpty() -> restoredBase
                 else -> "*"
@@ -338,7 +360,7 @@ data class CssSelectorCompound(
                 sb.append(c)
                 i++
             }
-            return CssRule.normalizeSelectorTag(sb.toString())
+            return CssRule.normalizeSelectorTag(restoreNS(sb.toString()))
         }
 
         private inline fun extractTokensWithSigil(base: String, sigil: Char, onToken: (String) -> Unit) {
@@ -555,30 +577,27 @@ data class CssSelectorCompound(
                 if (!matchesPseudoClass(pseudo, node)) return false
             }
 
-            for (notSel in comp.notSelectors) {
-                val notChain = parseChain(notSel)
+            for (notChain in comp.parsedNotChains) {
                 if (notChain.isNotEmpty() && matchesChain(notChain, node, ignoreInteractivePseudosOnSubject = false)) {
                     return false
                 }
             }
 
-            for (isBranches in comp.isSelectors) {
-                val matchedAny = isBranches.any { br ->
-                    val ch = parseChain(br)
+            for (isBranches in comp.parsedIsChains) {
+                val matchedAny = isBranches.any { ch ->
                     ch.isNotEmpty() && matchesChain(ch, node, ignoreInteractivePseudosOnSubject = false)
                 }
                 if (!matchedAny) return false
             }
 
-            for (whereBranches in comp.whereSelectors) {
-                val matchedAny = whereBranches.any { br ->
-                    val ch = parseChain(br)
+            for (whereBranches in comp.parsedWhereChains) {
+                val matchedAny = whereBranches.any { ch ->
                     ch.isNotEmpty() && matchesChain(ch, node, ignoreInteractivePseudosOnSubject = false)
                 }
                 if (!matchedAny) return false
             }
 
-            for (hasBranches in comp.hasSelectors) {
+            for (hasBranches in comp.parsedHasChains) {
                 val matchedAny = hasBranches.any { rel ->
                     matchesRelativeSelector(node, rel)
                 }
@@ -588,9 +607,9 @@ data class CssSelectorCompound(
             return true
         }
 
-        private fun matchesRelativeSelector(anchor: CssSelectorNode, rawRelative: String): Boolean {
+        private fun parseRelativeSelector(rawRelative: String): ParsedHasSelector? {
             val trimmed = rawRelative.trim()
-            if (trimmed.isEmpty()) return false
+            if (trimmed.isEmpty()) return null
             val leadingComb = when {
                 trimmed.startsWith(">") -> CssCombinator.CHILD
                 trimmed.startsWith("+") -> CssCombinator.ADJACENT_SIBLING
@@ -599,7 +618,14 @@ data class CssSelectorCompound(
             }
             val cleaned = trimmed.removePrefix(">").removePrefix("+").removePrefix("~").trim()
             val chain = parseChain(cleaned)
+            if (chain.isEmpty()) return null
+            return ParsedHasSelector(leadingCombinator = leadingComb, chain = chain)
+        }
+
+        private fun matchesRelativeSelector(anchor: CssSelectorNode, parsed: ParsedHasSelector): Boolean {
+            val chain = parsed.chain
             if (chain.isEmpty()) return false
+            val leadingComb = parsed.leadingCombinator
 
             fun collectCandidatesForStep(base: CssSelectorNode, comb: CssCombinator): List<CssSelectorNode> {
                 return when (comb) {

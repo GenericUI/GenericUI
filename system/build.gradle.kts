@@ -30,17 +30,30 @@ kotlin {
 
     mingwX64()
 
-    linuxX64()
-    linuxArm64()
+    linuxX64 {
+        compilations.getByName("main").cinterops.create("linuxSecretAbi") {
+            defFile(project.file("src/nativeInterop/cinterop/linux_secret_abi.def"))
+        }
+    }
+    linuxArm64 {
+        compilations.getByName("main").cinterops.create("linuxSecretAbi") {
+            defFile(project.file("src/nativeInterop/cinterop/linux_secret_abi.def"))
+        }
+    }
+
+    applyDefaultHierarchyTemplate()
 
     sourceSets {
         commonMain.dependencies {
             api(project(":common"))
             api("com.nexustools.knode:system:0.1.0-SNAPSHOT")
+            api("com.nexustools.knode.modules:os:0.1.0-SNAPSHOT")
             implementation(libs.kotlinx.coroutines.core)
         }
-        commonTest.dependencies {
-            implementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
+        val commonJest = maybeCreate("commonJest").apply {
+            dependencies {
+                implementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
+            }
         }
     }
 }

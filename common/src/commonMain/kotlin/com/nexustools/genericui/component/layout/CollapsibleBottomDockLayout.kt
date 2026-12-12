@@ -15,8 +15,8 @@ import kotlin.math.min
  * - Hosts a primary [mainContentHost] (`flex-grow: 1`) above a persistent [bottomDockContainer].
  * - Supports collapsed peek height ([collapsedHeightPx], when [isDockCollapsed] is `true`) and expanded
  *   sheet height ([expandedHeightPx], when [isDockCollapsed] is `false`).
- * - Automatically hides the bottom dock when [isDockHidden], [isFullscreen], or [isInPictureInPictureMode]
- *   is `true`, or when [hideWhenPrimaryColumnVisible] and [isPrimaryColumnVisible] are both `true`.
+ * - Automatically hides the bottom dock when [forcedDockVisibility] is `false`, any suppression reason is
+ *   active via [setDockSuppressed], or when [hideInWideViewport] and [isWideViewport] are both `true`.
  */
 open class CollapsibleBottomDockLayout(
     host: AbstractContainer = Container("genericui:collapsiblebottomdocklayout", "gui-collapsible-bottom-dock"),
@@ -38,6 +38,7 @@ open class CollapsibleBottomDockLayout(
     private var hasDockContent: Boolean = false
     private var lastKnownVisibleState: Boolean = false
     private var lastWindowConfiguration: WindowConfiguration? = null
+    private val dockSuppressionReasons = LinkedHashSet<String>()
 
     var isDockCollapsed: Boolean = false
         set(value) {
@@ -51,35 +52,34 @@ open class CollapsibleBottomDockLayout(
     val isDockExpanded: Boolean
         get() = !isDockCollapsed
 
-    var isDockHidden: Boolean = false
+    var forcedDockVisibility: Boolean? = null
         set(value) {
             if (field == value) return
             field = value
             impl.syncDockState()
         }
 
-    var isFullscreen: Boolean = false
+    fun setDockSuppressed(reason: String, suppressed: Boolean) {
+        val changed = if (suppressed) {
+            dockSuppressionReasons.add(reason)
+        } else {
+            dockSuppressionReasons.remove(reason)
+        }
+        if (changed) {
+            impl.syncDockState()
+        }
+    }
+
+    fun isDockSuppressed(reason: String): Boolean = reason in dockSuppressionReasons
+
+    var hideInWideViewport: Boolean = false
         set(value) {
             if (field == value) return
             field = value
             impl.syncDockState()
         }
 
-    var isInPictureInPictureMode: Boolean = false
-        set(value) {
-            if (field == value) return
-            field = value
-            impl.syncDockState()
-        }
-
-    var hideWhenPrimaryColumnVisible: Boolean = false
-        set(value) {
-            if (field == value) return
-            field = value
-            impl.syncDockState()
-        }
-
-    var isPrimaryColumnVisible: Boolean = false
+    var isWideViewport: Boolean = false
         set(value) {
             if (field == value) return
             field = value
@@ -99,11 +99,12 @@ open class CollapsibleBottomDockLayout(
         }
 
     val isDockCurrentlyVisible: Boolean
-        get() = !isDockHidden &&
-            !isFullscreen &&
-            !isInPictureInPictureMode &&
-            !(hideWhenPrimaryColumnVisible && isPrimaryColumnVisible) &&
-            hasDockContent
+        get() {
+            if (!hasDockContent) return false
+            forcedDockVisibility?.let { return it }
+            return dockSuppressionReasons.isEmpty() &&
+                !(hideInWideViewport && isWideViewport)
+        }
 
     var onDockCollapsedChanged: ((Boolean) -> Unit)? = null
     var onDockVisibilityChanged: ((Boolean) -> Unit)? = null
@@ -224,7 +225,7 @@ open class CollapsibleBottomDockLayout(
 
     /**
      * Evaluates [breakpointSpec] for the given viewport dimensions (in dp) and updates
-     * [isPrimaryColumnVisible] when [hideWhenPrimaryColumnVisible] is enabled.
+     * [isWideViewport].
      */
     fun updateViewport(
         viewportWidthDp: Int,
@@ -237,20 +238,20 @@ open class CollapsibleBottomDockLayout(
             smallestScreenWidthDp = smallestScreenWidthDp,
             backendTarget = host.resolveActiveFactory()?.backendTarget
         )
-        if (hideWhenPrimaryColumnVisible) {
-            isPrimaryColumnVisible = wideColumns
+        if (isWideViewport != wideColumns) {
+            isWideViewport = wideColumns
         } else {
             impl.syncDockState()
         }
     }
 
     /**
-     * Applies a [WindowConfiguration] snapshot, automatically syncing [isFullscreen]
+     * Applies a [WindowConfiguration] snapshot, syncing the `"fullscreen"` suppression reason
      * and viewport breakpoints.
      */
     fun applyWindowConfiguration(config: WindowConfiguration) {
         lastWindowConfiguration = config
-        isFullscreen = config.isFullscreen
+        setDockSuppressed("fullscreen", config.isFullscreen)
         val widthDp = breakpointSpec.toDp(config.widthPx, config.densityScale)
         val heightDp = breakpointSpec.toDp(config.heightPx, config.densityScale)
         updateViewport(

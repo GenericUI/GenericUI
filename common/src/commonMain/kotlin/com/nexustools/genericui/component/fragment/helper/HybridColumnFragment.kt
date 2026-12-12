@@ -16,6 +16,7 @@ import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.enums.fragment.FragmentState
 import com.nexustools.genericui.enums.window.DisplayCutoutMode
 import com.nexustools.genericui.window.WindowConfiguration
+import com.nexustools.genericui.window.WindowPresentationMode
 
 /**
  * Helper [LayoutFragment] that hosts a [HybridColumnContainer] / [HybridColumnLayout] and coordinates
@@ -240,11 +241,15 @@ open class HybridColumnFragment(
         }
     }
 
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode)
-        layout.isInPictureInPictureMode = isInPictureInPictureMode
+    override fun onPresentationModeChanged(mode: WindowPresentationMode) {
+        super.onPresentationModeChanged(mode)
+        layout.forcedLayoutMode = if (mode == WindowPresentationMode.COMPACT_FLOATING) {
+            HybridLayoutMode.ISOLATED
+        } else {
+            null
+        }
         for (child in childFragments.values) {
-            child.onPictureInPictureModeChanged(isInPictureInPictureMode)
+            child.presentationMode = mode
         }
     }
 

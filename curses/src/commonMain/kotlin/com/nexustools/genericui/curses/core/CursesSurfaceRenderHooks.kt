@@ -1,6 +1,7 @@
 package com.nexustools.genericui.curses.core
 
 import com.nexustools.genericui.curses.terminal.CursesScreenBuffer
+import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.system.surface.SystemInteractiveSurfaceSpec
 
 /**
@@ -16,7 +17,7 @@ object CursesSurfaceRenderHooks {
         w: Int,
         h: Int,
         spec: SystemInteractiveSurfaceSpec,
-        captionText: String?
+        onPostSurfaceRender: ((buffer: CursesScreenBuffer, bounds: Rect) -> Unit)?
     ) -> Boolean)? = null
 
     var ensureInstalled: (() -> Unit)? = null

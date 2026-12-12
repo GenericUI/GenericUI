@@ -3,6 +3,8 @@ package com.nexustools.genericui.nativeimpl.tabs
 import com.nexustools.genericui.component.tabs.TabIconPlacement
 import com.nexustools.genericui.core.AbstractContainerNativeImpl
 import com.nexustools.genericui.core.NativeImpl
+import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.resources.ResourceResolver
 
 /**
  * Native implementation contract for a tab header component ([com.nexustools.genericui.component.tabs.Tab],
@@ -24,6 +26,9 @@ interface TabNativeImpl<out W> : AbstractContainerNativeImpl<W> {
     fun setTabIdNative(id: String)
     fun setTitleNative(title: String)
     fun setIconNative(icon: String?)
+    fun setIconResourceNative(resId: ResourceID?) {
+        setIconNative(resId?.let { ResourceResolver.getUrl(it) })
+    }
     fun setIconSizePxNative(sizePx: Int) {}
     fun setIconPlacementNative(placement: TabIconPlacement) {}
     fun setTintImageToThemeNative(tintToTheme: Boolean) {}

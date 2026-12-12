@@ -8,6 +8,9 @@ import com.nexustools.genericui.image.ImageDecodeOptions
 import com.nexustools.genericui.image.ImageFormat
 import com.nexustools.genericui.image.ImageLoader
 import com.nexustools.genericui.image.ImageSource
+import com.nexustools.genericui.net.GenericUiHttpClient
+import com.nexustools.genericui.net.HttpCacheMode
+import com.nexustools.genericui.net.RemoteImageRequiresAsyncLoadException
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.util.CacheDirectory
 import com.nexustools.genericui.util.WeakReference
@@ -27,16 +30,8 @@ object ImageCacheManager {
     const val IMAGE_CACHE_SUBDIRECTORY: String = "images"
 
     var maxMemoryEntries: Int = 256
-
-    /**
-     * Optional platform or application hook for downloading `http://` and `https://` image URLs.
-     */
-    var urlFetcherHook: ((url: String) -> ByteArray?)? = null
-
-    /**
-     * Optional async coroutine hook for downloading `http://` and `https://` image URLs without blocking.
-     */
-    var asyncUrlFetcherHook: (suspend (url: String) -> ByteArray?)? = null
+    var maxStrongMemoryEntries: Int = 256
+    var maxStrongMemoryBytes: Int = 16 * 1024 * 1024
 
     /**
      * Optional platform hook for reading local file paths or relative resource files (e.g. `src/commonMain/resources/<name>`).
@@ -49,6 +44,8 @@ object ImageCacheManager {
         CacheDirectory(appName = activeAppName, subdirectory = IMAGE_CACHE_SUBDIRECTORY)
 
     private val memoryBufferCache = LinkedHashMap<String, WeakReference<ImageBuffer>>()
+    private val strongMemoryCache = LinkedHashMap<String, ImageBuffer>()
+    private var strongMemoryBytes: Int = 0
     private val cacheEntries = LinkedHashMap<String, ImageCacheEntry>()
 
     private inline fun <T> withLock(block: () -> T): T {
@@ -139,6 +136,11 @@ object ImageCacheManager {
         val key = url.trim()
         if (key.isEmpty()) return null
         return withLock {
+            val strongHit = strongMemoryCache.remove(key)
+            if (strongHit != null) {
+                strongMemoryCache[key] = strongHit
+                return@withLock strongHit
+            }
             val directRef = memoryBufferCache[key]
             if (directRef != null) {
                 val alive = directRef.get()
@@ -148,6 +150,11 @@ object ImageCacheManager {
             if (!key.startsWith("data:", ignoreCase = true)) {
                 val stripped = key.substringBefore('?').substringBefore('#').trim()
                 if (stripped.isNotEmpty() && stripped != key) {
+                    val strippedStrong = strongMemoryCache.remove(stripped)
+                    if (strippedStrong != null) {
+                        strongMemoryCache[stripped] = strippedStrong
+                        return@withLock strippedStrong
+                    }
                     val strippedRef = memoryBufferCache[stripped]
                     if (strippedRef != null) {
                         val alive = strippedRef.get()
@@ -168,7 +175,11 @@ object ImageCacheManager {
         val key = url.trim()
         if (key.isEmpty()) return false
         val inMemory = getMemoryCached(key) != null
-        return inMemory || cacheDirectory.hasCachedEntry(key)
+        if (inMemory) return true
+        if (isRemoteHttpUrl(key)) {
+            return GenericUiHttpClient.peekFreshBytes(key) != null
+        }
+        return cacheDirectory.hasCachedEntry(key)
     }
 
     /**
@@ -216,7 +227,12 @@ object ImageCacheManager {
         val ext = if (format != ImageFormat.UNKNOWN) ".${format.defaultExtension}" else ".bin"
         val fileName = cacheDirectory.cacheFileNameForKey(cleanUrl, ext)
         val buffer = decodedBuffer ?: ImageLoader.loadFromBytes(encodedBytes)
-        val savedPath = if (isWebBrowserManaged) {
+        val savedPath = if (isWebBrowserManaged || isRemoteHttpUrl(cleanUrl)) {
+            if (!isWebBrowserManaged) {
+                withLock {
+                    putMemoryBufferUnlocked(cleanUrl, buffer)
+                }
+            }
             cleanUrl
         } else {
             val p = cacheDirectory.putCachedBytes(cleanUrl, encodedBytes, ext)
@@ -244,25 +260,30 @@ object ImageCacheManager {
     }
 
     /**
-     * Asynchronously resolves or downloads the encoded image [KNodeBuffer] for [url], reading from and writing
-     * to the OS [CacheDirectory] via its non-blocking `suspend` methods on system targets.
+     * Asynchronously resolves or downloads the encoded image [KNodeBuffer] for [url], routing `http://`
+     * and `https://` URLs through [GenericUiHttpClient] and local sources through the OS [CacheDirectory].
      */
-    suspend fun fetchAndCacheBuffer(url: String): KNodeBuffer? {
+    suspend fun fetchAndCacheBuffer(
+        url: String,
+        cacheMode: HttpCacheMode = HttpCacheMode.DEFAULT
+    ): KNodeBuffer? {
         if (isWebBrowserManaged) return null
         val cleanUrl = url.trim()
         if (cleanUrl.isEmpty()) return null
 
+        if (isRemoteHttpUrl(cleanUrl)) {
+            val fetched = GenericUiHttpClient.fetchBytes(cleanUrl, cacheMode)
+            if (fetched.isEmpty()) return null
+            return KNodeBuffer.wrap(fetched)
+        }
+
         cacheDirectory.getCached(cleanUrl)?.let { cached ->
             if (cached.length > 0) {
-                val cachedBytes = cached.toByteArray()
-                if (!isPoisonedRemoteDrawableEntry(cleanUrl, cachedBytes)) {
-                    return cached
-                }
-                cacheDirectory.evictCachedEntry(cleanUrl)
+                return cached
             }
         }
 
-        val resolvedBytes = resolveBytesWithoutDiskCache(cleanUrl, preferAsync = true) ?: return null
+        val resolvedBytes = decodeOrFetchImmediate(cleanUrl) ?: return null
         if (resolvedBytes.isEmpty()) return null
         val buffer = KNodeBuffer.wrap(resolvedBytes)
         cacheDirectory.putCached(cleanUrl, buffer)
@@ -270,25 +291,29 @@ object ImageCacheManager {
     }
 
     /**
-     * Resolves or downloads the encoded image bytes for [url], reading from the OS [CacheDirectory]
-     * when already cached and persisting newly fetched bytes into the OS [CacheDirectory].
+     * Synchronously resolves encoded image bytes for [url].
+     *
+     * For `http://` and `https://` URLs, only strictly fresh entries in [GenericUiHttpClient] are
+     * returned synchronously; stale or missing remote entries throw [RemoteImageRequiresAsyncLoadException].
      */
     fun fetchAndCacheBytes(url: String): ByteArray? {
         if (isWebBrowserManaged) return null
         val cleanUrl = url.trim()
         if (cleanUrl.isEmpty()) return null
 
-        // 1. Check OS CacheDirectory first
+        if (isRemoteHttpUrl(cleanUrl)) {
+            return GenericUiHttpClient.peekFreshBytes(cleanUrl)?.takeIf { it.isNotEmpty() }
+                ?: throw RemoteImageRequiresAsyncLoadException(cleanUrl)
+        }
+
+        // 1. Check OS CacheDirectory first for non-HTTP sources
         cacheDirectory.getCachedBytes(cleanUrl)?.let { cached ->
             if (cached.isNotEmpty()) {
-                if (!isPoisonedRemoteDrawableEntry(cleanUrl, cached)) {
-                    return cached
-                }
-                cacheDirectory.evictCachedEntry(cleanUrl)
+                return cached
             }
         }
 
-        // 2. Resolve from data URI, Resources, or hooks
+        // 2. Resolve from data URI, Resources, or local resource hooks
         val resolvedBytes = decodeOrFetchImmediate(cleanUrl) ?: return null
         if (resolvedBytes.isNotEmpty()) {
             cacheDirectory.putCachedBytes(cleanUrl, resolvedBytes)
@@ -400,8 +425,31 @@ object ImageCacheManager {
     fun evict(url: String): Boolean {
         if (isWebBrowserManaged) return false
         val cleanUrl = url.trim()
+        val sizedPrefix = "$cleanUrl@"
         val memRemoved = withLock {
-            val rem = memoryBufferCache.remove(cleanUrl)?.also { it.clear() } != null
+            var rem = memoryBufferCache.remove(cleanUrl)?.also { it.clear() } != null
+            strongMemoryCache.remove(cleanUrl)?.let { old ->
+                strongMemoryBytes = (strongMemoryBytes - old.bytes.size.coerceAtLeast(1)).coerceAtLeast(0)
+                rem = true
+            }
+            val strongIter = strongMemoryCache.entries.iterator()
+            while (strongIter.hasNext()) {
+                val entry = strongIter.next()
+                if (entry.key.startsWith(sizedPrefix)) {
+                    strongMemoryBytes = (strongMemoryBytes - entry.value.bytes.size.coerceAtLeast(1)).coerceAtLeast(0)
+                    strongIter.remove()
+                    rem = true
+                }
+            }
+            val weakIter = memoryBufferCache.entries.iterator()
+            while (weakIter.hasNext()) {
+                val entry = weakIter.next()
+                if (entry.key.startsWith(sizedPrefix)) {
+                    entry.value.clear()
+                    weakIter.remove()
+                    rem = true
+                }
+            }
             cacheEntries.remove(cleanUrl)
             rem
         }
@@ -410,47 +458,72 @@ object ImageCacheManager {
     }
 
     /**
-     * Clears only the in-memory decoded [ImageBuffer] weak references while retaining files in the OS [CacheDirectory].
+     * Asynchronously evicts [url] from both the in-memory decoded cache and [GenericUiHttpClient] / disk cache.
+     */
+    suspend fun evictAsync(url: String): Boolean {
+        val cleanUrl = url.trim()
+        val removed = evict(cleanUrl)
+        if (!isWebBrowserManaged && isRemoteHttpUrl(cleanUrl)) {
+            GenericUiHttpClient.evict(cleanUrl)
+        }
+        return removed
+    }
+
+    /**
+     * Clears only the in-memory decoded [ImageBuffer] caches while retaining files on disk.
      */
     fun clearMemoryCache() = withLock {
         for (ref in memoryBufferCache.values) {
             ref.clear()
         }
         memoryBufferCache.clear()
+        strongMemoryCache.clear()
+        strongMemoryBytes = 0
     }
 
     /**
-     * Clears all cached image files from the OS [CacheDirectory] on disk and returns the number of deleted files.
+     * Clears all cached image files from the OS [CacheDirectory] and [GenericUiHttpClient] HTTP cache
+     * on disk and returns the number of deleted image-cache files.
      */
     fun clearDiskCache(): Int {
         withLock { cacheEntries.clear() }
         if (isWebBrowserManaged) return 0
+        GenericUiHttpClient.clearCacheSync()
         return cacheDirectory.clear()
     }
 
     /**
-     * Clears both the in-memory decoded image cache and all files in the OS [CacheDirectory] on disk.
-     * Ideal for wiring to an application's "Clear Cache" button in Settings.
+     * Asynchronously clears all cached image files and [GenericUiHttpClient] HTTP cache entries on disk.
      */
-    fun clearCache(): Int {
-        withLock {
-            for (ref in memoryBufferCache.values) {
-                ref.clear()
-            }
-            memoryBufferCache.clear()
-            cacheEntries.clear()
-        }
+    suspend fun clearDiskCacheAsync(): Int {
+        withLock { cacheEntries.clear() }
         if (isWebBrowserManaged) return 0
+        GenericUiHttpClient.clearCache()
         return cacheDirectory.clear()
     }
 
-    private suspend fun resolveBytesWithoutDiskCache(cleanUrl: String, preferAsync: Boolean): ByteArray? {
-        if (preferAsync && (cleanUrl.startsWith("http://", ignoreCase = true) ||
-                cleanUrl.startsWith("https://", ignoreCase = true))
-        ) {
-            asyncUrlFetcherHook?.invoke(cleanUrl)?.let { if (it.isNotEmpty()) return it }
-        }
-        return decodeOrFetchImmediate(cleanUrl)
+    /**
+     * Clears the in-memory decoded image cache, the OS image [CacheDirectory], and [GenericUiHttpClient] HTTP cache.
+     * Ideal for wiring to an application's "Clear Cache" button in Settings.
+     */
+    fun clearCache(): Int {
+        clearMemoryCache()
+        withLock { cacheEntries.clear() }
+        if (isWebBrowserManaged) return 0
+        GenericUiHttpClient.clearCacheSync()
+        return cacheDirectory.clear()
+    }
+
+    /**
+     * Asynchronously clears the in-memory decoded image cache, the OS image [CacheDirectory], and
+     * [GenericUiHttpClient] HTTP cache.
+     */
+    suspend fun clearCacheAsync(): Int {
+        clearMemoryCache()
+        withLock { cacheEntries.clear() }
+        if (isWebBrowserManaged) return 0
+        GenericUiHttpClient.clearCache()
+        return cacheDirectory.clear()
     }
 
     private fun isRemoteHttpUrl(url: String): Boolean =
@@ -474,17 +547,6 @@ object ImageCacheManager {
             (trimmed[2] == '/' || trimmed[2] == '\\')
     }
 
-    private fun isPoisonedRemoteDrawableEntry(cleanUrl: String, cachedBytes: ByteArray): Boolean {
-        if (!isRemoteHttpUrl(cleanUrl)) return false
-        val cleanNoQuery = cleanUrl.substringBefore('?').substringBefore('#').trim()
-        val baseName = cleanNoQuery.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
-        if (baseName.isEmpty()) return false
-        val drawable = Resources.getDrawable(baseName) ?: return false
-        val svgBytes = drawable.svgSource?.takeIf { it.isNotBlank() }?.encodeToByteArray()
-        if (svgBytes != null && cachedBytes.contentEquals(svgBytes)) return true
-        return false
-    }
-
     private fun decodeOrFetchImmediate(cleanUrl: String): ByteArray? {
         // Inline data:image/...;base64,... URI
         if (cleanUrl.startsWith("data:", ignoreCase = true)) {
@@ -502,21 +564,13 @@ object ImageCacheManager {
             return null
         }
 
-        // Remote HTTP / HTTPS URL via urlFetcherHook (never match compiled drawables by URL basename!)
-        if (isRemoteHttpUrl(cleanUrl)) {
-            val fetched = urlFetcherHook?.invoke(cleanUrl)
-            if (fetched != null && fetched.isNotEmpty()) return fetched
-            return null
-        }
-
         // Compiled Resources table (e.g. "res://drawable/logo" or "logo.png?2")
         resolveDrawableResourceBytes(cleanUrl)?.let { drawableBytes ->
             if (drawableBytes.isNotEmpty()) return drawableBytes
         }
 
-        // Local file or relative resource path via localResourceReaderHook or urlFetcherHook
+        // Local file or relative resource path via localResourceReaderHook
         val localBytes = localResourceReaderHook?.invoke(cleanUrl)
-            ?: urlFetcherHook?.invoke(cleanUrl)
         if (localBytes != null && localBytes.isNotEmpty()) return localBytes
 
         return null
@@ -531,24 +585,39 @@ object ImageCacheManager {
             }
         }
         memoryBufferCache[url] = WeakReference(buffer)
+
+        val byteSize = buffer.bytes.size.coerceAtLeast(1)
+        val maxSingleStrongEntryBytes = (maxStrongMemoryBytes / 2).coerceAtLeast(1)
+        if (byteSize <= maxSingleStrongEntryBytes && maxStrongMemoryEntries > 0) {
+            strongMemoryCache.remove(url)?.let { old ->
+                strongMemoryBytes = (strongMemoryBytes - old.bytes.size.coerceAtLeast(1)).coerceAtLeast(0)
+            }
+            while ((strongMemoryCache.size >= maxStrongMemoryEntries || strongMemoryBytes + byteSize > maxStrongMemoryBytes) &&
+                strongMemoryCache.isNotEmpty()
+            ) {
+                val eldestKey = strongMemoryCache.keys.firstOrNull() ?: break
+                val eldestBuf = strongMemoryCache.remove(eldestKey)
+                if (eldestBuf != null) {
+                    strongMemoryBytes = (strongMemoryBytes - eldestBuf.bytes.size.coerceAtLeast(1)).coerceAtLeast(0)
+                }
+            }
+            strongMemoryCache[url] = buffer
+            strongMemoryBytes += byteSize
+        }
     }
 
     private fun resolveDrawableResourceBytes(urlOrName: String): ByteArray? {
         if (isExternalUriOrFilesystemPath(urlOrName)) return null
         val clean = urlOrName.substringBefore('?').substringBefore('#').trim()
         val baseName = clean.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
-        val drawable = Resources.getDrawable(clean)
-            ?: (if (baseName.isNotEmpty()) Resources.getDrawable(baseName) else null)
+        val resId = Resources.activeTable.findResourceId(clean)
+            ?: Resources.getDrawable(clean)?.resId
+            ?: (if (baseName.isNotEmpty()) {
+                Resources.getDrawable(baseName)?.resId
+                    ?: Resources.activeTable.findResourceId(com.nexustools.genericui.resources.ResourceType.DRAWABLE, baseName)
+            } else null)
             ?: return null
-
-        drawable.base64Data?.takeIf { it.isNotBlank() }?.let { b64 ->
-            val decoded = decodeBase64(b64)
-            if (decoded.isNotEmpty()) return decoded
-        }
-        drawable.svgSource?.takeIf { it.isNotBlank() }?.let { svg ->
-            return svg.encodeToByteArray()
-        }
-        return null
+        return com.nexustools.genericui.resources.ResourceResolver.getBytes(resId)?.takeIf { it.isNotEmpty() }
     }
 
     private fun decodeBase64(encoded: String): ByteArray {

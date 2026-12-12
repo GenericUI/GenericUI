@@ -52,6 +52,12 @@ class CssTransitionController(
     fun hasActiveSoftwareTransition(property: String): Boolean =
         activeTransitions[property]?.let { !it.nativeDispatched } == true
 
+    fun hasActiveNativeTransition(property: String): Boolean =
+        activeTransitions[property]?.nativeDispatched == true
+
+    fun hasActiveTransition(property: String): Boolean =
+        activeTransitions.containsKey(property)
+
     var currentFrameState: ContainerAnimationFrameState = ContainerAnimationFrameState()
         private set
 
@@ -93,6 +99,9 @@ class CssTransitionController(
             }
         }
         if (specs.isEmpty() || previous == null) {
+            if (specs.isEmpty() && prevResolvedSpecs.isNotEmpty() && activeTransitions.isNotEmpty()) {
+                cancelAllTransitions(disposing = false)
+            }
             currentFrameState = buildSteadyState(next)
             return
         }
@@ -102,7 +111,8 @@ class CssTransitionController(
         val nextOpacity = next.opacity
         if (prevOpacity != nextOpacity) {
             CssTransitionSpec.findMatching(specs, CssProperty.OPACITY)?.let { spec ->
-                val startVal = if (activeTransitions.containsKey("opacity")) currentFrameState.opacity else prevOpacity
+                val existingOpacity = activeTransitions["opacity"]
+                val startVal = if (existingOpacity != null) currentFrameState.opacity else prevOpacity
                 startPropertyTransition(
                     ActivePropertyTransition(
                         property = "opacity",
@@ -110,7 +120,7 @@ class CssTransitionController(
                         fromFloat = startVal,
                         toFloat = nextOpacity
                     ),
-                    fromRaw = startVal.toString(),
+                    fromRaw = if (existingOpacity?.nativeDispatched == true) null else startVal.toString(),
                     toRaw = nextOpacity.toString()
                 )
             }
@@ -210,9 +220,11 @@ class CssTransitionController(
                 toValue = toRaw,
                 spec = transition.spec,
                 onComplete = {
-                    activeTransitions.remove(transition.property)
-                    if (activeTransitions.isEmpty()) {
-                        completeAllTransitions()
+                    if (activeTransitions[transition.property] === transition) {
+                        activeTransitions.remove(transition.property)
+                        if (activeTransitions.isEmpty()) {
+                            completeAllTransitions()
+                        }
                     }
                 }
             )
@@ -285,7 +297,13 @@ class CssTransitionController(
             Animator.unwatchVBlank(vblankWatcherId)
             vblankWatcherId = -1
         }
+        val hadActive = activeTransitions.isNotEmpty()
         activeTransitions.clear()
+        if (!disposing && hadActive && owner is AbstractContainer) {
+            val containerImpl = owner.nativeImpl as? AbstractContainerNativeImpl<*>
+            containerImpl?.enableHardwareLayerCache(false)
+            containerImpl?.releaseAnimatedBuffer()
+        }
     }
 
     private fun completeAllTransitions() {

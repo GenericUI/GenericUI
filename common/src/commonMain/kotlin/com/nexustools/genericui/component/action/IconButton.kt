@@ -26,16 +26,19 @@ class IconButton(
         type: BootstrapType = BootstrapType.SECONDARY,
         size: BootstrapSize = BootstrapSize.SM
     ) : this(
-        icon = iconRes.toResourceUri(),
+        icon = "",
         tooltipText = tooltipText,
         type = type,
         size = size
     ) {
+        this.icon = null
         this.iconRes = iconRes
     }
 
     init {
-        this.icon = icon
+        if (icon.isNotEmpty()) {
+            this.icon = icon
+        }
         this.tooltipText = tooltipText
     }
 }

@@ -31,7 +31,19 @@ object GpuProcessExtensionContributor : GenericUiExtensionContributor {
 
     override val extensionModulePath: String = GPU_PROCESS_MODULE_PATH
 
+    override val dslAlias: String = "gpuProcess"
+
     override val dslModulePath: String? = null
+
+    override val targetScopes: List<GenericUiVariantScope> = listOf(GenericUiVariantScope.DESKTOP_COMMON)
+
+    override val requiredExtensionModulePaths: List<String> = listOf(":extensions:graphics:gpu")
+
+    override val requiredKNodeExtensions: List<String> = listOf("ipc")
+
+    override val requiredKNodeBuiltins: List<String> = listOf("fs", "path", "os", "child_process")
+
+    override val secondaryExecutableSuffixes: List<String> = listOf("-gpu")
 
     override fun requiredBuiltinModules(context: KNodeExtensionBuildContext): List<String> =
         if (isEnabled(context)) {
@@ -174,6 +186,12 @@ object GpuProcessExtensionContributor : GenericUiExtensionContributor {
         genPkg: String,
         gpuBaseName: String
     ): List<String> = buildList {
+        val knodeBootstrap = context.extensionOptions[com.nexustools.genericui.plugin.GenericUiKNodeConfig.OPTION_KNODE_BOOTSTRAP_CALL]
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        if (knodeBootstrap != null) {
+            add(knodeBootstrap)
+        }
         val binaryCodecsEnabled = context.extensionOptions[ServiceWorkerExtensionContributor.OPTION_BINARY_CODECS_ENABLED]
             ?.toBooleanStrictOrNull() ?: true
         if (binaryCodecsEnabled) {

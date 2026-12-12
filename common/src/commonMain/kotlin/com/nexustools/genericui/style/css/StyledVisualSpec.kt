@@ -2,6 +2,7 @@ package com.nexustools.genericui.style.css
 
 import com.nexustools.genericui.component.layout.LayoutBackendTarget
 import com.nexustools.genericui.enums.bootstrap.BorderRadiusStyle
+import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.enums.bootstrap.ShadowElevation
 import com.nexustools.genericui.enums.css.CssBorderStyle
 import com.nexustools.genericui.enums.css.CssUnit
@@ -279,10 +280,16 @@ data class StyledVisualSpec(
             val semanticType = snapshot?.type?.takeIf { it.isSemantic }
                 ?: snapshot?.backgroundType?.takeIf { it.isSemantic }
             val outline = snapshot?.outline == true
+            val isLink = semanticType == BootstrapType.LINK
 
             val resolvedBg = componentStyle?.backgroundColor
                 ?: computedStyle?.backgroundColor
-                ?: if (semanticType != null && !outline) BootstrapColorPalette.resolveColor(semanticType, darkTheme) else null
+                ?: when {
+                    isLink -> RgbaColor.TRANSPARENT
+                    outline -> RgbaColor.TRANSPARENT
+                    semanticType != null -> BootstrapColorPalette.resolveColor(semanticType, darkTheme)
+                    else -> null
+                }
 
             val resolvedGrad = componentStyle?.backgroundImage?.gradient
                 ?: computedStyle?.backgroundImage?.gradient
@@ -291,14 +298,17 @@ data class StyledVisualSpec(
                 ?: computedStyle?.textColor
                 ?: snapshot?.textColorType?.takeIf { it.isSemantic }?.let { BootstrapColorPalette.resolveColor(it, darkTheme) }
                 ?: if (semanticType != null) {
-                    if (outline) BootstrapColorPalette.resolveColor(semanticType, darkTheme)
-                    else BootstrapColorPalette.resolveForegroundOn(semanticType)
+                    when {
+                        isLink -> BootstrapColorPalette.resolveColor(BootstrapType.PRIMARY, darkTheme)
+                        outline -> BootstrapColorPalette.resolveColor(semanticType, darkTheme)
+                        else -> BootstrapColorPalette.resolveForegroundOn(semanticType, darkTheme)
+                    }
                 } else null
 
             val resolvedBorderColor = componentStyle?.borderColor
                 ?: computedStyle?.borderColor
                 ?: snapshot?.borderType?.takeIf { it.isSemantic }?.let { BootstrapColorPalette.resolveColor(it, darkTheme) }
-                ?: if (semanticType != null && outline) BootstrapColorPalette.resolveColor(semanticType, darkTheme) else null
+                ?: if (semanticType != null && outline && !isLink) BootstrapColorPalette.resolveColor(semanticType, darkTheme) else null
 
             val resolvedBorderWidth = resolveAbsolutePxFloat(
                 componentStyle?.borderWidth?.top

@@ -27,7 +27,7 @@ class CssStyleSheet(
     val composedSheets: List<CssStyleSheet> = emptyList()
 ) {
     private val sortedRules: List<CssRule> =
-        if (isPrecompiled) rules else rules.sortedBy { it.specificity }
+        if (isPrecompiled) rules else rules.sortedWith(compareBy<CssRule> { it.cascadeLayer }.thenBy { it.specificity })
 
     // Blink-style RuleSet buckets storing indices into sortedRules (preserving specificity + source cascade order)
     private val idBuckets: Map<String, IntArray>
@@ -520,11 +520,15 @@ class CssStyleSheet(
         var beforeRules: ArrayList<CssRule>? = null
         var afterRules: ArrayList<CssRule>? = null
 
+        var cachedFocusWithin: Boolean? = null
+        fun isFocusWithin(): Boolean =
+            cachedFocusWithin ?: hasFocusWithinNode(node).also { cachedFocusWithin = it }
+
         fun nodeMatchesInteractivePseudo(pseudo: String?): Boolean = when (pseudo) {
             null -> true
             "hover" -> node.selectorIsHovered
             "focus", "focus-visible" -> node.selectorIsFocused
-            "focus-within" -> hasFocusWithinNode(node)
+            "focus-within" -> isFocusWithin()
             "active" -> node.selectorIsActive
             "disabled" -> !node.selectorIsEnabled
             "checked" -> node.selectorIsChecked
@@ -541,8 +545,11 @@ class CssStyleSheet(
                 }
                 null -> when (rule.pseudoClass) {
                     "hover" -> (hoverRules ?: ArrayList<CssRule>(4).also { hoverRules = it }).add(rule)
-                    "focus", "focus-visible", "focus-within" ->
+                    "focus", "focus-visible" ->
                         (focusRules ?: ArrayList<CssRule>(4).also { focusRules = it }).add(rule)
+                    "focus-within" -> if (isFocusWithin()) {
+                        baseRules.add(rule)
+                    }
                     "active" -> (activeRules ?: ArrayList<CssRule>(4).also { activeRules = it }).add(rule)
                     "disabled" -> (disabledRules ?: ArrayList<CssRule>(4).also { disabledRules = it }).add(rule)
                     "checked" -> (checkedRules ?: ArrayList<CssRule>(4).also { checkedRules = it }).add(rule)
@@ -720,7 +727,8 @@ class CssStyleSheet(
             ancestorChain = ancestorChain,
             viewportWidthPx = viewportWidthPx,
             subjectEnabled = subjectEnabled,
-            activeTarget = activeTarget
+            activeTarget = activeTarget,
+            isDarkTheme = isDarkTheme
         )
 
         val baseRules = ArrayList<CssRule>(matchingRules.size)
@@ -840,7 +848,8 @@ class CssStyleSheet(
         ancestorChain: List<Set<String>>,
         viewportWidthPx: Int,
         subjectEnabled: Boolean = true,
-        activeTarget: BackendTarget? = resolveActiveBackendTarget()
+        activeTarget: BackendTarget? = resolveActiveBackendTarget(),
+        isDarkTheme: Boolean = false
     ): List<CssRule> {
         if (sortedRules.isEmpty()) return emptyList()
         val normalizedTargetTag = normalizeTagName(tagName)
@@ -852,7 +861,7 @@ class CssStyleSheet(
                 val rule = sortedRules[ruleIdx]
                 if (rule.pseudoElement == null &&
                     rule.matchesBackend(activeTarget) &&
-                    rule.matchesMediaQuery(viewportWidthPx, 800, false) &&
+                    rule.matchesMediaQuery(viewportWidthPx, 800, isDarkTheme) &&
                     matchesRule(rule, classes, normalizedTargetTag, id, ancestorChain, subjectEnabled)
                 ) {
                     matchedIndices.add(ruleIdx)
@@ -1054,7 +1063,10 @@ class CssStyleSheet(
                     (attr.name == "aria-disabled" &&
                         attr.operator == CssAttributeOperator.EQUALS &&
                         attr.value?.equals("true", ignoreCase = true) == true)
-                if (!isSupportedDisabledAttr) return false
+                val isSupportedDarkThemeAttr = attr.name.equals("data-bs-theme", ignoreCase = true) &&
+                    attr.operator == CssAttributeOperator.EQUALS &&
+                    attr.value?.equals("dark", ignoreCase = true) == true
+                if (!isSupportedDisabledAttr && !isSupportedDarkThemeAttr) return false
             }
             for (pseudo in seg.positivePseudos) {
                 if (pseudo == "root") {
@@ -1360,11 +1372,24 @@ class CssStyleSheet(
             return combined
         }
 
+        fun combineWithScopedOverride(baseSheet: CssStyleSheet, scopedSheet: CssStyleSheet): CssStyleSheet {
+            if (scopedSheet.rules.isEmpty() && scopedSheet.keyframes.isEmpty()) return baseSheet
+            if (baseSheet.rules.isEmpty() && baseSheet.keyframes.isEmpty()) return scopedSheet
+            val nextLayer = (baseSheet.rules.maxOfOrNull { it.cascadeLayer } ?: 0) + 1
+            val layeredScoped = CssStyleSheet(
+                rules = scopedSheet.rules.map { it.copy(cascadeLayer = it.cascadeLayer + nextLayer) },
+                keyframes = scopedSheet.keyframes,
+                isPrecompiled = false,
+                sourceCssText = scopedSheet.sourceCssText
+            )
+            return combineCascade(listOf(baseSheet, layeredScoped))
+        }
+
         fun precompiled(
             rules: List<CssRule>,
             keyframes: Map<String, Map<String, Map<String, String>>> = emptyMap()
         ): CssStyleSheet = CssStyleSheet(
-            rules = rules.sortedBy { it.specificity },
+            rules = rules.sortedWith(compareBy<CssRule> { it.cascadeLayer }.thenBy { it.specificity }),
             keyframes = keyframes,
             isPrecompiled = true
         )
@@ -1374,7 +1399,7 @@ class CssStyleSheet(
             keyframes: Map<String, Map<String, Map<String, String>>> = emptyMap(),
             rawCss: String = ""
         ): CssStyleSheet = CssStyleSheet(
-            rules = compiledRules.map { it.toCssRule() }.sortedBy { it.specificity },
+            rules = compiledRules.map { it.toCssRule() }.sortedWith(compareBy<CssRule> { it.cascadeLayer }.thenBy { it.specificity }),
             keyframes = keyframes,
             isPrecompiled = true,
             sourceCssText = rawCss

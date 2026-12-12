@@ -175,6 +175,14 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
     @get:Optional
     abstract val extensionOptions: MapProperty<String, String>
 
+    @get:Input
+    @get:Optional
+    abstract val knodeBootstrapCall: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val httpCacheConfigureCall: Property<String>
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
@@ -188,6 +196,8 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
         enabledExtensionModulePaths.convention(emptyList())
         binaryCodecsEnabled.convention(true)
         extensionOptions.convention(emptyMap())
+        knodeBootstrapCall.convention("")
+        httpCacheConfigureCall.convention("")
     }
 
     @TaskAction
@@ -225,12 +235,23 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
             if (firstMainPkg.isNotEmpty()) "$firstMainPkg.generated" else DEFAULT_GENERATED_PACKAGE
         }
 
+        val knodeBootstrapExpr = knodeBootstrapCall.orNull?.trim()?.takeIf { it.isNotEmpty() }
+            ?: extensionOptions.getOrElse(emptyMap())[GenericUiKNodeConfig.OPTION_KNODE_BOOTSTRAP_CALL]
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        val httpCacheConfigureExpr = httpCacheConfigureCall.orNull?.trim()?.takeIf { it.isNotEmpty() }
+            ?: extensionOptions.getOrElse(emptyMap())[GenericUiHttpCacheConfig.OPTION_CONFIGURE_STATEMENT]
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            ?: GenericUiHttpCacheConfig().renderConfigureStatement()
+
         if (testingEnabled.getOrElse(true)) {
             emitBackendTestBootstraps(
                 outputRootDir = outRoot,
                 generatedPackage = effectiveGenPkg,
                 enabledScopes = allEnabledScopes,
-                visualOnWindows = generateVisualWindowsTestHelper.getOrElse(false)
+                visualOnWindows = generateVisualWindowsTestHelper.getOrElse(false),
+                knodeBootstrapCall = knodeBootstrapExpr
             )
         }
 
@@ -291,25 +312,29 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
         val resolvedBaseName = baseName.orNull?.trim().orEmpty().ifEmpty { projectDir.name }
         val mergedExtOptions = LinkedHashMap<String, String>(extensionOptions.getOrElse(emptyMap())).apply {
             putIfAbsent(
-                com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_ENABLED_BACKENDS,
+                com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_ENABLED_BACKENDS,
                 allEnabledScopes.joinToString(",") { it.id }
             )
             putIfAbsent(
-                com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_RESOURCES_ENABLED,
+                com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_RESOURCES_ENABLED,
                 resEnabled.toString()
             )
             if (resPkg.isNotEmpty()) {
                 putIfAbsent(
-                    com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_RESOURCE_PACKAGE,
+                    com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_RESOURCE_PACKAGE,
                     resPkg
                 )
             }
+            val registry = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            val schemaEnabled = allEnabledExtPathsSet.any {
+                registry.descriptorFor(it, projectDir)?.dslAlias == "schema"
+            }
             putIfAbsent(
-                com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_SCHEMA_ENABLED,
-                (com.nexustools.genericui.plugin.spi.SchemaExtensionContributor.SCHEMA_MODULE_PATH in allEnabledExtPathsSet).toString()
+                com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_SCHEMA_ENABLED,
+                schemaEnabled.toString()
             )
             putIfAbsent(
-                com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_BINARY_CODECS_ENABLED,
+                com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_BINARY_CODECS_ENABLED,
                 binaryCodecsActive.toString()
             )
         }
@@ -398,21 +423,24 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
             } else {
                 emptyList()
             }
-            val providerCalls = (binaryCodecCalls + providerCallsMap[key].orEmpty() + spiProviderCalls)
-                .map { it.trim() }
+            val providerCalls = (
+                listOfNotNull(knodeBootstrapExpr) +
+                    binaryCodecCalls +
+                    providerCallsMap[key].orEmpty() +
+                    spiProviderCalls
+                ).map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
 
-            val swActive = com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.SERVICE_WORKER_MODULE_PATH in scopeExtPathsSet &&
-                backendScope != GenericUiVariantScope.IOS &&
-                backendScope != GenericUiVariantScope.IPADOS &&
-                com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.hasResolvedWorkerForBackend(extContext, backendScope)
-            val desktopSwOptionsExpr = if (swActive && isDesktopBackendScope(backendScope)) {
-                com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.buildOptionsExpressionForBackend(extContext, backendScope)
-            } else {
-                null
-            }
-            val webSwActive = swActive && backendScope == GenericUiVariantScope.WEB
+            val mainLaunchHooks = activeContributors
+                .flatMap { it.contributeMainLaunchHooks(backendScope, extContext) }
+            val appDelegateBridgeMethods =
+                if (backendScope == GenericUiVariantScope.IOS || backendScope == GenericUiVariantScope.IPADOS) {
+                    com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                        .collectAppDelegateBridgeMethods(extContext)
+                } else {
+                    emptyList()
+                }
 
             generateBackendLauncherFiles(
                 outputRootDir = outRoot,
@@ -426,8 +454,10 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                 precompiledStyleSheetObjectFqns = styleSheetFqns,
                 themeStyleSheetObjectFqn = resolvedThemeStyleSheetFqn,
                 extraGeneratedSources = extraSources,
-                desktopServiceWorkerOptionsExpr = desktopSwOptionsExpr,
-                hasWebServiceWorker = webSwActive
+                mainLaunchHooks = mainLaunchHooks,
+                appDelegateBridgeMethods = appDelegateBridgeMethods,
+                knodeBootstrapCall = knodeBootstrapExpr,
+                httpCacheConfigureCall = httpCacheConfigureExpr
             )
         }
 
@@ -553,45 +583,55 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                     )
                 )
             }
-            extension.extensions.syncServiceWorkerExtensionOptions()
-            extension.extensions.syncWebViewExtensionOptions()
+            extension.extensions.syncAllExtensionOptions()
             val commonExtPathsSet = extension.extensions.enabledExtensionModulePaths().toSet()
             val perTargetExtPaths = targetScopes.associateWith { scope ->
                 extension.extensions.enabledExtensionModulePathsForTarget(scope).toSet()
             }
             val enabledExtPathsSet = (commonExtPathsSet + perTargetExtPaths.values.flatten()).toSet()
-            val scanSpecs = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
-                .allAnnotationScanSpecs(enabledExtPathsSet, projectDir)
+            val registry = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            val scanSpecs = registry.allAnnotationScanSpecs(enabledExtPathsSet, projectDir)
             val discoveredSymbols = GenericUiFragmentScanner.scanProjectSymbols(
                 projectDir = projectDir,
                 scanSpecs = scanSpecs
             )
             val resolvedBaseName = extension.application.baseName.trim().ifEmpty { projectDir.name }
-            val mergedExtOptions = LinkedHashMap<String, String>(
+            val bootstrapCallExpr = if (extension.knode.generateBootstrap) {
+                "${extension.knode.app.resolveGeneratedPackageName()}.KNodeGeneratedBootstrap.install()"
+            } else {
+                null
+            }
+                val mergedExtOptions = LinkedHashMap<String, String>(
                 GenericUiGradlePlugin.buildPluginExtensionOptionsStatic(extension)
             ).apply {
                 put(
-                    com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_ENABLED_BACKENDS,
+                    com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_ENABLED_BACKENDS,
                     allTargetScopes.joinToString(",") { it.id }
                 )
                 put(
-                    com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_RESOURCES_ENABLED,
+                    com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_RESOURCES_ENABLED,
                     resEnabled.toString()
                 )
                 if (resPkg.isNotEmpty()) {
                     put(
-                        com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_RESOURCE_PACKAGE,
+                        com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_RESOURCE_PACKAGE,
                         resPkg
                     )
                 }
+                val schemaEnabled = enabledExtPathsSet.any {
+                    registry.descriptorFor(it, projectDir)?.dslAlias == "schema"
+                }
                 put(
-                    com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_SCHEMA_ENABLED,
-                    (com.nexustools.genericui.plugin.spi.SchemaExtensionContributor.SCHEMA_MODULE_PATH in enabledExtPathsSet).toString()
+                    com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_SCHEMA_ENABLED,
+                    schemaEnabled.toString()
                 )
                 put(
-                    com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_BINARY_CODECS_ENABLED,
+                    com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_BINARY_CODECS_ENABLED,
                     extension.includeCommon.toString()
                 )
+                if (bootstrapCallExpr != null) {
+                    putIfAbsent(GenericUiKNodeConfig.OPTION_KNODE_BOOTSTRAP_CALL, bootstrapCallExpr)
+                }
             }
             val gitInfo = GenericUiGitVersionResolver.resolveFromDirectory(projectDir)
             val firstVariant = targetScopes.firstOrNull()?.let {
@@ -657,20 +697,19 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                 } else {
                     emptyList()
                 }
-                val providerCalls = (binaryCodecCalls + baseProviderCalls + spiProviderCalls)
+                val providerCalls = (listOfNotNull(bootstrapCallExpr) + binaryCodecCalls + baseProviderCalls + spiProviderCalls)
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
                     .distinct()
-                val swActive = com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.SERVICE_WORKER_MODULE_PATH in scopeExtPathsSet &&
-                    scope != GenericUiVariantScope.IOS &&
-                    scope != GenericUiVariantScope.IPADOS &&
-                    com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.hasResolvedWorkerForBackend(extContext, scope)
-                val desktopSwOptionsExpr = if (swActive && isDesktopBackendScope(scope)) {
-                    com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.buildOptionsExpressionForBackend(extContext, scope)
-                } else {
-                    null
-                }
-                val webSwActive = swActive && scope == GenericUiVariantScope.WEB
+                val mainLaunchHooks = activeContributors
+                    .flatMap { it.contributeMainLaunchHooks(scope, extContext) }
+                val appDelegateBridgeMethods =
+                    if (scope == GenericUiVariantScope.IOS || scope == GenericUiVariantScope.IPADOS) {
+                        com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                            .collectAppDelegateBridgeMethods(extContext)
+                    } else {
+                        emptyList()
+                    }
                 generatedFiles.addAll(
                     generateBackendLauncherFiles(
                         outputRootDir = outputRootDir,
@@ -682,8 +721,10 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                         resourcesEnabled = resEnabled,
                         resourcePackage = resPkg,
                         extraGeneratedSources = extraSources,
-                        desktopServiceWorkerOptionsExpr = desktopSwOptionsExpr,
-                        hasWebServiceWorker = webSwActive
+                        mainLaunchHooks = mainLaunchHooks,
+                        appDelegateBridgeMethods = appDelegateBridgeMethods,
+                        knodeBootstrapCall = bootstrapCallExpr,
+                        httpCacheConfigureCall = extension.httpCache.renderConfigureStatement()
                     )
                 )
             }
@@ -718,8 +759,10 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
             precompiledStyleSheetObjectFqns: List<String> = emptyList(),
             themeStyleSheetObjectFqn: String? = null,
             extraGeneratedSources: List<com.nexustools.genericui.plugin.spi.ExtensionGeneratedSource> = emptyList(),
-            desktopServiceWorkerOptionsExpr: String? = null,
-            hasWebServiceWorker: Boolean = false
+            mainLaunchHooks: List<com.nexustools.genericui.plugin.spi.ExtensionMainLaunchHook> = emptyList(),
+            appDelegateBridgeMethods: List<com.nexustools.genericui.plugin.spi.ExtensionAppDelegateBridgeMethod> = emptyList(),
+            knodeBootstrapCall: String? = null,
+            httpCacheConfigureCall: String? = null
         ): List<File> {
             val winningMain = GenericUiMainFragmentResolver.resolveMainFragmentForBackend(
                 discoveredFragments = discoveredFragments,
@@ -775,8 +818,10 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                     applicableFragments = applicableFragments,
                     globalStyleSheet = variantConfig.globalStyleSheet,
                     themeStyleSheetObjectFqn = themeStyleSheetObjectFqn,
-                    desktopServiceWorkerOptionsExpr = desktopServiceWorkerOptionsExpr,
-                    hasWebServiceWorker = hasWebServiceWorker
+                    mainLaunchHooks = mainLaunchHooks,
+                    appDelegateBridgeMethods = appDelegateBridgeMethods,
+                    knodeBootstrapCall = knodeBootstrapCall,
+                    httpCacheConfigureCall = httpCacheConfigureCall
                 )
             )
             generatedList.add(launcherMainFile)
@@ -878,7 +923,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
             appendLine("        background = RgbaColor.fromHex(background),")
             appendLine("        onBackground = RgbaColor.fromHex(textPrimary),")
             appendLine("        surface = RgbaColor.fromHex(surface),")
-            appendLine("        onSurface = RgbaColor.fromHex(textSecondary)")
+            appendLine("        onSurface = RgbaColor.fromHex(textPrimary)")
             appendLine("    )")
             appendLine()
             appendLine("    @Suppress(\"FunctionName\", \"UnusedPrivateMember\")")
@@ -1077,9 +1122,13 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
             applicableFragments: List<GenericUiDiscoveredFragment>,
             globalStyleSheet: String? = null,
             themeStyleSheetObjectFqn: String? = null,
-            desktopServiceWorkerOptionsExpr: String? = null,
-            hasWebServiceWorker: Boolean = false
+            mainLaunchHooks: List<com.nexustools.genericui.plugin.spi.ExtensionMainLaunchHook> = emptyList(),
+            appDelegateBridgeMethods: List<com.nexustools.genericui.plugin.spi.ExtensionAppDelegateBridgeMethod> = emptyList(),
+            knodeBootstrapCall: String? = null,
+            httpCacheConfigureCall: String? = null
         ): String = buildString {
+            val cleanKNodeBootstrap = knodeBootstrapCall?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanHttpCacheConfigure = httpCacheConfigureCall?.trim()?.takeIf { it.isNotEmpty() }
             if (backendScope == GenericUiVariantScope.SWING) {
                 appendLine("@file:JvmName(\"GeneratedSwingMain\")")
                 appendLine()
@@ -1118,22 +1167,80 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                 appendLine("}")
                 appendLine()
             }
+            val matchingHooks = mainLaunchHooks.filter { it.scope.matchesBackend(backendScope) }
+            val preLaunchStmts = matchingHooks.flatMap { it.preLaunchStatements }
+                .map { it.trim() }.filter { it.isNotEmpty() }
+            val preLaunchNeedsDescriptor = matchingHooks.any { it.requiresDescriptorInPreLaunch }
+
             fun appendDesktopMain(launcherFqn: String) {
                 appendLine("fun main(args: Array<String>) {")
-                if (desktopServiceWorkerOptionsExpr != null) {
+                if (cleanKNodeBootstrap != null) {
+                    appendLine("    $cleanKNodeBootstrap")
+                }
+                if (cleanHttpCacheConfigure != null) {
+                    appendLine("    $cleanHttpCacheConfigure")
+                }
+                if (preLaunchNeedsDescriptor) {
                     appendLine("    val descriptor = $descriptorObjectName.create()")
                     appendLine("    GenericUI.defaultThemeConfig = descriptor.themeConfig")
-                    appendLine("    com.nexustools.genericui.ext.serviceworker.ServiceWorkerExtension.configure($desktopServiceWorkerOptionsExpr)")
-                    appendLine("    if (!com.nexustools.genericui.ext.serviceworker.ServiceWorkerExtension.prepareDesktopMainLaunch(args)) {")
-                    appendLine("        return")
-                    appendLine("    }")
+                    for (stmt in preLaunchStmts) {
+                        for (line in stmt.lines()) {
+                            appendLine("    $line")
+                        }
+                    }
                     appendLine("    $launcherFqn(args, descriptor)")
                 } else {
+                    for (stmt in preLaunchStmts) {
+                        for (line in stmt.lines()) {
+                            appendLine("    $line")
+                        }
+                    }
                     appendLine("    GenericUI.defaultThemeConfig = $descriptorObjectName.create().themeConfig")
                     appendLine("    $launcherFqn(args, $descriptorObjectName.create())")
                 }
                 appendLine("}")
             }
+
+            fun appendAppleMobileMain(createControllerFqn: String, launchFqn: String) {
+                appendLine("fun MainViewController() = $descriptorObjectName.create().let { descriptor ->")
+                appendLine("    GenericUI.defaultThemeConfig = descriptor.themeConfig")
+                if (cleanHttpCacheConfigure != null) {
+                    appendLine("    $cleanHttpCacheConfigure")
+                }
+                appendLine("    $createControllerFqn(descriptor)")
+                appendLine("}")
+                appendLine()
+                if (appDelegateBridgeMethods.isNotEmpty()) {
+                    appendLine("object GenericUiIosAppDelegateBridge {")
+                    appDelegateBridgeMethods.forEachIndexed { idx, method ->
+                        if (idx > 0) appendLine()
+                        val params = method.kotlinParameters.trim()
+                        if ('\n' in params) {
+                            appendLine("    fun ${method.kotlinBridgeMethodName}(")
+                            for (pLine in params.lines()) {
+                                appendLine("        ${pLine.trim()}")
+                            }
+                            appendLine("    ) = ${method.kotlinBodyExpression}")
+                        } else {
+                            appendLine("    fun ${method.kotlinBridgeMethodName}($params) =")
+                            appendLine("        ${method.kotlinBodyExpression}")
+                        }
+                    }
+                    appendLine("}")
+                    appendLine()
+                }
+                appendLine("fun main(args: Array<String>) {")
+                if (cleanKNodeBootstrap != null) {
+                    appendLine("    $cleanKNodeBootstrap")
+                }
+                if (cleanHttpCacheConfigure != null) {
+                    appendLine("    $cleanHttpCacheConfigure")
+                }
+                appendLine("    GenericUI.defaultThemeConfig = $descriptorObjectName.create().themeConfig")
+                appendLine("    $launchFqn(args, $descriptorObjectName.create())")
+                appendLine("}")
+            }
+
             when (backendScope) {
                 GenericUiVariantScope.WINDOWS -> appendDesktopMain("com.nexustools.genericui.windows.WindowsLauncher.launch")
                 GenericUiVariantScope.MACOS -> appendDesktopMain("com.nexustools.genericui.macos.MacosLauncher.launch")
@@ -1141,55 +1248,61 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                 GenericUiVariantScope.KDE -> appendDesktopMain("com.nexustools.genericui.kde.KdeLauncher.launch")
                 GenericUiVariantScope.SWING -> appendDesktopMain("com.nexustools.genericui.swing.SwingLauncher.launch")
                 GenericUiVariantScope.CURSES -> appendDesktopMain("com.nexustools.genericui.curses.core.CursesLauncher.launch")
-                GenericUiVariantScope.IOS -> {
-                    appendLine("fun MainViewController() = $descriptorObjectName.create().let { descriptor ->")
-                    appendLine("    GenericUI.defaultThemeConfig = descriptor.themeConfig")
-                    appendLine("    com.nexustools.genericui.ios.IosLauncher.createRootViewController(descriptor)")
-                    appendLine("}")
-                    appendLine()
-                    appendLine("fun main(args: Array<String>) {")
-                    appendLine("    GenericUI.defaultThemeConfig = $descriptorObjectName.create().themeConfig")
-                    appendLine("    com.nexustools.genericui.ios.IosLauncher.launch(args, $descriptorObjectName.create())")
-                    appendLine("}")
-                }
-                GenericUiVariantScope.IPADOS -> {
-                    appendLine("fun MainViewController() = $descriptorObjectName.create().let { descriptor ->")
-                    appendLine("    GenericUI.defaultThemeConfig = descriptor.themeConfig")
-                    appendLine("    com.nexustools.genericui.ipados.IpadosLauncher.createRootViewController(descriptor)")
-                    appendLine("}")
-                    appendLine()
-                    appendLine("fun main(args: Array<String>) {")
-                    appendLine("    GenericUI.defaultThemeConfig = $descriptorObjectName.create().themeConfig")
-                    appendLine("    com.nexustools.genericui.ipados.IpadosLauncher.launch(args, $descriptorObjectName.create())")
-                    appendLine("}")
-                }
+                GenericUiVariantScope.IOS -> appendAppleMobileMain(
+                    createControllerFqn = "com.nexustools.genericui.ios.IosLauncher.createRootViewController",
+                    launchFqn = "com.nexustools.genericui.ios.IosLauncher.launch"
+                )
+                GenericUiVariantScope.IPADOS -> appendAppleMobileMain(
+                    createControllerFqn = "com.nexustools.genericui.ipados.IpadosLauncher.createRootViewController",
+                    launchFqn = "com.nexustools.genericui.ipados.IpadosLauncher.launch"
+                )
                 GenericUiVariantScope.WEB -> {
                     val metadataFragments = (listOf(winningMain) + applicableFragments)
                         .distinctBy { it.qualifiedName }
+                    val workerHooks = matchingHooks.filter { !it.workerBranchCondition.isNullOrBlank() }
                     appendLine("fun main() {")
-                    if (hasWebServiceWorker) {
+                    if (cleanKNodeBootstrap != null) {
+                        appendLine("    $cleanKNodeBootstrap")
+                    }
+                    if (cleanHttpCacheConfigure != null) {
+                        appendLine("    $cleanHttpCacheConfigure")
+                    }
+                    for (stmt in preLaunchStmts) {
+                        for (line in stmt.lines()) {
+                            appendLine("    $line")
+                        }
+                    }
+                    if (workerHooks.isNotEmpty()) {
                         appendLine("    val descriptor = $descriptorObjectName.create()")
                         appendLine("    GenericUI.defaultThemeConfig = descriptor.themeConfig")
-                        appendLine("    if (com.nexustools.genericui.web.WebWorkerGlobalBridge.isWorkerGlobalScope) {")
-                        appendLine("        descriptor.resourceRegistryInstaller?.invoke()")
-                        for (frag in metadataFragments) {
-                            val isMain = frag.qualifiedName == winningMain.qualifiedName
-                            val effectiveDialog = if (isMain || frag.isMainFragment) false else frag.dialog
-                            appendLine(
-                                "        com.nexustools.genericui.component.fragment.FragmentRegistry.registerMetadata(" +
-                                    "fragmentClass = ${frag.qualifiedName}::class, " +
-                                    "fragmentId = ${escapeKotlinString(frag.qualifiedName)}, " +
-                                    "route = ${escapeKotlinString(frag.route.trim())}, " +
-                                    "label = ${escapeKotlinString(frag.label.trim())}, " +
-                                    "isMainFragment = $isMain, " +
-                                    "multipleWindows = ${frag.multipleWindows}, " +
-                                    "dialog = $effectiveDialog)"
-                            )
+                        for (hook in workerHooks) {
+                            appendLine("    if (${hook.workerBranchCondition}) {")
+                            if (hook.includeDescriptorAndFragmentSetupInWorkerBranch) {
+                                appendLine("        descriptor.resourceRegistryInstaller?.invoke()")
+                                for (frag in metadataFragments) {
+                                    val isMain = frag.qualifiedName == winningMain.qualifiedName
+                                    val effectiveDialog = if (isMain || frag.isMainFragment) false else frag.dialog
+                                    appendLine(
+                                        "        com.nexustools.genericui.component.fragment.FragmentRegistry.registerMetadata(" +
+                                            "fragmentClass = ${frag.qualifiedName}::class, " +
+                                            "fragmentId = ${escapeKotlinString(frag.qualifiedName)}, " +
+                                            "route = ${escapeKotlinString(frag.route.trim())}, " +
+                                            "label = ${escapeKotlinString(frag.label.trim())}, " +
+                                            "isMainFragment = $isMain, " +
+                                            "multipleWindows = ${frag.multipleWindows}, " +
+                                            "dialog = $effectiveDialog)"
+                                    )
+                                }
+                                appendLine("        descriptor.providerInstallers.forEach { it.invoke() }")
+                            }
+                            for (stmt in hook.workerBranchStatements) {
+                                for (line in stmt.lines()) {
+                                    appendLine("        $line")
+                                }
+                            }
+                            appendLine("        return")
+                            appendLine("    }")
                         }
-                        appendLine("        descriptor.providerInstallers.forEach { it.invoke() }")
-                        appendLine("        com.nexustools.genericui.ext.serviceworker.ServiceWorkerExtension.ensureStarted()")
-                        appendLine("        return")
-                        appendLine("    }")
                         appendLine("    com.nexustools.genericui.web.WebLauncher.launch(descriptor)")
                     } else {
                         appendLine("    GenericUI.defaultThemeConfig = $descriptorObjectName.create().themeConfig")
@@ -1214,7 +1327,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
             generatedPackage: String
         ): File {
             val pkgRelPath = generatedPackage.replace('.', '/')
-            val testOutDir = File(outputRootDir, "windowsTest/kotlin/$pkgRelPath")
+            val testOutDir = File(outputRootDir, "windowsJestElectricRunner/kotlin/$pkgRelPath")
             testOutDir.mkdirs()
             val helperFile = File(testOutDir, "GeneratedWindowsVisualTestLauncher.kt")
             helperFile.writeText(
@@ -1222,7 +1335,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                     appendLine("package $generatedPackage")
                     appendLine()
                     appendLine("/**")
-                    appendLine(" * Auto-generated visual test launcher helper for Windows (`mingwX64Test`).")
+                    appendLine(" * Auto-generated visual test launcher helper for Windows (`jestElectricRunnerWindowsX64`).")
                     appendLine(" */")
                     appendLine("object GeneratedWindowsVisualTestLauncher {")
                     appendLine("    fun launch(args: Array<String> = emptyArray()) =")
@@ -1237,13 +1350,16 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
             outputRootDir: File,
             generatedPackage: String,
             enabledScopes: List<GenericUiVariantScope>,
-            visualOnWindows: Boolean
+            visualOnWindows: Boolean,
+            knodeBootstrapCall: String? = null
         ): List<File> {
+            val cleanKNodeBootstrap = knodeBootstrapCall?.trim()?.takeIf { it.isNotEmpty() }
+            val bootstrapLine = if (cleanKNodeBootstrap != null) "$cleanKNodeBootstrap\n        " else ""
             val pkgRelPath = generatedPackage.replace('.', '/')
             val generated = mutableListOf<File>()
             for (scope in enabledScopes) {
                 val targetCap = targetPascalCase(scope)
-                val testDirName = "${scope.id}Test"
+                val testDirName = "${scope.id}JestElectricRunner"
                 val testOutDir = File(outputRootDir, "$testDirName/kotlin/$pkgRelPath")
                 testOutDir.mkdirs()
                 val objectName = "Generated${targetCap}TestBootstrap"
@@ -1261,7 +1377,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                             appendLine()
                             appendLine("object $objectName {")
                             appendLine("    init {")
-                            appendLine("        WindowsJestElectricBootstrap.installIfEnabled()")
+                            appendLine("        ${bootstrapLine}WindowsJestElectricBootstrap.installIfEnabled()")
                             appendLine("    }")
                             appendLine()
                             appendLine("    fun installIfEnabled() = WindowsJestElectricBootstrap.installIfEnabled()")
@@ -1272,7 +1388,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                             appendLine()
                             appendLine("object $objectName {")
                             appendLine("    init {")
-                            appendLine("        MacosJestElectricBootstrap.installIfEnabled()")
+                            appendLine("        ${bootstrapLine}MacosJestElectricBootstrap.installIfEnabled()")
                             appendLine("    }")
                             appendLine()
                             appendLine("    fun installIfEnabled() = MacosJestElectricBootstrap.installIfEnabled()")
@@ -1283,7 +1399,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                             appendLine()
                             appendLine("object $objectName {")
                             appendLine("    init {")
-                            appendLine("        GtkJestElectricBootstrap.installIfEnabled()")
+                            appendLine("        ${bootstrapLine}GtkJestElectricBootstrap.installIfEnabled()")
                             appendLine("    }")
                             appendLine()
                             appendLine("    fun installIfEnabled() = GtkJestElectricBootstrap.installIfEnabled()")
@@ -1294,7 +1410,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                             appendLine()
                             appendLine("object $objectName {")
                             appendLine("    init {")
-                            appendLine("        KdeJestElectricBootstrap.installIfEnabled()")
+                            appendLine("        ${bootstrapLine}KdeJestElectricBootstrap.installIfEnabled()")
                             appendLine("    }")
                             appendLine()
                             appendLine("    fun installIfEnabled() = KdeJestElectricBootstrap.installIfEnabled()")
@@ -1305,7 +1421,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                             appendLine()
                             appendLine("object $objectName {")
                             appendLine("    init {")
-                            appendLine("        SwingJestElectricBootstrap.installIfEnabled()")
+                            appendLine("        ${bootstrapLine}SwingJestElectricBootstrap.installIfEnabled()")
                             appendLine("    }")
                             appendLine()
                             appendLine("    fun installIfEnabled() = SwingJestElectricBootstrap.installIfEnabled()")
@@ -1327,7 +1443,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                             appendLine()
                             appendLine("object $objectName {")
                             appendLine("    init {")
-                            appendLine("        IosJestElectricBootstrap.installIfEnabled()")
+                            appendLine("        ${bootstrapLine}IosJestElectricBootstrap.installIfEnabled()")
                             appendLine("    }")
                             appendLine()
                             appendLine("    fun installIfEnabled() = IosJestElectricBootstrap.installIfEnabled()")
@@ -1338,7 +1454,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                             appendLine()
                             appendLine("object $objectName {")
                             appendLine("    init {")
-                            appendLine("        IpadosJestElectricBootstrap.installIfEnabled()")
+                            appendLine("        ${bootstrapLine}IpadosJestElectricBootstrap.installIfEnabled()")
                             appendLine("    }")
                             appendLine()
                             appendLine("    fun installIfEnabled() = IpadosJestElectricBootstrap.installIfEnabled()")
@@ -1347,7 +1463,7 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
                         GenericUiVariantScope.WEB -> {
                             appendLine("object $objectName {")
                             appendLine("    init {")
-                            appendLine("        com.nexustools.genericui.tests.web.WebJestElectricBootstrap.installIfEnabled()")
+                            appendLine("        ${bootstrapLine}com.nexustools.genericui.tests.web.WebJestElectricBootstrap.installIfEnabled()")
                             appendLine("    }")
                             appendLine()
                             appendLine("    fun installIfEnabled() = com.nexustools.genericui.tests.web.WebJestElectricBootstrap.installIfEnabled()")

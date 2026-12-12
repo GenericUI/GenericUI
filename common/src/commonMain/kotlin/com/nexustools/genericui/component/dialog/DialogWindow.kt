@@ -224,7 +224,16 @@ open class DialogWindow(
     internal override fun canAcceptFocusForIsFocused(): Boolean = true
 
     override var isClosable: Boolean = true
+        set(value) {
+            field = value
+            typedNative<DialogWindowNativeImpl<*>>()?.setClosable(value)
+        }
+
     var dismissOnBackdropClick: Boolean = true
+        set(value) {
+            field = value
+            typedNative<DialogWindowNativeImpl<*>>()?.setDismissOnBackdropClick(value)
+        }
     override val isMinimizable: Boolean = false
     override val isMaximizable: Boolean = false
     override var isResizable: Boolean = true
@@ -289,9 +298,7 @@ open class DialogWindow(
         if (buttonBar.parent !== this) {
             super.addChild(buttonBar, -1)
             if (isWindowShown && (resolveActiveFactory() ?: GenericUI.activeFactory)?.isStyleSheetEngineEnabled != false) {
-                Application.current?.getStyleSheets()?.forEach { sheet ->
-                    sheet.styleSheet.applyToTree(buttonBar)
-                }
+                Application.current?.applyActiveStyleSheetsTo(buttonBar)
             }
         }
         buttonBar.isVisible = true
@@ -460,13 +467,11 @@ open class DialogWindow(
             explicitFactory = resolvedFactory
         }
         nativeCloseDispatched = false
-        isVisible = true
         isWindowShown = true
+        isVisible = true
         isWindowFocused = true
         if (resolvedFactory.isStyleSheetEngineEnabled) {
-            Application.current?.getStyleSheets()?.forEach { sheet ->
-                sheet.styleSheet.applyToTree(this)
-            }
+            Application.current?.applyActiveStyleSheetsTo(this, refreshThemeDependents = false)
         }
         val impl = ensureNativeImpl() as? DialogWindowNativeImpl<*>
             ?: throw NativeUninitializedException(targetName, "open")
@@ -492,9 +497,7 @@ open class DialogWindow(
         }
         super.addChild(child, resolvedIndex)
         if (isWindowShown && (resolveActiveFactory() ?: GenericUI.activeFactory)?.isStyleSheetEngineEnabled != false) {
-            Application.current?.getStyleSheets()?.forEach { sheet ->
-                sheet.styleSheet.applyToTree(child)
-            }
+            Application.current?.applyActiveStyleSheetsTo(child)
         }
     }
 
@@ -659,6 +662,8 @@ open class DialogWindow(
         val impl = typedNative<DialogWindowNativeImpl<*>>() ?: return
         impl.setTitle(title)
         impl.setModal(isModal)
+        impl.setClosable(isClosable)
+        impl.setDismissOnBackdropClick(dismissOnBackdropClick)
         impl.setPresentationStyle(presentationStyle)
         impl.setFullscreen(isFullscreen)
         if (hasExplicitSize) {

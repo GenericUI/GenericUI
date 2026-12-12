@@ -43,6 +43,7 @@ import com.nexustools.genericui.nativeimpl.surface.StyledComponentNativeImpl
 import com.nexustools.genericui.nativeimpl.system.*
 import com.nexustools.genericui.nativeimpl.typography.MarkdownViewNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.TextNativeImpl
+import com.nexustools.genericui.system.ClipboardService
 import com.nexustools.genericui.threading.DefaultUiThreadDispatcherNativeImpl
 import com.nexustools.genericui.threading.UiThreadDispatcherNativeImpl
 import com.nexustools.knode.loop.KNodeEventLoop
@@ -89,8 +90,20 @@ interface NativeFactory {
     val supportsSystemMenuBar: Boolean
         get() = false
 
+    val supportsSystemApplicationMenu: Boolean
+        get() = false
+
     val supportsSystemTray: Boolean
         get() = true
+
+    val supportsScreenWakeLock: Boolean
+        get() = false
+
+    val supportsClipboardService: Boolean
+        get() = false
+
+    val supportsSecureCredentialStore: Boolean
+        get() = false
 
     val supportsDirectorySelection: Boolean
         get() = true
@@ -140,41 +153,40 @@ interface NativeFactory {
         get() = 1f
 
     /**
-     * `true` when the active backend supports the HTML5/Bootstrap Web Splash Screen (`:web`).
-     * `false` on all other backends.
+     * `true` when the active backend supports a platform-managed splash screen during startup.
+     * `false` on backends that show application windows directly.
      */
-    val isWebSplashSupported: Boolean
+    val isSplashScreenSupported: Boolean
         get() = false
 
     /**
-     * Updates the web splash screen status text and semantic [BootstrapType] styling.
-     * When [type] is [BootstrapType.DANGER], the error dash icon (`bi-dash-circle-fill text-danger`)
-     * is automatically displayed.
-     * Safe no-op on backends where [isWebSplashSupported] is `false`.
+     * Updates the platform splash screen status text and semantic [BootstrapType] styling.
+     * Safe no-op on backends where [isSplashScreenSupported] is `false`.
      */
-    fun setWebSplashStatus(statusText: String, type: BootstrapType = BootstrapType.NONE) {}
+    fun setSplashScreenStatus(statusText: String, type: BootstrapType = BootstrapType.NONE) {}
 
     /**
-     * Updates the web splash screen progress bar percentage (`0..100`) and semantic [BootstrapType] color
-     * (e.g., `bg-primary`, `bg-success`, `bg-warning`, `bg-danger`, `bg-info`).
-     * Safe no-op on backends where [isWebSplashSupported] is `false`.
+     * Updates the platform splash screen progress bar percentage (`0..100`) and semantic [BootstrapType] color.
+     * Safe no-op on backends where [isSplashScreenSupported] is `false`.
      */
-    fun setWebSplashProgress(progressPercent: Int, type: BootstrapType = BootstrapType.PRIMARY) {}
+    fun setSplashScreenProgress(progressPercent: Int, type: BootstrapType = BootstrapType.PRIMARY) {}
 
     /**
-     * Displays the error alert block (`#genericui-splash-error`) on the web splash screen,
-     * automatically setting the status to `"Error"` with [BootstrapType.DANGER] (error dash icon)
-     * and the progress bar to `100%` [BootstrapType.DANGER].
-     * Safe no-op on backends where [isWebSplashSupported] is `false`.
+     * Displays an error alert block on the platform splash screen.
+     * Safe no-op on backends where [isSplashScreenSupported] is `false`.
      */
-    fun setWebSplashError(message: String, stackTrace: String? = null, title: String = "Error") {}
+    fun setSplashScreenError(message: String, stackTrace: String? = null, title: String = "Error") {}
 
     /**
-     * Sets the web splash screen status text to `"Ready"`, sets progress to `100%`, and fades out
-     * and destroys the `#genericui-splash` DOM element on `:web`.
-     * Safe no-op on backends where [isWebSplashSupported] is `false`.
+     * Completes and dismisses the platform splash screen when startup finishes.
+     * Safe no-op on backends where [isSplashScreenSupported] is `false`.
      */
-    fun finishWebSplash() {}
+    fun finishSplashScreen() {}
+
+    /**
+     * Unwraps any decorating or proxy [NativeFactory] to return the underlying host factory.
+     */
+    fun unwrapHostFactory(): NativeFactory = this
 
     // Shell & Window
     /**
@@ -263,7 +275,21 @@ interface NativeFactory {
     fun createAnimationScheduler(): AnimationNativeImpl = DefaultAnimationNativeImpl()
     fun createPermissionManager(): PermissionManagerNativeImpl
     fun createSystemTray(): SystemTrayNativeImpl
-    fun createNotificationManager(): NotificationManagerNativeImpl
+    fun createScreenWakeLock(): ScreenWakeLockNativeImpl =
+        throw UnsupportedBackendCapabilityException(
+            capability = "screenWakeLock",
+            backendName = backendName
+        )
+    fun createClipboardService(): ClipboardService =
+        throw UnsupportedBackendCapabilityException(
+            capability = "clipboardService",
+            backendName = backendName
+        )
+    fun createSecureCredentialStore(serviceName: String): SecureCredentialStoreNativeImpl =
+        throw UnsupportedBackendCapabilityException(
+            capability = "secureCredentialStore",
+            backendName = backendName
+        )
     fun createNetworkMonitor(): NetworkMonitorNativeImpl
     fun createPreferenceStore(appName: String = GenericUI.applicationName): PreferenceStoreNativeImpl =
         DefaultPreferenceStoreNativeImpl(appName)

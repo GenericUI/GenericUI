@@ -170,9 +170,20 @@ open class TabContainer(
             }
         }
 
-    private fun realizeTabContentNativeImpl(content: AbstractComponent): com.nexustools.genericui.core.NativeImpl<*>? {
+    private fun realizeTabContentNativeImpl(
+        content: AbstractComponent,
+        isActiveTab: Boolean = true
+    ): com.nexustools.genericui.core.NativeImpl<*>? {
         if (!this.isVisible) return content.nativeImpl
-        content.nativeImpl?.let { return it }
+        if (content is AbstractContainer) {
+            content.deferChildrenNativeRealization = !isActiveTab
+        }
+        content.nativeImpl?.let {
+            if (isActiveTab && content is AbstractContainer) {
+                content.ensureNativeImpl()
+            }
+            return it
+        }
         if (!content.isVisible) {
             content.isVisible = true
         }
@@ -181,7 +192,7 @@ open class TabContainer(
             content.applyStyleSheet(sheet, lastStyleSheetViewportWidthPx)
         }
         val impl = content.ensureNativeImpl()
-        if (sheet != null) {
+        if (sheet != null && isActiveTab) {
             content.applyStyleSheet(sheet, lastStyleSheetViewportWidthPx)
         }
         return impl
@@ -192,6 +203,9 @@ open class TabContainer(
             val isActive = (idx == selectedIndex) && entry.tab.isSelectable
             entry.tab.isSelected = isActive
             entry.content?.let { content ->
+                if (isActive && content is AbstractContainer) {
+                    content.deferChildrenNativeRealization = false
+                }
                 content.isVisible = isActive
                 if (isActive) {
                     content.removeClass("d-none")
@@ -256,7 +270,7 @@ open class TabContainer(
         val impl = typedNative<TabContainerNativeImpl<*>>()
         if (impl != null && isVisible && entry !in registeredNativeEntries) {
             val tabImpl = (tab.nativeImpl ?: tab.ensureNativeImpl()) as? TabNativeImpl<*>
-            val contentImpl = realizeTabContentNativeImpl(content)
+            val contentImpl = realizeTabContentNativeImpl(content, isActiveTab = (insertIdx == selectedIndex))
             if (contentImpl != null) {
                 if (tabImpl != null) {
                     impl.addTabNative(tabImpl, contentImpl, insertIdx)
@@ -432,6 +446,7 @@ open class TabContainer(
         val wasRegistered = registeredNativeEntries.remove(removed)
         removed.tab.ownerNotifyUpdated = null
         removed.tab.ownerRequestClose = null
+        removed.tab.ownerRequestSelect = null
         removeChild(removed.tab)
         removed.content?.let { removeChild(it) }
         if (wasRegistered) {
@@ -461,6 +476,7 @@ open class TabContainer(
             val wasRegistered = registeredNativeEntries.remove(removed)
             removed.tab.ownerNotifyUpdated = null
             removed.tab.ownerRequestClose = null
+            removed.tab.ownerRequestSelect = null
             removeChild(removed.tab)
             removed.content?.let { removeChild(it) }
             if (wasRegistered) {
@@ -577,6 +593,9 @@ open class TabContainer(
         tab.ownerRequestClose = { closingTab ->
             closeTabInternal(closingTab.tabId, invokedFromTabRequest = true)
         }
+        tab.ownerRequestSelect = { selectedTab ->
+            selectTab(selectedTab)
+        }
     }
 
     protected override fun createNativeImpl(factory: NativeFactory): TabContainerNativeImpl<*> =
@@ -612,7 +631,7 @@ open class TabContainer(
                     registeredNativeEntries.add(entry)
                 }
             } else {
-                val contentImpl = realizeTabContentNativeImpl(entry.content) ?: return@forEachIndexed
+                val contentImpl = realizeTabContentNativeImpl(entry.content, isActiveTab = (idx == selectedIndex)) ?: return@forEachIndexed
                 if (entry !in registeredNativeEntries) {
                     if (tabImpl != null) {
                         impl.addTabNative(tabImpl, contentImpl, idx)

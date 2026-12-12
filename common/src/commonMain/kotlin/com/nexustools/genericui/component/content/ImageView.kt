@@ -13,7 +13,6 @@ import com.nexustools.genericui.image.ImageSource
 import com.nexustools.genericui.image.MonocolorImageRecolorProcessor
 import com.nexustools.genericui.nativeimpl.content.ImageNativeImpl
 import com.nexustools.genericui.resources.ResourceID
-import com.nexustools.genericui.resources.ResourceResolver
 import com.nexustools.genericui.style.color.ImageTintMode
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.ComputedStyle
@@ -35,6 +34,7 @@ open class ImageView(
     private var rawImageBuffer: ImageBuffer? = null
     private var isAsyncLoadingState: Boolean = false
     private var suppressNativeSourceUrlSync: Boolean = false
+    private var suppressNativePlaceholderSync: Boolean = false
     private var lastAppliedFilter: CssFilter? = null
 
     override val acceptsCssFilterComponentStyles: Boolean
@@ -46,12 +46,19 @@ open class ImageView(
     var placeholderResourceId: ResourceID? = com.nexustools.genericui.res.Resources.LOADING_IMAGE
         protected set
 
+    init {
+        if (placeholderUrl != null && placeholderUrl != ImageLoader.DEFAULT_PLACEHOLDER_URI) {
+            placeholderResourceId = null
+        }
+    }
+
     constructor(
         resId: ResourceID,
         alt: String = resId.name
     ) : this(
-        sourceUrl = ResourceResolver.getUrl(resId),
-        objectFit = ObjectFit.CONTAIN
+        sourceUrl = null,
+        objectFit = ObjectFit.CONTAIN,
+        placeholderUrl = null
     ) {
         this.resourceId = resId
         this.fallbackText = alt
@@ -59,7 +66,15 @@ open class ImageView(
 
     open fun setSource(resId: ResourceID) {
         this.resourceId = resId
-        this.sourceUrl = ResourceResolver.getUrl(resId)
+        this.rawImageBuffer = null
+        this.imageBuffer = null
+        suppressNativeSourceUrlSync = true
+        try {
+            this.sourceUrl = null
+        } finally {
+            suppressNativeSourceUrlSync = false
+        }
+        typedNative<ImageNativeImpl<*>>()?.setSourceResource(resId)
     }
 
     var sourceUrl: String? = sourceUrl
@@ -69,6 +84,9 @@ open class ImageView(
                 if (value == null || !value.startsWith("memory://", ignoreCase = true)) {
                     rawImageBuffer = null
                     imageBuffer = null
+                    if (value != null) {
+                        resourceId = null
+                    }
                 } else {
                     val resolved = ImageLoader.resolveMemoryBuffer(value)
                     if (resolved != null) {
@@ -78,7 +96,9 @@ open class ImageView(
                         return
                     }
                 }
-                typedNative<ImageNativeImpl<*>>()?.setSourceUrl(value)
+                if (value != null || resourceId == null) {
+                    typedNative<ImageNativeImpl<*>>()?.setSourceUrl(value)
+                }
             }
         }
 
@@ -89,7 +109,10 @@ open class ImageView(
     var placeholderUrl: String? = placeholderUrl
         set(value) {
             field = value
-            typedNative<ImageNativeImpl<*>>()?.setPlaceholderUrl(value)
+            if (!suppressNativePlaceholderSync) {
+                placeholderResourceId = null
+                typedNative<ImageNativeImpl<*>>()?.setPlaceholderUrl(value)
+            }
         }
 
     /**
@@ -102,7 +125,13 @@ open class ImageView(
      */
     open fun setPlaceholder(resId: ResourceID) {
         this.placeholderResourceId = resId
-        this.placeholderUrl = ResourceResolver.getUrl(resId)
+        suppressNativePlaceholderSync = true
+        try {
+            this.placeholderUrl = null
+        } finally {
+            suppressNativePlaceholderSync = false
+        }
+        typedNative<ImageNativeImpl<*>>()?.setPlaceholderResource(resId)
     }
 
     /**
@@ -209,7 +238,8 @@ open class ImageView(
         refreshProcessedImageBuffer()
     }
 
-    internal fun onThemeChanged() {
+    override fun onThemeChanged() {
+        super.onThemeChanged()
         typedNative<ImageNativeImpl<*>>()?.setTintMode(tintMode)
         refreshProcessedImageBuffer()
     }
@@ -304,10 +334,18 @@ open class ImageView(
         impl.setOnLoad(onLoad)
         impl.setOnError(onError)
         impl.setAntialiasing(antialiasing)
-        impl.setPlaceholderUrl(placeholderUrl)
+        val phRes = placeholderResourceId
+        if (phRes != null) {
+            impl.setPlaceholderResource(phRes)
+        } else {
+            impl.setPlaceholderUrl(placeholderUrl)
+        }
         val currentBuffer = imageBuffer
+        val resId = resourceId
         if (currentBuffer != null) {
             impl.setImageBuffer(currentBuffer)
+        } else if (resId != null) {
+            impl.setSourceResource(resId)
         } else {
             impl.setSourceUrl(sourceUrl)
         }

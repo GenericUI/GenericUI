@@ -2,6 +2,7 @@ package com.nexustools.genericui.plugin
 
 import org.gradle.api.Action
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * DSL configuration for Android 11+ `<queries>` package visibility declarations inside
@@ -61,4 +62,16 @@ open class GenericUiAndroidQueriesConfig : Serializable {
         intents.mapTo(copy.intents) { it.copySpec() }
         copy.providerAuthorities.addAll(providerAuthorities)
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+        other as GenericUiAndroidQueriesConfig
+        return packageNames == other.packageNames &&
+            intents == other.intents &&
+            providerAuthorities == other.providerAuthorities
+    }
+
+    override fun hashCode(): Int =
+        Objects.hash(packageNames, intents, providerAuthorities)
 }

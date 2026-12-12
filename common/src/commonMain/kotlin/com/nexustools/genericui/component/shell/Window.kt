@@ -105,6 +105,7 @@ open class Window(
     private val windowTitleChangedListeners = mutableListOf<(String) -> Unit>()
     private val windowFocusChangedListeners = mutableListOf<(Boolean) -> Unit>()
     private var windowIconState: String? = null
+    private var windowIconResState: com.nexustools.genericui.resources.ResourceID? = null
     private var positionXState: Int = 0
     private var positionYState: Int = 0
     private var sizeState: Size = initialSize
@@ -350,7 +351,8 @@ open class Window(
         super.onAttachNative(impl)
         val wImpl = impl as? WindowNativeImpl<*> ?: return
         wImpl.setTitle(titleState)
-        windowIconState?.let { wImpl.setWindowIcon(it) }
+        windowIconResState?.let { wImpl.setWindowIconResource(it) }
+            ?: windowIconState?.let { wImpl.setWindowIcon(it) }
         minWindowSizeState?.let { wImpl.setMinWindowSize(it) }
         wImpl.setUndecorated(undecoratedState)
         wImpl.setAlwaysOnTop(alwaysOnTopState)
@@ -821,15 +823,21 @@ open class Window(
 
     override fun getTitle(): String = winImpl?.getTitle() ?: titleState
 
-    override fun getWindowIcon(): String? = windowIconState
+    override fun getWindowIcon(): String? =
+        windowIconState ?: windowIconResState?.let { com.nexustools.genericui.resources.ResourceResolver.getUrl(it) }
+
+    fun getWindowIconResource(): com.nexustools.genericui.resources.ResourceID? = windowIconResState
 
     override fun setWindowIcon(iconPathOrSvg: String?) {
+        windowIconResState = null
         windowIconState = iconPathOrSvg
         winImpl?.setWindowIcon(iconPathOrSvg)
     }
 
     override fun setWindowIcon(resId: com.nexustools.genericui.resources.ResourceID) {
-        setWindowIcon(resId.toResourceUri())
+        windowIconResState = resId
+        windowIconState = null
+        winImpl?.setWindowIconResource(resId)
     }
 
     open override fun setAlwaysOnTop(alwaysOnTop: Boolean) {

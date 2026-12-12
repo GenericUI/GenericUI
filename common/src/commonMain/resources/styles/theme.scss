@@ -5,7 +5,8 @@
  * configuration (`$primary`, `$secondary`, `$accent`, `$background`, `$surface`,
  * `$surface-elevated`, `$text`, `$text-primary`, `$text-secondary`, `$text-muted`,
  * `$border`, `$success`, `$danger`, `$error`, `$warning`, `$info`, `$light`,
- * `$dark`, `$on-primary`).
+ * `$dark`, `$on-primary`, `$on-secondary`, `$on-success`, `$on-danger`,
+ * `$on-warning`, `$on-info`, `$on-light`, `$on-dark`).
  *
  * Kept as a raw template in `:common` and compiled strictly in consumer
  * applications so `:common` stays library-generic.
@@ -30,13 +31,77 @@ $text-secondary: #6c757d !default;
 $text-muted: #6c757d !default;
 $border: #dee2e6 !default;
 $on-primary: #ffffff !default;
+$on-secondary: #ffffff !default;
+$on-success: #ffffff !default;
+$on-danger: #ffffff !default;
+$on-warning: #121212 !default;
+$on-info: #121212 !default;
+$on-light: #212529 !default;
+$on-dark: #ffffff !default;
 
-/* Application & Root Surfaces */
+/* Application, Root Surfaces & Typography */
 genericui:app,
 genericui:window,
 .genericui-window {
     background-color: $background;
     color: $text;
+}
+
+h1, h2, h3, h4, h5, h6,
+.h1, .h2, .h3, .h4, .h5, .h6 {
+    color: $text;
+}
+
+a {
+    color: $primary;
+
+    &:hover {
+        color: darken($primary, 10%);
+    }
+}
+
+code {
+    color: $accent;
+    background-color: rgba($text, 0.08);
+}
+
+pre {
+    background-color: $surface;
+    border-color: $border;
+    color: $text;
+
+    code {
+        background-color: transparent;
+        color: inherit;
+    }
+}
+
+.text-muted {
+    color: $text-muted;
+}
+
+.text-secondary {
+    color: $text-secondary;
+}
+
+.text-primary {
+    color: $primary;
+}
+
+.text-success {
+    color: $success;
+}
+
+.text-warning {
+    color: $warning;
+}
+
+.text-info {
+    color: $info;
+}
+
+.text-danger {
+    color: $error;
 }
 
 /* StyledSlider Consumer Theme Palette */
@@ -66,7 +131,8 @@ genericui:styled-slider,
 }
 
 /* Action Buttons & Semantic Variants */
-.btn {
+.btn,
+.styled-btn {
     &:focus,
     &:focus-visible {
         box-shadow: 0 0 0 0.25rem rgba($primary, 0.35);
@@ -74,87 +140,823 @@ genericui:styled-slider,
 }
 
 .btn-primary,
+.styled-btn-primary,
 .btn-fab {
-    background-color: $primary;
-    border-color: $primary;
-    color: $on-primary;
-}
-
-.btn-secondary {
-    background-color: $secondary;
-    border-color: $secondary;
-    color: $on-primary;
-}
-
-.btn-success {
-    background-color: $success;
-    border-color: $success;
-    color: $on-primary;
-}
-
-.btn-danger {
-    background-color: $danger;
-    border-color: $danger;
-    color: $on-primary;
-}
-
-.btn-warning {
-    background-color: $warning;
-    border-color: $warning;
-    color: $dark;
-}
-
-.btn-info {
-    background-color: $info;
-    border-color: $info;
-    color: $dark;
-}
-
-.btn-outline-primary {
-    background-color: transparent;
-    border-color: $primary;
-    color: $primary;
-
-    &:hover {
+    @web {
+        --bs-btn-color: $on-primary;
+        --bs-btn-bg: $primary;
+        --bs-btn-border-color: $primary;
+        --bs-btn-hover-color: $on-primary;
+        --bs-btn-hover-bg: darken($primary, 8%);
+        --bs-btn-hover-border-color: darken($primary, 10%);
+        --bs-btn-active-color: $on-primary;
+        --bs-btn-active-bg: darken($primary, 12%);
+        --bs-btn-active-border-color: darken($primary, 14%);
+        --bs-btn-disabled-color: $on-primary;
+        --bs-btn-disabled-bg: $primary;
+        --bs-btn-disabled-border-color: $primary;
+    }
+    @system {
         background-color: $primary;
         border-color: $primary;
         color: $on-primary;
+
+        &:hover {
+            background-color: darken($primary, 8%);
+            border-color: darken($primary, 10%);
+            color: $on-primary;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($primary, 12%);
+            border-color: darken($primary, 14%);
+            color: $on-primary;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: $primary;
+            border-color: $primary;
+            color: $on-primary;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($primary, 0.35);
     }
 }
 
-.btn-outline-secondary {
-    background-color: transparent;
-    border-color: $border;
-    color: $text;
+.btn-fab {
+    @web {
+        background-color: var(--bs-btn-bg, $primary);
+        border-color: var(--bs-btn-border-color, $primary);
+        color: var(--bs-btn-color, $on-primary);
+    }
+}
 
-    &:hover {
+.btn-secondary,
+.styled-btn-secondary {
+    @web {
+        --bs-btn-color: $on-secondary;
+        --bs-btn-bg: $secondary;
+        --bs-btn-border-color: $secondary;
+        --bs-btn-hover-color: $on-secondary;
+        --bs-btn-hover-bg: darken($secondary, 8%);
+        --bs-btn-hover-border-color: darken($secondary, 10%);
+        --bs-btn-active-color: $on-secondary;
+        --bs-btn-active-bg: darken($secondary, 12%);
+        --bs-btn-active-border-color: darken($secondary, 14%);
+        --bs-btn-disabled-color: $on-secondary;
+        --bs-btn-disabled-bg: $secondary;
+        --bs-btn-disabled-border-color: $secondary;
+    }
+    @system {
         background-color: $secondary;
         border-color: $secondary;
-        color: $on-primary;
+        color: $on-secondary;
+
+        &:hover {
+            background-color: darken($secondary, 8%);
+            border-color: darken($secondary, 10%);
+            color: $on-secondary;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($secondary, 12%);
+            border-color: darken($secondary, 14%);
+            color: $on-secondary;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: $secondary;
+            border-color: $secondary;
+            color: $on-secondary;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($secondary, 0.35);
     }
 }
 
-.btn-link {
+.btn-success,
+.styled-btn-success {
+    @web {
+        --bs-btn-color: $on-success;
+        --bs-btn-bg: $success;
+        --bs-btn-border-color: $success;
+        --bs-btn-hover-color: $on-success;
+        --bs-btn-hover-bg: darken($success, 8%);
+        --bs-btn-hover-border-color: darken($success, 10%);
+        --bs-btn-active-color: $on-success;
+        --bs-btn-active-bg: darken($success, 12%);
+        --bs-btn-active-border-color: darken($success, 14%);
+        --bs-btn-disabled-color: $on-success;
+        --bs-btn-disabled-bg: $success;
+        --bs-btn-disabled-border-color: $success;
+    }
+    @system {
+        background-color: $success;
+        border-color: $success;
+        color: $on-success;
+
+        &:hover {
+            background-color: darken($success, 8%);
+            border-color: darken($success, 10%);
+            color: $on-success;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($success, 12%);
+            border-color: darken($success, 14%);
+            color: $on-success;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: $success;
+            border-color: $success;
+            color: $on-success;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($success, 0.35);
+    }
+}
+
+.btn-danger,
+.styled-btn-danger {
+    @web {
+        --bs-btn-color: $on-danger;
+        --bs-btn-bg: $danger;
+        --bs-btn-border-color: $danger;
+        --bs-btn-hover-color: $on-danger;
+        --bs-btn-hover-bg: darken($danger, 8%);
+        --bs-btn-hover-border-color: darken($danger, 10%);
+        --bs-btn-active-color: $on-danger;
+        --bs-btn-active-bg: darken($danger, 12%);
+        --bs-btn-active-border-color: darken($danger, 14%);
+        --bs-btn-disabled-color: $on-danger;
+        --bs-btn-disabled-bg: $danger;
+        --bs-btn-disabled-border-color: $danger;
+    }
+    @system {
+        background-color: $danger;
+        border-color: $danger;
+        color: $on-danger;
+
+        &:hover {
+            background-color: darken($danger, 8%);
+            border-color: darken($danger, 10%);
+            color: $on-danger;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($danger, 12%);
+            border-color: darken($danger, 14%);
+            color: $on-danger;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: $danger;
+            border-color: $danger;
+            color: $on-danger;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($danger, 0.35);
+    }
+}
+
+.btn-warning,
+.styled-btn-warning {
+    @web {
+        --bs-btn-color: $on-warning;
+        --bs-btn-bg: $warning;
+        --bs-btn-border-color: $warning;
+        --bs-btn-hover-color: $on-warning;
+        --bs-btn-hover-bg: darken($warning, 8%);
+        --bs-btn-hover-border-color: darken($warning, 10%);
+        --bs-btn-active-color: $on-warning;
+        --bs-btn-active-bg: darken($warning, 12%);
+        --bs-btn-active-border-color: darken($warning, 14%);
+        --bs-btn-disabled-color: $on-warning;
+        --bs-btn-disabled-bg: $warning;
+        --bs-btn-disabled-border-color: $warning;
+    }
+    @system {
+        background-color: $warning;
+        border-color: $warning;
+        color: $on-warning;
+
+        &:hover {
+            background-color: darken($warning, 8%);
+            border-color: darken($warning, 10%);
+            color: $on-warning;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($warning, 12%);
+            border-color: darken($warning, 14%);
+            color: $on-warning;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: $warning;
+            border-color: $warning;
+            color: $on-warning;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($warning, 0.35);
+    }
+}
+
+.btn-info,
+.styled-btn-info {
+    @web {
+        --bs-btn-color: $on-info;
+        --bs-btn-bg: $info;
+        --bs-btn-border-color: $info;
+        --bs-btn-hover-color: $on-info;
+        --bs-btn-hover-bg: darken($info, 8%);
+        --bs-btn-hover-border-color: darken($info, 10%);
+        --bs-btn-active-color: $on-info;
+        --bs-btn-active-bg: darken($info, 12%);
+        --bs-btn-active-border-color: darken($info, 14%);
+        --bs-btn-disabled-color: $on-info;
+        --bs-btn-disabled-bg: $info;
+        --bs-btn-disabled-border-color: $info;
+    }
+    @system {
+        background-color: $info;
+        border-color: $info;
+        color: $on-info;
+
+        &:hover {
+            background-color: darken($info, 8%);
+            border-color: darken($info, 10%);
+            color: $on-info;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($info, 12%);
+            border-color: darken($info, 14%);
+            color: $on-info;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: $info;
+            border-color: $info;
+            color: $on-info;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($info, 0.35);
+    }
+}
+
+.btn-light,
+.styled-btn-light {
+    @web {
+        --bs-btn-color: $on-light;
+        --bs-btn-bg: $light;
+        --bs-btn-border-color: $light;
+        --bs-btn-hover-color: $on-light;
+        --bs-btn-hover-bg: darken($light, 8%);
+        --bs-btn-hover-border-color: darken($light, 10%);
+        --bs-btn-active-color: $on-light;
+        --bs-btn-active-bg: darken($light, 12%);
+        --bs-btn-active-border-color: darken($light, 14%);
+        --bs-btn-disabled-color: $on-light;
+        --bs-btn-disabled-bg: $light;
+        --bs-btn-disabled-border-color: $light;
+    }
+    @system {
+        background-color: $light;
+        border-color: $light;
+        color: $on-light;
+
+        &:hover {
+            background-color: darken($light, 8%);
+            border-color: darken($light, 10%);
+            color: $on-light;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($light, 12%);
+            border-color: darken($light, 14%);
+            color: $on-light;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: $light;
+            border-color: $light;
+            color: $on-light;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($light, 0.35);
+    }
+}
+
+.btn-dark,
+.styled-btn-dark {
+    @web {
+        --bs-btn-color: $on-dark;
+        --bs-btn-bg: $dark;
+        --bs-btn-border-color: $dark;
+        --bs-btn-hover-color: $on-dark;
+        --bs-btn-hover-bg: lighten($dark, 8%);
+        --bs-btn-hover-border-color: lighten($dark, 10%);
+        --bs-btn-active-color: $on-dark;
+        --bs-btn-active-bg: lighten($dark, 12%);
+        --bs-btn-active-border-color: lighten($dark, 14%);
+        --bs-btn-disabled-color: $on-dark;
+        --bs-btn-disabled-bg: $dark;
+        --bs-btn-disabled-border-color: $dark;
+    }
+    @system {
+        background-color: $dark;
+        border-color: $dark;
+        color: $on-dark;
+
+        &:hover {
+            background-color: lighten($dark, 8%);
+            border-color: lighten($dark, 10%);
+            color: $on-dark;
+        }
+
+        &:active,
+        &.active {
+            background-color: lighten($dark, 12%);
+            border-color: lighten($dark, 14%);
+            color: $on-dark;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: $dark;
+            border-color: $dark;
+            color: $on-dark;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($dark, 0.35);
+    }
+}
+
+.btn-outline-primary,
+.styled-btn-outline-primary {
+    @web {
+        --bs-btn-color: $primary;
+        --bs-btn-bg: transparent;
+        --bs-btn-border-color: $primary;
+        --bs-btn-hover-color: $on-primary;
+        --bs-btn-hover-bg: $primary;
+        --bs-btn-hover-border-color: $primary;
+        --bs-btn-active-color: $on-primary;
+        --bs-btn-active-bg: darken($primary, 8%);
+        --bs-btn-active-border-color: darken($primary, 8%);
+        --bs-btn-disabled-color: $primary;
+        --bs-btn-disabled-bg: transparent;
+        --bs-btn-disabled-border-color: $primary;
+    }
+    @system {
+        background-color: transparent;
+        border-color: $primary;
+        color: $primary;
+
+        &:hover {
+            background-color: $primary;
+            border-color: $primary;
+            color: $on-primary;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($primary, 8%);
+            border-color: darken($primary, 8%);
+            color: $on-primary;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: transparent;
+            border-color: $primary;
+            color: $primary;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($primary, 0.35);
+    }
+}
+
+.btn-outline-secondary,
+.styled-btn-outline-secondary {
+    @web {
+        --bs-btn-color: $text;
+        --bs-btn-bg: transparent;
+        --bs-btn-border-color: $border;
+        --bs-btn-hover-color: $on-secondary;
+        --bs-btn-hover-bg: $secondary;
+        --bs-btn-hover-border-color: $secondary;
+        --bs-btn-active-color: $on-secondary;
+        --bs-btn-active-bg: darken($secondary, 8%);
+        --bs-btn-active-border-color: darken($secondary, 8%);
+        --bs-btn-disabled-color: $text-muted;
+        --bs-btn-disabled-bg: transparent;
+        --bs-btn-disabled-border-color: $border;
+    }
+    @system {
+        background-color: transparent;
+        border-color: $border;
+        color: $text;
+
+        &:hover {
+            background-color: $secondary;
+            border-color: $secondary;
+            color: $on-secondary;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($secondary, 8%);
+            border-color: darken($secondary, 8%);
+            color: $on-secondary;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: transparent;
+            border-color: $border;
+            color: $text-muted;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($secondary, 0.35);
+    }
+}
+
+.btn-outline-success,
+.styled-btn-outline-success {
+    @web {
+        --bs-btn-color: $success;
+        --bs-btn-bg: transparent;
+        --bs-btn-border-color: $success;
+        --bs-btn-hover-color: $on-success;
+        --bs-btn-hover-bg: $success;
+        --bs-btn-hover-border-color: $success;
+        --bs-btn-active-color: $on-success;
+        --bs-btn-active-bg: darken($success, 8%);
+        --bs-btn-active-border-color: darken($success, 8%);
+        --bs-btn-disabled-color: $success;
+        --bs-btn-disabled-bg: transparent;
+        --bs-btn-disabled-border-color: $success;
+    }
+    @system {
+        background-color: transparent;
+        border-color: $success;
+        color: $success;
+
+        &:hover {
+            background-color: $success;
+            border-color: $success;
+            color: $on-success;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($success, 8%);
+            border-color: darken($success, 8%);
+            color: $on-success;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: transparent;
+            border-color: $success;
+            color: $success;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($success, 0.35);
+    }
+}
+
+.btn-outline-danger,
+.styled-btn-outline-danger {
+    @web {
+        --bs-btn-color: $danger;
+        --bs-btn-bg: transparent;
+        --bs-btn-border-color: $danger;
+        --bs-btn-hover-color: $on-danger;
+        --bs-btn-hover-bg: $danger;
+        --bs-btn-hover-border-color: $danger;
+        --bs-btn-active-color: $on-danger;
+        --bs-btn-active-bg: darken($danger, 8%);
+        --bs-btn-active-border-color: darken($danger, 8%);
+        --bs-btn-disabled-color: $danger;
+        --bs-btn-disabled-bg: transparent;
+        --bs-btn-disabled-border-color: $danger;
+    }
+    @system {
+        background-color: transparent;
+        border-color: $danger;
+        color: $danger;
+
+        &:hover {
+            background-color: $danger;
+            border-color: $danger;
+            color: $on-danger;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($danger, 8%);
+            border-color: darken($danger, 8%);
+            color: $on-danger;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: transparent;
+            border-color: $danger;
+            color: $danger;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($danger, 0.35);
+    }
+}
+
+.btn-outline-warning,
+.styled-btn-outline-warning {
+    @web {
+        --bs-btn-color: $warning;
+        --bs-btn-bg: transparent;
+        --bs-btn-border-color: $warning;
+        --bs-btn-hover-color: $on-warning;
+        --bs-btn-hover-bg: $warning;
+        --bs-btn-hover-border-color: $warning;
+        --bs-btn-active-color: $on-warning;
+        --bs-btn-active-bg: darken($warning, 8%);
+        --bs-btn-active-border-color: darken($warning, 8%);
+        --bs-btn-disabled-color: $warning;
+        --bs-btn-disabled-bg: transparent;
+        --bs-btn-disabled-border-color: $warning;
+    }
+    @system {
+        background-color: transparent;
+        border-color: $warning;
+        color: $warning;
+
+        &:hover {
+            background-color: $warning;
+            border-color: $warning;
+            color: $on-warning;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($warning, 8%);
+            border-color: darken($warning, 8%);
+            color: $on-warning;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: transparent;
+            border-color: $warning;
+            color: $warning;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($warning, 0.35);
+    }
+}
+
+.btn-outline-info,
+.styled-btn-outline-info {
+    @web {
+        --bs-btn-color: $info;
+        --bs-btn-bg: transparent;
+        --bs-btn-border-color: $info;
+        --bs-btn-hover-color: $on-info;
+        --bs-btn-hover-bg: $info;
+        --bs-btn-hover-border-color: $info;
+        --bs-btn-active-color: $on-info;
+        --bs-btn-active-bg: darken($info, 8%);
+        --bs-btn-active-border-color: darken($info, 8%);
+        --bs-btn-disabled-color: $info;
+        --bs-btn-disabled-bg: transparent;
+        --bs-btn-disabled-border-color: $info;
+    }
+    @system {
+        background-color: transparent;
+        border-color: $info;
+        color: $info;
+
+        &:hover {
+            background-color: $info;
+            border-color: $info;
+            color: $on-info;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($info, 8%);
+            border-color: darken($info, 8%);
+            color: $on-info;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: transparent;
+            border-color: $info;
+            color: $info;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($info, 0.35);
+    }
+}
+
+.btn-outline-light,
+.styled-btn-outline-light {
+    @web {
+        --bs-btn-color: $light;
+        --bs-btn-bg: transparent;
+        --bs-btn-border-color: $light;
+        --bs-btn-hover-color: $on-light;
+        --bs-btn-hover-bg: $light;
+        --bs-btn-hover-border-color: $light;
+        --bs-btn-active-color: $on-light;
+        --bs-btn-active-bg: darken($light, 8%);
+        --bs-btn-active-border-color: darken($light, 8%);
+        --bs-btn-disabled-color: $light;
+        --bs-btn-disabled-bg: transparent;
+        --bs-btn-disabled-border-color: $light;
+    }
+    @system {
+        background-color: transparent;
+        border-color: $light;
+        color: $light;
+
+        &:hover {
+            background-color: $light;
+            border-color: $light;
+            color: $on-light;
+        }
+
+        &:active,
+        &.active {
+            background-color: darken($light, 8%);
+            border-color: darken($light, 8%);
+            color: $on-light;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: transparent;
+            border-color: $light;
+            color: $light;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($light, 0.35);
+    }
+}
+
+.btn-outline-dark,
+.styled-btn-outline-dark {
+    @web {
+        --bs-btn-color: $text;
+        --bs-btn-bg: transparent;
+        --bs-btn-border-color: $dark;
+        --bs-btn-hover-color: $on-dark;
+        --bs-btn-hover-bg: $dark;
+        --bs-btn-hover-border-color: $dark;
+        --bs-btn-active-color: $on-dark;
+        --bs-btn-active-bg: lighten($dark, 8%);
+        --bs-btn-active-border-color: lighten($dark, 8%);
+        --bs-btn-disabled-color: $text-muted;
+        --bs-btn-disabled-bg: transparent;
+        --bs-btn-disabled-border-color: $dark;
+    }
+    @system {
+        background-color: transparent;
+        border-color: $dark;
+        color: $text;
+
+        &:hover {
+            background-color: $dark;
+            border-color: $dark;
+            color: $on-dark;
+        }
+
+        &:active,
+        &.active {
+            background-color: lighten($dark, 8%);
+            border-color: lighten($dark, 8%);
+            color: $on-dark;
+        }
+
+        &:disabled,
+        &.disabled {
+            background-color: transparent;
+            border-color: $dark;
+            color: $text-muted;
+            opacity: 0.65;
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: 0 0 0 0.25rem rgba($dark, 0.35);
+    }
+}
+
+.btn-link,
+.styled-btn-link {
     color: $primary;
+
+    &:hover {
+        color: darken($primary, 10%);
+    }
 }
 
 /* Form Controls, Checkboxes, Radios, Switches & FileDropZone */
-input,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
 textarea,
 select,
 genericui:textfield,
 genericui:textarea,
 genericui:select,
 .form-control,
-.form-select {
+.form-select,
+.styled-textfield,
+.styled-textarea {
     background-color: $surface;
     color: $text-primary;
     border-color: $border;
+
+    &::placeholder {
+        color: $text-muted;
+        opacity: 1;
+    }
 
     &:focus,
     &:focus-visible {
         border-color: $primary;
         box-shadow: 0 0 0 0.25rem rgba($primary, 0.35);
+    }
+
+    &:disabled,
+    &[readonly] {
+        background-color: $surface-elevated;
+        color: $text-muted;
+        border-color: $border;
+        opacity: 0.7;
     }
 
     &.is-invalid {
@@ -184,6 +986,10 @@ genericui:switch,
         border-color: $primary;
         box-shadow: 0 0 0 0.25rem rgba($accent, 0.4);
     }
+
+    &:disabled {
+        opacity: 0.5;
+    }
 }
 
 genericui:filedropzone,
@@ -201,9 +1007,44 @@ genericui:filedropzone,
 }
 
 /* Dialogs, Modals, Dropdowns, Drawers, Popovers & Tooltips */
-genericui:dialogwindow,
-genericui:modal,
+@system {
+    genericui:dialogwindow,
+    genericui:modal {
+        background-color: $surface-elevated;
+        border-color: $border;
+        color: $text;
+    }
+}
+
+@web {
+    genericui:dialogwindow,
+    genericui:modal,
+    .modal {
+        background-color: transparent;
+    }
+}
+
 .modal-content,
+dialog.genericui-standard-dialog {
+    background-color: $surface-elevated;
+    border-color: $border;
+    color: $text;
+    @web {
+        --bs-modal-bg: $surface-elevated;
+        --bs-modal-color: $text;
+        --bs-modal-border-color: $border;
+    }
+}
+
+.btn-close {
+    color: $text;
+    @web {
+        --bs-btn-close-color: $text;
+        --bs-btn-close-opacity: 0.75;
+        --bs-btn-close-hover-opacity: 1;
+    }
+}
+
 genericui:popover,
 .popover,
 genericui:drawer,
@@ -212,6 +1053,17 @@ genericui:bottomsheet,
 .bottom-sheet {
     background-color: $surface-elevated;
     border-color: $border;
+    color: $text;
+}
+
+.popover-header {
+    background-color: $surface;
+    border-bottom-color: $border;
+    color: $text;
+}
+
+.popover-body {
+    background-color: $surface-elevated;
     color: $text;
 }
 
@@ -227,6 +1079,14 @@ genericui:dropdown,
     color: $text;
 }
 
+.dropdown-divider {
+    border-top-color: $border;
+}
+
+.dropdown-header {
+    color: $text-secondary;
+}
+
 .dropdown-item {
     color: $text;
 
@@ -240,6 +1100,12 @@ genericui:dropdown,
         background-color: $primary;
         color: $on-primary;
     }
+
+    &:disabled,
+    &.disabled {
+        color: $text-muted;
+        opacity: 0.6;
+    }
 }
 
 genericui:tooltip,
@@ -249,7 +1115,13 @@ genericui:tooltip,
     color: $text;
 }
 
-/* Cards, Accordions, Panels, Wells & Lists */
+.tooltip-inner {
+    background-color: $surface-elevated;
+    color: $text;
+    border: 1px solid $border;
+}
+
+/* Cards, Accordions, Panels, Wells, TreeView & Lists */
 genericui:card,
 .card,
 .accordion,
@@ -269,6 +1141,32 @@ genericui:card,
     border-color: $border;
 }
 
+.accordion-item {
+    background-color: $surface;
+    border-color: $border;
+    color: $text;
+}
+
+.accordion-button {
+    background-color: $surface-elevated;
+    color: $text;
+
+    &:not(.collapsed) {
+        background-color: rgba($primary, 0.12);
+        color: $primary;
+    }
+
+    &:focus {
+        border-color: $primary;
+        box-shadow: 0 0 0 0.25rem rgba($primary, 0.25);
+    }
+}
+
+.accordion-body {
+    background-color: $surface;
+    color: $text;
+}
+
 .list-group-item {
     background-color: $surface;
     border-color: $border;
@@ -285,21 +1183,37 @@ genericui:card,
     }
 }
 
+.tree-view-row {
+    color: $text;
+
+    &:hover {
+        background-color: rgba($primary, 0.08);
+    }
+
+    &.selected,
+    &.active {
+        background-color: rgba($primary, 0.16);
+        color: $text;
+    }
+}
+
 /* Tabs & Navigation */
 .nav-tabs {
     border-bottom-color: $border;
 
     .nav-link {
         color: $text-secondary;
+        border-color: transparent;
 
         &:hover {
             color: $text;
-            border-color: $border;
+            background-color: rgba($text, 0.05);
+            border-color: $border $border transparent;
         }
 
         &.active {
             background-color: $surface-elevated;
-            border-color: $border;
+            border-color: $border $border transparent;
             color: $primary;
         }
     }
@@ -318,7 +1232,7 @@ genericui:card,
     color: $text;
 }
 
-/* Feedback: Progress, Spinner, Alert, Badge, Toast */
+/* Feedback: Progress, Spinner, Contextual Alerts, Badges, Toast */
 .progress {
     background-color: $border;
 }
@@ -331,19 +1245,70 @@ genericui:card,
     color: $accent;
 }
 
-.alert {
-    background-color: $surface;
-    border-color: $border;
+.alert-primary {
+    background-color: mix($primary, $surface, 18%);
+    border-color: mix($primary, $border, 45%);
     color: $text;
+    @web {
+        --bs-alert-bg: mix($primary, $surface, 18%);
+        --bs-alert-border-color: mix($primary, $border, 45%);
+        --bs-alert-color: $text;
+    }
 }
 
-.alert-danger,
-.text-danger {
-    color: $error;
+.alert-secondary {
+    background-color: mix($secondary, $surface, 18%);
+    border-color: mix($secondary, $border, 45%);
+    color: $text;
+    @web {
+        --bs-alert-bg: mix($secondary, $surface, 18%);
+        --bs-alert-border-color: mix($secondary, $border, 45%);
+        --bs-alert-color: $text;
+    }
 }
 
-.text-muted {
-    color: $text-muted;
+.alert-success {
+    background-color: mix($success, $surface, 18%);
+    border-color: mix($success, $border, 45%);
+    color: $text;
+    @web {
+        --bs-alert-bg: mix($success, $surface, 18%);
+        --bs-alert-border-color: mix($success, $border, 45%);
+        --bs-alert-color: $text;
+    }
+}
+
+.alert-danger {
+    background-color: mix($danger, $surface, 18%);
+    border-color: mix($danger, $border, 45%);
+    color: $text;
+    @web {
+        --bs-alert-bg: mix($danger, $surface, 18%);
+        --bs-alert-border-color: mix($danger, $border, 45%);
+        --bs-alert-color: $text;
+    }
+}
+
+.alert-warning {
+    background-color: mix($warning, $surface, 18%);
+    border-color: mix($warning, $border, 45%);
+    color: $text;
+    @web {
+        --bs-alert-bg: mix($warning, $surface, 18%);
+        --bs-alert-border-color: mix($warning, $border, 45%);
+        --bs-alert-color: $text;
+    }
+}
+
+.alert-info {
+    background-color: mix($info, $surface, 18%);
+    border-color: mix($info, $border, 45%);
+    color: $text;
+    @web {
+        --bs-alert-bg: mix($info, $surface, 18%);
+        --bs-alert-border-color: mix($info, $border, 45%);
+        --bs-alert-color: $text;
+    }
 }
 
 .toast {
@@ -359,17 +1324,37 @@ genericui:card,
 
 .badge.bg-secondary {
     background-color: $secondary;
-    color: $on-primary;
+    color: $on-secondary;
 }
 
 .badge.bg-danger {
     background-color: $danger;
-    color: $on-primary;
+    color: $on-danger;
 }
 
 .badge.bg-success {
     background-color: $success;
-    color: $on-primary;
+    color: $on-success;
+}
+
+.badge.bg-warning {
+    background-color: $warning;
+    color: $on-warning;
+}
+
+.badge.bg-info {
+    background-color: $info;
+    color: $on-info;
+}
+
+.badge.bg-light {
+    background-color: $light;
+    color: $on-light;
+}
+
+.badge.bg-dark {
+    background-color: $dark;
+    color: $on-dark;
 }
 
 /* Dividers & Blockquotes */
@@ -427,4 +1412,13 @@ genericui:mdiwindow,
 .table {
     color: $text;
     border-color: $border;
+    @web {
+        --bs-table-bg: $surface;
+        --bs-table-color: $text;
+        --bs-table-border-color: $border;
+        --bs-table-striped-bg: rgba($text, 0.04);
+        --bs-table-striped-color: $text;
+        --bs-table-hover-bg: rgba($primary, 0.08);
+        --bs-table-hover-color: $text;
+    }
 }

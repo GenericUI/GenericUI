@@ -50,6 +50,22 @@ abstract class GenericUiValidateAppTask : DefaultTask() {
     @get:Optional
     abstract val extensionOptions: MapProperty<String, String>
 
+    @get:Input
+    @get:Optional
+    abstract val appId: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val appName: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val appVersion: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val baseName: Property<String>
+
     @get:OutputFile
     @get:Optional
     abstract val validationReportFile: RegularFileProperty
@@ -80,7 +96,11 @@ abstract class GenericUiValidateAppTask : DefaultTask() {
             generatedLauncherPackage = generatedLauncherPackage.orNull.orEmpty(),
             requireMainAppFragment = requireMainAppFragment.getOrElse(true),
             enabledExtensionModulePaths = enabledExtensionModulePaths.getOrElse(emptyList()).toSet(),
-            extensionOptions = extensionOptions.getOrElse(emptyMap())
+            extensionOptions = extensionOptions.getOrElse(emptyMap()),
+            appId = appId.orNull?.trim()?.takeIf { it.isNotEmpty() } ?: "com.nexustools.genericui.app",
+            appName = appName.orNull?.trim()?.takeIf { it.isNotEmpty() } ?: projectDir.name,
+            appVersion = appVersion.orNull?.trim()?.takeIf { it.isNotEmpty() } ?: "1.0.0",
+            baseName = baseName.orNull?.trim()?.takeIf { it.isNotEmpty() } ?: projectDir.name
         )
 
         val outFile = validationReportFile.orNull?.asFile
@@ -105,7 +125,11 @@ abstract class GenericUiValidateAppTask : DefaultTask() {
             generatedLauncherPackage: String = "",
             requireMainAppFragment: Boolean = true,
             enabledExtensionModulePaths: Set<String> = emptySet(),
-            extensionOptions: Map<String, String> = emptyMap()
+            extensionOptions: Map<String, String> = emptyMap(),
+            appId: String = "com.nexustools.genericui.app",
+            appName: String = projectDir.name,
+            appVersion: String = "1.0.0",
+            baseName: String = projectDir.name
         ): List<String> {
             val discoveredFromProject = GenericUiFragmentScanner.scanProject(projectDir)
             val discoveredFromExtra = if (extraSourceDirs.isNotEmpty()) {
@@ -127,10 +151,10 @@ abstract class GenericUiValidateAppTask : DefaultTask() {
                 val extCtx = ExtensionBuildContext(
                     projectRootDir = projectDir,
                     projectName = projectDir.name,
-                    appId = "com.nexustools.genericui.app",
-                    appName = projectDir.name,
-                    appVersion = "1.0.0",
-                    baseName = projectDir.name,
+                    appId = appId,
+                    appName = appName,
+                    appVersion = appVersion,
+                    baseName = baseName,
                     generatedPackageName = generatedLauncherPackage,
                     enabledExtensionModulePaths = normalizedExts,
                     discoveredFragments = discovered,

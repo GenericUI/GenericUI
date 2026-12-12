@@ -2,7 +2,7 @@ package com.nexustools.genericui.component.layout
 
 /**
  * Responsive [HybridColumnLayoutImpl] that evaluates [HybridLayoutMode.COLUMNS],
- * [HybridLayoutMode.SINGLE], [HybridLayoutMode.FULLSCREEN], and [HybridLayoutMode.PIP]
+ * [HybridLayoutMode.SINGLE], [HybridLayoutMode.FULLSCREEN], and [HybridLayoutMode.ISOLATED]
  * dynamically based on viewport dimensions and device breakpoints.
  */
 open class ResponsiveHybridColumnLayoutImpl(
@@ -20,7 +20,7 @@ open class ResponsiveHybridColumnLayoutImpl(
         viewportHeightDp: Float,
         smallestScreenWidthDp: Int
     ): HybridLayoutMode {
-        if (layout.isInPictureInPictureMode) return HybridLayoutMode.PIP
+        layout.forcedLayoutMode?.let { return it }
         if (layout.isFullscreen) return HybridLayoutMode.FULLSCREEN
         val wide = layout.breakpointSpec.shouldUseWideColumns(
             viewportWidthDp = viewportWidthDp.toInt(),

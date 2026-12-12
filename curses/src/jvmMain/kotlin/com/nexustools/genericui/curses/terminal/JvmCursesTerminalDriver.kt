@@ -8,10 +8,28 @@ import java.nio.charset.StandardCharsets
  * Pure JVM ANSI VT [CursesTerminalDriver] with best-effort `stty` raw mode on Unix consoles,
  * non-blocking `InputStream` polling, and zero external native library dependencies.
  */
-class JvmCursesTerminalDriver(
-    private val input: InputStream = System.`in`,
-    outputStream: java.io.OutputStream = System.out
+class JvmCursesTerminalDriver internal constructor(
+    private val input: InputStream,
+    outputStream: java.io.OutputStream,
+    private val osNameProvider: () -> String = { System.getProperty("os.name").orEmpty() },
+    private val envProvider: (String) -> String? = { name -> System.getenv(name) },
+    private val hasConsoleProvider: () -> Boolean = { System.console() != null },
+    private val processStarter: (List<String>) -> Process = { cmd ->
+        ProcessBuilder(cmd)
+            .redirectInput(ProcessBuilder.Redirect.INHERIT)
+            .start()
+    }
 ) : CursesTerminalDriver {
+
+    @JvmOverloads
+    constructor(
+        input: InputStream = System.`in`,
+        outputStream: java.io.OutputStream = System.out
+    ) : this(
+        input = input,
+        outputStream = outputStream,
+        osNameProvider = { System.getProperty("os.name").orEmpty() }
+    )
 
     private val out = BufferedOutputStream(outputStream, 8192)
     private val parser = CursesInputParser()
@@ -25,14 +43,14 @@ class JvmCursesTerminalDriver(
     override val colorDepth: CursesColorDepth by lazy { detectColorDepth() }
 
     private fun isWindowsOs(): Boolean =
-        System.getProperty("os.name").orEmpty().lowercase().contains("win")
+        osNameProvider().lowercase().contains("win")
 
     private fun detectColorDepth(): CursesColorDepth {
-        val colorTerm = System.getenv("COLORTERM").orEmpty().lowercase()
-        if (colorTerm.contains("truecolor") || colorTerm.contains("24bit") || System.getenv("WT_SESSION") != null) {
+        val colorTerm = envProvider("COLORTERM").orEmpty().lowercase()
+        if (colorTerm.contains("truecolor") || colorTerm.contains("24bit") || envProvider("WT_SESSION") != null) {
             return CursesColorDepth.TRUECOLOR
         }
-        val term = System.getenv("TERM").orEmpty().lowercase()
+        val term = envProvider("TERM").orEmpty().lowercase()
         return when {
             term == "dumb" -> CursesColorDepth.MONOCHROME
             term.contains("256color") -> CursesColorDepth.ANSI_256
@@ -55,7 +73,7 @@ class JvmCursesTerminalDriver(
 
     override fun enableRawMode() {
         if (inRawMode) return
-        if (!isWindowsOs() && System.console() != null) {
+        if (!isWindowsOs() && hasConsoleProvider()) {
             savedSttyState = runStty("-g")
             runStty("raw", "-echo", "min", "0", "time", "0")
         }
@@ -84,7 +102,7 @@ class JvmCursesTerminalDriver(
     }
 
     override fun terminalSize(): Pair<Int, Int> {
-        if (!isWindowsOs() && System.console() != null) {
+        if (!isWindowsOs() && hasConsoleProvider()) {
             val sttySize = runStty("size")
             if (sttySize != null) {
                 val parts = sttySize.trim().split(Regex("\\s+"))
@@ -97,8 +115,8 @@ class JvmCursesTerminalDriver(
                 }
             }
         }
-        val cols = System.getenv("COLUMNS")?.toIntOrNull()?.takeIf { it > 0 } ?: 80
-        val rows = System.getenv("LINES")?.toIntOrNull()?.takeIf { it > 0 } ?: 24
+        val cols = envProvider("COLUMNS")?.toIntOrNull()?.takeIf { it > 0 } ?: 80
+        val rows = envProvider("LINES")?.toIntOrNull()?.takeIf { it > 0 } ?: 24
         return cols to rows
     }
 
@@ -141,9 +159,7 @@ class JvmCursesTerminalDriver(
     }
 
     private fun runStty(vararg args: String): String? = try {
-        val process = ProcessBuilder(listOf("stty") + args)
-            .redirectInput(ProcessBuilder.Redirect.INHERIT)
-            .start()
+        val process = processStarter(listOf("stty") + args)
         val output = process.inputStream.readBytes().toString(StandardCharsets.UTF_8).trim()
         val exitCode = process.waitFor()
         if (exitCode == 0) output else null

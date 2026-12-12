@@ -133,6 +133,8 @@ open class TabbedFragment(
     var currentViewportWidthPx: Int = 1024
         private set
 
+    private var hasExplicitViewportWidth: Boolean = false
+
     /**
      * Resolved [TabbedChromeMode] after evaluating [chromeModeOverride], [TabbedFragmentConfig.chromeMode],
      * and [currentViewportWidthPx].
@@ -144,7 +146,7 @@ open class TabbedFragment(
                 TabbedChromeMode.DESKTOP_BROWSER_TABS -> TabbedChromeMode.DESKTOP_BROWSER_TABS
                 TabbedChromeMode.MOBILE_SWITCHER_PILL -> TabbedChromeMode.MOBILE_SWITCHER_PILL
                 TabbedChromeMode.AUTO -> {
-                    if (GenericUI.activeFactory?.backendTarget?.isMobile == true) {
+                    if (!hasExplicitViewportWidth && GenericUI.activeFactory?.backendTarget?.isMobile == true) {
                         TabbedChromeMode.MOBILE_SWITCHER_PILL
                     } else if (currentViewportWidthPx in 1 until config.mobileBreakpointWidthPx) {
                         TabbedChromeMode.MOBILE_SWITCHER_PILL
@@ -364,7 +366,7 @@ open class TabbedFragment(
     val chromiumDragSpacer: StyledComponent = StyledComponent().apply {
         addClass("gui-tab-drag-spacer")
         setAttribute("data-gui-drag-spacer", "true")
-        setAttribute("data-win32-htcaption", "true")
+        isWindowDragRegion = true
         style.update {
             backgroundColor = RgbaColor.TRANSPARENT
             pointerEvents = CssPointerEvents.NONE
@@ -787,6 +789,7 @@ open class TabbedFragment(
         val previousMode = resolvedChromeMode
         if (widthPx > 0) {
             currentViewportWidthPx = widthPx
+            hasExplicitViewportWidth = true
         }
         val newMode = resolvedChromeMode
         if (!chromeInitialized || lastSyncedChromeMode != newMode || previousMode != newMode) {
@@ -800,6 +803,7 @@ open class TabbedFragment(
         val previousMode = resolvedChromeMode
         if (viewportWidth > 0) {
             currentViewportWidthPx = viewportWidth
+            hasExplicitViewportWidth = true
         }
         val newMode = resolvedChromeMode
         if (!chromeInitialized || lastSyncedChromeMode != newMode || previousMode != newMode) {

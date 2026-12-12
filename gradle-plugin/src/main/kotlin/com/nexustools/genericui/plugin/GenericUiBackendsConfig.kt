@@ -1,6 +1,7 @@
 package com.nexustools.genericui.plugin
 
 import com.nexustools.knode.gradle.KNodeBackendsConfig
+import com.nexustools.knode.gradle.KNodeTargetScope
 import org.gradle.api.Action
 
 /**
@@ -296,6 +297,24 @@ open class GenericUiBackendsConfig(
             kdeEnabled ||
             swingConfig.enabled ||
             cursesConfig.enabled
+
+    override fun enabledTargetScopes(): List<KNodeTargetScope> = buildList {
+        addAll(super.enabledTargetScopes())
+        if (cursesEnabled) {
+            if (cursesConfig.enableJvm && KNodeTargetScope.JVM !in this) {
+                add(KNodeTargetScope.JVM)
+            }
+            if (cursesConfig.enableMingwX64 && KNodeTargetScope.WINDOWS !in this) {
+                add(KNodeTargetScope.WINDOWS)
+            }
+            if (cursesConfig.enableMacosArm64 && KNodeTargetScope.MACOS !in this) {
+                add(KNodeTargetScope.MACOS)
+            }
+            if ((cursesConfig.enableLinuxX64 || cursesConfig.enableLinuxArm64) && KNodeTargetScope.LINUX !in this) {
+                add(KNodeTargetScope.LINUX)
+            }
+        }
+    }
 
     /** True whenever any native desktop backend (`windows`, `macos`, `gtk`, `kde`) is enabled. */
     val requiresNativeDesktopCommonModule: Boolean

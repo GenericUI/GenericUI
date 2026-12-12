@@ -6,7 +6,7 @@ import java.io.Serializable
  * Linux Type 2 `.AppImage` bundle configuration (`genericui { packaging { linux { appImage { ... } } } }`).
  */
 open class LinuxAppImageConfig : Serializable {
-    /** Optional path to a native AppImage Type 2 ELF runtime binary; null synthesizes a minimal pure-JVM Type 2 stub. */
+    /** Path to a real native AppImage Type 2 ELF runtime binary (required when building `.AppImage` bundles). */
     var runtimeStubPath: String? = null
 
     /** Optional custom `AppRun` script text; null generates a standard POSIX launcher script. */

@@ -1,5 +1,8 @@
 import org.gradle.api.Project
 import org.gradle.api.artifacts.ProjectDependency
+import org.gradle.api.tasks.testing.AbstractTestTask
+import org.gradle.testing.jacoco.plugins.JacocoPluginExtension
+import org.gradle.testing.jacoco.tasks.JacocoReport
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.KotlinCompilation
@@ -10,6 +13,12 @@ plugins {
     alias(libs.plugins.androidMultiplatformLibrary) apply false
     alias(libs.plugins.kotlinJvm) apply false
     alias(libs.plugins.kotlinMultiplatform) apply false
+    id("com.nexustools.knode.jest") apply false
+    jacoco
+}
+
+configure<JacocoPluginExtension> {
+    toolVersion = "0.8.16"
 }
 
 allprojects {
@@ -21,10 +30,195 @@ allprojects {
     }
     version = "0.1.0-SNAPSHOT"
 
-    tasks.withType(org.gradle.api.tasks.testing.AbstractTestTask::class.java).configureEach {
-        timeout.set(java.time.Duration.ofSeconds(120))
+    tasks.withType(com.nexustools.knode.jest.gradle.KJestExecTask::class.java).configureEach {
+        timeout.convention(java.time.Duration.ofSeconds(120))
     }
 }
+
+listOf(
+    "jestElectricRunner",
+    "jestElectricRunnerCoverageReport",
+    "jestElectricRunnerSwing",
+    "jestElectricRunnerWindowsX64",
+    "jestElectricRunnerWindows",
+    "jestElectricRunnerMacosArm64",
+    "jestElectricRunnerMacosX64",
+    "jestElectricRunnerMacos",
+    "jestElectricRunnerLinuxGtkX64",
+    "jestElectricRunnerLinuxGtkArm64",
+    "jestElectricRunnerLinuxGtk",
+    "jestElectricRunnerLinuxKdeX64",
+    "jestElectricRunnerLinuxKdeArm64",
+    "jestElectricRunnerLinuxKde",
+    "jestElectricRunnerLinux",
+    "jestElectricRunnerCursesJvm",
+    "jestElectricRunnerCursesWindowsX64",
+    "jestElectricRunnerCursesLinuxX64",
+    "jestElectricRunnerCursesLinuxArm64",
+    "jestElectricRunnerCursesMacosArm64",
+    "jestElectricRunnerCurses",
+    "jestElectricRunnerAndroid",
+    "jestElectricRunnerIosSimulatorArm64",
+    "jestElectricRunnerIosArm64",
+    "jestElectricRunnerIosX64",
+    "jestElectricRunnerIos",
+    "jestElectricRunnerIpadosSimulatorArm64",
+    "jestElectricRunnerIpadosArm64",
+    "jestElectricRunnerIpados",
+    "jestElectricRunnerWebJs",
+    "jestElectricRunnerWebWasmJs",
+    "jestElectricRunnerWeb",
+    "jest",
+    "jestJvm",
+    "jestAndroid",
+    "jestCoverageReport",
+    "verifyKNodeJestOnlyTests"
+).forEach { aggregateName ->
+    if (tasks.findByName(aggregateName) == null) {
+        tasks.register(aggregateName) {
+            group = "verification"
+            description = "Aggregates $aggregateName across all non-example subprojects."
+            dependsOn(provider {
+                subprojects
+                    .filter { !it.path.startsWith(":examples") }
+                    .mapNotNull { it.tasks.findByName(aggregateName) }
+            })
+        }
+    }
+}
+
+if (tasks.findByName("verifyGenericUiJestOnlyTests") == null) {
+    tasks.register("verifyGenericUiJestOnlyTests") {
+        group = "verification"
+        description = "Aggregates verifyGenericUiJestOnlyTests across all non-example subprojects."
+        dependsOn(provider {
+            subprojects
+                .filter { !it.path.startsWith(":examples") }
+                .mapNotNull {
+                    it.tasks.findByName("verifyGenericUiJestOnlyTests") ?: it.tasks.findByName("verifyKNodeJestOnlyTests")
+                }
+        })
+    }
+}
+
+val genericUiJacocoExcludes = listOf(
+    "**/R.class",
+    "**/R\$*.class",
+    "**/BuildConfig.*",
+    "**/Manifest*.*",
+    "**/GeneratedKJestMainKt*",
+    "**/*Test*.*"
+)
+
+fun registerMergedGenericUiJacocoReport(
+    taskName: String,
+    descriptionText: String,
+    includePlugins: Boolean
+) {
+    if (tasks.findByName(taskName) != null) return
+    fun targetSubprojects(): List<Project> = subprojects.filter { sub ->
+        !sub.path.startsWith(":examples") &&
+            (includePlugins || (!sub.path.startsWith(":gradle-plugin") && !sub.path.startsWith(":idea-plugin")))
+    }
+    tasks.register<JacocoReport>(taskName) {
+        group = "verification"
+        description = descriptionText
+        executionData.from(provider {
+            targetSubprojects().flatMap { sub ->
+                val jacocoDir = File(sub.layout.buildDirectory.get().asFile, "jacoco")
+                if (!jacocoDir.isDirectory) {
+                    emptyList()
+                } else {
+                    jacocoDir.listFiles()
+                        ?.filter { it.isFile && it.extension == "exec" && it.exists() }
+                        .orEmpty()
+                }
+            }
+        })
+        classDirectories.from(provider {
+            val seenClassRelPaths = HashSet<String>()
+            val trees = mutableListOf<Any>()
+            for (sub in targetSubprojects()) {
+                val buildDir = sub.layout.buildDirectory.get().asFile
+                val candidateDirs = listOf(
+                    File(buildDir, "classes/kotlin/jvm/main"),
+                    File(buildDir, "classes/kotlin/main"),
+                    File(buildDir, "classes/java/main"),
+                    File(buildDir, "classes/kotlin/android/main")
+                ).filter { it.isDirectory }
+                for (dir in candidateDirs) {
+                    val alreadySeenSnapshot = HashSet(seenClassRelPaths)
+                    trees.add(
+                        sub.fileTree(dir) {
+                            include("**/*.class")
+                            exclude(genericUiJacocoExcludes)
+                            if (alreadySeenSnapshot.isNotEmpty()) {
+                                exclude { details ->
+                                    !details.isDirectory &&
+                                        details.relativePath.pathString in alreadySeenSnapshot
+                                }
+                            }
+                        }
+                    )
+                    dir.walkTopDown()
+                        .filter { it.isFile && it.extension == "class" }
+                        .forEach { file ->
+                            seenClassRelPaths.add(file.relativeTo(dir).invariantSeparatorsPath)
+                        }
+                }
+            }
+            trees
+        })
+        sourceDirectories.from(provider {
+            targetSubprojects().flatMap { sub ->
+                val srcRoot = sub.file("src")
+                if (!srcRoot.isDirectory) {
+                    emptyList()
+                } else {
+                    srcRoot.listFiles()
+                        ?.filter { it.isDirectory && (it.name == "main" || it.name.endsWith("Main")) }
+                        ?.flatMap { ssDir ->
+                            listOf(File(ssDir, "kotlin"), File(ssDir, "java")).filter { it.isDirectory }
+                        }
+                        .orEmpty()
+                }
+            }.distinct()
+        })
+        reports {
+            xml.required.set(true)
+            xml.outputLocation.set(layout.buildDirectory.file("reports/jacoco/$taskName/$taskName.xml"))
+            csv.required.set(true)
+            csv.outputLocation.set(layout.buildDirectory.file("reports/jacoco/$taskName/$taskName.csv"))
+            html.required.set(false)
+        }
+        mustRunAfter(provider {
+            targetSubprojects().flatMap { sub ->
+                val names = buildSet {
+                    addAll(sub.tasks.withType(JacocoReport::class.java).names)
+                    addAll(sub.tasks.withType(AbstractTestTask::class.java).names)
+                    addAll(sub.tasks.withType(com.nexustools.knode.jest.gradle.KJestExecTask::class.java).names)
+                    addAll(sub.tasks.names.filter { it == "jest" || it.startsWith("jest") })
+                }
+                names.map { sub.tasks.named(it) }
+            }
+        })
+        onlyIf {
+            executionData.files.any { it.exists() && it.length() > 0L }
+        }
+    }
+}
+
+registerMergedGenericUiJacocoReport(
+    taskName = "jestElectricRunnerCoverageReportMerged",
+    descriptionText = "Generates merged JaCoCo XML and CSV coverage reports across all non-example GenericUI library subprojects.",
+    includePlugins = false
+)
+
+registerMergedGenericUiJacocoReport(
+    taskName = "jestCoverageReportMerged",
+    descriptionText = "Generates merged JaCoCo XML and CSV coverage reports across all non-example GenericUI subprojects.",
+    includePlugins = true
+)
 
 fun addFriendCompilation(
     consumer: KotlinCompilation<*>,
@@ -111,6 +305,7 @@ object ModuleResGenerator {
         val typeEnum: String,
         val typeCode: Int,
         val name: String,
+        val subDirSegments: List<String> = emptyList(),
         val numericId: Int,
         val moduleLocalRelPath: String,
         val canonicalRelPath: String,
@@ -127,10 +322,30 @@ object ModuleResGenerator {
         val typeEnum: String,
         val typeCode: Int,
         val baseIdent: String,
+        val subDirSegments: List<String>,
         val ext: String,
         val relPath: String,
         val file: File
     )
+
+    private class ResTreeNode {
+        val entries: MutableList<ModuleResEntry> = mutableListOf()
+        val children: LinkedHashMap<String, ResTreeNode> = linkedMapOf()
+    }
+
+    private fun resourceIdSubclass(category: String): String = when (category) {
+        "drawable" -> "DrawableResourceID"
+        "style" -> "StyleResourceID"
+        "raw" -> "RawResourceID"
+        "xml" -> "XmlResourceID"
+        "font" -> "FontResourceID"
+        "string" -> "StringResourceID"
+        "color" -> "ColorResourceID"
+        "dimen" -> "DimenResourceID"
+        "integer" -> "IntegerResourceID"
+        "bool" -> "BoolResourceID"
+        else -> "ResourceID"
+    }
 
     fun computeExtensionModuleByte(
         category: String,
@@ -415,19 +630,27 @@ object ModuleResGenerator {
         val rawThemeChunks = mutableListOf<String>()
         for (file in files) {
             val relPath = file.relativeTo(resSourceDir).invariantSeparatorsPath
-            val parentLower = file.parentFile?.name?.lowercase() ?: ""
-            val topDirLower = relPath.substringBefore('/', "").lowercase()
+            val pathParts = relPath.split('/')
+            val rawDirs = pathParts.dropLast(1)
+            val topDirLower = rawDirs.firstOrNull()?.lowercase() ?: ""
+            val parentLower = rawDirs.lastOrNull()?.lowercase() ?: ""
             val ext = file.extension.lowercase()
             val baseIdent = sanitizeModuleResIdent(file.nameWithoutExtension)
             if (baseIdent.isEmpty()) continue
+            fun subDirsDropping(dropCount: Int): List<String> =
+                rawDirs.drop(dropCount).mapNotNull { seg -> sanitizeModuleResIdent(seg).takeIf { it.isNotEmpty() } }
             when {
-                parentLower.startsWith("drawable") || parentLower.startsWith("mipmap") || parentLower == "icons" || parentLower == "images" -> {
-                    if (ext in drawableExts) {
-                        classified.add(RawClassified("drawable", "DRAWABLE", 0x01, baseIdent, ext, relPath, file))
-                    }
+                (topDirLower.startsWith("drawable") || topDirLower.startsWith("mipmap") ||
+                    topDirLower == "icons" || topDirLower == "images" ||
+                    parentLower.startsWith("drawable") || parentLower.startsWith("mipmap") ||
+                    parentLower == "icons" || parentLower == "images") && ext in drawableExts -> {
+                    val isTopRoot = topDirLower.startsWith("drawable") || topDirLower.startsWith("mipmap") ||
+                        topDirLower == "icons" || topDirLower == "images"
+                    val subDirs = if (isTopRoot) subDirsDropping(1) else emptyList()
+                    classified.add(RawClassified("drawable", "DRAWABLE", 0x01, baseIdent, subDirs, ext, relPath, file))
                 }
-                (parentLower in setOf("styles", "style", "css", "scss", "sass") ||
-                    topDirLower in setOf("styles", "style", "css", "scss", "sass") ||
+                (topDirLower in setOf("styles", "style", "css", "scss", "sass") ||
+                    parentLower in setOf("styles", "style", "css", "scss", "sass") ||
                     file.parentFile == resSourceDir) && ext in styleExts && !file.name.startsWith("_") -> {
                     if (file.nameWithoutExtension.equals("theme", ignoreCase = true)) {
                         // Library modules (:common, :extensions:*) MUST NEVER compile theme.scss or emit R.style.theme;
@@ -437,38 +660,60 @@ object ModuleResGenerator {
                             rawThemeChunks.add("/* Theme Template: $scopeId ($relPath) */\n$rawTheme")
                         }
                     } else {
-                        classified.add(RawClassified("style", "STYLE", 0x0C, baseIdent, ext, relPath, file))
+                        val isTopRoot = topDirLower in setOf("styles", "style", "css", "scss", "sass")
+                        val subDirs = if (isTopRoot) subDirsDropping(1) else emptyList()
+                        classified.add(RawClassified("style", "STYLE", 0x0C, baseIdent, subDirs, ext, relPath, file))
                     }
                 }
-                parentLower == "raw" || parentLower == "scripts" -> {
-                    classified.add(RawClassified("raw", "RAW", 0x07, baseIdent, ext, relPath, file))
-                }
-                parentLower == "font" || parentLower == "fonts" -> {
-                    if (ext in fontExts) {
-                        classified.add(RawClassified("font", "FONT", 0x08, baseIdent, ext, relPath, file))
+                topDirLower in setOf("raw", "scripts", "media", "audio", "video") ||
+                    parentLower in setOf("raw", "scripts", "media", "audio", "video") -> {
+                    val subDirs = when {
+                        topDirLower in setOf("raw", "scripts") -> subDirsDropping(1)
+                        topDirLower in setOf("media", "audio", "video") -> subDirsDropping(0)
+                        else -> emptyList()
                     }
+                    classified.add(RawClassified("raw", "RAW", 0x07, baseIdent, subDirs, ext, relPath, file))
                 }
-                parentLower.startsWith("xml") && ext == "xml" -> {
-                    classified.add(RawClassified("xml", "XML", 0x09, baseIdent, ext, relPath, file))
+                (topDirLower in setOf("font", "fonts") || parentLower in setOf("font", "fonts")) && ext in fontExts -> {
+                    val isTopRoot = topDirLower in setOf("font", "fonts")
+                    val subDirs = if (isTopRoot) subDirsDropping(1) else emptyList()
+                    classified.add(RawClassified("font", "FONT", 0x08, baseIdent, subDirs, ext, relPath, file))
+                }
+                (topDirLower.startsWith("xml") || parentLower.startsWith("xml")) && ext == "xml" -> {
+                    val isTopRoot = topDirLower.startsWith("xml")
+                    val subDirs = if (isTopRoot) subDirsDropping(1) else emptyList()
+                    classified.add(RawClassified("xml", "XML", 0x09, baseIdent, subDirs, ext, relPath, file))
                 }
             }
         }
 
-        val stemCounts = classified.groupingBy { it.category to it.baseIdent }.eachCount()
+        val childFolderNamesByScope = mutableMapOf<Pair<String, List<String>>, MutableSet<String>>()
+        for (item in classified) {
+            for (depth in item.subDirSegments.indices) {
+                val parentPath = item.subDirSegments.subList(0, depth)
+                childFolderNamesByScope
+                    .getOrPut(item.category to parentPath) { mutableSetOf() }
+                    .add(item.subDirSegments[depth])
+            }
+        }
+
+        val stemCounts = classified.groupingBy { Triple(it.category, it.subDirSegments, it.baseIdent) }.eachCount()
         val counters = mutableMapOf<String, Int>()
-        val usedNames = mutableMapOf<String, MutableSet<String>>()
+        val usedNames = mutableMapOf<Pair<String, List<String>>, MutableSet<String>>()
         val entries = mutableListOf<ModuleResEntry>()
 
         for (item in classified) {
-            var ident = if ((stemCounts[item.category to item.baseIdent] ?: 0) > 1 && item.ext.isNotEmpty()) {
+            var ident = if ((stemCounts[Triple(item.category, item.subDirSegments, item.baseIdent)] ?: 0) > 1 && item.ext.isNotEmpty()) {
                 "${item.baseIdent}_${sanitizeModuleResIdent(item.ext)}"
             } else {
                 item.baseIdent
             }
-            val catSet = usedNames.getOrPut(item.category) { mutableSetOf() }
-            if (!catSet.add(ident)) {
+            val scopeKey = item.category to item.subDirSegments
+            val reservedFolders = childFolderNamesByScope[scopeKey].orEmpty()
+            val scopeSet = usedNames.getOrPut(scopeKey) { mutableSetOf() }
+            if (ident in reservedFolders || !scopeSet.add(ident)) {
                 var suffix = 2
-                while (!catSet.add("${ident}_$suffix")) suffix++
+                while (("${ident}_$suffix" in reservedFolders) || !scopeSet.add("${ident}_$suffix")) suffix++
                 ident = "${ident}_$suffix"
             }
             val nextIdx = (counters[item.category] ?: 0) + 1
@@ -494,6 +739,7 @@ object ModuleResGenerator {
                     typeEnum = item.typeEnum,
                     typeCode = item.typeCode,
                     name = ident,
+                    subDirSegments = item.subDirSegments,
                     numericId = numId,
                     moduleLocalRelPath = item.relPath,
                     canonicalRelPath = canonicalRel,
@@ -510,16 +756,35 @@ object ModuleResGenerator {
         val byCategory = entries.groupBy { it.category }
         val allCategories = listOf("drawable", "string", "color", "dimen", "integer", "bool", "raw", "font", "xml", "style")
 
+        fun emitTreeNode(sb: StringBuilder, node: ResTreeNode, indent: String) {
+            for (e in node.entries) {
+                val idClass = resourceIdSubclass(e.category)
+                sb.appendLine(
+                    "${indent}val ${e.name}: $idClass = $idClass(0x${e.numericId.toString(16)}, ${escapeModuleKotlinStr(e.name)}, ${escapeModuleKotlinStr(e.canonicalRelPath)}, ${escapeModuleKotlinStr(moduleGroupId)})"
+                )
+            }
+            for ((segName, child) in node.children) {
+                sb.appendLine("${indent}object $segName {")
+                emitTreeNode(sb, child, "$indent    ")
+                sb.appendLine("${indent}    init { GeneratedResourceRegistry.ensureInitialized() }")
+                sb.appendLine("${indent}}")
+            }
+        }
+
         fun appendResObjects(sb: StringBuilder, withHelpers: Boolean) {
             for (cat in allCategories) {
                 val list = byCategory[cat].orEmpty()
+                val rootNode = ResTreeNode()
+                for (e in list) {
+                    var cur = rootNode
+                    for (seg in e.subDirSegments) {
+                        cur = cur.children.getOrPut(seg) { ResTreeNode() }
+                    }
+                    cur.entries.add(e)
+                }
                 val categoryType = cat.replaceFirstChar { ch -> ch.uppercaseChar() } + "Entries"
                 sb.appendLine("    object $categoryType {")
-                for (e in list) {
-                    sb.appendLine(
-                        "        val ${e.name}: ResourceID = ResourceID(0x${e.numericId.toString(16)}, ResourceType.${e.typeEnum}, ${escapeModuleKotlinStr(e.name)}, ${escapeModuleKotlinStr(e.canonicalRelPath)}, ${escapeModuleKotlinStr(moduleGroupId)})"
-                    )
-                }
+                emitTreeNode(sb, rootNode, "        ")
                 sb.appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
                 sb.appendLine("    }")
                 sb.appendLine()
@@ -587,7 +852,6 @@ object ModuleResGenerator {
             appendLine("    fun getColor(resId: ResourceID): RgbaColor = Resources.getColor(resId)")
             appendLine("    fun getDimen(resId: ResourceID): Float = Resources.getDimen(resId)")
             appendLine("    fun getDrawable(resId: ResourceID): DrawableResource? = Resources.getDrawable(resId)")
-            appendLine("    fun icon(resId: ResourceID): String = resId.toResourceUri()")
             appendLine("    init { GeneratedResourceRegistry.ensureInitialized() }")
             appendLine("}")
         }, Charsets.UTF_8)
@@ -595,8 +859,7 @@ object ModuleResGenerator {
         File(pkgDir, "Resource.kt").writeText(buildString {
             appendLine("package $packageName")
             appendLine()
-            appendLine("import com.nexustools.genericui.resources.ResourceID")
-            appendLine("import com.nexustools.genericui.resources.ResourceType")
+            appendLine("import com.nexustools.genericui.resources.*")
             appendLine()
             appendLine("object Resource {")
             appendResObjects(this, withHelpers = true)
@@ -609,10 +872,7 @@ object ModuleResGenerator {
             appendLine()
             appendLine("import com.nexustools.genericui.res.DrawableResource")
             appendLine("import com.nexustools.genericui.res.Resources")
-            appendLine("import com.nexustools.genericui.resources.ResourceID")
-            appendLine("import com.nexustools.genericui.resources.ResourceResolver")
-            appendLine("import com.nexustools.genericui.resources.ResourceTable")
-            appendLine("import com.nexustools.genericui.resources.ResourceType")
+            appendLine("import com.nexustools.genericui.resources.*")
             appendLine()
             appendLine("object GeneratedResourceRegistry {")
             appendLine("    private var initialized: Boolean = false")
@@ -625,41 +885,14 @@ object ModuleResGenerator {
             appendLine("        if (initialized) return")
             appendLine("        initialized = true")
             for (e in entries) {
-                val idExpr = "ResourceID(0x${e.numericId.toString(16)}, ResourceType.${e.typeEnum}, ${escapeModuleKotlinStr(e.name)}, ${escapeModuleKotlinStr(e.canonicalRelPath)}, ${escapeModuleKotlinStr(moduleGroupId)})"
+                val idClass = resourceIdSubclass(e.category)
+                val idExpr = "$idClass(0x${e.numericId.toString(16)}, ${escapeModuleKotlinStr(e.name)}, ${escapeModuleKotlinStr(e.canonicalRelPath)}, ${escapeModuleKotlinStr(moduleGroupId)})"
                 when (e.category) {
                     "drawable" -> {
-                        val svgSrc = e.svgSource
-                        if (svgSrc != null && svgSrc.length <= 32768) {
-                            appendLine("        table.registerDrawable(DrawableResource(resId = $idExpr, format = ${escapeModuleKotlinStr(e.format)}, svgSource = ${escapeModuleKotlinStr(svgSrc)}, viewBoxWidth = ${e.svgViewBoxWidth}f, viewBoxHeight = ${e.svgViewBoxHeight}f))")
-                            appendLine("        table.registerRawText($idExpr, ${escapeModuleKotlinStr(svgSrc)})")
-                        } else {
-                            appendLine("        table.registerResourceId($idExpr)")
-                        }
+                        appendLine("        table.registerDrawable(DrawableResource(resId = $idExpr, format = ${escapeModuleKotlinStr(e.format)}, viewBoxWidth = ${e.svgViewBoxWidth}f, viewBoxHeight = ${e.svgViewBoxHeight}f))")
                     }
                     "font" -> {
                         appendLine("        table.registerFont($idExpr, ${escapeModuleKotlinStr(e.canonicalRelPath)})")
-                    }
-                    "style" -> {
-                        val b64 = e.base64Data
-                        if (b64 != null) {
-                            val rawText = java.util.Base64.getDecoder().decode(b64).toString(Charsets.UTF_8)
-                            appendLine("        table.registerStyle($idExpr, ${escapeModuleKotlinStringExpr(rawText)})")
-                        } else {
-                            appendLine("        table.registerResourceId($idExpr)")
-                        }
-                    }
-                    "raw", "xml" -> {
-                        val b64 = e.base64Data
-                        if (e.format in setOf("txt", "json", "xml", "svg", "css", "scss", "js") && b64 != null) {
-                            val rawText = java.util.Base64.getDecoder().decode(b64).toString(Charsets.UTF_8)
-                            if (rawText.length <= 32768) {
-                                appendLine("        table.registerRawText($idExpr, ${escapeModuleKotlinStr(rawText)})")
-                            } else {
-                                appendLine("        table.registerResourceId($idExpr)")
-                            }
-                        } else {
-                            appendLine("        table.registerResourceId($idExpr)")
-                        }
                     }
                     else -> {
                         appendLine("        table.registerResourceId($idExpr)")
@@ -777,7 +1010,7 @@ subprojects {
         inputs.property("moduleGroupId", moduleGroupId)
         inputs.property("scopePrefix", scopePrefix)
         inputs.property("packageName", packageName)
-        inputs.property("generatorVersion", "v3-raw-theme-templates")
+        inputs.property("generatorVersion", "v5-zero-bake-nested-r")
         outputs.dir(ktGenDir)
         outputs.dir(metaGenDir)
 
@@ -903,6 +1136,226 @@ gradle.projectsEvaluated {
                             addFriendCompilation(compilation, friendProj, friendComp)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    for (subproject in subprojects) {
+        if (subproject.path.startsWith(":examples")) continue
+        val allDepProjects = collectTransitiveFriendProjects(subproject, commonOnly = false)
+        val isTestsOrDependsOnTests = subproject.path == ":tests" || allDepProjects.any { it.path == ":tests" }
+        val dependsOnHarness = allDepProjects.any { it.path == ":tests:android-host-harness" }
+        if (!isTestsOrDependsOnTests && !dependsOnHarness) continue
+
+        val resolvedBootstrap = if (isTestsOrDependsOnTests) {
+            "com.nexustools.genericui.tests.android.RoboElectricBootstrapMain"
+        } else {
+            "com.nexustools.genericui.tests.android.AndroidHostSandboxBootstrapMain"
+        }
+        val requiredRoboJvmArgs = listOf(
+            "--add-opens=java.base/java.lang=ALL-UNNAMED",
+            "--add-opens=java.base/java.io=ALL-UNNAMED",
+            "--add-opens=java.base/java.util=ALL-UNNAMED",
+            "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
+            "-Dorg.robolectric.packagesToNotAcquire=org.jacoco,javax.xml,org.w3c,org.xml",
+            "-Dandroid.sdk=37",
+            "-Drobolectric.logging.enabled=false"
+        )
+        subproject.tasks.withType(com.nexustools.knode.jest.gradle.KJestExecTask::class.java)
+            .matching { it.name == "jestAndroid" }
+            .configureEach {
+                bootstrapMainClass.set(resolvedBootstrap)
+                val existingArgs = extraJvmArgs.getOrElse(emptyList())
+                extraJvmArgs.set((existingArgs + requiredRoboJvmArgs).distinct())
+            }
+    }
+
+    if (gradle.parent != null && runCatching { gradle.includedBuilds.none { it.name == "knode" } }.getOrDefault(false)) {
+        val kgpClassLoader = KotlinMultiplatformExtension::class.java.classLoader
+        fun clearNestedNpmProjectResolvers() {
+            val extContainer = rootProject.extensions
+            val candidateClassNames = listOf(
+                "org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsRootExtension",
+                "org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsRootExtension",
+                "org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsEnvSpec",
+                "org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsEnvSpec",
+                "org.jetbrains.kotlin.gradle.targets.web.nodejs.BaseNodeJsRootExtension"
+            )
+            val typedExts = candidateClassNames.mapNotNull { className ->
+                runCatching {
+                    val cls = Class.forName(className, false, kgpClassLoader)
+                    extContainer.findByType(cls)
+                }.getOrNull()
+            }
+            val rootExts = typedExts + extContainer.extensionsSchema.mapNotNull {
+                runCatching { extContainer.findByName(it.name) }.getOrNull()
+            }
+            for (ext in rootExts.distinct()) {
+                val resolver = runCatching {
+                    ext.javaClass.methods.firstOrNull { it.name == "getResolver" && it.parameterCount == 0 }?.invoke(ext)
+                }.getOrNull() ?: continue
+                val map = runCatching {
+                    resolver.javaClass.methods.firstOrNull { it.name == "getProjectResolvers" && it.parameterCount == 0 }?.invoke(resolver)
+                }.getOrNull()
+                if (map is MutableMap<*, *>) {
+                    map.clear()
+                }
+            }
+        }
+        clearNestedNpmProjectResolvers()
+        val rootPackageJsonTaskClass = listOf(
+            "org.jetbrains.kotlin.gradle.targets.js.npm.tasks.RootPackageJsonTask",
+            "org.jetbrains.kotlin.gradle.targets.web.npm.tasks.RootPackageJsonTask"
+        ).firstNotNullOfOrNull { className ->
+            runCatching { Class.forName(className, false, kgpClassLoader) }.getOrNull()
+        }
+        if (rootPackageJsonTaskClass != null) {
+            @Suppress("UNCHECKED_CAST")
+            rootProject.tasks.withType(rootPackageJsonTaskClass as Class<org.gradle.api.Task>).configureEach {
+                clearNestedNpmProjectResolvers()
+                setDependsOn(emptyList<Any>())
+                enabled = false
+            }
+        } else {
+            rootProject.tasks.configureEach {
+                if (this.javaClass.name.endsWith(".RootPackageJsonTask")) {
+                    clearNestedNpmProjectResolvers()
+                    setDependsOn(emptyList<Any>())
+                    enabled = false
+                }
+            }
+        }
+    }
+}
+
+subprojects {
+    val subproject = this
+    if (subproject.path != ":system") return@subprojects
+
+    val moduleStyleSpecs = listOf(
+        Triple(":common", "genericui-common", "CommonStyleBlinkStyleSheet"),
+        Triple(":extensions:ui:overlay", "genericui-ext-ui-overlay", "ExtUiOverlayStyleBlinkStyleSheet"),
+        Triple(":extensions:media:media", "genericui-ext-media-media", "ExtMediaMediaStyleBlinkStyleSheet"),
+        Triple(":extensions:ui:pip", "genericui-ext-ui-pip", "ExtUiPipStyleBlinkStyleSheet"),
+        Triple(":extensions:ui:wysiwyg", "genericui-ext-ui-wysiwyg", "ExtUiWysiwygStyleBlinkStyleSheet"),
+        Triple(":extensions:ui:codeeditor", "genericui-ext-ui-codeeditor", "ExtUiCodeeditorStyleBlinkStyleSheet"),
+        Triple(":extensions:ui:aichat", "genericui-ext-ui-aichat", "ExtUiAichatStyleBlinkStyleSheet"),
+        Triple(":extensions:graphics:canvas2d", "genericui-ext-graphics-canvas2d", "ExtGraphicsCanvas2dStyleBlinkStyleSheet"),
+        Triple(":extensions:graphics:canvas3d", "genericui-ext-graphics-canvas3d", "ExtGraphicsCanvas3dStyleBlinkStyleSheet"),
+        Triple(":extensions:game:engine", "genericui-ext-game-engine", "ExtGameEngineStyleBlinkStyleSheet")
+    )
+
+    val systemStylesKtDir = subproject.layout.buildDirectory.dir("generated/genericui/module-styles/kotlin/commonMain")
+    val gradlePluginProj = rootProject.project(":gradle-plugin")
+    val extensionsRootDir = rootProject.file("extensions")
+    val pluginJarFileProp = subproject.objects.fileProperty()
+
+    val generateSystemModuleStyleSheets = subproject.tasks.register("generateSystemModuleStyleSheets") {
+        group = "genericui"
+        description = "Precompiles :common and extension style.scss files into :system-only BlinkStyleSheet Kotlin sources."
+        val specPayload = mutableListOf<Map<String, Any?>>()
+        for ((projPath, scopeId, objectName) in moduleStyleSpecs) {
+            val modProj = rootProject.findProject(projPath) ?: continue
+            val scssFile = modProj.file("src/commonMain/resources/styles/style.scss")
+            if (!scssFile.isFile) continue
+            inputs.file(scssFile)
+            val modResDir = modProj.file("src/commonMain/resources/styles")
+            if (modResDir.isDirectory) {
+                inputs.dir(modResDir)
+            }
+            val manifestFile = modProj.layout.buildDirectory
+                .file("generated/genericui/module-resources/resources/META-INF/genericui/module-resources/$scopeId.json")
+                .get().asFile
+            dependsOn(modProj.tasks.matching { it.name == "generateModuleResources" })
+            val isCommon = projPath == ":common"
+            val parts = projPath.trimStart(':').split(':').filter { it.isNotEmpty() }
+            val extCat = if (!isCommon && parts.size == 3) parts[1].lowercase() else ""
+            val extName = if (!isCommon && parts.size == 3) parts[2].lowercase() else ""
+            val moduleByte = if (isCommon) 0x7E else ModuleResGenerator.computeExtensionModuleByte(extCat, extName, extensionsRootDir)
+            val fallbackId = ((moduleByte and 0xFF) shl 24) or (0x0C shl 16) or 1
+            val canonicalRelPath = if (isCommon) "gui/styles/style.scss" else "gui/ext/$extCat/$extName/styles/style.scss"
+            val cssResourcePath = if (isCommon) "gui/genericui.css" else "gui/ext/$extCat/$extName/styles/style.css"
+            val moduleGroupId = if (isCommon) "genericui" else "genericui-ext-$extName"
+            specPayload.add(
+                mapOf(
+                    "scssFile" to scssFile,
+                    "manifestFile" to manifestFile,
+                    "objectName" to objectName,
+                    "stylesheetName" to (if (isCommon) "genericui" else "style"),
+                    "cssResourcePath" to cssResourcePath,
+                    "canonicalRelPath" to canonicalRelPath,
+                    "fallbackResourceId" to fallbackId,
+                    "moduleGroupId" to moduleGroupId,
+                    "isCommon" to isCommon
+                )
+            )
+        }
+        inputs.file(pluginJarFileProp)
+        inputs.property("precompilerVersion", "v2-system-blink")
+        outputs.dir(systemStylesKtDir)
+
+        val outProvider = systemStylesKtDir
+        val jarInputProp = pluginJarFileProp
+        doLast {
+            val jarFile = jarInputProp.get().asFile
+            val finalSpecs = specPayload.map { raw ->
+                val manifestFile = raw["manifestFile"] as File
+                val fallbackId = raw["fallbackResourceId"] as Int
+                var resolvedId = fallbackId
+                var genericUiId: Int? = null
+                if (manifestFile.isFile) {
+                    val jsonText = manifestFile.readText(Charsets.UTF_8)
+                    val styleMatch = Regex(""""type"\s*:\s*"STYLE"[^}]*"name"\s*:\s*"style"\s*,\s*"id"\s*:\s*(\d+)""").find(jsonText)
+                    if (styleMatch != null) {
+                        resolvedId = styleMatch.groupValues[1].toIntOrNull() ?: fallbackId
+                    }
+                    if (raw["isCommon"] == true) {
+                        val guiMatch = Regex(""""type"\s*:\s*"STYLE"[^}]*"name"\s*:\s*"genericui"\s*,\s*"id"\s*:\s*(\d+)""").find(jsonText)
+                        if (guiMatch != null) {
+                            genericUiId = guiMatch.groupValues[1].toIntOrNull()
+                        }
+                    }
+                }
+                mapOf(
+                    "scssFile" to raw["scssFile"],
+                    "objectName" to raw["objectName"],
+                    "stylesheetName" to raw["stylesheetName"],
+                    "cssResourcePath" to raw["cssResourcePath"],
+                    "canonicalRelPath" to raw["canonicalRelPath"],
+                    "resourceId" to resolvedId,
+                    "moduleGroupId" to raw["moduleGroupId"],
+                    "genericUiResourceId" to genericUiId
+                )
+            }
+            java.net.URLClassLoader(arrayOf(jarFile.toURI().toURL()), this::class.java.classLoader).use { cl ->
+                val precompilerCls = Class.forName("com.nexustools.genericui.plugin.GenericUiModuleStylePrecompiler", true, cl)
+                val method = precompilerCls.getMethod("precompileModuleStyleSheets", List::class.java, File::class.java)
+                method.invoke(null, finalSpecs, outProvider.get().asFile)
+            }
+        }
+    }
+
+    gradlePluginProj.plugins.withId("java") {
+        val jarTask = gradlePluginProj.tasks.named<org.gradle.jvm.tasks.Jar>("jar")
+        generateSystemModuleStyleSheets.configure {
+            dependsOn(jarTask)
+        }
+        pluginJarFileProp.set(jarTask.flatMap { it.archiveFile })
+    }
+
+    subproject.plugins.withId("org.jetbrains.kotlin.multiplatform") {
+        val kmp = subproject.extensions.findByType(KotlinMultiplatformExtension::class.java) ?: return@withId
+        kmp.sourceSets.named("commonMain") {
+            kotlin.srcDir(systemStylesKtDir)
+        }
+        subproject.tasks.configureEach {
+            if (this is BaseKotlinCompile ||
+                name.startsWith("compile") ||
+                name.contains("SourcesJar")
+            ) {
+                if (this.name != "generateSystemModuleStyleSheets") {
+                    dependsOn(generateSystemModuleStyleSheets)
                 }
             }
         }

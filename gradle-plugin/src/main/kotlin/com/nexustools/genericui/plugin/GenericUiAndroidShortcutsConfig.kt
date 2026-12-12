@@ -1,6 +1,7 @@
 package com.nexustools.genericui.plugin
 
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Android static App Shortcuts (`res/xml/shortcuts.xml`) configuration
@@ -74,4 +75,16 @@ open class GenericUiAndroidShortcutsConfig : Serializable {
         copy.explicitFields.clear()
         copy.explicitFields.addAll(explicitFields)
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+        other as GenericUiAndroidShortcutsConfig
+        return enabled == other.enabled &&
+            inheritFromWebManifest == other.inheritFromWebManifest &&
+            shortcuts == other.shortcuts
+    }
+
+    override fun hashCode(): Int =
+        Objects.hash(enabled, inheritFromWebManifest, shortcuts)
 }

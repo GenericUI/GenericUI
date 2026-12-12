@@ -43,14 +43,14 @@ class CursesDropdownNativeImpl(
                 "Enter", " " -> {
                     if (!isOpen) {
                         if (itemsState.isNotEmpty()) {
-                            isOpen = true
+                            setPopupOpen(true)
                             highlightedIndex = 0
                         } else {
                             onPrimaryActionListener?.invoke()
                         }
                     } else {
                         val selected = itemsState.getOrNull(highlightedIndex)
-                        isOpen = false
+                        setPopupOpen(false)
                         if (selected != null) {
                             onItemSelectedListener?.invoke(selected.first)
                         }
@@ -78,7 +78,7 @@ class CursesDropdownNativeImpl(
                 }
                 "Escape" -> {
                     if (isOpen) {
-                        isOpen = false
+                        setPopupOpen(false)
                         nativeWidget.invalidate()
                         true
                     } else {
@@ -92,12 +92,12 @@ class CursesDropdownNativeImpl(
             if (!nativeWidget.isEnabled || ev.action != CursesInputEvent.MouseAction.PRESS) {
                 false
             } else if (localY == 0) {
-                isOpen = !isOpen
+                setPopupOpen(!isOpen)
                 nativeWidget.invalidate()
                 true
             } else if (isOpen && localY in 2..(itemsState.size + 1)) {
                 val chosen = itemsState.getOrNull(localY - 2)
-                isOpen = false
+                setPopupOpen(false)
                 if (chosen != null) {
                     onItemSelectedListener?.invoke(chosen.first)
                 }
@@ -107,6 +107,11 @@ class CursesDropdownNativeImpl(
                 false
             }
         }
+    }
+
+    private fun setPopupOpen(open: Boolean) {
+        isOpen = open
+        nativeWidget.clipToBoundsOnPaint = !open
     }
 
     private fun paintDropdown(buffer: CursesScreenBuffer, x: Int, y: Int, w: Int, focused: Boolean) {

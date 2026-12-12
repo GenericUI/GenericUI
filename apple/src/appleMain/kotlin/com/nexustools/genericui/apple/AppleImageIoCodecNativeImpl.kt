@@ -15,7 +15,11 @@ import com.nexustools.genericui.image.ImageSource
 import com.nexustools.genericui.image.PixelFormat
 import com.nexustools.genericui.nativeimpl.image.ImageCodecNativeImpl
 import com.nexustools.genericui.res.Resources
+import com.nexustools.genericui.resources.ResourceResolver
+import com.nexustools.genericui.resources.ResourceType
 import com.nexustools.knode.KNode
+import com.nexustools.knode.runtime.KNodeModuleId
+import com.nexustools.knode.runtime.KNodeModuleRegistry
 import kotlinx.cinterop.COpaquePointerVar
 import kotlinx.cinterop.DoubleVar
 import kotlinx.cinterop.IntVar
@@ -687,7 +691,7 @@ class AppleImageIoCodecNativeImpl : ImageCodecNativeImpl {
         source.encodedBytes?.let { return it }
 
         source.resId?.let { resId ->
-            Resources.getRawBytes(resId)?.let { return it }
+            ResourceResolver.getBytes(resId)?.takeIf { it.isNotEmpty() }?.let { return it }
             if (resId.relativePath.isNotBlank()) {
                 readLocalFileBytes(resId.relativePath)?.let { return it }
             }
@@ -700,26 +704,16 @@ class AppleImageIoCodecNativeImpl : ImageCodecNativeImpl {
         if (uri.startsWith("res://", ignoreCase = true)) {
             val resPath = uri.removePrefix("res://")
             val name = resPath.substringAfterLast('/').substringBeforeLast('.')
-            val raw = Resources.activeTable.getDrawableByName(name)
-            raw?.svgSource?.let { return it.encodeToByteArray() }
-            raw?.toIconUri()?.takeIf { it.startsWith("data:", ignoreCase = true) }?.let { dataUri ->
-                decodeDataUri(dataUri)?.let { bytes -> return bytes }
+            val matchedId = Resources.activeTable.findResourceId(uri)
+                ?: Resources.activeTable.findResourceId(resPath)
+                ?: name.takeIf { it.isNotEmpty() }?.let { Resources.activeTable.findResourceId(ResourceType.DRAWABLE, it) }
+                ?: Resources.activeTable.getDrawableByName(name)?.resId
+            if (matchedId != null) {
+                ResourceResolver.getBytes(matchedId)?.takeIf { it.isNotEmpty() }?.let { return it }
             }
         }
         if (uri.startsWith("http://", ignoreCase = true) || uri.startsWith("https://", ignoreCase = true)) {
-            return runBlocking {
-                try {
-                    val response = KNode.fetch.fetch(uri).await()
-                    if (response.ok) {
-                        val bytes = response.bytes().await().toByteArray()
-                        if (bytes.isNotEmpty()) bytes else null
-                    } else {
-                        null
-                    }
-                } catch (_: Throwable) {
-                    null
-                }
-            }
+            return ImageCacheManager.fetchAndCacheBytes(uri)
         }
         val filePath = if (uri.startsWith("file://", ignoreCase = true)) {
             NSURL.URLWithString(uri)?.path ?: uri.removePrefix("file://")

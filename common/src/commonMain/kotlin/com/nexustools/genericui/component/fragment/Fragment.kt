@@ -15,7 +15,9 @@ import com.nexustools.genericui.enums.window.DisplayCutoutMode
 import com.nexustools.genericui.enums.window.SoftInputMode
 import com.nexustools.genericui.window.IWindow
 import com.nexustools.genericui.window.TitleBar
+import com.nexustools.genericui.window.WindowChromePreference
 import com.nexustools.genericui.window.WindowConfiguration
+import com.nexustools.genericui.window.WindowPresentationMode
 import kotlin.reflect.KClass
 
 /**
@@ -23,7 +25,7 @@ import kotlin.reflect.KClass
  *
  * - **1:1 Android `Activity` Compatibility**: Mirrors the full Android `Activity` lifecycle (`onCreate`,
  *   `onStart`, `onResume`, `onPause`, `onStop`, `onDestroy`, `onSaveInstanceState`, `onRestoreInstanceState`,
- *   `onConfigurationChanged`, `onBackPressed`, `onPictureInPictureModeChanged`, `onWindowFocusChanged`).
+ *   `onConfigurationChanged`, `onBackPressed`, `onPresentationModeChanged`, `onWindowFocusChanged`).
  *   On `:android`, any [Fragment] can be hosted 1:1 as an Android `Activity` via `GenericUiFragmentActivity`.
  * - **Optional Fragment Chrome (`setNavBar`, `setBottomNavigationBar`, `setMenuBar`, `setTitleBar`, `setFullscreen`)**:
  *   Top navigation bars (`Navbar`) and other window chrome are completely optional (`null` by default) and
@@ -68,28 +70,24 @@ open class Fragment : Container("fragment"), IFragment {
     open var pageTitle: String = ""
 
     /**
-     * When `true`, hosting this fragment removes native OS window chrome (`setTitleBar(null)` +
-     * `setUndecorated(true)`) so an overlay or fragment-provided titlebar owns windowed chrome,
-     * provided the attached window supports custom titlebars and embedded titlebar components
-     * (`(supportsCustomTitleBar && canEmbedComponentsInTitleBar) || !isTitleBarRequired`).
+     * Window chrome policy requested by this fragment ([WindowChromePreference.SYSTEM_DEFAULT] by default).
      */
-    open val prefersUndecoratedWindow: Boolean = false
+    override val windowChromePreference: WindowChromePreference
+        get() = WindowChromePreference.SYSTEM_DEFAULT
 
     /**
      * `true` when the currently attached hosting window requires a titlebar (`isTitleBarRequired`),
      * supports custom titlebars (`supportsCustomTitleBar`), and can embed components inside the
-     * titlebar (`canEmbedComponentsInTitleBar`), allowing an overlay-embedded window titlebar to
+     * titlebar (`canEmbedComponentsInTitleBar`), allowing a client-embedded window titlebar to
      * replace native OS window chrome.
      */
-    val isOverlayWindowTitleBarSupported: Boolean
+    override val supportsEmbeddedClientTitleBar: Boolean
         get() = (attachedWindow ?: attachedIWindow)?.titleCapabilities?.let {
             it.isTitleBarRequired && it.supportsCustomTitleBar && it.canEmbedComponentsInTitleBar
         } == true
 
-    internal fun canUseCustomUndecoratedChromeFor(window: IWindow?): Boolean {
-        val caps = window?.titleCapabilities ?: return false
-        return (caps.supportsCustomTitleBar && caps.canEmbedComponentsInTitleBar) || !caps.isTitleBarRequired
-    }
+    internal fun canUseCustomChromeFor(window: IWindow?): Boolean =
+        window?.canApplyChromePreference(windowChromePreference) == true
 
     private var navBar: Navbar? = null
     private var bottomNavigationBar: BottomNavigationBar? = null
@@ -98,6 +96,15 @@ open class Fragment : Container("fragment"), IFragment {
     private var fullscreenMode: Boolean = false
     private var fullscreenExplicitlySetOnFragment: Boolean = false
     private var displayCutoutMode: DisplayCutoutMode = DisplayCutoutMode.DEFAULT
+    private var currentPresentationMode: WindowPresentationMode = WindowPresentationMode.NORMAL
+
+    override var presentationMode: WindowPresentationMode
+        get() = currentPresentationMode
+        set(value) {
+            if (currentPresentationMode == value) return
+            currentPresentationMode = value
+            onPresentationModeChanged(value)
+        }
 
     internal var onSoftInputModeChanged: ((SoftInputMode) -> Unit)? = null
 
@@ -219,18 +226,17 @@ open class Fragment : Container("fragment"), IFragment {
             } else {
                 fullscreenMode = win.isFullscreen()
             }
-            win.setNavBar(if (fullscreenMode) null else navBar)
-            win.setBottomNavigationBar(if (fullscreenMode) null else bottomNavigationBar)
-            val canUseCustomUndecoratedChrome = canUseCustomUndecoratedChromeFor(win)
-            if (prefersUndecoratedWindow && canUseCustomUndecoratedChrome) {
-                win.setTitleBar(null)
-                win.setUndecorated(true)
-            } else if (titleBar != null) {
-                win.setTitleBar(titleBar)
+            val effectiveFullscreen = isFullscreen()
+            win.setNavBar(if (effectiveFullscreen) null else getNavBar())
+            win.setBottomNavigationBar(if (effectiveFullscreen) null else getBottomNavigationBar())
+            val resolvedTitleBar = getTitleBar()
+            val pref = windowChromePreference
+            if (pref != WindowChromePreference.SYSTEM_DEFAULT && win.applyChromePreference(pref)) {
+                // Custom chrome preference applied
+            } else if (resolvedTitleBar != null) {
+                win.setTitleBar(resolvedTitleBar)
             }
-            if (menuBar != null) {
-                win.setMenuBar(menuBar)
-            }
+            getMenuBar()?.let { win.setMenuBar(it) }
             return
         }
         val iWin = attachedIWindow ?: return
@@ -239,12 +245,23 @@ open class Fragment : Container("fragment"), IFragment {
         } else {
             fullscreenMode = iWin.isFullscreen()
         }
-        val canUseCustomUndecoratedChrome = canUseCustomUndecoratedChromeFor(iWin)
-        if (prefersUndecoratedWindow && canUseCustomUndecoratedChrome) {
-            iWin.setTitleBar(null)
-            iWin.setUndecorated(true)
-        } else if (titleBar != null) {
-            iWin.setTitleBar(titleBar)
+        val resolvedTitleBar = getTitleBar()
+        val pref = windowChromePreference
+        if (pref != WindowChromePreference.SYSTEM_DEFAULT && iWin.applyChromePreference(pref)) {
+            // Custom chrome preference applied
+        } else if (resolvedTitleBar != null) {
+            iWin.setTitleBar(resolvedTitleBar)
+        }
+    }
+
+    override fun requestChromeSync() {
+        val host = fragmentHost
+        if (host is FragmentContainer) {
+            host.syncFragmentChrome(this)
+        } else if (host is Fragment) {
+            host.requestChromeSync()
+        } else {
+            syncChromeToAttachedWindow()
         }
     }
 
@@ -261,7 +278,9 @@ open class Fragment : Container("fragment"), IFragment {
     override fun onRestoreInstanceState(savedState: FragmentBundle) {}
     override fun onConfigurationChanged(newConfig: WindowConfiguration) {}
     override fun onBackPressed(): Boolean = false
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {}
+    override fun onPresentationModeChanged(mode: WindowPresentationMode) {
+        currentPresentationMode = mode
+    }
     override fun onWindowFocusChanged(hasFocus: Boolean) {}
 
     // Customizable Transition & Viewport Lifecycle Hooks

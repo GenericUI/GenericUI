@@ -115,17 +115,40 @@ class CursesTabContainerNativeImpl(
 
         var curX = x + 1
         tabSlots.forEachIndexed { idx, slot ->
+            val tabImpl = slot.tabImpl
+            val customHandle = tabImpl?.customHeaderImpl?.nativeWidget as? CursesWidgetHandle
             val label = slotLabel(slot)
             val isActive = idx == selectedIndexState
             val avail = (x + w - 1 - curX).coerceAtLeast(0)
             if (avail > 0) {
+                val activeFg = if (tabImpl != null && !tabImpl.tintImageToThemeState && tabImpl.nativeWidget.fgColorRgb >= 0) {
+                    tabImpl.nativeWidget.fgColorRgb
+                } else if (isActive) {
+                    CURSES_FOCUS_FG
+                } else {
+                    CURSES_MUTED_FG
+                }
                 if (isActive && !bottomTabs) {
                     val tabText = "\u250C $label \u2510"
-                    buffer.drawText(curX, stripY, truncateTextToWidth(tabText, avail), avail, fg = CURSES_FOCUS_FG, bg = CURSES_PANEL_BG, bold = true)
+                    val drawnW = tabText.length.coerceAtMost(avail)
+                    buffer.drawText(curX, stripY, truncateTextToWidth(tabText, avail), avail, fg = activeFg, bg = CURSES_PANEL_BG, bold = true)
+                    customHandle?.let { ch ->
+                        ch.cellX = (curX + 2).coerceAtMost(curX + drawnW)
+                        ch.cellY = stripY
+                        ch.cellW = (drawnW - 4).coerceAtLeast(0)
+                        ch.cellH = 1
+                    }
                     curX += tabText.length + 1
                 } else {
                     val tabText = if (isActive) "[$label]" else " $label "
-                    buffer.drawText(curX, stripY, truncateTextToWidth(tabText, avail), avail, fg = if (isActive) CURSES_FOCUS_FG else CURSES_MUTED_FG, bg = bg, bold = isActive)
+                    val drawnW = tabText.length.coerceAtMost(avail)
+                    buffer.drawText(curX, stripY, truncateTextToWidth(tabText, avail), avail, fg = activeFg, bg = bg, bold = isActive)
+                    customHandle?.let { ch ->
+                        ch.cellX = (curX + 1).coerceAtMost(curX + drawnW)
+                        ch.cellY = stripY
+                        ch.cellW = (drawnW - 2).coerceAtLeast(0)
+                        ch.cellH = 1
+                    }
                     curX += tabText.length + 1
                 }
             }

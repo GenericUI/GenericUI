@@ -1,12 +1,12 @@
 package com.nexustools.genericui.system.surface
 
 import com.nexustools.genericui.enums.ui.ObjectFit
+import com.nexustools.genericui.style.color.RgbaColor
 import kotlin.math.roundToInt
 
 /**
  * Shared pixel/hardware surface descriptor used by system UI backends (`:desktop`, `:curses`)
- * and surface-providing extensions (`:extensions:media:media`, `:extensions:graphics:canvas2d`,
- * `:extensions:graphics:canvas3d`) so backends can composite, scale, or quantize live surfaces
+ * and interactive surface providers so backends can composite, scale, or quantize live surfaces
  * without referencing extension-specific types.
  */
 class SystemInteractiveSurfaceSpec(
@@ -20,12 +20,13 @@ class SystemInteractiveSurfaceSpec(
     val preferHardwareStretchBlit: Boolean = false,
     val suppressDefaultBorder: Boolean = false,
     val defaultAspectRatio: Float? = null,
-    val isActiveStream: () -> Boolean = { false },
-    val activeCaptionText: () -> String? = { null },
+    val isActivelyPresenting: () -> Boolean = { false },
     val onBeforePresentFrame: ((frameSwapCount: Long, timestampMs: Double?) -> Unit)? = null,
     val preferredFrameRateHz: (() -> Double?)? = null,
     val contentFitMode: (() -> ObjectFit)? = null,
-    val contentAspectRatio: (() -> Float?)? = null
+    val contentAspectRatio: (() -> Float?)? = null,
+    val backdropColor: RgbaColor? = null,
+    val paintOpaqueBackdrop: Boolean = false
 ) {
     private val beforePresentHooks = mutableListOf<(Long, Double?) -> Unit>()
     private var lastDispatchedBeforePresentSwap: Long = -1L
@@ -49,8 +50,16 @@ class SystemInteractiveSurfaceSpec(
         return srcW.coerceAtLeast(1).toFloat() / srcH.coerceAtLeast(1).toFloat()
     }
 
+    fun resolveBackdropColor(): RgbaColor? = when {
+        backdropColor != null && backdropColor.a > 0 ->
+            if (paintOpaqueBackdrop && backdropColor.a < 255) backdropColor.copy(a = 255) else backdropColor
+        paintOpaqueBackdrop || (backdropColor == null && (suppressDefaultBorder || defaultAspectRatio != null || contentAspectRatio != null)) ->
+            RgbaColor.BLACK
+        else -> null
+    }
+
     fun shouldPaintBlackBackdrop(): Boolean =
-        suppressDefaultBorder || defaultAspectRatio != null || contentAspectRatio != null
+        paintOpaqueBackdrop || resolveBackdropColor() != null
 
     fun registerBeforePresentHook(hook: (frameSwapCount: Long, timestampMs: Double?) -> Unit) {
         if (hook !in beforePresentHooks) {
@@ -80,27 +89,48 @@ class SystemInteractiveSurfaceSpec(
         attributes["swapCount"] = swapCount
         attributes["preferHardwareStretchBlit"] = preferHardwareStretchBlit
         attributes["suppressDefaultBorder"] = suppressDefaultBorder
+        attributes["isActivelyPresenting"] = isActivelyPresenting
+        attributes["paintOpaqueBackdrop"] = paintOpaqueBackdrop
         attributes["onBeforePresentFrame"] = { sc: Long, ts: Double? -> dispatchBeforePresentFrame(sc, ts) }
+        if (backdropColor != null) {
+            attributes["backdropColor"] = backdropColor
+        } else {
+            attributes.remove("backdropColor")
+        }
         if (defaultAspectRatio != null) {
             attributes["defaultAspectRatio"] = defaultAspectRatio
+        } else {
+            attributes.remove("defaultAspectRatio")
         }
         if (acquireBgraPtr != null) {
             attributes["captureBgraPtr"] = acquireBgraPtr
+        } else {
+            attributes.remove("captureBgraPtr")
         }
         if (captureBgra != null) {
             attributes["captureBgra"] = captureBgra
+        } else {
+            attributes.remove("captureBgra")
         }
         if (captureRgba != null) {
             attributes["captureRgba"] = captureRgba
+        } else {
+            attributes.remove("captureRgba")
         }
         if (resizeSurface != null) {
             attributes["resizeSurface"] = resizeSurface
+        } else {
+            attributes.remove("resizeSurface")
         }
         if (contentFitMode != null) {
             attributes["contentFitMode"] = contentFitMode
+        } else {
+            attributes.remove("contentFitMode")
         }
         if (contentAspectRatio != null) {
             attributes["contentAspectRatio"] = contentAspectRatio
+        } else {
+            attributes.remove("contentAspectRatio")
         }
     }
 

@@ -18,7 +18,8 @@ data class CssRule(
     val mediaMaxWidthPx: Int? = null,
     val backendMask: Int = BackendStyleMask.ALL,
     val mediaQuery: CssMediaQuery? = null,
-    val compiledStyle: ComponentStyle? = null
+    val compiledStyle: ComponentStyle? = null,
+    val cascadeLayer: Int = 0
 ) {
     private val subjectParsedToken: ParsedSelectorToken
 
@@ -251,6 +252,8 @@ data class CssRule(
             Regex(":not\\([^)]*\\)", RegexOption.IGNORE_CASE)
         internal val DISABLED_ATTR_REGEX =
             Regex("\\[\\s*(?:disabled(?:\\s*=[^\\]]*)?|aria-disabled\\s*=\\s*[\"']?true[\"']?)\\s*\\]", RegexOption.IGNORE_CASE)
+        private val DARK_THEME_ATTR_REGEX =
+            Regex("\\[\\s*data-bs-theme\\s*=\\s*[\"']?dark[\"']?\\s*\\]", RegexOption.IGNORE_CASE)
         internal val DISABLED_PSEUDO_OR_ATTR_REGEX =
             Regex("(?::disabled\\b|\\[\\s*(?:disabled(?:\\s*=[^\\]]*)?|aria-disabled\\s*=\\s*[\"']?true[\"']?)\\s*\\])", RegexOption.IGNORE_CASE)
         private val PSEUDO_CLASS_REGEX =
@@ -373,6 +376,9 @@ data class CssRule(
                 positivePseudos.add("disabled")
                 positiveWork = positiveWork.replace(DISABLED_ATTR_REGEX, "")
             }
+            if (DARK_THEME_ATTR_REGEX.containsMatchIn(positiveWork)) {
+                positiveWork = positiveWork.replace(DARK_THEME_ATTR_REGEX, ".bs-theme-dark")
+            }
             val hasUnsupportedAttr = ATTR_SELECTOR_REGEX.containsMatchIn(positiveWork)
             positiveWork = positiveWork.replace(ATTR_SELECTOR_REGEX, "")
 
@@ -444,6 +450,9 @@ data class CssRule(
                 if (DISABLED_ATTR_REGEX.containsMatchIn(work)) {
                     excludedPseudos.add("disabled")
                     work = work.replace(DISABLED_ATTR_REGEX, "")
+                }
+                if (DARK_THEME_ATTR_REGEX.containsMatchIn(work)) {
+                    work = work.replace(DARK_THEME_ATTR_REGEX, ".bs-theme-dark")
                 }
                 work = work.replace(ATTR_SELECTOR_REGEX, "")
                 var idx = 0

@@ -7,5 +7,6 @@ internal data class GenericUiWebResourceDescriptor(
     val path: String,
     val hash: String,
     val mimeType: String,
-    val size: Long
+    val size: Long,
+    val preloadMode: String = "none"
 )

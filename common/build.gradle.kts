@@ -49,21 +49,9 @@ kotlin {
             api("com.nexustools.knode:common:0.1.0-SNAPSHOT")
             api("com.nexustools.knode.modules:fs:0.1.0-SNAPSHOT")
             api("com.nexustools.knode.modules:stream:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.modules:net:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.modules:tls:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.modules:dgram:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.modules:dns:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.modules:http:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.modules:https:0.1.0-SNAPSHOT")
             api("com.nexustools.knode.modules:fetch:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.modules:path:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.modules:os:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.modules:url:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.modules:crypto:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.modules:zlib:0.1.0-SNAPSHOT")
             api("com.nexustools.knode.extensions:binarycodecs:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.extensions.websockets:client:0.1.0-SNAPSHOT")
-            api("com.nexustools.knode.extensions.socket.io:client:0.1.0-SNAPSHOT")
+            api("com.nexustools.knode.extensions:fetchcache:0.1.0-SNAPSHOT")
         }
         jvmMain {
             kotlin.srcDir("src/jvmAndAndroidMain/kotlin")
@@ -71,8 +59,11 @@ kotlin {
         androidMain {
             kotlin.srcDir("src/jvmAndAndroidMain/kotlin")
         }
-        commonTest.dependencies {
-            implementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
+        val commonJest = maybeCreate("commonJest").apply {
+            dependencies {
+                implementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
+                implementation("com.nexustools.knode.extensions.socket.io:client:0.1.0-SNAPSHOT")
+            }
         }
     }
 }

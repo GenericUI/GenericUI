@@ -71,7 +71,7 @@ interface IWindow : Disposable {
     fun getWindowIcon(): String?
     fun setWindowIcon(iconPathOrSvg: String?)
     fun setWindowIcon(resId: com.nexustools.genericui.resources.ResourceID) =
-        setWindowIcon(resId.toResourceUri())
+        setWindowIcon(com.nexustools.genericui.resources.ResourceResolver.getUrl(resId))
 
     // TitleBar Configuration
     fun getTitleBar(): TitleBar?
@@ -119,6 +119,38 @@ interface IWindow : Disposable {
         get() = false
     fun setUndecorated(undecorated: Boolean) {}
     fun startSystemMove() {}
+
+    fun canApplyChromePreference(preference: WindowChromePreference): Boolean =
+        when (preference) {
+            WindowChromePreference.SYSTEM_DEFAULT -> true
+            WindowChromePreference.CUSTOM_OVERLAY_CHROME -> {
+                val caps = titleCapabilities
+                (caps.supportsCustomTitleBar && caps.canEmbedComponentsInTitleBar) || !caps.isTitleBarRequired
+            }
+            WindowChromePreference.BORDERLESS -> true
+        }
+
+    fun applyChromePreference(preference: WindowChromePreference): Boolean =
+        when (preference) {
+            WindowChromePreference.SYSTEM_DEFAULT -> {
+                setUndecorated(false)
+                true
+            }
+            WindowChromePreference.CUSTOM_OVERLAY_CHROME -> {
+                if (canApplyChromePreference(preference)) {
+                    setTitleBar(null)
+                    setUndecorated(true)
+                    true
+                } else {
+                    false
+                }
+            }
+            WindowChromePreference.BORDERLESS -> {
+                setTitleBar(null)
+                setUndecorated(true)
+                true
+            }
+        }
 
     fun isFullscreen(): Boolean
     fun setFullscreen(fullscreen: Boolean, cutoutMode: DisplayCutoutMode = DisplayCutoutMode.SHORT_EDGES)

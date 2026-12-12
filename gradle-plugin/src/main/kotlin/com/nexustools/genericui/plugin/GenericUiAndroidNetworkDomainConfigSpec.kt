@@ -2,6 +2,7 @@ package com.nexustools.genericui.plugin
 
 import org.gradle.api.Action
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Specification for a `<domain-config>` block inside Android `network_security_config.xml`.
@@ -48,4 +49,17 @@ open class GenericUiAndroidNetworkDomainConfigSpec : Serializable {
         copy.trustAnchors = trustAnchors?.copySpec()
         copy.pinSet = pinSet?.copySpec()
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is GenericUiAndroidNetworkDomainConfigSpec) return false
+        return domains == other.domains &&
+            includeSubdomains == other.includeSubdomains &&
+            cleartextPermitted == other.cleartextPermitted &&
+            trustAnchors == other.trustAnchors &&
+            pinSet == other.pinSet
+    }
+
+    override fun hashCode(): Int =
+        Objects.hash(domains, includeSubdomains, cleartextPermitted, trustAnchors, pinSet)
 }

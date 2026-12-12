@@ -76,4 +76,60 @@ open class GenericUiServiceWorkerExtensionSpec {
      * emitted on the generated Android service when [androidForegroundServiceType] includes `"specialUse"`.
      */
     var androidSpecialUseFgsSubtype: String = "GenericUI background ServiceWorker execution"
+
+    /**
+     * Exports normalized option key/value pairs for `:extensions:system:serviceworker`.
+     */
+    fun toOptionsMap(): Map<String, String> = linkedMapOf<String, String>().apply {
+        put(OPTION_AUTOSTART, autostart.toString())
+        put(OPTION_OPEN_WINDOW_ON_LAUNCH, openWindowOnLaunch.toString())
+        put(
+            OPTION_ANDROID_FGS_TYPE,
+            androidForegroundServiceType.trim().ifEmpty { "specialUse" }
+        )
+        put(
+            OPTION_ANDROID_SPECIAL_USE_SUBTYPE,
+            androidSpecialUseFgsSubtype.trim()
+        )
+        trayIcon?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            put(OPTION_TRAY_ICON, it)
+        }
+        macosTrayIcon?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            put(OPTION_MACOS_TRAY_ICON, it)
+        }
+        macLocalNetworkUsageDescription?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            put(OPTION_MAC_LOCAL_NETWORK_DESC, it)
+        }
+        val cleanedBonjour = macBonjourServices
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (cleanedBonjour.isNotEmpty()) {
+            put(OPTION_MAC_BONJOUR_SERVICES, cleanedBonjour.joinToString(","))
+        }
+    }
+
+    companion object {
+        internal const val OPTION_AUTOSTART = "serviceWorker.autostart"
+        internal const val OPTION_OPEN_WINDOW_ON_LAUNCH = "serviceWorker.openWindowOnLaunch"
+        internal const val OPTION_ANDROID_FGS_TYPE = "serviceWorker.androidForegroundServiceType"
+        internal const val OPTION_ANDROID_SPECIAL_USE_SUBTYPE =
+            "serviceWorker.androidSpecialUseFgsSubtype"
+        internal const val OPTION_TRAY_ICON = "serviceWorker.trayIcon"
+        internal const val OPTION_MACOS_TRAY_ICON = "serviceWorker.macosTrayIcon"
+        internal const val OPTION_MAC_LOCAL_NETWORK_DESC =
+            "serviceWorker.macLocalNetworkUsageDescription"
+        internal const val OPTION_MAC_BONJOUR_SERVICES = "serviceWorker.macBonjourServices"
+
+        internal val ALL_OPTION_KEYS: List<String> = listOf(
+            OPTION_AUTOSTART,
+            OPTION_OPEN_WINDOW_ON_LAUNCH,
+            OPTION_ANDROID_FGS_TYPE,
+            OPTION_ANDROID_SPECIAL_USE_SUBTYPE,
+            OPTION_TRAY_ICON,
+            OPTION_MACOS_TRAY_ICON,
+            OPTION_MAC_LOCAL_NETWORK_DESC,
+            OPTION_MAC_BONJOUR_SERVICES
+        )
+    }
 }

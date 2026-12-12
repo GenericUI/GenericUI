@@ -16,8 +16,10 @@ kotlin {
             api("com.nexustools.knode:apple:0.1.0-SNAPSHOT")
             implementation(libs.kotlinx.coroutines.core)
         }
-        commonTest.dependencies {
-            implementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
+        val commonJest = maybeCreate("commonJest").apply {
+            dependencies {
+                implementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
+            }
         }
     }
 }

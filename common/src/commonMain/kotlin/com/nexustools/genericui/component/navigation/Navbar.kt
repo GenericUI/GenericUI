@@ -29,11 +29,13 @@ class Navbar(
         showBrand: Boolean? = null
     ) : this(
         brandTitle = brandTitle,
-        brandIcon = brandIconRes?.toResourceUri(),
+        brandIcon = null,
         showBrand = showBrand
     ) {
         this.brandIconRes = brandIconRes
     }
+
+    private var syncingBrandIcon: Boolean = false
 
     var brandTitle: String = brandTitle
         set(value) {
@@ -45,6 +47,13 @@ class Navbar(
     var brandIcon: String? = brandIcon
         set(value) {
             field = value
+            if (syncingBrandIcon) return
+            syncingBrandIcon = true
+            try {
+                brandIconRes = null
+            } finally {
+                syncingBrandIcon = false
+            }
             notifyParentCacheDirty()
             typedNative<NavbarNativeImpl<*>>()?.setBrandIcon(value)
         }
@@ -52,7 +61,15 @@ class Navbar(
     var brandIconRes: ResourceID? = null
         set(value) {
             field = value
-            brandIcon = value?.toResourceUri()
+            if (syncingBrandIcon) return
+            syncingBrandIcon = true
+            try {
+                brandIcon = null
+            } finally {
+                syncingBrandIcon = false
+            }
+            notifyParentCacheDirty()
+            typedNative<NavbarNativeImpl<*>>()?.setBrandIconResource(value)
         }
 
     /**
@@ -88,7 +105,12 @@ class Navbar(
         super.syncStateToNative()
         typedNative<NavbarNativeImpl<*>>()?.let { impl ->
             impl.setBrandTitle(brandTitle)
-            impl.setBrandIcon(brandIcon)
+            val res = brandIconRes
+            if (res != null) {
+                impl.setBrandIconResource(res)
+            } else {
+                impl.setBrandIcon(brandIcon)
+            }
             impl.setShowBrand(showBrand)
         }
     }

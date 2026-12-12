@@ -17,7 +17,7 @@ Configured in [`jvm/build.gradle.kts`](../jvm/build.gradle.kts):
 - **Dependencies**: `api(project(":system"))` (transitively exposing `:common` and Blink-style layout/CSS engines) + `kotlinx-coroutines-core`.
 - **Shared Source Directories**:
   - [`jvm/src/jvmSharedMain/kotlin`](../jvm/src/jvmSharedMain/kotlin/com/nexustools/genericui/jvm) — wired into both `jvmMain` and `androidMain` without duplicating files.
-  - [`jvm/src/jvmSharedTest/kotlin`](../jvm/src/jvmSharedTest/kotlin/com/nexustools/genericui/jvm) — wired into both `jvmTest` and `androidHostTest` (`kotlin.testJunit`).
+  - [`jvm/src/jvmSharedTest/kotlin`](../jvm/src/jvmSharedTest/kotlin/com/nexustools/genericui/jvm) — wired into both `jvmTest` and `androidHostTest` (`knode:jest`, bridged via `allowLegacyTestSourceSets = true`; zero JUnit / `kotlin.test`).
 
 ---
 
@@ -53,5 +53,5 @@ Configured in [`jvm/build.gradle.kts`](../jvm/build.gradle.kts):
   - Consumer apps can target both Swing and Android simultaneously via `@MainAppFragment(targets = [AppTarget.JVM_COMMON])`, `genericui { jvmCommon { ... } }`, or `genericui { sourceSets { jvmCommon { ... } } }` (`src/jvmCommon/kotlin` / `jvmCommonMain` when needed).
   - See [Hierarchical SourceSets (`sourcesets.md`)](./sourcesets.md) and [Gradle Plugin (`gradle-plugin.md`)](./gradle-plugin.md).
 - **Consolidated `:jvm` Test Suite**:
-  - Covered by shared JUnit test suites under `jvm/src/jvmSharedTest/kotlin/com/nexustools/genericui/jvm/` (`JvmControlTintPixelUtilTest`, `JvmFileSystemAndStreamsTest`, `JvmHttpUrlConnectionClientTest`, `JvmImageSourceAndCodecTest`, `JvmRfc6455WebSocketNativeImplTest`, `JvmTcpAndUdpSocketTest`, and `JvmUiThreadDispatcherAndDatabaseResourceTest`).
-  - Run with `./gradlew :jvm:jvmTest` (plus Android host tests via `:jvm:testAndroidHostTest`).
+  - Covered by shared `@JestSuite` suites under `jvm/src/jvmSharedTest/kotlin/com/nexustools/genericui/jvm/` (`JvmControlTintPixelUtilTest`, `JvmFileSystemAndStreamsTest`, `JvmHttpUrlConnectionClientTest`, `JvmImageSourceAndCodecTest`, `JvmRfc6455WebSocketNativeImplTest`, `JvmTcpAndUdpSocketTest`, and `JvmUiThreadDispatcherAndDatabaseResourceTest`).
+  - Run with `./gradlew :jvm:jestJvm :jvm:jestAndroid` (or `:jvm:jest` / `:jvm:verifyKNodeJestOnlyTests`).

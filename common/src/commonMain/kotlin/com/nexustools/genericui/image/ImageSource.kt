@@ -1,6 +1,8 @@
 package com.nexustools.genericui.image
 
+import com.nexustools.genericui.net.HttpCacheMode
 import com.nexustools.genericui.resources.ResourceID
+import kotlin.jvm.JvmOverloads
 
 /**
  * Describes the origin of an image to be loaded by [ImageLoader] or displayed in an `ImageView`.
@@ -11,7 +13,8 @@ class ImageSource private constructor(
     val memoryBuffer: ImageBuffer?,
     val formatHint: ImageFormat = ImageFormat.UNKNOWN,
     val isResource: Boolean = false,
-    val resId: ResourceID? = null
+    val resId: ResourceID? = null,
+    val httpCacheMode: HttpCacheMode? = null
 ) {
     companion object {
         fun fromFile(filePath: String): ImageSource =
@@ -22,12 +25,14 @@ class ImageSource private constructor(
                 formatHint = ImageFormat.fromExtension(filePath)
             )
 
-        fun fromUrl(url: String): ImageSource =
+        @JvmOverloads
+        fun fromUrl(url: String, cacheMode: HttpCacheMode? = null): ImageSource =
             ImageSource(
                 uriOrPath = url,
                 encodedBytes = null,
                 memoryBuffer = null,
-                formatHint = ImageFormat.fromExtension(url.substringBefore('?'))
+                formatHint = ImageFormat.fromExtension(url.substringBefore('?')),
+                httpCacheMode = cacheMode
             )
 
         fun fromResource(resourcePath: String): ImageSource =
@@ -40,9 +45,9 @@ class ImageSource private constructor(
             )
 
         fun fromResource(resId: ResourceID): ImageSource {
-            val hintPath = resId.relativePath.ifEmpty { resId.toResourceUri() }
+            val hintPath = resId.relativePath.ifEmpty { resId.canonicalRelativePath }
             return ImageSource(
-                uriOrPath = resId.toResourceUri(),
+                uriOrPath = resId.canonicalRelativePath,
                 encodedBytes = null,
                 memoryBuffer = null,
                 formatHint = ImageFormat.fromExtension(hintPath),

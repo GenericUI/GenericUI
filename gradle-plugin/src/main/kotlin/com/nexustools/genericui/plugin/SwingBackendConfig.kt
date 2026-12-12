@@ -25,7 +25,7 @@ open class SwingBackendConfig {
     var useVulkan: Boolean = false
 
     /** The LWJGL 3 version to resolve when [useLwjglGL] or [useVulkan] is enabled. */
-    var lwjglVersion: String = "3.3.6"
+    var lwjglVersion: String = "3.4.3"
 
     /**
      * Target OS/Architecture classifiers for LWJGL native binaries.

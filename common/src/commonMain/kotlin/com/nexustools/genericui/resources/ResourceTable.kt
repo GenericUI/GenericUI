@@ -6,8 +6,6 @@ import com.nexustools.genericui.res.DrawableResource
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.PrecompiledStyleSheet
 import com.nexustools.genericui.style.css.StyleSheetRegistry
-import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
  * In-memory cross-platform resource table populated at startup by the Gradle-generated
@@ -24,9 +22,6 @@ class ResourceTable {
     private val integers = mutableMapOf<Int, Int>()
     private val bools = mutableMapOf<Int, Boolean>()
     private val drawables = mutableMapOf<Int, DrawableResource>()
-    private val rawTexts = mutableMapOf<Int, String>()
-    private val rawBase64 = mutableMapOf<Int, String>()
-    private val rawBytes = mutableMapOf<Int, ByteArray>()
     private val fontPaths = mutableMapOf<Int, String>()
     private val styleSheets = mutableMapOf<Int, PrecompiledStyleSheet>()
 
@@ -34,7 +29,6 @@ class ResourceTable {
         byNumericId[resId.id] = resId
         byCanonicalPath[resId.canonicalStem.lowercase()] = resId
         byCanonicalPath[resId.canonicalRelativePath.lowercase()] = resId
-        byCanonicalPath[resId.toResourceUri().lowercase()] = resId
         byCanonicalPath[resId.flatName.lowercase()] = resId
         val rawRel = resId.relativePath.trim().replace('\\', '/').trimStart('/')
         if (rawRel.isNotEmpty()) {
@@ -102,21 +96,6 @@ class ResourceTable {
         drawables[drawable.resId.id] = drawable
     }
 
-    fun registerRawText(resId: ResourceID, content: String) {
-        registerResourceId(resId)
-        rawTexts[resId.id] = content
-    }
-
-    fun registerRawBase64(resId: ResourceID, base64: String) {
-        registerResourceId(resId)
-        rawBase64[resId.id] = base64
-    }
-
-    fun registerRawBytes(resId: ResourceID, bytes: ByteArray) {
-        registerResourceId(resId)
-        rawBytes[resId.id] = bytes
-    }
-
     fun registerFont(resId: ResourceID, path: String) {
         registerResourceId(resId)
         fontPaths[resId.id] = path
@@ -128,18 +107,14 @@ class ResourceTable {
         StyleSheetRegistry.register(resId.name, resId.relativePath.ifBlank { styleSheet.cssResourcePath }, resId, styleSheet)
     }
 
-    fun registerStyle(resId: ResourceID, pathOrCss: String) {
-        registerResourceId(resId)
-        rawTexts[resId.id] = pathOrCss
-    }
-
     fun findResourceId(id: Int): ResourceID? = byNumericId[id]
 
     fun findResourceId(type: ResourceType, name: String): ResourceID? =
         byTypeAndName[type to normalizeName(name)]
 
     private fun resolveFallbackId(resId: ResourceID): ResourceID? =
-        findResourceId(resId.toResourceUri())
+        findResourceId(resId.canonicalRelativePath)
+            ?: findResourceId(resId.canonicalStem)
             ?: byTypeAndName[resId.type to resId.name]
 
     fun getStringOrNull(resId: ResourceID): String? =
@@ -184,53 +159,24 @@ class ResourceTable {
         findResourceId(name)?.takeIf { it.type == ResourceType.DRAWABLE }?.let { drawables[it.id] }
             ?: findResourceId(ResourceType.DRAWABLE, name)?.let { drawables[it.id] }
 
-    fun getRawText(resId: ResourceID): String? =
-        rawTexts[resId.id] ?: resolveFallbackId(resId)?.let { rawTexts[it.id] }
-
-    fun getRawBase64(resId: ResourceID): String? =
-        rawBase64[resId.id] ?: resolveFallbackId(resId)?.let { rawBase64[it.id] }
-
-    fun getRawBytes(resId: ResourceID): ByteArray? {
-        rawBytes[resId.id]?.let { return it }
-        resolveFallbackId(resId)?.let { matched ->
-            rawBytes[matched.id]?.let { return it }
-        }
-        getRawBase64(resId)?.let { b64 ->
-            decodeBase64Safe(b64)?.let { return it }
-        }
-        getRawText(resId)?.let { txt ->
-            return txt.encodeToByteArray()
-        }
-        getDrawable(resId)?.let { drawable ->
-            drawable.base64Data?.let { b64 ->
-                decodeBase64Safe(b64)?.let { return it }
-            }
-            drawable.svgSource?.let { svg ->
-                return svg.encodeToByteArray()
-            }
-        }
-        return null
-    }
-
-    fun getBytes(resId: ResourceID): ByteArray? = getRawBytes(resId)
-
     fun getUrl(resId: ResourceID): String {
-        val registered = byNumericId[resId.id]
-            ?: findResourceId(resId.toResourceUri())
+        val byIdCandidate = byNumericId[resId.id]?.takeIf { candidate ->
+            candidate === resId || (candidate.type == resId.type && (resId.name.isBlank() || candidate.name == resId.name))
+        }
+        val registered = byIdCandidate
+            ?: findResourceId(resId.canonicalRelativePath)
+            ?: findResourceId(resId.canonicalStem)
             ?: byTypeAndName[resId.type to resId.name]
             ?: resId
         val rel = registered.relativePath.trim().replace('\\', '/').trimStart('/')
-        if (rel.isNotEmpty()) {
-            if (rel.startsWith("gui/") || rel.startsWith("app/")) {
-                return rel
-            }
-            return registered.canonicalRelativePath
+        if (rel.isNotEmpty() && (rel.startsWith("gui/") || rel.startsWith("app/"))) {
+            return rel
         }
-        return registered.toResourceUri()
+        return registered.canonicalRelativePath
     }
 
     fun getImageBuffer(resId: ResourceID): ImageBuffer? {
-        val bytes = getRawBytes(resId) ?: return null
+        val bytes = ResourceResolver.getBytes(resId) ?: return null
         if (bytes.isEmpty()) return null
         return ImageLoader.loadFromBytes(bytes)
     }
@@ -245,13 +191,6 @@ class ResourceTable {
             ?: StyleSheetRegistry.resolveByResourceId(resId)
 
     fun allDrawables(): Collection<DrawableResource> = drawables.values
-
-    @OptIn(ExperimentalEncodingApi::class)
-    private fun decodeBase64Safe(base64: String): ByteArray? = try {
-        Base64.decode(base64.trim())
-    } catch (_: Throwable) {
-        null
-    }
 
     companion object {
         fun normalizeName(raw: String): String =

@@ -98,6 +98,8 @@ open class LazyGrid(
         if (initialScrollIndex != null && initialScrollIndex >= 0) {
             scrollToIndex(initialScrollIndex)
         } else {
+            pendingScrollIndex = null
+            scrollOffsetPx = 0f
             refreshLazyViewport()
         }
     }
@@ -230,7 +232,9 @@ open class LazyGrid(
         activeHolders[index] = holder
         addChild(holder.itemView, insertPos)
         holder.itemView.recomputeInheritedFocusableFromParent()
-        if ((resolveActiveFactory() ?: com.nexustools.genericui.core.GenericUI.activeFactory)?.isStyleSheetEngineEnabled != false) {
+        if (isVisible && (nativeImpl != null || resolveActiveFactory() != null) &&
+            (resolveActiveFactory() ?: com.nexustools.genericui.core.GenericUI.activeFactory)?.isStyleSheetEngineEnabled != false
+        ) {
             val effectiveSheet = resolveEffectiveAncestorStyleSheet() ?: Application.current?.buildCombinedActiveStyleSheet()
             effectiveSheet?.applyToTree(holder.itemView, lastStyleSheetViewportWidthPx)
         }

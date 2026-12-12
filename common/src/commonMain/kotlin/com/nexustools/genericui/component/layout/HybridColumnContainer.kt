@@ -104,10 +104,10 @@ open class HybridColumnContainer(
         super.setFullscreen(fullscreen)
     }
 
-    var isInPictureInPictureMode: Boolean
-        get() = layout.isInPictureInPictureMode
+    var forcedLayoutMode: HybridLayoutMode?
+        get() = layout.forcedLayoutMode
         set(value) {
-            layout.isInPictureInPictureMode = value
+            layout.forcedLayoutMode = value
         }
 
     val activeTabColumnId: String?

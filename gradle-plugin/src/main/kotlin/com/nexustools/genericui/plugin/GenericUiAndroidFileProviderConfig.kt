@@ -2,6 +2,7 @@ package com.nexustools.genericui.plugin
 
 import org.gradle.api.GradleException
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * DSL configuration for synthesizing an AndroidX `FileProvider` `<provider>` entry and its
@@ -80,6 +81,19 @@ open class GenericUiAndroidFileProviderConfig : Serializable {
         copy.explicitFields.clear()
         copy.explicitFields.addAll(explicitFields)
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+        other as GenericUiAndroidFileProviderConfig
+        return enabled == other.enabled &&
+            providerClass == other.providerClass &&
+            authorities == other.authorities &&
+            paths == other.paths
+    }
+
+    override fun hashCode(): Int =
+        Objects.hash(enabled, providerClass, authorities, paths)
 
     companion object {
         /** Normalizes shorthand FileProvider path kinds to valid XML element tags. */

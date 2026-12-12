@@ -45,6 +45,7 @@ import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.CssProperty
 import com.nexustools.genericui.style.css.CssRule
 import com.nexustools.genericui.style.css.CssStyleSheet
+import com.nexustools.genericui.style.css.CssTransitionProperty
 import com.nexustools.genericui.style.transition.CssTimingFunction
 
 /**
@@ -237,6 +238,24 @@ object BlinkStyleBuilder {
                 CssProperty.Z_INDEX -> applyPropImp(CssProperty.Z_INDEX, imp) { zIndex = entry.intVal }
                 CssProperty.TRANSFORM -> applyPropImp(CssProperty.TRANSFORM, imp) { transform = entry.transformVal }
                 CssProperty.TRANSITION -> applyPropImp(CssProperty.TRANSITION, imp) { transitions = entry.transitionsVal }
+                CssProperty.TRANSITION_PROPERTY -> applyPropImp(CssProperty.TRANSITION_PROPERTY, imp) {
+                    transitionProperties = entry.stringVal?.let { raw ->
+                        CssAnimationSpec.splitCommaTokens(raw).mapNotNull { CssTransitionProperty.parse(it) }.takeIf { it.isNotEmpty() }
+                    }
+                }
+                CssProperty.TRANSITION_DURATION -> applyPropImp(CssProperty.TRANSITION_DURATION, imp) {
+                    transitionDurations = entry.lengthVal?.let(::listOf)
+                        ?: entry.stringVal?.split(',')?.mapNotNull { CssLength.parseTime(it.trim()) }?.takeIf { it.isNotEmpty() }
+                }
+                CssProperty.TRANSITION_TIMING_FUNCTION -> applyPropImp(CssProperty.TRANSITION_TIMING_FUNCTION, imp) {
+                    transitionTimingFunctions = entry.stringVal?.let { raw ->
+                        CssAnimationSpec.splitCommaTokens(raw).map { CssTimingFunction.parse(it) }.takeIf { it.isNotEmpty() }
+                    }
+                }
+                CssProperty.TRANSITION_DELAY -> applyPropImp(CssProperty.TRANSITION_DELAY, imp) {
+                    transitionDelays = entry.lengthVal?.let(::listOf)
+                        ?: entry.stringVal?.split(',')?.mapNotNull { CssLength.parseTime(it.trim()) }?.takeIf { it.isNotEmpty() }
+                }
                 CssProperty.ANIMATION -> applyPropImp(CssProperty.ANIMATION, imp) {
                     animations = entry.animationsVal ?: CssAnimationSpec.parseList(entry.stringVal).takeIf { it.isNotEmpty() }
                 }

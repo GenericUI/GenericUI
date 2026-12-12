@@ -7,6 +7,7 @@ import com.nexustools.genericui.curses.terminal.CursesInputEvent
 import com.nexustools.genericui.curses.terminal.CursesScreenBuffer
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.nativeimpl.action.ButtonNativeImpl
+import com.nexustools.genericui.resources.ResourceID
 
 /**
  * Pure-text Curses [ButtonNativeImpl] rendering `[ Label ]` (or bordered box when `h >= 3`)
@@ -28,6 +29,7 @@ open class CursesButtonNativeImpl(
 
     protected var textState: String = component.text
     protected var iconState: String? = component.icon
+    protected var iconResState: ResourceID? = component.iconRes
 
     init {
         nativeWidget.isFocusable = true
@@ -59,8 +61,10 @@ open class CursesButtonNativeImpl(
     protected fun displayLabel(): String {
         val t = textState.trim()
         val ic = iconState?.trim().orEmpty()
+        val resName = iconResState?.name?.trim().orEmpty()
         return when {
             t.isNotEmpty() -> t
+            resName.isNotEmpty() -> resName
             ic.isNotEmpty() -> ic.substringAfterLast('/')
             else -> "Button"
         }
@@ -102,8 +106,22 @@ open class CursesButtonNativeImpl(
     override fun getText(): String = textState
 
     override fun setIcon(icon: String?) {
+        iconResState = null
         iconState = icon
         if (icon != null) nativeWidget.attributes["icon"] = icon else nativeWidget.attributes.remove("icon")
+        nativeWidget.invalidate()
+    }
+
+    override fun setIconResource(resId: ResourceID?) {
+        iconResState = resId
+        iconState = resId?.name
+        if (resId != null) {
+            nativeWidget.attributes["iconResourceId"] = resId.flatName
+            nativeWidget.attributes["icon"] = resId.name
+        } else {
+            nativeWidget.attributes.remove("iconResourceId")
+            nativeWidget.attributes.remove("icon")
+        }
         nativeWidget.invalidate()
     }
 

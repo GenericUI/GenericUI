@@ -1,6 +1,7 @@
 package com.nexustools.genericui.plugin
 
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Certificate `<pin-set>` block inside an Android `network_security_config.xml` `<domain-config>`.
@@ -23,4 +24,14 @@ open class GenericUiAndroidPinSetSpec : Serializable {
         copy.expiration = expiration
         pins.mapTo(copy.pins) { it.copy() }
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is GenericUiAndroidPinSetSpec) return false
+        return expiration == other.expiration &&
+            pins == other.pins
+    }
+
+    override fun hashCode(): Int =
+        Objects.hash(expiration, pins)
 }

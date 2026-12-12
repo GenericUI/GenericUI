@@ -3,6 +3,7 @@ package com.nexustools.genericui.jvm
 import com.nexustools.genericui.image.ImageSource
 import com.nexustools.genericui.image.cache.ImageCacheManager
 import com.nexustools.genericui.res.Resources
+import com.nexustools.genericui.resources.ResourceResolver
 import java.io.File
 import java.net.URI
 
@@ -20,8 +21,8 @@ object JvmImageSourceResolver {
     var defaultClassLoader: ClassLoader? = null
 
     /**
-     * Registers [ImageCacheManager.localResourceReaderHook] and [ImageCacheManager.urlFetcherHook]
-     * using JVM/Android-compatible `URL`, `File`, and `ClassLoader` resolution.
+     * Registers [ImageCacheManager.localResourceReaderHook] using JVM/Android-compatible
+     * `File` and `ClassLoader` resolution.
      */
     fun installHooks(
         classLoader: ClassLoader? = null,
@@ -43,15 +44,6 @@ object JvmImageSourceResolver {
                 )
             }
         }
-        if (overwriteExisting || ImageCacheManager.urlFetcherHook == null) {
-            ImageCacheManager.urlFetcherHook = { url ->
-                fetchUrlOrLocalBytes(
-                    url = url,
-                    classLoader = defaultClassLoader,
-                    extraReader = platformResourceReaderHook
-                )
-            }
-        }
     }
 
     /**
@@ -65,7 +57,7 @@ object JvmImageSourceResolver {
     ): ByteArray? {
         source.encodedBytes?.let { return it }
         source.resId?.let { id ->
-            Resources.activeTable.getRawBytes(id)?.takeIf { it.isNotEmpty() }?.let { return it }
+            ResourceResolver.getBytes(id)?.takeIf { it.isNotEmpty() }?.let { return it }
         }
         val uri = source.uriOrPath ?: return null
         ImageCacheManager.fetchAndCacheBytes(uri)?.let { return it }
@@ -73,8 +65,8 @@ object JvmImageSourceResolver {
     }
 
     /**
-     * Fetches remote `http://` / `https://` URLs via `URI.create(url).toURL()` or falls back
-     * to [readLocalOrResourceBytes] for non-HTTP URIs and local paths.
+     * Resolves `http://` / `https://` URLs via [ImageCacheManager.fetchAndCacheBytes] (sync-fresh only)
+     * or falls back to [readLocalOrResourceBytes] for non-HTTP URIs and local paths.
      */
     fun fetchUrlOrLocalBytes(
         url: String,
@@ -86,11 +78,7 @@ object JvmImageSourceResolver {
         if (trimmed.startsWith("http://", ignoreCase = true) ||
             trimmed.startsWith("https://", ignoreCase = true)
         ) {
-            return try {
-                URI.create(trimmed).toURL().readBytes()
-            } catch (_: Throwable) {
-                null
-            }
+            return ImageCacheManager.fetchAndCacheBytes(trimmed)
         }
         return readLocalOrResourceBytes(trimmed, classLoader, extraReader)
     }

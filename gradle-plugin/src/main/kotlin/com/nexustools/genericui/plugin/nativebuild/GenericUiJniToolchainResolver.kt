@@ -21,6 +21,20 @@ object GenericUiJniToolchainResolver {
     private const val DEFAULT_ANDROID_SYSROOT_NAME = "target-sysroot-1-android_ndk"
     private const val BUNDLED_JNI_HEADERS_VERSION = "v1"
 
+    internal var hostOsOverrideForTesting: String? = null
+    internal var hostArchOverrideForTesting: String? = null
+    internal var processOutputOverrideForTesting: ((List<String>) -> String?)? = null
+    internal var envOverrideForTesting: ((String) -> String?)? = null
+
+    private fun effectiveHostOs(): String =
+        hostOsOverrideForTesting?.let { normalizedHostOs(it) } ?: normalizedHostOs()
+
+    private fun effectiveHostArch(): String =
+        hostArchOverrideForTesting?.let { normalizedHostArch(it) } ?: normalizedHostArch()
+
+    private fun effectiveEnv(name: String): String? =
+        envOverrideForTesting?.invoke(name) ?: System.getenv(name)
+
     /** Resolves canonical host OS identifier (`"windows"`, `"macos"`, or `"linux"`). */
     fun normalizedHostOs(rawOsName: String = System.getProperty("os.name").orEmpty()): String {
         val lower = rawOsName.trim().lowercase(Locale.ROOT)
@@ -45,12 +59,12 @@ object GenericUiJniToolchainResolver {
     }
 
     /** Returns `<os>-<arch>` host directory tag matching `JniLibraryLoader`. */
-    fun hostOsArchTag(): String = "${normalizedHostOs()}-${normalizedHostArch()}"
+    fun hostOsArchTag(): String = "${effectiveHostOs()}-${effectiveHostArch()}"
 
     /** Maps [libraryName] to the host shared library file name (`foo.dll`, `libfoo.dylib`, `libfoo.so`). */
     fun mapHostLibraryName(libraryName: String): String {
         val trimmed = libraryName.trim()
-        val os = normalizedHostOs()
+        val os = effectiveHostOs()
         return when (os) {
             "windows" -> if (trimmed.endsWith(".dll", ignoreCase = true)) trimmed else "$trimmed.dll"
             "macos" -> when {
@@ -90,7 +104,7 @@ object GenericUiJniToolchainResolver {
         if (installedNdk != null) {
             val hostTag = resolveNdkHostPrebuiltTag()
             val llvmPrebuilt = File(installedNdk, "toolchains/llvm/prebuilt/$hostTag")
-            val exeSuffix = if (normalizedHostOs() == "windows") ".exe" else ""
+            val exeSuffix = if (effectiveHostOs() == "windows") ".exe" else ""
             val clang = File(llvmPrebuilt, "bin/clang$exeSuffix")
             val clangPlusPlus = File(llvmPrebuilt, "bin/clang++$exeSuffix")
             val lld = File(llvmPrebuilt, "bin/ld.lld$exeSuffix")
@@ -124,7 +138,7 @@ object GenericUiJniToolchainResolver {
             ?: throw GradleException(
                 "No Android NDK is installed and Kotlin/Native LLVM was not found under ${depsDir.absolutePath}."
             )
-        val exeSuffix = if (normalizedHostOs() == "windows") ".exe" else ""
+        val exeSuffix = if (effectiveHostOs() == "windows") ".exe" else ""
         val clang = File(llvmDir, "bin/clang$exeSuffix").takeIf { it.isFile }
             ?: throw GradleException("Konan clang not found under ${llvmDir.absolutePath}")
         val clangPlusPlus = File(llvmDir, "bin/clang++$exeSuffix").takeIf { it.isFile } ?: clang
@@ -186,8 +200,8 @@ object GenericUiJniToolchainResolver {
         konanHomeDir: File? = null,
         konanDataDir: File? = null
     ): GenericUiHostToolchain {
-        val os = normalizedHostOs()
-        val arch = normalizedHostArch()
+        val os = effectiveHostOs()
+        val arch = effectiveHostArch()
         val (jniInc, jniMdInc) = resolveJniHeaderDirs(gradleUserHomeDir)
         val cmakeExe = findCmakeExecutable(projectDir)
 
@@ -321,7 +335,7 @@ object GenericUiJniToolchainResolver {
      * falling back to bundled OpenJDK-compatible JNI headers under `:gradle-plugin/src/main/resources/`.
      */
     fun resolveJniHeaderDirs(gradleUserHomeDir: File): Pair<File, File> {
-        val mdSubdir = when (normalizedHostOs()) {
+        val mdSubdir = when (effectiveHostOs()) {
             "windows" -> "win32"
             "macos" -> "darwin"
             else -> "linux"
@@ -334,7 +348,7 @@ object GenericUiJniToolchainResolver {
             home.parentFile?.let { candidates.add(File(it, "include")) }
         }
 
-        System.getenv("JAVA_HOME")?.trim()?.takeIf { it.isNotEmpty() }?.let { addJdkHomeCandidate(File(it)) }
+        effectiveEnv("JAVA_HOME")?.trim()?.takeIf { it.isNotEmpty() }?.let { addJdkHomeCandidate(File(it)) }
         System.getProperty("java.home")?.trim()?.takeIf { it.isNotEmpty() }?.let { addJdkHomeCandidate(File(it)) }
 
         val userHome = System.getProperty("user.home").orEmpty()
@@ -344,13 +358,13 @@ object GenericUiJniToolchainResolver {
                 add(File(userHome, ".jdks"))
                 add(File(userHome, ".sdkman/candidates/java"))
             }
-            if (normalizedHostOs() == "windows") {
+            if (effectiveHostOs() == "windows") {
                 add(File("C:/Program Files/Java"))
                 add(File("C:/Program Files/Eclipse Adoptium"))
                 add(File("C:/Program Files/Microsoft"))
                 add(File("C:/Program Files/Zulu"))
                 add(File("C:/Program Files/BellSoft"))
-            } else if (normalizedHostOs() == "macos") {
+            } else if (effectiveHostOs() == "macos") {
                 add(File("/Library/Java/JavaVirtualMachines"))
             } else {
                 add(File("/usr/lib/jvm"))
@@ -389,7 +403,7 @@ object GenericUiJniToolchainResolver {
      * [targetRootDir] and returns `(jniIncludeDir, jniMdIncludeDir)` for the current host OS.
      */
     fun extractBundledJniHeaders(targetRootDir: File): Pair<File, File> {
-        val mdSubdir = when (normalizedHostOs()) {
+        val mdSubdir = when (effectiveHostOs()) {
             "windows" -> "win32"
             "macos" -> "darwin"
             else -> "linux"
@@ -462,7 +476,7 @@ object GenericUiJniToolchainResolver {
 
         val cacheDir = File(depsDir, "cache").apply { mkdirs() }
         val lockFile = File(cacheDir, "$depName.genericui.lock")
-        val preferredExts = if (normalizedHostOs() == "windows") {
+        val preferredExts = if (effectiveHostOs() == "windows") {
             listOf("zip", "tar.gz")
         } else {
             listOf("tar.gz", "zip")
@@ -530,9 +544,9 @@ object GenericUiJniToolchainResolver {
 
     internal fun findInstalledAndroidNdk(projectDir: File): File? {
         val envNdks = listOfNotNull(
-            System.getenv("ANDROID_NDK_HOME")?.trim()?.takeIf { it.isNotEmpty() },
-            System.getenv("ANDROID_NDK_ROOT")?.trim()?.takeIf { it.isNotEmpty() },
-            System.getenv("NDK_HOME")?.trim()?.takeIf { it.isNotEmpty() }
+            effectiveEnv("ANDROID_NDK_HOME")?.trim()?.takeIf { it.isNotEmpty() },
+            effectiveEnv("ANDROID_NDK_ROOT")?.trim()?.takeIf { it.isNotEmpty() },
+            effectiveEnv("NDK_HOME")?.trim()?.takeIf { it.isNotEmpty() }
         ).map { File(it) }
         envNdks.firstOrNull { isValidNdkDir(it) }?.let { return it }
 
@@ -566,13 +580,13 @@ object GenericUiJniToolchainResolver {
     private fun findCandidateAndroidSdkDirs(projectDir: File): List<File> {
         val dirs = LinkedHashSet<File>()
         listOfNotNull(
-            System.getenv("ANDROID_HOME")?.trim()?.takeIf { it.isNotEmpty() },
-            System.getenv("ANDROID_SDK_ROOT")?.trim()?.takeIf { it.isNotEmpty() }
+            effectiveEnv("ANDROID_HOME")?.trim()?.takeIf { it.isNotEmpty() },
+            effectiveEnv("ANDROID_SDK_ROOT")?.trim()?.takeIf { it.isNotEmpty() }
         ).forEach { dirs.add(File(it)) }
         readLocalProperty(projectDir, "sdk.dir")?.let { dirs.add(File(it)) }
 
         val userHome = System.getProperty("user.home").orEmpty()
-        val localAppData = System.getenv("LOCALAPPDATA").orEmpty()
+        val localAppData = effectiveEnv("LOCALAPPDATA").orEmpty()
         if (localAppData.isNotEmpty()) dirs.add(File(localAppData, "Android/Sdk"))
         if (userHome.isNotEmpty()) {
             dirs.add(File(userHome, "AppData/Local/Android/Sdk"))
@@ -585,7 +599,7 @@ object GenericUiJniToolchainResolver {
     }
 
     private fun findCmakeExecutable(projectDir: File): File? {
-        val exeName = if (normalizedHostOs() == "windows") "cmake.exe" else "cmake"
+        val exeName = if (effectiveHostOs() == "windows") "cmake.exe" else "cmake"
         for (sdkDir in findCandidateAndroidSdkDirs(projectDir)) {
             val cmakeParent = File(sdkDir, "cmake")
             if (cmakeParent.isDirectory) {
@@ -622,7 +636,7 @@ object GenericUiJniToolchainResolver {
 
     private fun resolveKonanDataDir(explicitDir: File?): File {
         if (explicitDir != null && explicitDir.isDirectory) return explicitDir
-        System.getenv("KONAN_DATA_DIR")?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        effectiveEnv("KONAN_DATA_DIR")?.trim()?.takeIf { it.isNotEmpty() }?.let {
             return File(it)
         }
         return File(System.getProperty("user.home"), ".konan")
@@ -661,7 +675,7 @@ object GenericUiJniToolchainResolver {
             val dir = File(depsDir, configured)
             if (dir.isDirectory) return dir
         }
-        val exeSuffix = if (normalizedHostOs() == "windows") ".exe" else ""
+        val exeSuffix = if (effectiveHostOs() == "windows") ".exe" else ""
         return depsDir.listFiles()
             ?.filter {
                 it.isDirectory &&
@@ -701,27 +715,27 @@ object GenericUiJniToolchainResolver {
         }
     }
 
-    private fun hostKonanTargetName(): String = when (normalizedHostOs()) {
+    private fun hostKonanTargetName(): String = when (effectiveHostOs()) {
         "windows" -> "mingw_x64"
-        "macos" -> if (normalizedHostArch() == "aarch64") "macos_arm64" else "macos_x64"
-        "linux" -> if (normalizedHostArch() == "aarch64") "linux_arm64" else "linux_x64"
+        "macos" -> if (effectiveHostArch() == "aarch64") "macos_arm64" else "macos_x64"
+        "linux" -> if (effectiveHostArch() == "aarch64") "linux_arm64" else "linux_x64"
         else -> "linux_x64"
     }
 
-    private fun defaultAndroidToolchainDepName(): String = when (normalizedHostOs()) {
+    private fun defaultAndroidToolchainDepName(): String = when (effectiveHostOs()) {
         "windows" -> "target-toolchain-2-windows-android_ndk"
         "macos" -> "target-toolchain-2-osx-android_ndk"
         else -> "target-toolchain-2-linux-android_ndk"
     }
 
-    private fun resolveNdkHostPrebuiltTag(): String = when (normalizedHostOs()) {
+    private fun resolveNdkHostPrebuiltTag(): String = when (effectiveHostOs()) {
         "windows" -> "windows-x86_64"
-        "macos" -> if (normalizedHostArch() == "aarch64") "darwin-arm64" else "darwin-x86_64"
+        "macos" -> if (effectiveHostArch() == "aarch64") "darwin-arm64" else "darwin-x86_64"
         else -> "linux-x86_64"
     }
 
     private fun findExecutableOnPath(vararg names: String): File? {
-        val pathEnv = System.getenv("PATH").orEmpty()
+        val pathEnv = effectiveEnv("PATH").orEmpty()
         for (dirPath in pathEnv.split(File.pathSeparatorChar)) {
             if (dirPath.isBlank()) continue
             val dir = File(dirPath)
@@ -734,12 +748,15 @@ object GenericUiJniToolchainResolver {
         return null
     }
 
-    private fun runProcessOutputOrNull(command: List<String>): String? = try {
-        val proc = ProcessBuilder(command).redirectErrorStream(true).start()
-        val out = proc.inputStream.bufferedReader(StandardCharsets.UTF_8).readText()
-        if (proc.waitFor() == 0) out else null
-    } catch (_: Throwable) {
-        null
+    private fun runProcessOutputOrNull(command: List<String>): String? {
+        processOutputOverrideForTesting?.let { return it(command) }
+        return try {
+            val proc = ProcessBuilder(command).redirectErrorStream(true).start()
+            val out = proc.inputStream.bufferedReader(StandardCharsets.UTF_8).readText()
+            if (proc.waitFor() == 0) out else null
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun compareVersionStrings(a: String, b: String): Int {

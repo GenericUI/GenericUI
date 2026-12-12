@@ -3,6 +3,7 @@ package com.nexustools.genericui.plugin
 import org.gradle.api.Action
 import org.gradle.api.GradleException
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Typed DSL configuration for Android `res/xml/network_security_config.xml`
@@ -119,6 +120,25 @@ open class GenericUiAndroidNetworkSecurityConfig : Serializable {
         domainConfigs.mapTo(copy.domainConfigs) { it.copySpec() }
         copy.debugOverridesTrustAnchors = debugOverridesTrustAnchors?.copySpec()
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+        other as GenericUiAndroidNetworkSecurityConfig
+        return cleartextPermittedByDefault == other.cleartextPermittedByDefault &&
+            trustUserCertificates == other.trustUserCertificates &&
+            baseConfig == other.baseConfig &&
+            domainConfigs == other.domainConfigs &&
+            debugOverridesTrustAnchors == other.debugOverridesTrustAnchors
+    }
+
+    override fun hashCode(): Int = Objects.hash(
+        cleartextPermittedByDefault,
+        trustUserCertificates,
+        baseConfig,
+        domainConfigs,
+        debugOverridesTrustAnchors
+    )
 
     companion object {
         /**

@@ -20,6 +20,16 @@ class SplitDropdownButton(
         setAttribute("data-control-variant", "split-dropdown")
     }
 
+    override fun performDefaultAction(): Boolean {
+        if (!isEnabled) return false
+        val primary = onPrimaryAction
+        if (primary != null) {
+            primary.invoke()
+            return true
+        }
+        return super.performDefaultAction()
+    }
+
     override fun syncStateToNative() {
         setAttribute("data-control-variant", "split-dropdown")
         super.syncStateToNative()

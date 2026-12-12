@@ -9,6 +9,7 @@ import com.nexustools.genericui.component.layout.CollapsibleBottomDockLayoutImpl
 import com.nexustools.genericui.component.layout.HybridBreakpointSpec
 import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.window.WindowConfiguration
+import com.nexustools.genericui.window.WindowPresentationMode
 
 /**
  * Helper [LayoutFragment] hosting a [CollapsibleBottomDockLayout] with a primary content area and a persistent
@@ -17,7 +18,7 @@ import com.nexustools.genericui.window.WindowConfiguration
  * - Supports mounting either [AbstractComponent]s or child [Fragment]s for the main workspace and bottom dock.
  * - Intercepts [onBackPressed]: if the bottom dock is currently expanded (`!bottomDockLayout.isDockCollapsed`),
  *   collapses it to peek height first and returns `true`.
- * - Automatically forwards [onResize], [onConfigurationChanged], and [onPictureInPictureModeChanged]
+ * - Automatically forwards [onResize], [onConfigurationChanged], and [onPresentationModeChanged]
  *   to [bottomDockLayout] and hosted child fragments.
  */
 open class CollapsibleBottomDockFragment(
@@ -165,12 +166,15 @@ open class CollapsibleBottomDockFragment(
         expandedSheetFragment?.onConfigurationChanged(newConfig)
     }
 
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode)
-        layout.isInPictureInPictureMode = isInPictureInPictureMode
-        mainFragment?.onPictureInPictureModeChanged(isInPictureInPictureMode)
-        dockFragment?.onPictureInPictureModeChanged(isInPictureInPictureMode)
-        expandedSheetFragment?.onPictureInPictureModeChanged(isInPictureInPictureMode)
+    override fun onPresentationModeChanged(mode: WindowPresentationMode) {
+        super.onPresentationModeChanged(mode)
+        layout.setDockSuppressed(
+            "presentation",
+            mode == WindowPresentationMode.COMPACT_FLOATING || mode == WindowPresentationMode.FULLSCREEN
+        )
+        mainFragment?.presentationMode = mode
+        dockFragment?.presentationMode = mode
+        expandedSheetFragment?.presentationMode = mode
     }
 
     override fun onBackPressed(): Boolean {

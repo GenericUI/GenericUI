@@ -10,6 +10,15 @@ open class A(
     override val supportsFocus: Boolean
         get() = true
 
+    override val isFocusLeaf: Boolean
+        get() = true
+
+    override fun performDefaultAction(): Boolean {
+        if (!isEnabled) return false
+        triggerClick()
+        return true
+    }
+
     var href: String? = href
         set(value) {
             field = value

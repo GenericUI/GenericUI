@@ -20,7 +20,7 @@ import com.nexustools.knode.io.KNodeReadable
  * - [nativeLibraryGroupId]: Native shared library group ID owning this resource (`"genericui"` for `:common`,
  *   `"genericui-ext-<ext>"` for extensions, or `""` for consumer applications).
  */
-data class ResourceID(
+open class ResourceID(
     val id: Int,
     val type: ResourceType,
     val name: String,
@@ -94,18 +94,6 @@ data class ResourceID(
         get() = lookupSymbolForGroup(nativeLibraryGroupId)
 
     /**
-     * Scoped canonical URI (`"res://gui/drawable/loading"`, `"res://gui/ext/ui/overlay/drawable/ic_play"`,
-     * `"res://app/drawable/ic_cast"`) understood by all GenericUI native backends.
-     */
-    fun toResourceUri(): String = "res://$canonicalStem"
-
-    /**
-     * Legacy unscoped URI (`"res://drawable/loading"`) retained only for explicit fallback matching.
-     */
-    val legacyResourceUri: String
-        get() = "res://${type.directoryName}/$name"
-
-    /**
      * Partitioned Win32 `.rc` integer resource ID in `[2000..65535]`, disjoint across module bytes
      * and never colliding with `1` (`IDI_APPICON`).
      */
@@ -145,22 +133,6 @@ data class ResourceID(
     fun getUrl(): String =
         ResourceResolver.getUrl(this)
 
-    /** Resolves this [ResourceID] to raw binary bytes via [ResourceResolver.getBytes]. */
-    fun getBytes(): ByteArray? =
-        ResourceResolver.getBytes(this)
-
-    /** Resolves this [ResourceID] to a [KNodeBuffer] via [ResourceResolver.getBuffer]. */
-    fun getBuffer(): KNodeBuffer? =
-        ResourceResolver.getBuffer(this)
-
-    /** Asynchronously opens a non-blocking [KNodeReadable] stream for this [ResourceID] via [ResourceResolver.openReadable]. */
-    suspend fun openReadable(): KNodeReadable? =
-        ResourceResolver.openReadable(this)
-
-    /** Asynchronously opens a non-blocking [KNodeReadable] stream for this [ResourceID] via [ResourceResolver.openReadable]. */
-    suspend fun openStream(): KNodeReadable? =
-        ResourceResolver.openReadable(this)
-
     /** Decodes this [ResourceID] into an [ImageBuffer] via [ResourceResolver.getImageBuffer]. */
     fun getImageBuffer(options: ImageDecodeOptions = ImageDecodeOptions()): ImageBuffer? =
         ResourceResolver.getImageBuffer(this, options)
@@ -173,7 +145,40 @@ data class ResourceID(
     fun getStyleSheet(): PrecompiledStyleSheet? =
         ResourceResolver.getStyleSheet(this)
 
-    override fun toString(): String = toResourceUri()
+    fun copy(
+        id: Int = this.id,
+        type: ResourceType = this.type,
+        name: String = this.name,
+        relativePath: String = this.relativePath,
+        nativeLibraryGroupId: String = this.nativeLibraryGroupId
+    ): ResourceID = ResourceID(
+        id = id,
+        type = type,
+        name = name,
+        relativePath = relativePath,
+        nativeLibraryGroupId = nativeLibraryGroupId
+    )
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ResourceID) return false
+        return id == other.id &&
+            type == other.type &&
+            name == other.name &&
+            relativePath == other.relativePath &&
+            nativeLibraryGroupId == other.nativeLibraryGroupId
+    }
+
+    override fun hashCode(): Int {
+        var result = id
+        result = 31 * result + type.hashCode()
+        result = 31 * result + name.hashCode()
+        result = 31 * result + relativePath.hashCode()
+        result = 31 * result + nativeLibraryGroupId.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ResourceID(id=0x${id.toString(16)}, path=$canonicalRelativePath)"
 
     companion object {
         fun defaultNativeLibraryGroupId(id: Int): String = when ((id ushr 24) and 0xFF) {
@@ -241,3 +246,138 @@ data class ResourceID(
         }
     }
 }
+
+/**
+ * Typed drawable resource handle (`R.drawable.*`). Drawables are non-[KNodeReadable] and apply
+ * directly via [ResourceID] to components and native image codecs.
+ */
+class DrawableResourceID(
+    id: Int,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ResourceID(id, ResourceType.DRAWABLE, name, relativePath, nativeLibraryGroupId)
+
+/**
+ * Typed stylesheet resource handle (`R.style.*`). Stylesheets are non-[KNodeReadable] and are
+ * precompiled for `:system` or attached by URL `<link>` on `:web`.
+ */
+class StyleResourceID(
+    id: Int,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ResourceID(id, ResourceType.STYLE, name, relativePath, nativeLibraryGroupId)
+
+/**
+ * Base typed resource handle for streamable/readable resources (`RAW`, `XML`, `MENU`, `LAYOUT`).
+ */
+open class ReadableResourceID(
+    id: Int,
+    type: ResourceType,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ResourceID(id, type, name, relativePath, nativeLibraryGroupId) {
+    init {
+        require(type.isReadable) {
+            "Resource type $type is not Readable-compatible: $name"
+        }
+    }
+
+    /** Resolves this [ReadableResourceID] to raw binary bytes via [ResourceResolver.getBytes]. */
+    fun getBytes(): ByteArray? =
+        ResourceResolver.getBytes(this)
+
+    /** Resolves this [ReadableResourceID] to a [KNodeBuffer] via [ResourceResolver.getBuffer]. */
+    fun getBuffer(): KNodeBuffer? =
+        ResourceResolver.getBuffer(this)
+
+    /** Asynchronously opens a non-blocking [KNodeReadable] stream for this [ReadableResourceID] via [ResourceResolver.openReadable]. */
+    suspend fun openReadable(): KNodeReadable? =
+        ResourceResolver.openReadable(this)
+
+    /** Asynchronously opens a non-blocking [KNodeReadable] stream for this [ReadableResourceID] via [ResourceResolver.openReadable]. */
+    suspend fun openStream(): KNodeReadable? =
+        ResourceResolver.openReadable(this)
+}
+
+/** Typed raw asset handle (`R.raw.*`). */
+class RawResourceID(
+    id: Int,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ReadableResourceID(id, ResourceType.RAW, name, relativePath, nativeLibraryGroupId)
+
+/** Typed XML asset handle (`R.xml.*`). */
+class XmlResourceID(
+    id: Int,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ReadableResourceID(id, ResourceType.XML, name, relativePath, nativeLibraryGroupId)
+
+/** Typed menu asset handle (`R.menu.*`). */
+class MenuResourceID(
+    id: Int,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ReadableResourceID(id, ResourceType.MENU, name, relativePath, nativeLibraryGroupId)
+
+/** Typed layout asset handle (`R.layout.*`). */
+class LayoutResourceID(
+    id: Int,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ReadableResourceID(id, ResourceType.LAYOUT, name, relativePath, nativeLibraryGroupId)
+
+/** Typed font asset handle (`R.font.*`). */
+class FontResourceID(
+    id: Int,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ResourceID(id, ResourceType.FONT, name, relativePath, nativeLibraryGroupId)
+
+/** Typed string resource handle (`R.string.*`). */
+class StringResourceID(
+    id: Int,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ResourceID(id, ResourceType.STRING, name, relativePath, nativeLibraryGroupId)
+
+/** Typed color resource handle (`R.color.*`). */
+class ColorResourceID(
+    id: Int,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ResourceID(id, ResourceType.COLOR, name, relativePath, nativeLibraryGroupId)
+
+/** Typed dimension resource handle (`R.dimen.*`). */
+class DimenResourceID(
+    id: Int,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ResourceID(id, ResourceType.DIMEN, name, relativePath, nativeLibraryGroupId)
+
+/** Typed integer resource handle (`R.integer.*`). */
+class IntegerResourceID(
+    id: Int,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ResourceID(id, ResourceType.INTEGER, name, relativePath, nativeLibraryGroupId)
+
+/** Typed boolean resource handle (`R.bool.*`). */
+class BoolResourceID(
+    id: Int,
+    name: String,
+    relativePath: String = "",
+    nativeLibraryGroupId: String = defaultNativeLibraryGroupId(id)
+) : ResourceID(id, ResourceType.BOOL, name, relativePath, nativeLibraryGroupId)

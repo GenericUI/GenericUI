@@ -95,6 +95,7 @@ open class GenericUiThemeConfig {
 
     var backgroundColor: String? = null
     var surfaceColor: String? = null
+    var surfaceElevatedColor: String? = null
     var textPrimaryColor: String? = null
     var textSecondaryColor: String? = null
     var borderColor: String? = null
@@ -156,6 +157,7 @@ open class GenericUiThemeConfig {
             darkColor != DEFAULT_DARK_COLOR ||
             !backgroundColor.isNullOrBlank() ||
             !surfaceColor.isNullOrBlank() ||
+            !surfaceElevatedColor.isNullOrBlank() ||
             !textPrimaryColor.isNullOrBlank() ||
             !textSecondaryColor.isNullOrBlank() ||
             !borderColor.isNullOrBlank() ||
@@ -186,6 +188,7 @@ open class GenericUiThemeConfig {
             KEY_DARK to (nonBlankOrNull(light.darkColor) ?: nonBlankOrNull(darkColor) ?: DEFAULT_DARK_COLOR),
             KEY_BACKGROUND to (nonBlankOrNull(light.backgroundColor) ?: nonBlankOrNull(backgroundColor) ?: DEFAULT_LIGHT_BACKGROUND),
             KEY_SURFACE to (nonBlankOrNull(light.surfaceColor) ?: nonBlankOrNull(surfaceColor) ?: DEFAULT_LIGHT_SURFACE),
+            KEY_SURFACE_ELEVATED to (nonBlankOrNull(light.surfaceElevatedColor) ?: nonBlankOrNull(surfaceElevatedColor) ?: DEFAULT_LIGHT_SURFACE_ELEVATED),
             KEY_TEXT_PRIMARY to (nonBlankOrNull(light.textPrimaryColor) ?: nonBlankOrNull(textPrimaryColor) ?: DEFAULT_LIGHT_TEXT_PRIMARY),
             KEY_TEXT_SECONDARY to (nonBlankOrNull(light.textSecondaryColor) ?: nonBlankOrNull(textSecondaryColor) ?: DEFAULT_LIGHT_TEXT_SECONDARY),
             KEY_BORDER to (nonBlankOrNull(light.borderColor) ?: nonBlankOrNull(borderColor) ?: DEFAULT_LIGHT_BORDER)
@@ -199,10 +202,30 @@ open class GenericUiThemeConfig {
      * standard Bootstrap 5 dark defaults.
      */
     fun resolveDarkColors(): Map<String, String> {
+        val isDarkOnlyMode = mode.trim().equals("dark", ignoreCase = true)
         val effPrimary = nonBlankOrNull(dark.primaryColor) ?: nonBlankOrNull(primaryColor) ?: DEFAULT_PRIMARY_COLOR
         val effAccent = nonBlankOrNull(dark.accentColor)
             ?: (if (accentColorExplicitlySet) nonBlankOrNull(accentColor) else null)
             ?: effPrimary
+        val effBackground = nonBlankOrNull(dark.backgroundColor)
+            ?: (if (isDarkOnlyMode) nonBlankOrNull(backgroundColor) else null)
+            ?: DEFAULT_DARK_BACKGROUND
+        val effSurface = nonBlankOrNull(dark.surfaceColor)
+            ?: (if (isDarkOnlyMode) nonBlankOrNull(surfaceColor) else null)
+            ?: DEFAULT_DARK_SURFACE
+        val effSurfaceElevated = nonBlankOrNull(dark.surfaceElevatedColor)
+            ?: (if (isDarkOnlyMode) nonBlankOrNull(surfaceElevatedColor) else null)
+            ?: deriveElevatedDarkSurface(effSurface)
+            ?: DEFAULT_DARK_SURFACE_ELEVATED
+        val effTextPrimary = nonBlankOrNull(dark.textPrimaryColor)
+            ?: (if (isDarkOnlyMode) nonBlankOrNull(textPrimaryColor) else null)
+            ?: DEFAULT_DARK_TEXT_PRIMARY
+        val effTextSecondary = nonBlankOrNull(dark.textSecondaryColor)
+            ?: (if (isDarkOnlyMode) nonBlankOrNull(textSecondaryColor) else null)
+            ?: DEFAULT_DARK_TEXT_SECONDARY
+        val effBorder = nonBlankOrNull(dark.borderColor)
+            ?: (if (isDarkOnlyMode) nonBlankOrNull(borderColor) else null)
+            ?: DEFAULT_DARK_BORDER
         return linkedMapOf(
             KEY_PRIMARY to effPrimary,
             KEY_SECONDARY to (nonBlankOrNull(dark.secondaryColor) ?: nonBlankOrNull(secondaryColor) ?: DEFAULT_SECONDARY_COLOR),
@@ -213,11 +236,12 @@ open class GenericUiThemeConfig {
             KEY_INFO to (nonBlankOrNull(dark.infoColor) ?: nonBlankOrNull(infoColor) ?: DEFAULT_INFO_COLOR),
             KEY_LIGHT to (nonBlankOrNull(dark.lightColor) ?: nonBlankOrNull(lightColor) ?: DEFAULT_LIGHT_COLOR),
             KEY_DARK to (nonBlankOrNull(dark.darkColor) ?: nonBlankOrNull(darkColor) ?: DEFAULT_DARK_COLOR),
-            KEY_BACKGROUND to (nonBlankOrNull(dark.backgroundColor) ?: nonBlankOrNull(backgroundColor) ?: DEFAULT_DARK_BACKGROUND),
-            KEY_SURFACE to (nonBlankOrNull(dark.surfaceColor) ?: nonBlankOrNull(surfaceColor) ?: DEFAULT_DARK_SURFACE),
-            KEY_TEXT_PRIMARY to (nonBlankOrNull(dark.textPrimaryColor) ?: nonBlankOrNull(textPrimaryColor) ?: DEFAULT_DARK_TEXT_PRIMARY),
-            KEY_TEXT_SECONDARY to (nonBlankOrNull(dark.textSecondaryColor) ?: nonBlankOrNull(textSecondaryColor) ?: DEFAULT_DARK_TEXT_SECONDARY),
-            KEY_BORDER to (nonBlankOrNull(dark.borderColor) ?: nonBlankOrNull(borderColor) ?: DEFAULT_DARK_BORDER)
+            KEY_BACKGROUND to effBackground,
+            KEY_SURFACE to effSurface,
+            KEY_SURFACE_ELEVATED to effSurfaceElevated,
+            KEY_TEXT_PRIMARY to effTextPrimary,
+            KEY_TEXT_SECONDARY to effTextSecondary,
+            KEY_BORDER to effBorder
         )
     }
 
@@ -260,6 +284,7 @@ open class GenericUiThemeConfig {
         }
         other.backgroundColor?.trim()?.takeIf { it.isNotEmpty() }?.let { backgroundColor = it }
         other.surfaceColor?.trim()?.takeIf { it.isNotEmpty() }?.let { surfaceColor = it }
+        other.surfaceElevatedColor?.trim()?.takeIf { it.isNotEmpty() }?.let { surfaceElevatedColor = it }
         other.textPrimaryColor?.trim()?.takeIf { it.isNotEmpty() }?.let { textPrimaryColor = it }
         other.textSecondaryColor?.trim()?.takeIf { it.isNotEmpty() }?.let { textSecondaryColor = it }
         other.borderColor?.trim()?.takeIf { it.isNotEmpty() }?.let { borderColor = it }
@@ -283,6 +308,7 @@ open class GenericUiThemeConfig {
         const val KEY_DARK = "dark"
         const val KEY_BACKGROUND = "background"
         const val KEY_SURFACE = "surface"
+        const val KEY_SURFACE_ELEVATED = "surfaceElevated"
         const val KEY_TEXT_PRIMARY = "textPrimary"
         const val KEY_TEXT_SECONDARY = "textSecondary"
         const val KEY_BORDER = "border"
@@ -299,13 +325,30 @@ open class GenericUiThemeConfig {
 
         const val DEFAULT_LIGHT_BACKGROUND = "#ffffff"
         const val DEFAULT_LIGHT_SURFACE = "#f8f9fa"
+        const val DEFAULT_LIGHT_SURFACE_ELEVATED = "#ffffff"
         const val DEFAULT_LIGHT_TEXT_PRIMARY = "#212529"
         const val DEFAULT_LIGHT_TEXT_SECONDARY = "#6c757d"
         const val DEFAULT_LIGHT_BORDER = "#dee2e6"
 
         const val DEFAULT_DARK_BACKGROUND = "#212529"
         const val DEFAULT_DARK_SURFACE = "#2b3035"
+        const val DEFAULT_DARK_SURFACE_ELEVATED = "#343a40"
         const val DEFAULT_DARK_TEXT_PRIMARY = "#f8f9fa"
+
+        private fun deriveElevatedDarkSurface(hex: String): String? {
+            val clean = hex.trim().removePrefix("#")
+            if (clean.length != 6) return null
+            val r = clean.substring(0, 2).toIntOrNull(16) ?: return null
+            val g = clean.substring(2, 4).toIntOrNull(16) ?: return null
+            val b = clean.substring(4, 6).toIntOrNull(16) ?: return null
+            val er = ((r * 92 + 255 * 8 + 50) / 100).coerceIn(0, 255)
+            val eg = ((g * 92 + 255 * 8 + 50) / 100).coerceIn(0, 255)
+            val eb = ((b * 92 + 255 * 8 + 50) / 100).coerceIn(0, 255)
+            return "#" +
+                er.toString(16).padStart(2, '0') +
+                eg.toString(16).padStart(2, '0') +
+                eb.toString(16).padStart(2, '0')
+        }
         const val DEFAULT_DARK_TEXT_SECONDARY = "#adb5bd"
         const val DEFAULT_DARK_BORDER = "#495057"
 

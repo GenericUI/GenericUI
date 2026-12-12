@@ -17,7 +17,7 @@ In GenericUI's single-`commonMain` architecture, `Fragment` subclasses are annot
 
 | `AppTarget` Entry | Scope ID | `specificityRank` | Matching `BackendTarget`s |
 | :--- | :--- | :---: | :--- |
-| `AppTarget.COMMON` | `"common"` | `0` | All 9 backends (`Windows`, `MacOS`, `Gtk`, `Kde`, `Swing`, `Android`, `IOS`, `IPadOS`, `Web`) |
+| `AppTarget.COMMON` | `"common"` | `0` | All 10 backends (`Windows`, `MacOS`, `Gtk`, `Kde`, `Swing`, `Curses`, `Android`, `IOS`, `IPadOS`, `Web`) |
 | `AppTarget.SYSTEM_COMMON` | `"systemCommon"` | `1` | All 8 OS/system backends (`Windows`, `MacOS`, `Gtk`, `Kde`, `Swing`, `Android`, `IOS`, `IPadOS`) |
 | `AppTarget.APPLE_COMMON` | `"appleCommon"` | `2` | All 3 Apple Darwin targets (`MacOS`, `IOS`, `IPadOS`) |
 | `AppTarget.JVM_COMMON` | `"jvmCommon"` | `2` | Both JVM targets (`Swing`, `Android`) |

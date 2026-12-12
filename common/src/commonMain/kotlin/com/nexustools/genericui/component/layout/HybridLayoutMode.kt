@@ -20,10 +20,10 @@ enum class HybridLayoutMode {
     FULLSCREEN,
 
     /**
-     * Picture-in-Picture expansion of the target column (when optional PiP mode is active).
+     * Isolated single-column expansion of the target column.
      */
-    PIP;
+    ISOLATED;
 
-    val isExpandedMediaMode: Boolean
-        get() = this == FULLSCREEN || this == PIP
+    val isIsolatedColumnMode: Boolean
+        get() = this == FULLSCREEN || this == ISOLATED
 }

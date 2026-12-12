@@ -17,6 +17,17 @@ open class CheckBox(
     override val supportsFocus: Boolean
         get() = true
 
+    override val isFocusLeaf: Boolean
+        get() = true
+
+    override fun performDefaultAction(): Boolean {
+        if (!isEnabled) return false
+        val next = !isChecked
+        isChecked = next
+        onCheckedChanged?.invoke(next)
+        return true
+    }
+
     override val labelTargetComponent: AbstractComponent
         get() = this
 

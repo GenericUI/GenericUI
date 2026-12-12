@@ -15,7 +15,9 @@ import com.nexustools.genericui.exception.NativeUninitializedException
 import com.nexustools.genericui.window.IWindow
 import com.nexustools.genericui.window.TitleBar
 import com.nexustools.genericui.window.TitleCapabilities
+import com.nexustools.genericui.window.WindowChromePreference
 import com.nexustools.genericui.window.WindowConfiguration
+import com.nexustools.genericui.window.WindowPresentationMode
 import kotlin.reflect.KClass
 
 /**
@@ -72,6 +74,14 @@ interface IFragment : Disposable {
     /** [TitleCapabilities] of the [hostingWindow] (or default capabilities if unattached). */
     val titleCapabilities: TitleCapabilities
         get() = hostingWindow?.titleCapabilities ?: TitleCapabilities()
+
+    val windowChromePreference: WindowChromePreference
+        get() = WindowChromePreference.SYSTEM_DEFAULT
+
+    val supportsEmbeddedClientTitleBar: Boolean
+        get() = hostingWindow?.titleCapabilities?.let {
+            it.isTitleBarRequired && it.supportsCustomTitleBar && it.canEmbedComponentsInTitleBar
+        } == true
 
     /** `true` if the active backend allows opening multiple concurrent top-level windows. */
     val supportsMultipleWindows: Boolean
@@ -158,7 +168,11 @@ interface IFragment : Disposable {
     fun onResize(viewportWidth: Int, viewportHeight: Int) {}
     fun onConfigurationChanged(newConfig: WindowConfiguration)
     fun onBackPressed(): Boolean
-    fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean)
+    var presentationMode: WindowPresentationMode
+        get() = WindowPresentationMode.NORMAL
+        set(_) {}
+    fun onPresentationModeChanged(mode: WindowPresentationMode) {}
+    fun requestChromeSync() {}
     fun onWindowFocusChanged(hasFocus: Boolean)
 
     // Customizable Transition Hooks

@@ -22,26 +22,27 @@ open class Icon(
     }
 
     constructor(resId: ResourceID) : this(
-        iconNameOrSvg = resId.toResourceUri(),
+        iconNameOrSvg = "",
         sizePx = 20
     ) {
-        this.iconRes = resId
+        setIcon(resId)
     }
 
     constructor(resId: ResourceID, sizePx: Int) : this(
-        iconNameOrSvg = resId.toResourceUri(),
+        iconNameOrSvg = "",
         sizePx = sizePx
     ) {
-        this.iconRes = resId
+        setIcon(resId)
     }
 
     open fun setIcon(resId: ResourceID) {
         this.iconRes = resId
-        this.sourceUrl = resId.toResourceUri()
+        setSource(resId)
     }
 
     open fun setIcon(iconNameOrSvg: String) {
         this.iconRes = null
+        this.resourceId = null
         this.sourceUrl = iconNameOrSvg
     }
 }

@@ -51,8 +51,13 @@ object SystemCssAnimationController {
         var delayRemainingMs: Float = 0f,
         var handle: AnimationHandle? = null,
         var vblankWatcherId: Int? = null,
-        var finished: Boolean = false
-    )
+        var finished: Boolean = false,
+        val transitionProperty: String? = null,
+        val transitionTargetValue: String? = null
+    ) {
+        val isTransitionTrack: Boolean
+            get() = transitionProperty != null || spec.name.startsWith("__transition_")
+    }
 
     private val trackLock = PlatformReentrantLock()
     private val activeTracksByComponent = linkedMapOf<AbstractComponent, MutableList<ComponentAnimationTrack>>()
@@ -129,32 +134,27 @@ object SystemCssAnimationController {
 
         val resolvedSpecs = current.resolveEffectiveAnimations()
         if (resolvedSpecs.isEmpty()) {
-            val (previousWasAnimating, sameTransitionBase) = trackLock.withLock {
+            val sameTransitionBase = trackLock.withLock {
                 val existingList = activeTracksByComponent[component]
-                val wasAnimating = existingList?.any { !it.finished } == true
                 val transitionBase = existingList
-                    ?.takeIf { list -> list.isNotEmpty() && list.all { it.spec.name.startsWith("__transition_") } }
+                    ?.takeIf { list -> list.isNotEmpty() && list.all { it.isTransitionTrack } }
                     ?.firstOrNull()
                     ?.baseStyleSnapshot
-                wasAnimating to (transitionBase === current)
+                transitionBase === current
             }
             if (sameTransitionBase) {
                 return null
             }
-            cancelForComponent(component)
-            if (previous != null) {
-                val transSpecs = current.resolveEffectiveTransitions()
-                if (transSpecs.isNotEmpty()) {
-                    return startTransitionTracks(
-                        component = component,
-                        previous = previous,
-                        current = current,
-                        transSpecs = transSpecs,
-                        includeOpacityWithLayout = previousWasAnimating
-                    )
-                }
+            if (previous == null) {
+                cancelForComponent(component)
+                return null
             }
-            return null
+            return reconcileTransitionTracks(
+                component = component,
+                previous = previous,
+                current = current,
+                transSpecs = current.resolveEffectiveTransitions()
+            )
         }
 
         var matchedSnapshot: ComputedStyle? = null
@@ -241,81 +241,189 @@ object SystemCssAnimationController {
             a.timingFunction == b.timingFunction
     }
 
-    private fun startTransitionTracks(
+    private fun formatInterpolableLengthForTransition(length: CssLength?): String? {
+        if (length == null) return null
+        if (length.calc == null) {
+            when (length.unit) {
+                CssUnit.AUTO,
+                CssUnit.NONE,
+                CssUnit.NORMAL,
+                CssUnit.MIN_CONTENT,
+                CssUnit.MAX_CONTENT,
+                CssUnit.FIT_CONTENT -> return null
+                else -> {}
+            }
+        }
+        return formatLengthForAnimation(length)
+    }
+
+    private fun resolveTransitionPropertyValueString(prop: String, style: ComputedStyle): String? = when (prop) {
+        "opacity" -> style.opacity.toString()
+        "width" -> formatInterpolableLengthForTransition(style.width)
+        "height" -> formatInterpolableLengthForTransition(style.height)
+        "min-width" -> formatInterpolableLengthForTransition(style.minWidth)
+        "min-height" -> formatInterpolableLengthForTransition(style.minHeight)
+        "max-width" -> formatInterpolableLengthForTransition(style.maxWidth)
+        "max-height" -> formatInterpolableLengthForTransition(style.maxHeight)
+        "left" -> formatInterpolableLengthForTransition(style.left)
+        "top" -> formatInterpolableLengthForTransition(style.top)
+        "right" -> formatInterpolableLengthForTransition(style.right)
+        "bottom" -> formatInterpolableLengthForTransition(style.bottom)
+        "margin-left" -> formatInterpolableLengthForTransition(style.marginLeft)
+        "margin-right" -> formatInterpolableLengthForTransition(style.marginRight)
+        "margin-top" -> formatInterpolableLengthForTransition(style.marginTop)
+        "margin-bottom" -> formatInterpolableLengthForTransition(style.marginBottom)
+        else -> null
+    }
+
+    private fun createTransitionTrack(
+        component: AbstractComponent,
+        prop: String,
+        spec: CssTransitionSpec,
+        fromValue: String,
+        toValue: String,
+        current: ComputedStyle
+    ): ComponentAnimationTrack = ComponentAnimationTrack(
+        component = component,
+        spec = CssAnimationSpec(
+            name = "__transition_$prop",
+            duration = CssLength.ms(spec.durationMs),
+            timingFunction = spec.timingFunction,
+            delay = CssLength.ms(spec.delayMs),
+            iterationCount = CssIterationCount.ONCE,
+            direction = CssAnimationDirection.NORMAL,
+            fillMode = CssAnimationFillMode.NONE
+        ),
+        signature = "__transition:$prop:${spec.durationMs}:${spec.delayMs}",
+        stops = listOf(
+            ParsedStop(0f, mapOf(prop to fromValue)),
+            ParsedStop(1f, mapOf(prop to toValue))
+        ),
+        baseStyleSnapshot = current,
+        elapsedActiveMs = 0f,
+        delayRemainingMs = spec.delayMs.coerceAtLeast(0f),
+        transitionProperty = prop,
+        transitionTargetValue = toValue
+    )
+
+    private fun reconcileTransitionTracks(
         component: AbstractComponent,
         previous: ComputedStyle,
         current: ComputedStyle,
-        transSpecs: List<CssTransitionSpec>,
-        includeOpacityWithLayout: Boolean
+        transSpecs: List<CssTransitionSpec>
     ): ComputedStyle? {
-        val grouped = linkedMapOf<Triple<Float, Float, CssTimingFunction>, Pair<MutableMap<String, String>, MutableMap<String, String>>>()
-        var hasLayoutTransition = false
-        for (prop in LAYOUT_TRANSITION_PROPERTIES) {
-            val spec = CssTransitionSpec.findMatching(transSpecs, prop) ?: continue
-            if (spec.durationMs <= 0f) continue
-            val fromStr = resolveBasePropertyValueString(prop, previous) ?: continue
-            val toStr = resolveBasePropertyValueString(prop, current) ?: continue
-            if (fromStr == toStr) continue
-            hasLayoutTransition = true
-            val key = Triple(spec.durationMs, spec.delayMs, spec.timingFunction)
-            val pair = grouped.getOrPut(key) { linkedMapOf<String, String>() to linkedMapOf() }
-            pair.first[prop] = fromStr
-            pair.second[prop] = toStr
+        val survivingTracks = mutableListOf<ComponentAnimationTrack>()
+        val tracksToCancel = mutableListOf<ComponentAnimationTrack>()
+        val preservedProps = linkedSetOf<String>()
+        var hadActiveKeyframeAnim = false
+
+        trackLock.withLock {
+            val existingList = activeTracksByComponent[component]
+            if (existingList != null) {
+                for (track in existingList) {
+                    if (!track.isTransitionTrack) {
+                        if (!track.finished) {
+                            hadActiveKeyframeAnim = true
+                        }
+                        track.finished = true
+                        tracksToCancel.add(track)
+                        continue
+                    }
+                    val prop = track.transitionProperty
+                    if (track.finished || prop == null) {
+                        track.finished = true
+                        tracksToCancel.add(track)
+                        continue
+                    }
+                    val matchingSpec = CssTransitionSpec.findMatching(transSpecs, prop)?.takeIf { it.durationMs > 0f }
+                    val nextTarget = resolveTransitionPropertyValueString(prop, current)
+                    if (matchingSpec != null && nextTarget != null && nextTarget == track.transitionTargetValue) {
+                        track.baseStyleSnapshot = current
+                        survivingTracks.add(track)
+                        preservedProps.add(prop)
+                    } else {
+                        track.finished = true
+                        tracksToCancel.add(track)
+                    }
+                }
+                if (survivingTracks.isEmpty()) {
+                    activeTracksByComponent.remove(component)
+                }
+            }
         }
-        if (hasLayoutTransition || includeOpacityWithLayout || !component.transitionController.hasActiveSoftwareTransition("opacity")) {
-            CssTransitionSpec.findMatching(transSpecs, "opacity")?.takeIf { it.durationMs > 0f }?.let { spec ->
-                if (hasLayoutTransition || spec.property == CssTransitionProperty.Property(CssProperty.OPACITY)) {
-                    val fromOp = resolveBasePropertyValueString("opacity", previous)
-                    val toOp = resolveBasePropertyValueString("opacity", current)
-                    if (fromOp != null && toOp != null && fromOp != toOp) {
-                        val key = Triple(spec.durationMs, spec.delayMs, spec.timingFunction)
-                        val pair = grouped.getOrPut(key) { linkedMapOf<String, String>() to linkedMapOf() }
-                        pair.first["opacity"] = fromOp
-                        pair.second["opacity"] = toOp
+
+        val newTracks = mutableListOf<ComponentAnimationTrack>()
+        if (transSpecs.isNotEmpty()) {
+            for (prop in LAYOUT_TRANSITION_PROPERTIES) {
+                if (prop in preservedProps) continue
+                val spec = CssTransitionSpec.findMatching(transSpecs, prop) ?: continue
+                if (spec.durationMs <= 0f) continue
+                val fromStr = resolveTransitionPropertyValueString(prop, previous) ?: continue
+                val toStr = resolveTransitionPropertyValueString(prop, current) ?: continue
+                if (fromStr == toStr) continue
+                newTracks.add(
+                    createTransitionTrack(
+                        component = component,
+                        prop = prop,
+                        spec = spec,
+                        fromValue = fromStr,
+                        toValue = toStr,
+                        current = current
+                    )
+                )
+            }
+            val hasLayoutTransition = survivingTracks.any { it.transitionProperty in LAYOUT_TRANSITION_PROPERTIES } ||
+                newTracks.any { it.transitionProperty in LAYOUT_TRANSITION_PROPERTIES }
+            if ("opacity" !in preservedProps &&
+                !component.transitionController.hasActiveNativeTransition("opacity") &&
+                (hasLayoutTransition || hadActiveKeyframeAnim || !component.transitionController.hasActiveSoftwareTransition("opacity"))
+            ) {
+                CssTransitionSpec.findMatching(transSpecs, "opacity")?.takeIf { it.durationMs > 0f }?.let { spec ->
+                    if (hasLayoutTransition || spec.property == CssTransitionProperty.Property(CssProperty.OPACITY)) {
+                        val fromOp = resolveTransitionPropertyValueString("opacity", previous)
+                        val toOp = resolveTransitionPropertyValueString("opacity", current)
+                        if (fromOp != null && toOp != null && fromOp != toOp) {
+                            newTracks.add(
+                                createTransitionTrack(
+                                    component = component,
+                                    prop = "opacity",
+                                    spec = spec,
+                                    fromValue = fromOp,
+                                    toValue = toOp,
+                                    current = current
+                                )
+                            )
+                        }
                     }
                 }
             }
         }
-        if (grouped.isEmpty()) return null
 
-        val newTracks = ArrayList<ComponentAnimationTrack>(grouped.size)
-        var idx = 0
-        for ((key, decls) in grouped) {
-            val (startDecls, endDecls) = decls
-            newTracks.add(
-                ComponentAnimationTrack(
-                    component = component,
-                    spec = CssAnimationSpec(
-                        name = "__transition_$idx",
-                        duration = CssLength.ms(key.first),
-                        timingFunction = key.third,
-                        delay = CssLength.ms(key.second),
-                        iterationCount = CssIterationCount.ONCE,
-                        direction = CssAnimationDirection.NORMAL,
-                        fillMode = CssAnimationFillMode.NONE
-                    ),
-                    signature = "__transition:$idx:${key.first}:${key.second}",
-                    stops = listOf(
-                        ParsedStop(0f, startDecls),
-                        ParsedStop(1f, endDecls)
-                    ),
-                    baseStyleSnapshot = current,
-                    elapsedActiveMs = 0f,
-                    delayRemainingMs = key.second.coerceAtLeast(0f)
-                )
-            )
-            idx++
+        val snapshot = trackLock.withLock {
+            val allActive = ArrayList<ComponentAnimationTrack>(survivingTracks.size + newTracks.size)
+            allActive.addAll(survivingTracks)
+            allActive.addAll(newTracks)
+            if (allActive.isEmpty()) {
+                activeTracksByComponent.remove(component)
+                null
+            } else {
+                for (track in allActive) {
+                    track.baseStyleSnapshot = current
+                }
+                activeTracksByComponent[component] = allActive
+                buildTracksFrameLocked(allActive, current)
+            }
         }
-        val initialSnapshot = trackLock.withLock {
-            activeTracksByComponent[component] = newTracks
-            buildTracksFrameLocked(newTracks, current)
+
+        for (track in tracksToCancel) {
+            stopTrackHandles(track)
         }
         for (track in newTracks) {
             if (!track.finished) {
                 startTrackDriver(track)
             }
         }
-        return initialSnapshot
+        return snapshot
     }
 
     private fun stopTrackHandles(track: ComponentAnimationTrack) {

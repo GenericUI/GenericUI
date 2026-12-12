@@ -2,15 +2,15 @@ package com.nexustools.genericui.curses.surface
 
 import com.nexustools.genericui.curses.terminal.CursesScreenBuffer
 import com.nexustools.genericui.enums.ui.ObjectFit
+import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.system.surface.SystemInteractiveSurfaceSpec
 
 /**
  * Graphics-only sub-pixel terminal surface renderer.
  *
  * Computes presentation geometry via [SystemInteractiveSurfaceSpec.computePresentationRect],
- * quantizes RGBA/BGRA buffers with the selected [CursesPixelSurfaceEncoder], and overlays
- * raw terminal-text captions (`captionText`) directly onto the bottom rows AFTER pixel quantization
- * so subtitles over `VideoPlayer` remain razor-sharp.
+ * quantizes RGBA/BGRA buffers with the selected [CursesPixelSurfaceEncoder], and invokes any
+ * generic post-surface render hook ([onPostSurfaceRender]) after surface rasterization.
  */
 object CursesPixelSurfaceRenderer {
 
@@ -38,7 +38,7 @@ object CursesPixelSurfaceRenderer {
         fitMode: ObjectFit = ObjectFit.CONTAIN,
         aspectRatio: Float? = null,
         paintBlackBackdrop: Boolean = true,
-        captionText: String? = null
+        onPostSurfaceRender: ((buffer: CursesScreenBuffer, bounds: Rect) -> Unit)? = null
     ): Boolean {
         if (w <= 0 || h <= 0 || srcWidth <= 0 || srcHeight <= 0 || rgbaBytes.isEmpty()) {
             return false
@@ -58,7 +58,7 @@ object CursesPixelSurfaceRenderer {
             fitMode = fitMode,
             aspectRatio = aspectRatio ?: (srcWidth.toFloat() / srcHeight.toFloat()),
             paintBlackBackdrop = paintBlackBackdrop,
-            captionText = captionText
+            onPostSurfaceRender = onPostSurfaceRender
         )
     }
 
@@ -76,7 +76,7 @@ object CursesPixelSurfaceRenderer {
         fitMode: ObjectFit = ObjectFit.CONTAIN,
         aspectRatio: Float? = null,
         paintBlackBackdrop: Boolean = true,
-        captionText: String? = null
+        onPostSurfaceRender: ((buffer: CursesScreenBuffer, bounds: Rect) -> Unit)? = null
     ): Boolean {
         if (w <= 0 || h <= 0 || srcWidth <= 0 || srcHeight <= 0 || bgraBytes.isEmpty()) {
             return false
@@ -96,7 +96,7 @@ object CursesPixelSurfaceRenderer {
             fitMode = fitMode,
             aspectRatio = aspectRatio ?: (srcWidth.toFloat() / srcHeight.toFloat()),
             paintBlackBackdrop = paintBlackBackdrop,
-            captionText = captionText
+            onPostSurfaceRender = onPostSurfaceRender
         )
     }
 
@@ -107,8 +107,8 @@ object CursesPixelSurfaceRenderer {
         w: Int,
         h: Int,
         spec: SystemInteractiveSurfaceSpec,
-        captionText: String? = spec.activeCaptionText(),
-        mode: CursesPixelSurfaceMode = CursesPixelSurfaceMode.SEXTANT
+        mode: CursesPixelSurfaceMode = CursesPixelSurfaceMode.SEXTANT,
+        onPostSurfaceRender: ((buffer: CursesScreenBuffer, bounds: Rect) -> Unit)? = null
     ): Boolean {
         if (w <= 0 || h <= 0) return false
         val srcW = spec.surfaceWidth().coerceAtLeast(0)
@@ -131,7 +131,13 @@ object CursesPixelSurfaceRenderer {
             spec = spec
         )
         if (spec.shouldPaintBlackBackdrop()) {
-            buffer.fillRect(x, y, w, h, " ", 0xFFFFFF, 0x000000)
+            val resolvedBg = spec.resolveBackdropColor()
+            val bgRgb = if (resolvedBg != null) {
+                ((resolvedBg.r and 0xFF) shl 16) or ((resolvedBg.g and 0xFF) shl 8) or (resolvedBg.b and 0xFF)
+            } else {
+                0x000000
+            }
+            buffer.fillRect(x, y, w, h, " ", 0xFFFFFF, bgRgb)
         }
         if (rect.clippedDstW > 0 && rect.clippedDstH > 0) {
             val stride = if (isBgra) {
@@ -156,7 +162,7 @@ object CursesPixelSurfaceRenderer {
                 rowStrideBytes = stride
             )
         }
-        overlayCaptionBar(buffer, x, y, w, h, captionText)
+        onPostSurfaceRender?.invoke(buffer, Rect(x, y, w, h))
         return true
     }
 
@@ -175,7 +181,7 @@ object CursesPixelSurfaceRenderer {
         fitMode: ObjectFit,
         aspectRatio: Float,
         paintBlackBackdrop: Boolean,
-        captionText: String?
+        onPostSurfaceRender: ((buffer: CursesScreenBuffer, bounds: Rect) -> Unit)?
     ): Boolean {
         val rect = SystemInteractiveSurfaceSpec.computePresentationRect(
             containerW = w.toDouble(),
@@ -206,57 +212,7 @@ object CursesPixelSurfaceRenderer {
                 rowStrideBytes = rowStrideBytes
             )
         }
-        overlayCaptionBar(buffer, x, y, w, h, captionText)
+        onPostSurfaceRender?.invoke(buffer, Rect(x, y, w, h))
         return true
-    }
-
-    internal fun overlayCaptionBar(
-        buffer: CursesScreenBuffer,
-        x: Int,
-        y: Int,
-        w: Int,
-        h: Int,
-        captionText: String?
-    ) {
-        val trimmed = captionText?.trim().orEmpty()
-        if (trimmed.isEmpty() || w <= 0 || h <= 0) return
-
-        val rawLines = trimmed.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
-        if (rawLines.isEmpty()) return
-
-        val maxCaptionRows = minOf(2, h)
-        val wrapped = mutableListOf<String>()
-        for (line in rawLines) {
-            if (line.length <= w) {
-                wrapped.add(line)
-            } else {
-                var idx = 0
-                while (idx < line.length && wrapped.size < maxCaptionRows) {
-                    val end = (idx + w).coerceAtMost(line.length)
-                    wrapped.add(line.substring(idx, end))
-                    idx = end
-                }
-            }
-            if (wrapped.size >= maxCaptionRows) break
-        }
-        val visibleLines = wrapped.takeLast(maxCaptionRows)
-        val startRow = y + h - visibleLines.size
-        for (i in visibleLines.indices) {
-            val rowY = startRow + i
-            val line = visibleLines[i]
-            val padLeft = ((w - line.length) / 2).coerceAtLeast(0)
-            buffer.fillRect(x, rowY, w, 1, " ", 0xFFFFFF, 0x000000)
-            buffer.drawText(
-                x = x + padLeft,
-                y = rowY,
-                text = line,
-                maxWidth = w - padLeft,
-                fg = 0xFFFFFF,
-                bg = 0x000000,
-                bold = true,
-                underline = false,
-                inverse = false
-            )
-        }
     }
 }

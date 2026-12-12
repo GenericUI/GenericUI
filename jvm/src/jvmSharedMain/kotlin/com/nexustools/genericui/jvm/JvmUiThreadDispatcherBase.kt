@@ -127,6 +127,27 @@ abstract class JvmUiThreadDispatcherBase(
         return super.runOnUiBlocking(block)
     }
 
+    override fun postToLogic(block: () -> Unit) {
+        if (Thread.currentThread() === logicWorkerThread) {
+            super.dispatchToLogic(block)
+            return
+        }
+        enqueueLogicTask(block)
+        logicExecutor.execute {
+            try {
+                drainLogicQueue()
+            } catch (_: Throwable) {
+            }
+            if (uiBlockingOverrideDepth == 0 && hasPendingUiTasks()) {
+                if (canPostToToolkitUiThread()) {
+                    postToToolkitUiThread {
+                        drainUiQueue()
+                    }
+                }
+            }
+        }
+    }
+
     override fun dispatchToLogic(block: () -> Unit) {
         if (Thread.currentThread() === logicWorkerThread) {
             super.dispatchToLogic(block)

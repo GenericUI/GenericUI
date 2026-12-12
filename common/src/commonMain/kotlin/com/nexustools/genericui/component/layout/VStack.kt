@@ -13,7 +13,9 @@ import kotlin.math.abs
 /**
  * Vertical flex stack container (`flex-direction: column`) with per-child [StackConstraint] support.
  */
-open class VStack(gap: SpacingScale? = null) : Container("genericui:vstack", "d-flex") {
+open class VStack(gap: SpacingScale? = null) :
+    Container("genericui:vstack", "d-flex"),
+    ConstraintPreservingContainer {
 
     constructor(gapPx: Int) : this(null) {
         this.gapPx = gapPx
@@ -89,6 +91,17 @@ open class VStack(gap: SpacingScale? = null) : Container("genericui:vstack", "d-
     }
 
     fun getChildConstraint(child: AbstractComponent): StackConstraint? = childConstraints[child]
+
+    override fun captureChildConstraint(child: AbstractComponent): Any? =
+        getChildConstraint(child)
+
+    override fun insertChildWithConstraint(child: AbstractComponent, index: Int, constraint: Any?) {
+        if (constraint is StackConstraint) {
+            addChild(child, constraint, index)
+        } else {
+            addChild(child, index)
+        }
+    }
 
     fun getChildWeight(child: AbstractComponent): Float? = childConstraints[child]?.weight
 

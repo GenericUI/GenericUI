@@ -69,8 +69,21 @@ abstract class GenericUiPackageReleaseTask : DefaultTask() {
     @get:Input
     abstract val writeChecksums: Property<Boolean>
 
+    @get:Input
+    @get:Optional
+    abstract val secondaryExecutableNames: ListProperty<String>
+
+    @get:Input
+    @get:Optional
+    abstract val secondaryExecutableSuffixes: ListProperty<String>
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
+
+    init {
+        secondaryExecutableNames.convention(emptyList())
+        secondaryExecutableSuffixes.convention(emptyList())
+    }
 
     @TaskAction
     fun packageRelease() {
@@ -93,7 +106,16 @@ abstract class GenericUiPackageReleaseTask : DefaultTask() {
         val formats = formatIds.get().mapNotNull { ReleasePackageFormat.fromId(it, platform) }
         if (formats.isEmpty()) return
 
-        val entries = GenericUiStagingCollector.collectStagedEntries(distDir, platform, appMeta, pkgCfg)
+        val entries = GenericUiStagingCollector.collectStagedEntries(
+            distDir = distDir,
+            platform = platform,
+            metadata = appMeta,
+            packaging = pkgCfg,
+            secondaryExecutableNames = secondaryExecutableNames.getOrElse(emptyList())
+                .map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet(),
+            secondaryExecutableSuffixes = secondaryExecutableSuffixes.getOrElse(emptyList())
+                .map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        )
         val request = ReleaseBuildRequest(
             platform = platform,
             arch = arch,

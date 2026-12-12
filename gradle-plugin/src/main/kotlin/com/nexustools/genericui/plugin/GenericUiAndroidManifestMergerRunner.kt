@@ -15,7 +15,7 @@ import java.net.URLClassLoader
  */
 object GenericUiAndroidManifestMergerRunner {
 
-    const val DEFAULT_MERGER_VERSION: String = "32.1.1"
+    const val DEFAULT_MERGER_VERSION: String = "32.5.3"
 
     /**
      * Merges [baseManifestFile] with higher-priority [overlayFiles] via `ManifestMerger2` using
@@ -24,6 +24,7 @@ object GenericUiAndroidManifestMergerRunner {
     fun merge(
         baseManifestFile: File,
         overlayFiles: List<File>,
+        libraryManifestFiles: List<Pair<String, File>> = emptyList(),
         placeholders: Map<String, String> = emptyMap(),
         mergerVersion: String = DEFAULT_MERGER_VERSION,
         minSdk: Int? = null,
@@ -32,7 +33,8 @@ object GenericUiAndroidManifestMergerRunner {
         logger: Logger? = null
     ): String {
         val existingOverlays = overlayFiles.filter { it.isFile }
-        if (existingOverlays.isEmpty()) {
+        val existingLibraries = libraryManifestFiles.filter { it.second.isFile }
+        if (existingOverlays.isEmpty() && existingLibraries.isEmpty()) {
             return GenericUiAndroidManifestXmlGenerator.expandPlaceholdersInXml(
                 baseManifestFile.readText(),
                 placeholders
@@ -42,25 +44,72 @@ object GenericUiAndroidManifestMergerRunner {
         val jarFiles = resolveMergerJars(project, mergerVersion.trim().ifEmpty { DEFAULT_MERGER_VERSION })
         val urls = jarFiles.map { it.toURI().toURL() }.toTypedArray()
 
-        val mergedXml = URLClassLoader(urls, ClassLoader.getPlatformClassLoader()).use { cl ->
-            runMergerInClassLoader(
-                cl = cl,
-                baseManifestFile = baseManifestFile,
-                overlayFiles = existingOverlays,
-                placeholders = placeholders,
-                minSdk = minSdk,
-                targetSdk = targetSdk,
-                logger = logger
-            )
+        val (effectiveBaseManifest, tempBaseManifest) = sanitizeBaseManifestForAgp9(baseManifestFile)
+        val mergedXml = try {
+            URLClassLoader(urls, ClassLoader.getPlatformClassLoader()).use { cl ->
+                runMergerInClassLoader(
+                    cl = cl,
+                    baseManifestFile = effectiveBaseManifest,
+                    overlayFiles = existingOverlays,
+                    libraryManifestFiles = existingLibraries,
+                    placeholders = placeholders,
+                    minSdk = minSdk,
+                    targetSdk = targetSdk,
+                    logger = logger
+                )
+            }
+        } finally {
+            tempBaseManifest?.delete()
         }
 
         return GenericUiAndroidManifestXmlGenerator.expandPlaceholdersInXml(mergedXml, placeholders)
+    }
+
+    private fun sanitizeBaseManifestForAgp9(baseManifestFile: File): Pair<File, File?> {
+        val xml = baseManifestFile.readText()
+        if (!xml.contains("<uses-sdk") ||
+            (!xml.contains("minSdkVersion") && !xml.contains("targetSdkVersion") && !xml.contains("maxSdkVersion"))
+        ) {
+            return baseManifestFile to null
+        }
+        val usesSdkPattern = Regex("""<uses-sdk\b([^>]*?)/>""", setOf(RegexOption.DOT_MATCHES_ALL))
+        val sdkAttrPattern = Regex("""\s*\b[a-zA-Z0-9_]+:(?:minSdkVersion|targetSdkVersion|maxSdkVersion)\s*=\s*(?:"[^"]*"|'[^']*')""")
+        val sanitized = usesSdkPattern.replace(xml) { match ->
+            val cleanedAttrs = sdkAttrPattern.replace(match.groupValues[1], "").trim()
+            if (cleanedAttrs.isEmpty()) "" else "<uses-sdk $cleanedAttrs />"
+        }
+        if (sanitized == xml) {
+            return baseManifestFile to null
+        }
+        val tempFile = File.createTempFile("genericui-base-manifest-", ".xml")
+        tempFile.writeText(sanitized)
+        return tempFile to tempFile
     }
 
     private fun runMergerInClassLoader(
         cl: ClassLoader,
         baseManifestFile: File,
         overlayFiles: List<File>,
+        placeholders: Map<String, String>,
+        minSdk: Int?,
+        targetSdk: Int?,
+        logger: Logger?
+    ): String = runMergerInClassLoader(
+        cl = cl,
+        baseManifestFile = baseManifestFile,
+        overlayFiles = overlayFiles,
+        libraryManifestFiles = emptyList(),
+        placeholders = placeholders,
+        minSdk = minSdk,
+        targetSdk = targetSdk,
+        logger = logger
+    )
+
+    private fun runMergerInClassLoader(
+        cl: ClassLoader,
+        baseManifestFile: File,
+        overlayFiles: List<File>,
+        libraryManifestFiles: List<Pair<String, File>>,
         placeholders: Map<String, String>,
         minSdk: Int?,
         targetSdk: Int?,
@@ -105,9 +154,22 @@ object GenericUiAndroidManifestMergerRunner {
             )
             val invoker = newMergerMethod.invoke(null, baseManifestFile, loggerProxy, appMergeType)
 
-            invoker.javaClass
-                .getMethod("addFlavorAndBuildTypeManifests", Array<File>::class.java)
-                .invoke(invoker, overlayFiles.toTypedArray())
+            if (overlayFiles.isNotEmpty()) {
+                invoker.javaClass
+                    .getMethod("addFlavorAndBuildTypeManifests", Array<File>::class.java)
+                    .invoke(invoker, overlayFiles.toTypedArray())
+            }
+
+            if (libraryManifestFiles.isNotEmpty()) {
+                val addLibraryMethod = invoker.javaClass.getMethod(
+                    "addLibraryManifest",
+                    String::class.java,
+                    File::class.java
+                )
+                for ((libName, libFile) in libraryManifestFiles) {
+                    addLibraryMethod.invoke(invoker, libName, libFile)
+                }
+            }
 
             if (placeholders.isNotEmpty()) {
                 val phMap = LinkedHashMap<String, Any>()
@@ -120,15 +182,13 @@ object GenericUiAndroidManifestMergerRunner {
             if (minSdk != null || targetSdk != null) {
                 try {
                     val sysPropClass = Class.forName("com.android.manifmerger.ManifestSystemProperty", true, cl)
-                    @Suppress("UNCHECKED_CAST")
-                    val sysPropEnumClass = sysPropClass as Class<out Enum<*>>
                     val setOverrideMethod = invoker.javaClass.getMethod("setOverride", sysPropClass, String::class.java)
                     minSdk?.let {
-                        val minProp = enumValueOrNull(sysPropEnumClass, "MIN_SDK_VERSION")
+                        val minProp = resolveManifestSystemProperty(cl, sysPropClass, "MIN_SDK_VERSION")
                         if (minProp != null) setOverrideMethod.invoke(invoker, minProp, it.toString())
                     }
                     targetSdk?.let {
-                        val targetProp = enumValueOrNull(sysPropEnumClass, "TARGET_SDK_VERSION")
+                        val targetProp = resolveManifestSystemProperty(cl, sysPropClass, "TARGET_SDK_VERSION")
                         if (targetProp != null) setOverrideMethod.invoke(invoker, targetProp, it.toString())
                     }
                 } catch (_: Throwable) {
@@ -233,6 +293,32 @@ object GenericUiAndroidManifestMergerRunner {
             }
         }
         return msgs
+    }
+
+    private fun resolveManifestSystemProperty(
+        cl: ClassLoader,
+        sysPropClass: Class<*>,
+        constantName: String
+    ): Any? {
+        try {
+            val usesSdkClass = Class.forName("com.android.manifmerger.ManifestSystemProperty\$UsesSdk", true, cl)
+            if (usesSdkClass.isEnum) {
+                @Suppress("UNCHECKED_CAST")
+                enumValueOrNull(usesSdkClass as Class<out Enum<*>>, constantName)?.let { return it }
+            }
+        } catch (_: ClassNotFoundException) {
+            // Fall through to older merger property lookup mechanisms.
+        }
+        try {
+            return sysPropClass.getMethod("valueOf", String::class.java).invoke(null, constantName)
+        } catch (_: NoSuchMethodException) {
+            // Fall through to direct enum lookup on legacy merger versions.
+        }
+        if (sysPropClass.isEnum) {
+            @Suppress("UNCHECKED_CAST")
+            return enumValueOrNull(sysPropClass as Class<out Enum<*>>, constantName)
+        }
+        return null
     }
 
     private fun enumValueOrNull(enumClass: Class<out Enum<*>>, constantName: String): Any? =

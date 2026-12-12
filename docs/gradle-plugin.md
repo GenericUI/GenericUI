@@ -13,7 +13,7 @@ When `id("com.nexustools.genericui")` is applied:
 1. **Annotation-Driven Fragment, Application, Schema, & Worker Discovery**: Scans Kotlin sources (`GenericUiFragmentScanner`) for `@MainAppFragment`, `@AppFragment`, and `@AppApplication`, plus extension-registered annotations (`@SchemaData`, `@MainServiceWorker`, `@ServiceWorkerMessage`, `@BinarySerializable`) via `GenericUiExtensionContributor.annotationScanSpecs`.
 2. **Target Specificity Resolution (`genericuiValidateApp`)**: Resolves the most specific `@MainAppFragment` for each enabled backend across all 7 [`AppTarget`](../common/src/commonMain/kotlin/com/nexustools/genericui/enums/system/AppTarget.kt) ranks (`6 → 5 → 4 → 3 → 2 → 1 → 0`, including `CURSES`), failing immediately on ties or missing targets, and invokes active `GenericUiExtensionContributor.validate(...)` checks.
 3. **Extension & `knode` Codegen (`generateGenericUiSchemas`, `generateGenericUiServiceWorkerCodecs`, `generateGenericUiBinaryCodecs`)**: Emits reflection-free `<ClassName>SchemaDescriptor.kt` + `GeneratedSchemaRegistrar.kt` for `@SchemaData` classes (`extensions { schema() }`), validates `@MainServiceWorker` constraints (<= 1 per enabled backend, `ServiceWorker` inheritance, zero-arg/all-default constructor), generates `<Msg>ServiceWorkerCodec.kt` + `GeneratedServiceWorkerCodecRegistrar.kt` (`extensions { serviceWorker { ... } }`), and generates reflection-free binary codecs via `knode:extensions:binarycodecs`.
-4. **Generated Per-Backend Launchers & Descriptors (`generateGenericUiLaunchers`)**: Generates `GenericUiAppDescriptor` and launcher entry points (`WindowsLauncher`, `MacosLauncher`, `GtkLauncher`, `KdeLauncher`, `SwingLauncher`, `CursesLauncher`, `AndroidLauncher`, `IosLauncher`, `IpadosLauncher`, `WebLauncher`) plus `SecondaryDesktopExecutableContribution` targets (e.g., `serviceworker`, `${baseName}-gpu`, `${baseName}-wv`, and `-gtk`/`-kde` variants staged via `GenericUiMultiplatformConfigurator.registerBuildTargetTasks`), wiring window geometry (`alwaysOnTop`, windowed `aspectRatio`), Apple icon wrapping flags (`appleIconExplicitlyProvided`), `ThemeConfig`, `addStyleSheet(...)`, contributor `providerInstallerCalls`, and system CLI `FragmentBundle` arguments.
+4. **Generated Per-Backend Launchers & Descriptors (`generateGenericUiLaunchers`)**: Generates `GenericUiAppDescriptor` and launcher entry points (`WindowsLauncher`, `MacosLauncher`, `GtkLauncher`, `KdeLauncher`, `SwingLauncher`, `CursesLauncher`, `AndroidLauncher`, `IosLauncher`, `IpadosLauncher`, `WebLauncher`) plus `SecondaryDesktopExecutableContribution` targets (e.g., `serviceworker`, `${baseName}-gpu`, `${baseName}-wv`, co-bundled `daemongui` workers when `coBundleDaemon = true`, and `-gtk`/`-kde` variants staged via `GenericUiMultiplatformConfigurator.registerBuildTargetTasks`), wiring core `knode` requirements (`fs`, `stream`, `os`, `fetch`, `knode:extensions:fetchcache`, `knode:extensions:nulllogger`), `GenericUiHttpClient.configure(...)` from `genericui { httpCache { ... } }`, window geometry (`alwaysOnTop`, windowed `aspectRatio`), Apple icon wrapping flags (`appleIconExplicitlyProvided`), `ThemeConfig`, `addStyleSheet(...)`, contributor `providerInstallerCalls`, and system CLI `FragmentBundle` arguments.
 5. **Android 1:1 Activities, Material XML, ServiceWorker Components, & Xcode iOS/iPadOS App Generation**:
    - **Android (`generateGenericUiAndroidActivities`, `generateGenericUiAndroidManifest`)**: Synthesizes `<FragmentName>Activity : GenericUiFragmentActivity()`, `AndroidActivityRegistry`, `@style/Theme.GenericUI.App` XMLs, SPI-contributed `<service>`/`<receiver>`/`BOOT_COMPLETED` components & Activity hooks (`AndroidExtensionContribution`), and `AndroidManifest.xml`.
    - **iOS & iPadOS (`generateGenericUiIosApp`, `generateGenericUiIpadosApp`)**: Generates dedicated Swift/UIKit Xcode projects (`build/genericui/iosApp` with `UIDeviceFamily = 1`, `build/genericui/ipadosApp` with `UIDeviceFamily = 2`) and composes `AppIcon` assets. When both `ios()` and `ipados()` are enabled, compiles disambiguated frameworks (`iosDebugFramework` / `ipadosDebugFramework`).
@@ -82,6 +82,20 @@ genericui {
         styleSheet = "styles/main.scss"
     }
 
+    // 3b. Application-Wide Default HTTP Cache (`GenericUiHttpClient` backed by `knode:extensions:fetchcache`)
+    httpCache {
+        enabled = true
+        subdirectory = "http"
+        maxTotalBytes = 64L * 1024L * 1024L
+        maxEntryBytes = 8L * 1024L * 1024L
+        maxEntries = 2048
+        heuristicFreshnessPercent = 10
+        maxHeuristicFreshnessSeconds = 604_800L
+        staleWhileRevalidate = true
+        staleIfError = true
+        header("X-Client", "GenericUI-Studio")
+    }
+
     // 4. Target Platform Backends (10 targets)
     backends {
         all() // Enables windows, macos, gtk, kde, swing, curses, android, ios, ipados, and web (wasmJs + js)
@@ -98,7 +112,7 @@ genericui {
             enabled = true
             useLwjglGL = true
             useVulkan = true
-            lwjglVersion = "3.3.6"
+            lwjglVersion = "3.4.3"
             targetClassifiers.add(OsArchClassifier.WINDOWS_X64)
             targetClassifiers.add(OsArchClassifier.LINUX_X64)
             targetClassifiers.add(OsArchClassifier.MACOS_ARM64)
@@ -150,12 +164,16 @@ genericui {
             enableRemoteBridge = true
             enableCursesAttach = true
         }
-        webView {          // :extensions:ui:webview (+ :dsl + Desktop -wv subprocess)
+        webView {          // :extensions:ui:webview (+ :dsl + Desktop -wv subprocess & FetchCache disk cache)
             enableCanvas2D = true
             enableWebGL = true
             enableMedia = true
             enableSvg = true
             enableWebAudio = true
+            httpCacheEnabled = true
+            httpCacheSubdirectory = "webview-http"
+            httpCacheMaxTotalBytes = 512L * 1024L * 1024L
+            httpCacheMaxEntryBytes = 64L * 1024L * 1024L
         }
         webViewDevTools {  // :extensions:ui:webviewdevtools -> webView
             defaultDockMode = "RIGHT"
@@ -164,7 +182,7 @@ genericui {
         alien()            // :extensions:ui:alien -> canvas2d (+ :dsl + active :alien companions)
         wysiwyg()          // :extensions:ui:wysiwyg (+ :dsl) — pure GenericUI rich/styled editor
         codeEditor()       // :extensions:ui:codeeditor -> wysiwyg (+ :dsl)
-        aiChat()           // :extensions:ui:aichat -> codeeditor -> wysiwyg (+ :dsl)
+        aiChat()           // :extensions:ui:aichat -> :extensions:data:schema + knode:extensions:aitooling + knode:extensions:schema (+ :dsl)
         pip()              // :extensions:ui:pip -> overlay (core API only)
         remote()           // :extensions:ui:remote (+ active :remote companions)
         dsl()              // :extensions:ui:dsl + 17 companion :dsl modules for enabled extensions
@@ -197,8 +215,8 @@ genericui {
     android {
         manifest {
             minSdk = 24
-            compileSdk = 35
-            targetSdk = 35
+            compileSdk = 37
+            targetSdk = 37
             supportsPictureInPicture = true
             permissions("android.permission.INTERNET")
         }
@@ -244,7 +262,15 @@ genericui {
 
     testing {
         enabled = true
-        visualOnWindows = true
+        visualOnWindows = true     // Override via -PvisualOnWindows=false
+        visualWebTests = false     // Override via -PvisualWebTests=true
+        enableRawJestTasks = false // D4 dual-tree opt-in: also registers raw jest* + commonJest
+        allowLegacyTestSourceSets = true
+        forbidLegacyJUnit = true
+        enforceAntiCheat = true
+        coverage = false
+        testTimeoutSeconds = 120L
+        perTestTimeoutMs = 15_000L
     }
 
     // 9. Consumer C / C++ / CMake JNI & Kotlin/Native CInterop Build Configuration
@@ -359,7 +385,8 @@ When **`appleIconExplicitlyProvided == false`**, GenericUI automatically wraps t
 | `fetchGenericUiNativeSources`<br/>`compileGenericUiJniLibraries` | `GenericUiFetchNativeSourceArchiveTask`<br/>`GenericUiCompileJniTask` | Downloads verified native source archives and compiles consumer C/C++/CMake JNI shared libraries (`-Wl,-z,max-page-size=16384`, zero-NDK Konan LLVM + `target-sysroot-1-android_ndk` fallback, host test `.so`/`.dylib`/`.dll`, Swing JAR manifest). |
 | `bundleGenericUiAngle`<br/>`bundleGenericUiVulkan`<br/>`bundleGenericUiVlc` | `AngleNativeBundleTask`<br/>`VulkanNativeBundleTask`<br/>`VlcNativeBundleTask` | Stages opt-in ANGLE, Vulkan/MoltenVK/Shaderc, and Desktop VLC native library artifacts when enabled. |
 | `buildGenericUiSharedLibsFor*` | `GenericUiBuildNativeSharedLibsTask`, `GenericUiKonanCompilerShim`, & `WindowsCoffObjectPartitioner` | Compiles core (`genericui`), native desktop backends (`genericui-{macos,windows,gtk,kde}`), `njs`, enabled extensions/DSL/Alien modules (`genericui-ext-*`), and `genericui-tests` as dynamic shared libraries (`PROGRAM` links only), partitioning MinGW COFF objects when exports exceed 65,535. |
-| `packageGenericUiWebDistribution`<br/>`packageGenericUiSwingDevelopmentJar` / `ProductionJar`<br/>`packageGenericUiAndroid*Apk` | `GenericUiWebDistributionTask`<br/>`GenericUiPackageSwingJarTask`<br/>`GenericUiPackageAndroidApkTask` | Packages Web Wasm/JS/theme/`loader.js`/web-root `./serviceworker.js` (+ SPI `WebSwPluginScript` / `${resolvedBase}.sw.js\|wasm`), Swing fat JARs (`META-INF/native/<os>-<arch>/` + `GeneratedSwingServiceWorkerMain` / `GeneratedSwingWebViewWorkerMain`), and 16KB-aligned Android APKs (`zipalign -f -P 16 4` + `src/androidMain/jniLibs`). |
+| `packageGenericUiWebDistribution`<br/>`packageGenericUiWebJsTestDistribution` / `packageGenericUiWebWasmJsTestDistribution`<br/>`packageGenericUiSwingDevelopmentJar` / `ProductionJar`<br/>`packageGenericUiAndroid*Apk` | `GenericUiWebDistributionTask`<br/>`GenericUiPackageSwingJarTask`<br/>`GenericUiPackageAndroidApkTask` | Packages separated Web Wasm (`wasm/`) / JS (`js/`) / test (`test-wasm/`, `test-js/`, `test-harness.html`) / theme / `loader.js` / web-root `./serviceworker.js` (+ SPI `WebSwPluginScript` / `${resolvedBase}.sw.js\|wasm`), Swing fat JARs (`META-INF/native/<os>-<arch>/` + `GeneratedSwingServiceWorkerMain` / `GeneratedSwingWebViewWorkerMain`), and 16KB-aligned Android APKs (`zipalign -f -P 16 4` + `src/androidMain/jniLibs`). |
+| `jestElectricRunner(Platform)(Arch)?`<br/>`jestElectricRunner`<br/>`jestElectricRunnerCoverageReport`<br/>`jestElectricRunnerCoverageReportMerged`<br/>`verifyGenericUiJestOnlyTests` | `GenericUiJestRunnerConfigurator`<br/>`KJestExecTask`<br/>`GenericUiSwingWebViewTestTask` | Unified `knode:jest` (`JestElectricRunner`) verification tasks from `src/commonJestElectricRunner/kotlin` & `src/<target>JestElectricRunner/kotlin` (plus optional D4 dual-tree `enableRawJestTasks = true` for raw `jest*` / `commonJest`) across all 10 UI backends (`Swing`, `WindowsX64`, `Macos{Arm64,X64}`, `Linux{Gtk,Kde}{X64,Arm64}`, `Curses*`, `Android` via Robolectric `4.18.1` + SDK `37` `RoboElectricBootstrapMain`, `Ios*`, `Ipados*`, `WebJs` & `WebWasmJs` via `:tests:web-runner` `SwingWebViewTestRunnerMain`), JaCoCo `0.8.16` + V8/CDP LCOV (`-PkjestCoverage=true`) & optional LLVM LCOV (`-PkjestNativeCoverage=true`), JUnit XML output (`build/test-results/<taskName>/`), and policy verification forbidding `kotlin.test` / `org.junit` / `org.robolectric.*` / direct `RoboElectricRunner`. |
 | `development*` / `production*`<br/>(`Windows`, `Mac`/`Macos`, `LinuxGtk`, `LinuxKde`, `Swing`, `CursesJvm`, `CursesLinuxX64`, `CursesMacosArm64`, `CursesMingwX64`, `Android`, `Ios`, `Ipados`, `Web`) | `GenericUiMultiplatformConfigurator` | Per-target lifecycle development & production tasks (including `SecondaryDesktopExecutableContribution` binaries and `-gtk`/`-kde` compilation variants via `registerBuildTargetTasks`). |
 | `package*` (`packageWindowsX64Msi`, `packageMacArm64Dmg`, `packageLinuxGtkX64Deb`, `packageLinuxGtkX64Rpm`, `packageLinuxGtkX64AppImage`, `packageLinuxGtkX64Flatpak`, `packageAll`, `packageDevelopment*`) | `GenericUiPackageReleaseTask` | Pure-JVM release packager emitting `.msi`, `.dmg`, `.deb`, `.rpm`, `.AppImage`, `.flatpak`, `.tar.gz`, `.zip`, `SHA256SUMS.txt`, and `release-manifest.json` (see [**`docs/packaging.md`**](./packaging.md)). |
 | `printGenericUiConfig` | `GenericUiGradlePlugin` | Prints resolved backends, extensions, Maven coordinates, and pipeline config. |
@@ -401,6 +428,6 @@ First-party (`PipExtensionContributor`, `SchemaExtensionContributor`, `ServiceWo
 
 `genericui { jni { ... }; cinterops { ... }; nativeLibraries { ... } }` (available globally on `GenericUiExtension` and per variant scope on `GenericUiVariantConfig` / `GenericUiAndroidConfig`) automates cross-platform native C/C++/CMake/JNI and K/N CInterop builds:
 - **`GenericUiFetchNativeSourceArchiveTask` (`fetchGenericUiNativeSources`)**: Downloads and caches remote `.tar.gz`/`.tgz`/`.zip` native sources with optional SHA-256 verification and leading path component stripping.
-- **`GenericUiJniToolchainResolver` & `GenericUiCompileJniTask` (`compileGenericUiJniLibraries`)**: Compiles C/C++ `library(...)` and `cmake(...)` targets for Android ABIs (using configured NDK or zero-NDK Kotlin/Native Konan LLVM + `target-sysroot-1-android_ndk` fallback with `-Wl,-z,max-page-size=16384`) and host JVM/Swing shared libraries (`buildHostLibraryForTests` / `bundleInSwingJar`), injecting `-Djava.library.path` and `PATH`/`DYLD_LIBRARY_PATH`/`LD_LIBRARY_PATH` into `jvmTest` and `testAndroidHostTest`.
+- **`GenericUiJniToolchainResolver` & `GenericUiCompileJniTask` (`compileGenericUiJniLibraries`)**: Compiles C/C++ `library(...)` and `cmake(...)` targets for Android ABIs (using configured NDK or zero-NDK Kotlin/Native Konan LLVM + `target-sysroot-1-android_ndk` fallback with `-Wl,-z,max-page-size=16384`) and host JVM/Swing shared libraries (`buildHostLibraryForTests` / `bundleInSwingJar`), injecting `-Djava.library.path` and `PATH`/`DYLD_LIBRARY_PATH`/`LD_LIBRARY_PATH` into `KJestExecTask` JVM runners (`jestJvm`, `jestAndroid`, `jestElectricRunnerSwing`, `jestElectricRunnerCursesJvm`, and `jestElectricRunnerAndroid`).
 - **Android 16KB Alignment & Swing Bundling**: `GenericUiPackageAndroidApkTask` stages `src/androidMain/jniLibs`, `jniLibsDirs`, and compiled JNI `.so` files uncompressed on `16384`-byte (`16KB`) boundaries alongside `zipalign -f -P 16 4`; `GenericUiPackageSwingJarTask` bundles host `.dll`/`.dylib`/`.so` binaries into `META-INF/native/<os>-<arch>/` loaded via `:jvm`'s [`JniLibraryLoader`](../jvm/src/jvmSharedMain/kotlin/com/nexustools/genericui/jvm/JniLibraryLoader.kt).
 - **`cinterops` & `nativeLibraries`**: Automatically attaches Kotlin/Native `cinterop` `.def` bindings (`defFile`, `packageName`, `headers`, `includeDirs`, `compilerOpts`, `linkerOpts`, `extraOpts`) and native linker flags/library directories to matching desktop and Apple targets.

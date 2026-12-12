@@ -2,6 +2,7 @@ package com.nexustools.genericui.curses.surface
 
 import com.nexustools.genericui.curses.core.CursesSurfaceRenderHooks
 import com.nexustools.genericui.curses.core.CursesWidgetHandle
+import com.nexustools.genericui.system.surface.SystemSurfaceHandleDescriptor
 import com.nexustools.genericui.system.surface.SystemSurfaceWidgetHooks
 
 /**
@@ -17,7 +18,7 @@ object CursesPixelSurfaceInstaller {
     fun ensureInstalled(mode: CursesPixelSurfaceMode = CursesPixelSurfaceMode.SEXTANT) {
         activeMode = mode
         CursesSurfaceRenderHooks.ensureInstalled = { ensureInstalled(activeMode) }
-        CursesSurfaceRenderHooks.renderInteractiveSurface = { buffer, x, y, w, h, spec, captionText ->
+        CursesSurfaceRenderHooks.renderInteractiveSurface = { buffer, x, y, w, h, spec, onPostSurfaceRender ->
             CursesPixelSurfaceRenderer.renderSpec(
                 buffer = buffer,
                 x = x,
@@ -25,16 +26,19 @@ object CursesPixelSurfaceInstaller {
                 w = w,
                 h = h,
                 spec = spec,
-                captionText = captionText,
-                mode = activeMode
+                mode = activeMode,
+                onPostSurfaceRender = onPostSurfaceRender
             )
         }
         if (!installed) {
             installed = true
             SystemSurfaceWidgetHooks.createInteractiveSurfaceHandle = { role ->
-                CursesWidgetHandle(role.ifBlank { "interactive-surface" }).apply {
-                    isFocusable = true
-                }
+                SystemSurfaceHandleDescriptor(
+                    handle = CursesWidgetHandle(role.ifBlank { "interactive-surface" }).apply {
+                        isFocusable = true
+                    },
+                    apiName = "ANSI/VT Cell Raster (${activeMode.name})"
+                )
             }
         }
     }

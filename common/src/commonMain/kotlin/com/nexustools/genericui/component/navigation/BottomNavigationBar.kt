@@ -2,7 +2,9 @@ package com.nexustools.genericui.component.navigation
 
 import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.core.NativeFactory
+import com.nexustools.genericui.nativeimpl.navigation.BottomNavItem
 import com.nexustools.genericui.nativeimpl.navigation.BottomNavigationBarNativeImpl
+import com.nexustools.genericui.resources.ResourceID
 
 /**
  * Mobile/adaptive bottom navigation bar (`BottomNavigationView` on Android, `UITabBar` on iOS).
@@ -11,8 +13,10 @@ class BottomNavigationBar : AbstractComponent(htmlTag = "genericui:bottomnavigat
     override val supportsFocus: Boolean
         get() = true
 
-    private val _items = mutableListOf<Triple<String, String, String?>>()
-    val items: List<Triple<String, String, String?>> get() = _items
+    private val _navItems = mutableListOf<BottomNavItem>()
+    val navItems: List<BottomNavItem> get() = _navItems
+    val items: List<Triple<String, String, String?>>
+        get() = _navItems.map { Triple(it.id, it.label, it.icon) }
     private val actionCallbacks = linkedMapOf<String, () -> Unit>()
 
     private var isUpdatingSelectionFromNative: Boolean = false
@@ -60,19 +64,47 @@ class BottomNavigationBar : AbstractComponent(htmlTag = "genericui:bottomnavigat
     }
 
     fun setItems(newItems: List<Triple<String, String, String?>>) {
-        _items.clear()
-        _items.addAll(newItems)
-        if ((selectedItemId == null || actionCallbacks.containsKey(selectedItemId)) && _items.isNotEmpty()) {
-            selectedItemId = _items.firstOrNull { !actionCallbacks.containsKey(it.first) }?.first
+        val existingResources = _navItems.associate { it.id to it.iconRes }
+        _navItems.clear()
+        for ((id, label, icon) in newItems) {
+            _navItems.add(BottomNavItem(id = id, label = label, icon = icon, iconRes = if (icon == null) existingResources[id] else null))
         }
-        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItems(_items)
+        if ((selectedItemId == null || actionCallbacks.containsKey(selectedItemId)) && _navItems.isNotEmpty()) {
+            selectedItemId = _navItems.firstOrNull { !actionCallbacks.containsKey(it.id) }?.id
+        }
+        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemsWithResources(_navItems)
+    }
+
+    fun setNavItems(newItems: List<BottomNavItem>) {
+        _navItems.clear()
+        _navItems.addAll(newItems)
+        if ((selectedItemId == null || actionCallbacks.containsKey(selectedItemId)) && _navItems.isNotEmpty()) {
+            selectedItemId = _navItems.firstOrNull { !actionCallbacks.containsKey(it.id) }?.id
+        }
+        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemsWithResources(_navItems)
+    }
+
+    fun setItemIconResource(id: String, iconRes: ResourceID?) {
+        val idx = _navItems.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            val current = _navItems[idx]
+            _navItems[idx] = current.copy(icon = null, iconRes = iconRes)
+        }
+        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemIconResource(id, iconRes)
     }
 
     fun addItem(id: String, label: String, iconSvgOrPath: String? = null): BottomNavigationBar = apply {
         actionCallbacks.remove(id)
-        _items.add(Triple(id, label, iconSvgOrPath))
+        _navItems.add(BottomNavItem(id = id, label = label, icon = iconSvgOrPath, iconRes = null))
         if (selectedItemId == null) selectedItemId = id
-        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItems(_items)
+        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemsWithResources(_navItems)
+    }
+
+    fun addItem(id: String, label: String, iconRes: ResourceID): BottomNavigationBar = apply {
+        actionCallbacks.remove(id)
+        _navItems.add(BottomNavItem(id = id, label = label, icon = null, iconRes = iconRes))
+        if (selectedItemId == null) selectedItemId = id
+        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemsWithResources(_navItems)
     }
 
     fun addActionItem(
@@ -82,9 +114,21 @@ class BottomNavigationBar : AbstractComponent(htmlTag = "genericui:bottomnavigat
         onClick: () -> Unit
     ): BottomNavigationBar = apply {
         actionCallbacks[id] = onClick
-        _items.removeAll { it.first == id }
-        _items.add(Triple(id, label, iconSvgOrPath))
-        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItems(_items)
+        _navItems.removeAll { it.id == id }
+        _navItems.add(BottomNavItem(id = id, label = label, icon = iconSvgOrPath, iconRes = null))
+        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemsWithResources(_navItems)
+    }
+
+    fun addActionItem(
+        id: String,
+        label: String,
+        iconRes: ResourceID,
+        onClick: () -> Unit
+    ): BottomNavigationBar = apply {
+        actionCallbacks[id] = onClick
+        _navItems.removeAll { it.id == id }
+        _navItems.add(BottomNavItem(id = id, label = label, icon = null, iconRes = iconRes))
+        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemsWithResources(_navItems)
     }
 
     protected override fun createNativeImpl(factory: NativeFactory): BottomNavigationBarNativeImpl<*> =
@@ -112,7 +156,7 @@ class BottomNavigationBar : AbstractComponent(htmlTag = "genericui:bottomnavigat
     override fun syncStateToNative() {
         super.syncStateToNative()
         val impl = typedNative<BottomNavigationBarNativeImpl<*>>() ?: return
-        impl.setItems(_items)
+        impl.setItemsWithResources(_navItems)
         isSettingSelectionProgrammatically = true
         try {
             selectedItemId?.let { impl.setSelectedItemId(it) }

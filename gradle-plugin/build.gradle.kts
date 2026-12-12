@@ -20,15 +20,53 @@ kotlin {
     }
 }
 
+kjest {
+    taskTimeoutSeconds.set(900L)
+    timeoutMs.set(180_000L)
+}
+
+val extensionsRepoDir = layout.projectDirectory.dir("../extensions").asFile
+tasks.named<org.gradle.language.jvm.tasks.ProcessResources>("processResources") {
+    duplicatesStrategy = org.gradle.api.file.DuplicatesStrategy.INCLUDE
+    if (extensionsRepoDir.isDirectory) {
+        val extensionJsonFiles = extensionsRepoDir.walkTopDown()
+            .onEnter { dir -> dir.name != "build" && dir.name != ".gradle" }
+            .filter { file ->
+                file.isFile &&
+                    file.extension.equals("json", ignoreCase = true) &&
+                    file.parentFile?.name == "extensions" &&
+                    file.parentFile?.parentFile?.name == "genericui" &&
+                    file.parentFile?.parentFile?.parentFile?.name == "META-INF" &&
+                    file.path.replace('\\', '/').contains("/src/commonMain/resources/META-INF/genericui/extensions/")
+            }
+            .toList()
+        if (extensionJsonFiles.isNotEmpty()) {
+            from(extensionJsonFiles) {
+                into("META-INF/genericui/extensions")
+            }
+        }
+    }
+    val webTemplatesCss = layout.projectDirectory.file("../web/src/commonMain/resources/templates/genericui.css").asFile
+    if (webTemplatesCss.isFile) {
+        from(webTemplatesCss) {
+            into("META-INF/genericui/templates")
+        }
+    }
+}
+
+kotlin.target.compilations.maybeCreate("jest")
+
 dependencies {
     compileOnly(gradleApi())
     api("com.nexustools.knode:gradle-plugin:0.1.0-SNAPSHOT")
+    api("com.nexustools.knode.jest:knode-jest-gradle-plugin:0.1.0-SNAPSHOT")
     implementation(libs.kotlin.gradle.plugin)
-    testImplementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
-    testImplementation(gradleTestKit())
+    "jestImplementation"("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
+    "jestImplementation"(gradleTestKit())
 }
 
 gradlePlugin {
+    testSourceSets(sourceSets.getByName("jest"))
     plugins {
         create("genericUiPlugin") {
             id = "com.nexustools.genericui"

@@ -39,8 +39,12 @@ open class LazyList(
     val viewportTracker: LazyViewportTracker = LazyViewportTracker(overscanItems)
 
     private val lazyStateLock: PlatformReentrantLock = PlatformReentrantLock()
+    private val measuredExtentsLock: PlatformReentrantLock = PlatformReentrantLock()
     private val activeHolders = linkedMapOf<Int, ViewHolder>()
+    private val activeKeyByIndex = linkedMapOf<Int, Any>()
     private val cachedItemHolders = linkedMapOf<Int, ViewHolder>()
+    private val measuredItemExtentsPx = HashMap<Int, Float>()
+    private var currentItemKeys: List<Any>? = null
     private var isRefreshingViewport: Boolean = false
     private var lastSyncedImpl: LazyListNativeImpl<*>? = null
     private var lastSyncedItemCount: Int = -1
@@ -57,6 +61,9 @@ open class LazyList(
                 field?.unregisterDataSetObserver(adapterObserver)
                 unloadAllVisibleItems()
                 clearCachedItemHolders()
+                measuredExtentsLock.withLock {
+                    measuredItemExtentsPx.clear()
+                }
                 lastSyncedItemCount = -1
                 field = value
                 value?.registerDataSetObserver(adapterObserver)
@@ -64,6 +71,7 @@ open class LazyList(
             }
         }
 
+    @kotlin.concurrent.Volatile
     var totalItemCount: Int = 0
         private set
     private var itemBuilder: ((index: Int) -> AbstractComponent)? = null
@@ -76,6 +84,7 @@ open class LazyList(
         private set
 
     internal var pendingScrollIndex: Int? = null
+    internal var pendingScrollAnchorOffsetPx: Float? = null
 
     var activeViewportWindow: LazyViewportWindow = LazyViewportWindow.EMPTY
         private set
@@ -120,6 +129,11 @@ open class LazyList(
             isRefreshingViewport = false
             unloadAllVisibleItems()
             clearCachedItemHolders()
+            measuredExtentsLock.withLock {
+                measuredItemExtentsPx.clear()
+            }
+            currentItemKeys = null
+            activeKeyByIndex.clear()
             lastSyncedItemCount = -1
             this.totalItemCount = count.coerceAtLeast(0)
             this.itemBuilder = onLoadItem
@@ -127,8 +141,129 @@ open class LazyList(
             if (initialScrollIndex != null && initialScrollIndex >= 0) {
                 scrollToIndex(initialScrollIndex)
             } else {
+                pendingScrollIndex = null
+                pendingScrollAnchorOffsetPx = null
+                scrollOffsetPx = 0f
                 refreshLazyViewport()
             }
+        }
+    }
+
+    /**
+     * Incrementally reconciles the lazy list against [keys], keeping already-mounted components
+     * and native views in place for unchanged keys (zero destroy/recreate flicker), inserting only
+     * newly added keys, and removing only keys that disappeared.
+     */
+    fun updateItems(
+        keys: List<Any>,
+        onLoadItem: (index: Int) -> AbstractComponent,
+        onUpdateItem: ((index: Int, existing: AbstractComponent) -> Unit)? = null,
+        onUnloadItem: ((index: Int, component: AbstractComponent) -> Unit)? = null
+    ): LazyList = apply {
+        lazyStateLock.withLock {
+            isRefreshingViewport = false
+            val previousKeys = currentItemKeys
+            if (previousKeys == null && activeHolders.isNotEmpty()) {
+                unloadAllVisibleItems()
+            }
+            clearCachedItemHolders()
+
+            val newIndexByKey = HashMap<Any, Int>(keys.size * 2)
+            for (i in keys.indices) {
+                newIndexByKey[keys[i]] = i
+            }
+
+            val remappedHolders = linkedMapOf<Int, ViewHolder>()
+            val remappedKeys = linkedMapOf<Int, Any>()
+            var structureChanged = previousKeys == null || previousKeys != keys
+
+            val existingEntries = activeHolders.entries.map { it.key to it.value }
+            activeHolders.clear()
+            val prevKeyMap = HashMap(activeKeyByIndex)
+            activeKeyByIndex.clear()
+
+            for ((oldIdx, holder) in existingEntries) {
+                val oldKey = prevKeyMap[oldIdx]
+                val newIdx = if (oldKey != null) newIndexByKey[oldKey] else null
+                if (newIdx != null && !remappedHolders.containsKey(newIdx)) {
+                    holder.boundPosition = newIdx
+                    holder.itemView.setAttribute("data-lazy-index", newIdx.toString())
+                    remappedHolders[newIdx] = holder
+                    remappedKeys[newIdx] = oldKey!!
+                } else {
+                    structureChanged = true
+                    itemUnloader?.invoke(oldIdx, holder.itemView)
+                    removeChild(holder.itemView)
+                    holder.itemView.dispose()
+                }
+            }
+
+            val sortedRemapped = remappedHolders.entries.sortedBy { it.key }
+            measuredExtentsLock.withLock {
+                val remappedMeasuredExtents = HashMap<Int, Float>(measuredItemExtentsPx.size)
+                for ((oldIdx, _) in existingEntries) {
+                    val oldKey = prevKeyMap[oldIdx] ?: continue
+                    val newIdx = newIndexByKey[oldKey] ?: continue
+                    val ext = measuredItemExtentsPx[oldIdx]
+                    if (ext != null && ext > 0.5f) {
+                        remappedMeasuredExtents[newIdx] = ext
+                    }
+                }
+                measuredItemExtentsPx.clear()
+                measuredItemExtentsPx.putAll(remappedMeasuredExtents)
+            }
+            for ((newIdx, holder) in sortedRemapped) {
+                activeHolders[newIdx] = holder
+                remappedKeys[newIdx]?.let { activeKeyByIndex[newIdx] = it }
+            }
+            if (sortedRemapped.size > 1) {
+                val expectedViews = sortedRemapped.map { it.value.itemView }
+                val currentChildren = children
+                val needsReorder = currentChildren.size != expectedViews.size ||
+                    expectedViews.indices.any { idx -> currentChildren[idx] !== expectedViews[idx] }
+                if (needsReorder) {
+                    reorderChildrenInMemory(expectedViews)
+                    structureChanged = true
+                }
+            }
+
+            this.totalItemCount = keys.size
+            this.itemBuilder = onLoadItem
+            this.itemUnloader = onUnloadItem
+            this.currentItemKeys = keys.toList()
+
+            for ((newIdx, holder) in sortedRemapped) {
+                onUpdateItem?.invoke(newIdx, holder.itemView)
+            }
+
+            if (structureChanged) {
+                lastSyncedItemCount = -1
+            }
+            refreshLazyViewport()
+        }
+    }
+
+    internal fun recordMeasuredItemExtent(index: Int, extentPx: Float) {
+        if (!extentPx.isFinite() || extentPx <= 1f || index < 0) return
+        val total = adapter?.getItemCount() ?: totalItemCount
+        if (index < total) {
+            measuredExtentsLock.withLock {
+                measuredItemExtentsPx[index] = extentPx
+            }
+        }
+    }
+
+    private fun computeOffsetUpToIndex(indexExclusive: Int): Float {
+        if (indexExclusive <= 0) return 0f
+        return measuredExtentsLock.withLock {
+            if (measuredItemExtentsPx.isEmpty()) {
+                return@withLock indexExclusive * estimatedItemExtentPx
+            }
+            var sum = 0f
+            for (i in 0 until indexExclusive) {
+                sum += measuredItemExtentsPx[i]?.takeIf { it > 0.5f && it.isFinite() } ?: estimatedItemExtentPx
+            }
+            sum
         }
     }
 
@@ -140,12 +275,19 @@ open class LazyList(
         val clampedScroll = scrollOffsetPx.coerceAtLeast(0f)
         val clampedExtent = viewportExtentPx.coerceAtLeast(1f)
         val pending = pendingScrollIndex
-        if (pending != null && clampedScroll == 0f) {
+        val expectedAnchorOffset = pendingScrollAnchorOffsetPx
+        val isPendingScrollSync = pending != null && (
+            clampedScroll == 0f ||
+                (expectedAnchorOffset != null && kotlin.math.abs(clampedScroll - expectedAnchorOffset) <= 4f)
+            )
+        if (isPendingScrollSync) {
             pendingScrollIndex = null
+            pendingScrollAnchorOffsetPx = null
             val total = adapter?.getItemCount() ?: totalItemCount
-            val targetIdx = if (total > 0) pending.coerceIn(0, total - 1) else pending.coerceAtLeast(0)
+            val targetIdx = if (total > 0) pending!!.coerceIn(0, total - 1) else pending!!.coerceAtLeast(0)
             val contextIdx = (targetIdx - 1).coerceAtLeast(0)
-            this.scrollOffsetPx = (contextIdx * estimatedItemExtentPx).coerceAtLeast(0f)
+            val anchoredOffset = computeOffsetUpToIndex(contextIdx).coerceAtLeast(0f)
+            this.scrollOffsetPx = anchoredOffset
             this.viewportExtentPx = clampedExtent
             val window = refreshLazyViewport()
             typedNative<LazyListNativeImpl<*>>()?.scrollToIndex(targetIdx)
@@ -153,6 +295,7 @@ open class LazyList(
         }
         if (clampedScroll > 0f) {
             pendingScrollIndex = null
+            pendingScrollAnchorOffsetPx = null
         }
         this.scrollOffsetPx = clampedScroll
         this.viewportExtentPx = clampedExtent
@@ -175,9 +318,10 @@ open class LazyList(
         lazyStateLock.withLock {
             val total = adapter?.getItemCount() ?: totalItemCount
             val targetIdx = if (total > 0) index.coerceIn(0, total - 1) else index.coerceAtLeast(0)
-            pendingScrollIndex = targetIdx
             val contextIdx = (targetIdx - 1).coerceAtLeast(0)
-            val targetOffset = (contextIdx * estimatedItemExtentPx).coerceAtLeast(0f)
+            val targetOffset = computeOffsetUpToIndex(contextIdx).coerceAtLeast(0f)
+            pendingScrollIndex = targetIdx
+            pendingScrollAnchorOffsetPx = targetOffset
             this.scrollOffsetPx = targetOffset
             refreshLazyViewport()
             typedNative<LazyListNativeImpl<*>>()?.scrollToIndex(targetIdx)
@@ -191,6 +335,9 @@ open class LazyList(
             val total = adapter?.getItemCount() ?: totalItemCount
             val prevWindow = activeViewportWindow
             var mutatedHolders = false
+            val measuredSnapshot = measuredExtentsLock.withLock {
+                if (measuredItemExtentsPx.isEmpty()) emptyMap() else HashMap(measuredItemExtentsPx)
+            }
             val window = viewportTracker.updateViewport(
                 scrollOffsetPx = scrollOffsetPx,
                 viewportExtentPx = viewportExtentPx,
@@ -204,7 +351,8 @@ open class LazyList(
                 onLoadIndex = { idx ->
                     loadItemAtIndex(idx)
                     mutatedHolders = true
-                }
+                },
+                measuredItemExtentsPx = measuredSnapshot
             )
             activeViewportWindow = window
             if (total > 0 && window.activeCount > 0 && activeHolders.size < window.activeCount) {
@@ -282,6 +430,9 @@ open class LazyList(
     }
 
     private fun resolveActiveItemCascadeSheet(): com.nexustools.genericui.style.css.CssStyleSheet? {
+        if (!isVisible || (nativeImpl == null && resolveActiveFactory() == null)) {
+            return null
+        }
         if ((resolveActiveFactory() ?: com.nexustools.genericui.core.GenericUI.activeFactory)?.isStyleSheetEngineEnabled == false) {
             return null
         }
@@ -364,6 +515,7 @@ open class LazyList(
             0
         }
         activeHolders[index] = holder
+        currentItemKeys?.getOrNull(index)?.let { activeKeyByIndex[index] = it }
         holder.itemView.parent = this
         resolveActiveItemCascadeSheet()?.applyToTree(holder.itemView, lastStyleSheetViewportWidthPx)
         addChild(holder.itemView, insertPos)
@@ -373,6 +525,7 @@ open class LazyList(
 
     private fun unloadItemAtIndex(index: Int) {
         val holder = activeHolders.remove(index) ?: return
+        activeKeyByIndex.remove(index)
         adapter?.onUnbindViewHolder(holder, index)
         itemUnloader?.invoke(index, holder.itemView)
         removeChild(holder.itemView)
@@ -448,12 +601,15 @@ open class LazyList(
             lastSyncedItemCount = -1
             impl.setOrientation(orientation)
             impl.setEstimatedItemExtent(estimatedItemExtentPx, viewportTracker.overscanItems)
+            impl.setOnItemExtentMeasured { index, extentPx ->
+                recordMeasuredItemExtent(index, extentPx)
+            }
             impl.setOnViewportScrollChanged { scrollPx, extentPx ->
                 if (GenericUI.activeFactory != null &&
                     GenericUiThreading.isSplitThreadingEnabled &&
                     !GenericUiThreading.isOnLogicThread()
                 ) {
-                    GenericUiThreading.runOnLogic {
+                    GenericUiThreading.postToLogic {
                         if (!isDisposed && !isRefreshingViewport) {
                             onViewportChanged(scrollPx, extentPx)
                         }

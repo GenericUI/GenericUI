@@ -99,7 +99,7 @@ open class BookContainer(
     fun addStyleSheet(styleSheetResourceId: ResourceID) {
         val resolved = StyleSheetRegistry.resolveByResourceId(styleSheetResourceId)
             ?: Resources.getStyleSheet(styleSheetResourceId)
-            ?: createFallbackStyleSheet(styleSheetResourceId.toResourceUri())
+            ?: createFallbackStyleSheet(styleSheetResourceId.canonicalRelativePath)
         StyleSheetRegistry.register(resolved, styleSheetResourceId)
         addStyleSheet(resolved)
     }
@@ -137,13 +137,15 @@ open class BookContainer(
         val registered = StyleSheetRegistry.resolveByResourceId(styleSheetResourceId)
             ?: Resources.getStyleSheet(styleSheetResourceId)
         if (registered != null && removeStyleSheet(registered)) return true
-        val uri = StyleSheetRegistry.normalizePath(styleSheetResourceId.toResourceUri())
+        val canonicalPath = StyleSheetRegistry.normalizePath(styleSheetResourceId.canonicalRelativePath)
+        val canonicalStem = StyleSheetRegistry.normalizePath(styleSheetResourceId.canonicalStem)
         val relPath = StyleSheetRegistry.normalizePath(styleSheetResourceId.relativePath)
         val target = _styleSheets.firstOrNull {
             val src = StyleSheetRegistry.normalizePath(it.sourcePath)
             val css = StyleSheetRegistry.normalizePath(it.cssResourcePath)
             val name = StyleSheetRegistry.normalizePath(it.name)
-            src == uri ||
+            src == canonicalPath || css == canonicalPath ||
+                src == canonicalStem || css == canonicalStem ||
                 (relPath.isNotEmpty() && (src == relPath || css == relPath)) ||
                 name == StyleSheetRegistry.normalizePath(styleSheetResourceId.name)
         } ?: return false
@@ -179,13 +181,15 @@ open class BookContainer(
         val registered = StyleSheetRegistry.resolveByResourceId(styleSheetResourceId)
             ?: Resources.getStyleSheet(styleSheetResourceId)
         if (registered != null && registered in _styleSheets) return true
-        val uri = StyleSheetRegistry.normalizePath(styleSheetResourceId.toResourceUri())
+        val canonicalPath = StyleSheetRegistry.normalizePath(styleSheetResourceId.canonicalRelativePath)
+        val canonicalStem = StyleSheetRegistry.normalizePath(styleSheetResourceId.canonicalStem)
         val relPath = StyleSheetRegistry.normalizePath(styleSheetResourceId.relativePath)
         return _styleSheets.any {
             val src = StyleSheetRegistry.normalizePath(it.sourcePath)
             val css = StyleSheetRegistry.normalizePath(it.cssResourcePath)
             val name = StyleSheetRegistry.normalizePath(it.name)
-            src == uri ||
+            src == canonicalPath || css == canonicalPath ||
+                src == canonicalStem || css == canonicalStem ||
                 (relPath.isNotEmpty() && (src == relPath || css == relPath)) ||
                 name == StyleSheetRegistry.normalizePath(styleSheetResourceId.name)
         }

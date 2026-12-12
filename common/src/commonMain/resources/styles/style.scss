@@ -59,8 +59,36 @@ genericui:layered-container,
 genericui:grid,
 genericui:splitpane,
 genericui:dockarea,
-genericui:dockworkspace {
+genericui:dockworkspace,
+genericui:dialogwindow > .modal-dialog > .modal-content,
+genericui:modal > .modal-dialog > .modal-content {
     overflow: hidden;
+    box-sizing: border-box;
+}
+
+genericui:lazylist,
+genericui:lazycolumn,
+genericui:lazygrid,
+genericui:lazygridtree,
+genericui:treeview {
+    display: block;
+    flex: 1 1 0%;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    box-sizing: border-box;
+}
+
+.lazy-list-viewport,
+.lazy-grid-viewport,
+.tree-view-viewport {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
     box-sizing: border-box;
 }
 
@@ -155,8 +183,14 @@ genericui:styled-slider,
         height: 14px;
         padding: 0;
         border-radius: 999px;
-        border: 2px solid #495057;
-        background-color: #ffffff;
+        @web {
+            border: 2px solid var(--bs-border-color, var(--bs-secondary-color));
+            background-color: var(--bs-body-bg);
+        }
+        @backend(not web) {
+            border: 2px solid #495057;
+            background-color: #ffffff;
+        }
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
         transform: translate(-50%, -50%);
         z-index: 4;
@@ -187,10 +221,11 @@ genericui:styled-slider,
     }
 }
 
-/* Action Controls (Button, IconButton, ToggleButton, FloatingActionButton, Toolbar) */
+/* Action Controls (Button, StyledButton, IconButton, ToggleButton, FloatingActionButton, Toolbar) */
 button,
 genericui:button,
-.btn {
+.btn,
+.styled-btn {
     box-sizing: border-box;
     cursor: pointer;
     user-select: none;
@@ -202,11 +237,40 @@ genericui:button,
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
 
     &:disabled,
-    &.disabled {
+    &.disabled,
+    &[aria-disabled="true"] {
         cursor: not-allowed;
         pointer-events: none;
         opacity: 0.55;
     }
+}
+
+.styled-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    background: transparent;
+    border: 1px solid transparent;
+    padding: 0.375rem 0.75rem;
+    line-height: 1.5;
+    color: inherit;
+    @web {
+        border-radius: var(--bs-border-radius, 0.375rem);
+        background-color: var(--bs-btn-bg, transparent);
+        border-color: var(--bs-btn-border-color, transparent);
+        color: var(--bs-btn-color, inherit);
+    }
+}
+
+.styled-btn-sm {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.875rem;
+}
+
+.styled-btn-lg {
+    padding: 0.5rem 1rem;
+    font-size: 1.25rem;
 }
 
 .btn.btn-fab,
@@ -250,14 +314,16 @@ genericui:button,
 }
 
 /* Form Controls (TextField, TextArea, Select, CheckBox, RadioButton, Switch, FileDropZone) */
-input,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
 textarea,
 select,
 genericui:textfield,
 genericui:textarea,
 genericui:select,
 .form-control,
-.form-select {
+.form-select,
+.styled-textfield,
+.styled-textarea {
     box-sizing: border-box;
     border-radius: 0.375rem;
     border-width: 1px;
@@ -314,6 +380,9 @@ genericui:dialogwindow,
 genericui:modal,
 .modal {
     box-sizing: border-box;
+    @web {
+        background-color: transparent;
+    }
 }
 
 .modal-content {
@@ -355,6 +424,7 @@ genericui:modal,
 
 genericui:backdrop,
 .modal-backdrop {
+    background-color: rgba(0, 0, 0, 0.55);
     backdrop-filter: blur(6px);
     @web {
         -webkit-backdrop-filter: blur(6px);
@@ -519,10 +589,29 @@ genericui:tabcontainer,
 }
 
 .nav-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.25;
     cursor: pointer;
     padding: 0.5rem 0.875rem;
     border-radius: 0.375rem;
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+
+    .tab-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        line-height: 1;
+    }
+
+    .tab-label,
+    .tab-title {
+        display: inline-flex;
+        align-items: center;
+        line-height: 1.25;
+    }
 }
 
 .tab-content {

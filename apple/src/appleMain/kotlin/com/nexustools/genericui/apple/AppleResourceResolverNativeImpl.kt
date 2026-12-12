@@ -37,14 +37,12 @@ class AppleResourceResolverNativeImpl(
                 return AppleDataBridge.nsDataToByteArray(data)
             }
         }
-        return Resources.activeTable.getBytes(resId)
-            ?: Resources.activeTable.getRawText(resId)?.encodeToByteArray()
+        return Resources.activeTable.getStringOrNull(resId)?.encodeToByteArray()
     }
 
     override fun resolveString(resId: ResourceID): String? {
         if (isDisposed) return null
         Resources.activeTable.getStringOrNull(resId)?.let { return it }
-        Resources.activeTable.getRawText(resId)?.let { return it }
         findBundlePath(resId)?.let { path ->
             val data = NSData.dataWithContentsOfFile(path)
             if (data != null) {

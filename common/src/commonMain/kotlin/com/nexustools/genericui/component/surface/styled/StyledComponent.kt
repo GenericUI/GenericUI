@@ -97,31 +97,32 @@ open class StyledComponent(
         val impl = typedNative<StyledComponentNativeImpl<*>>() ?: return
         val forceAll = visualsSyncedForImpl !== impl
         val base = resolveBaseVisualSpec()
-        if (forceAll || base != lastSyncedBaseVisuals) {
-            lastSyncedBaseVisuals = base
-            impl.setStyledVisuals(base)
-        }
         val hover = resolveHoverVisualSpec()
-        if (forceAll || hover != lastSyncedHoverVisuals) {
-            lastSyncedHoverVisuals = hover
-            impl.setHoverVisuals(hover)
-        }
         val focus = resolveFocusVisualSpec()
-        if (forceAll || focus != lastSyncedFocusVisuals) {
-            lastSyncedFocusVisuals = focus
-            impl.setFocusVisuals(focus)
-        }
         val active = resolveActiveVisualSpec()
-        if (forceAll || active != lastSyncedActiveVisuals) {
-            lastSyncedActiveVisuals = active
-            impl.setActiveVisuals(active)
-        }
         val disabled = resolveDisabledVisualSpec()
-        if (forceAll || disabled != lastSyncedDisabledVisuals) {
-            lastSyncedDisabledVisuals = disabled
-            impl.setDisabledVisuals(disabled)
+        val updateBase = forceAll || base != lastSyncedBaseVisuals
+        val updateHover = forceAll || hover != lastSyncedHoverVisuals
+        val updateFocus = forceAll || focus != lastSyncedFocusVisuals
+        val updateActive = forceAll || active != lastSyncedActiveVisuals
+        val updateDisabled = forceAll || disabled != lastSyncedDisabledVisuals
+        if (!updateBase && !updateHover && !updateFocus && !updateActive && !updateDisabled) {
+            return
         }
+        lastSyncedBaseVisuals = base
+        lastSyncedHoverVisuals = hover
+        lastSyncedFocusVisuals = focus
+        lastSyncedActiveVisuals = active
+        lastSyncedDisabledVisuals = disabled
         visualsSyncedForImpl = impl
+        runOnNativeUi { native ->
+            val styledImpl = native as? StyledComponentNativeImpl<*> ?: return@runOnNativeUi
+            if (updateBase) styledImpl.setStyledVisuals(base)
+            if (updateHover) styledImpl.setHoverVisuals(hover)
+            if (updateFocus) styledImpl.setFocusVisuals(focus)
+            if (updateActive) styledImpl.setActiveVisuals(active)
+            if (updateDisabled) styledImpl.setDisabledVisuals(disabled)
+        }
     }
 
     internal override fun onComputedStyleChanged(previous: ComputedStyle?, current: ComputedStyle) {
@@ -140,7 +141,8 @@ open class StyledComponent(
         syncVisualsToNative()
     }
 
-    internal open fun onThemeChanged() {
+    override fun onThemeChanged() {
+        super.onThemeChanged()
         syncVisualsToNative()
     }
 

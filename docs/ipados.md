@@ -86,4 +86,4 @@ genericui {
   - `./gradlew developmentIpados` / `./gradlew productionIpados`
   - `./gradlew developmentIpadosSimulatorArm64` / `./gradlew productionIpadosSimulatorArm64`
   - `./gradlew developmentIpadosArm64` / `./gradlew productionIpadosArm64`
-  - `./gradlew testIpados` (`testIpadosSimulatorArm64`, `testIpadosArm64`)
+  - `./gradlew jestElectricRunnerIpados` (`jestElectricRunnerIpadosSimulatorArm64`, `jestElectricRunnerIpadosArm64`)

@@ -3,7 +3,7 @@
 > **Root Repository**: [**GenericUI (`../README.md`)**](../README.md) | **Master Docs Index**: [**`docs/README.md`**](./README.md)  
 > **Related Guides**: [Fragments & Windows (`fragments-and-windows.md`)](./fragments-and-windows.md) · [Application (`application.md`)](./application.md) · [Resources (`resources.md`)](./resources.md) · [Platform Backends (`backends.md`)](./backends.md) · [Extensions (`extensions.md`)](./extensions.md)
 
-This guide covers GenericUI's native widget catalog, helper fragments (`FragmentHostFragment`, `DockWorkspaceFragment`, `AdaptiveSplitTabFragment`), `FileBrowserDialog`, true viewport-window lazy views (`LazyList`, `LazyGrid`, `TreeView`), and Dual-Mode Bootstrap + SASS/CSS styling.
+This guide covers GenericUI's native widget catalog, helper fragments (`FragmentHostFragment`, `DockWorkspaceFragment`, `HybridColumnFragment`), `FileBrowserDialog`, true viewport-window lazy views (`LazyList`, `LazyGrid`, `TreeView`), and Dual-Mode Bootstrap + SASS/CSS styling.
 
 ---
 
@@ -56,8 +56,8 @@ Full IDE and creative-suite docking workspace inspired by **GIMP** and **JetBrai
 - **GIMP Single-Window Mode (`DockWorkspaceMode.SINGLE_WINDOW`)**: All toolboxes, layer trees, property inspectors, and timelines dock into resizable `LEFT`, `RIGHT`, `TOP`, `BOTTOM`, and tabbed `CENTER` `DockArea`s inside a single `Window`.
 - **GIMP Multi-Window Mode (`DockWorkspaceMode.MULTI_WINDOW`)**: Detached dock panels ([`PanelWindow`](../common/src/commonMain/kotlin/com/nexustools/genericui/component/dock/PanelWindow.kt), defaulting to `isAlwaysOnTop = true` and `isAlwaysOnTopOfOwner = true`) are promoted into independent native OS utility windows coordinated by `DesktopMultiWindowDockCoordinator`. Top-level `Window` instances also support `setAlwaysOnTop(...)` and windowed-only client-viewport `setAspectRatio(...)` clamping (`WindowState.NORMAL && !isFullscreen()`).
 
-### C. `AdaptiveSplitTabFragment`
-Responsive multi-pane fragment that adapts across desktop/tablet multi-column split views, phone portrait tabbed views, and phone landscape fullscreen viewports.
+### C. `HybridColumnFragment`
+Responsive multi-pane fragment that adapts across desktop/tablet multi-column split views, phone portrait tabbed views, and phone landscape fullscreen viewports (see [Hybrid Layouts & Helpers (`layouts-and-helpers.md`)](./layouts-and-helpers.md)).
 
 ### D. `TabbedFragment` (`TabbedChromeMode`)
 Multi-tab document and browser host `Fragment` where every open tab (`TabbedDocumentTab`) owns its own independent `FragmentHostSystem` back/forward navigation stack (`maxHistoryPerTab = 50` by default):

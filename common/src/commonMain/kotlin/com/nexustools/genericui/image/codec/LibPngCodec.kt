@@ -59,8 +59,16 @@ object LibPngCodec {
         }
     }
 
+    private fun hasPngSignature(bytes: ByteArray): Boolean {
+        if (bytes.size < PNG_SIGNATURE.size) return false
+        for (i in PNG_SIGNATURE.indices) {
+            if (bytes[i] != PNG_SIGNATURE[i]) return false
+        }
+        return true
+    }
+
     fun probePngMetadata(bytes: ByteArray): ImageMetadata {
-        if (bytes.size < 24) return ImageMetadata(1, 1, ImageFormat.PNG)
+        if (bytes.size < 24 || !hasPngSignature(bytes)) return ImageMetadata(1, 1, ImageFormat.PNG)
         val width = readInt32BE(bytes, 16).coerceAtLeast(1)
         val height = readInt32BE(bytes, 20).coerceAtLeast(1)
         val bitDepth = if (bytes.size > 24) bytes[24].toInt() and 0xFF else 8

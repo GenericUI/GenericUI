@@ -57,7 +57,8 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
         val classesJars: List<File>,
         val resDir: File?,
         val assetsDir: File?,
-        val jniDir: File?
+        val jniDir: File?,
+        val manifestFile: File? = null
     )
 
     private class CountingOutputStream(
@@ -89,6 +90,9 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
             delegate.close()
         }
     }
+
+    @get:Internal
+    internal var processExecutorForTesting: ((List<String>) -> Pair<Int, String>)? = null
 
     @get:Input
     @get:Optional
@@ -209,7 +213,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
         val resolvedVersionCode = (versionCode.orNull ?: GenericUiAndroidManifestXmlGenerator.deriveVersionCode(resolvedVersion))
             .coerceAtLeast(1)
         val resolvedMinSdk = (minSdk.orNull ?: 24).coerceAtLeast(21)
-        val resolvedCompileSdk = (compileSdk.orNull ?: 35).coerceAtLeast(resolvedMinSdk)
+        val resolvedCompileSdk = (compileSdk.orNull ?: 37).coerceAtLeast(resolvedMinSdk)
         val resolvedTargetSdk = (targetSdk.orNull ?: resolvedCompileSdk).coerceAtLeast(resolvedMinSdk)
 
         val workFolderName = if (abiFilter.isEmpty()) variant else "$variant-$abiFilter"
@@ -241,6 +245,26 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
         val aarsExtractRoot = File(workDir, "aars").apply { mkdirs() }
         val extractedAars = extractAars(aarFiles, aarsExtractRoot)
 
+        val seenPackages = HashSet<String>()
+        val aarLibraryManifests = aarLibraryCandidates(extractedAars, seenPackages)
+        val effectiveManifest = if (aarLibraryManifests.isNotEmpty()) {
+            val mergedManifestXml = GenericUiAndroidManifestMergerRunner.merge(
+                baseManifestFile = manifest,
+                overlayFiles = emptyList(),
+                libraryManifestFiles = aarLibraryManifests,
+                placeholders = mapOf("applicationId" to resolvedAppId),
+                minSdk = resolvedMinSdk,
+                targetSdk = resolvedTargetSdk,
+                project = null,
+                logger = logger
+            )
+            File(workDir, "merged-AndroidManifest.xml").apply {
+                writeText(mergedManifestXml)
+            }
+        } else {
+            manifest
+        }
+
         // 5. Stage application resources (filtering out .svg, .scss, .sass, .css, etc.)
         val stagedAppResDir = File(workDir, "staged-app-res").apply { mkdirs() }
         val genResDir = generatedAndroidResDir.orNull?.asFile
@@ -255,7 +279,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
             extractedAars = extractedAars
         )
         validateManifestResourceReferences(
-            manifestFile = manifest,
+            manifestFile = effectiveManifest,
             stagedAppResDir = stagedAppResDir,
             extractedAars = extractedAars
         )
@@ -275,7 +299,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
         linkResourcesWithAapt2(
             aapt2 = sdkTools.aapt2,
             androidJar = sdkTools.androidJar,
-            manifestFile = manifest,
+            manifestFile = effectiveManifest,
             appId = resolvedAppId,
             versionCode = resolvedVersionCode,
             appVersion = resolvedVersion,
@@ -323,7 +347,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
         // 10b. Verify that all manifest-declared classes (application, activities, services, etc.) and
         // GenericUI runtime base classes exist in both merged-program-classes.jar and classes*.dex
         verifyRequiredClassesInMergedJarAndDex(
-            manifestFile = manifest,
+            manifestFile = effectiveManifest,
             fallbackAppId = resolvedAppId,
             mergedProgramJar = mergedProgramJar,
             dexOutDir = dexOutDir,
@@ -642,7 +666,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
             .filter { it.isCanBeResolved }
 
         val rawFiles = LinkedHashSet<File>()
-        val moduleCoords = LinkedHashSet<String>()
+        val moduleCoordsByGroupArtifact = LinkedHashMap<String, String>()
         val projectModulePaths = LinkedHashSet<String>()
         projectModulePaths.addAll(enabledGenericUiModulePaths.orNull.orEmpty())
 
@@ -676,7 +700,10 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                     when (val id = comp.id) {
                         is ModuleComponentIdentifier -> {
                             if (id.group.isNotBlank() && id.module.isNotBlank() && id.version.isNotBlank()) {
-                                moduleCoords.add("${id.group}:${id.module}:${id.version}")
+                                val gaKey = "${id.group}:${id.module}"
+                                if (gaKey !in moduleCoordsByGroupArtifact) {
+                                    moduleCoordsByGroupArtifact[gaKey] = "$gaKey:${id.version}"
+                                }
                             }
                         }
                         is ProjectComponentIdentifier -> {
@@ -691,6 +718,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                 // Ignore incomplete resolution graphs.
             }
         }
+        val moduleCoords = moduleCoordsByGroupArtifact.values.toList()
 
         // Resolve composite-build (includeBuild("lib/GenericUI")) and local subproject Android classes
         val moduleJarsDir = File(workDir, "module-jars").apply { mkdirs() }
@@ -740,6 +768,20 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
         }
 
         return jarFiles to aarFiles
+    }
+
+    private fun aarLibraryCandidates(
+        extractedAars: List<ExtractedAar>,
+        seenPackages: MutableSet<String>
+    ): List<Pair<String, File>> {
+        val result = mutableListOf<Pair<String, File>>()
+        for (aar in extractedAars) {
+            val mf = aar.manifestFile ?: continue
+            val pkg = aar.packageName?.trim()?.takeIf { it.isNotEmpty() }
+            if (pkg != null && !seenPackages.add(pkg)) continue
+            result.add(aar.name to mf)
+        }
+        return result
     }
 
     internal fun resolveModuleAndroidClassesJars(
@@ -1098,7 +1140,8 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                     classesJars = classesJars,
                     resDir = resDir,
                     assetsDir = assetsDir,
-                    jniDir = jniDir
+                    jniDir = jniDir,
+                    manifestFile = aarManifest.takeIf { it.isFile }
                 )
             )
         }
@@ -1497,6 +1540,10 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
             "-o",
             linkedApFile.absolutePath
         )
+        for (ext in UNCOMPRESSED_MEDIA_EXTENSIONS) {
+            cmd.add("-0")
+            cmd.add(".$ext")
+        }
         if (extraPackages.isNotEmpty()) {
             cmd.add("--extra-packages")
             cmd.add(extraPackages.joinToString(":"))
@@ -1668,7 +1715,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                     if (entryName.isEmpty() || !addedEntries.add(entryName)) continue
 
                     val bytes = apZip.getInputStream(srcEntry).use { it.readBytes() }
-                    if (srcEntry.method == ZipEntry.STORED || entryName == "resources.arsc") {
+                    if (srcEntry.method == ZipEntry.STORED || entryName == "resources.arsc" || isUncompressedMediaEntry(entryName)) {
                         val align = if (entryName.endsWith(".so", ignoreCase = true)) soAlignment else 4
                         writeStoredEntry(zos, countingOut, entryName, bytes, align)
                     } else {
@@ -1708,11 +1755,15 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
                 assetRoot.walkTopDown().filter { it.isFile }.forEach { assetFile ->
                     val relPath = "assets/" + assetFile.relativeTo(assetRoot).invariantSeparatorsPath.trimStart('/')
                     if (addedEntries.add(relPath)) {
-                        val dstEntry = ZipEntry(relPath)
-                        dstEntry.method = ZipEntry.DEFLATED
-                        zos.putNextEntry(dstEntry)
-                        assetFile.inputStream().buffered().use { it.copyTo(zos) }
-                        zos.closeEntry()
+                        if (isUncompressedMediaEntry(relPath)) {
+                            writeStoredEntry(zos, countingOut, relPath, assetFile.readBytes(), 4)
+                        } else {
+                            val dstEntry = ZipEntry(relPath)
+                            dstEntry.method = ZipEntry.DEFLATED
+                            zos.putNextEntry(dstEntry)
+                            assetFile.inputStream().buffered().use { it.copyTo(zos) }
+                            zos.closeEntry()
+                        }
                     }
                 }
             }
@@ -1968,6 +2019,7 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
     }
 
     private fun executeProcess(command: List<String>): Pair<Int, String> {
+        processExecutorForTesting?.let { return it(command) }
         val pb = ProcessBuilder(command)
         pb.redirectErrorStream(true)
         val process = pb.start()
@@ -1986,5 +2038,18 @@ abstract class GenericUiPackageAndroidApkTask : DefaultTask() {
             if (av != bv) return av.compareTo(bv)
         }
         return a.compareTo(b)
+    }
+
+    private fun isUncompressedMediaEntry(entryPath: String): Boolean {
+        val fileName = entryPath.substringAfterLast('/')
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return ext.isNotEmpty() && ext in UNCOMPRESSED_MEDIA_EXTENSIONS
+    }
+
+    private companion object {
+        val UNCOMPRESSED_MEDIA_EXTENSIONS = listOf(
+            "mp4", "webm", "mkv", "mov", "m4v",
+            "mp3", "wav", "ogg", "opus", "flac", "m4a", "aac"
+        )
     }
 }

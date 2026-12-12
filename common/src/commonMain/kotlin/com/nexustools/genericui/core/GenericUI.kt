@@ -11,8 +11,11 @@ import com.nexustools.genericui.exception.NativeUninitializedException
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.style.theme.ThemeConfig
+import com.nexustools.genericui.system.ScreenWakeLockManager
+import com.nexustools.genericui.system.SystemClipboard
 import com.nexustools.genericui.threading.GenericUiThreading
 import com.nexustools.knode.loop.KNodeEventLoop
+import kotlinx.coroutines.withContext
 import kotlin.reflect.KClass
 
 /**
@@ -20,6 +23,13 @@ import kotlin.reflect.KClass
  */
 object GenericUI {
     var activeFactory: NativeFactory? = null
+        set(value) {
+            field = value
+            if (value == null) {
+                GenericUiThreading.resetForTests()
+                KNodeEventLoop.default.callbackDispatcher = KNodeEventLoop.default.hook.defaultDispatcher
+            }
+        }
     var applicationName: String = "GenericUI"
     var appVersion: String = "1.0.0"
     var appGitHash: String = ""
@@ -51,6 +61,9 @@ object GenericUI {
 
     val supportsSystemMenuBar: Boolean
         get() = requireFactory().supportsSystemMenuBar
+
+    val supportsSystemApplicationMenu: Boolean
+        get() = requireFactory().supportsSystemApplicationMenu
 
     val supportsDirectorySelection: Boolean
         get() = requireFactory().supportsDirectorySelection
@@ -85,6 +98,21 @@ object GenericUI {
     fun requireFactory(): NativeFactory =
         activeFactory ?: throw NativeUninitializedException("GenericUI", "requireFactory")
 
+    fun isOnUiThread(): Boolean = GenericUiThreading.isOnUiThread()
+
+    fun runOnUiThread(block: () -> Unit) {
+        GenericUiThreading.runOnUi(block)
+    }
+
+    suspend fun <T> withUiThread(block: () -> T): T {
+        if (GenericUiThreading.isOnUiThread()) {
+            return block()
+        }
+        return withContext(GenericUiThreading.uiDispatcher) {
+            block()
+        }
+    }
+
     fun canOpenAdditionalWindow(fragmentClass: KClass<out IFragment>): Boolean =
         requireFactory().supportsMultipleWindows &&
             !FragmentRegistry.isDialogFragment(fragmentClass) &&
@@ -96,10 +124,13 @@ object GenericUI {
     /** Resets global factory, window/application tracking, and fragment coordinator state for unit tests. */
     fun resetForTests() {
         activeFactory = null
+        GenericUiThreading.resetForTests()
         Application.current = null
         Window.clearShownWindowsForTests()
         FragmentLaunchCoordinator.resetForTests()
         FragmentRegistry.clear()
+        ScreenWakeLockManager.resetForTests()
+        SystemClipboard.resetForTests()
         KNodeEventLoop.default.callbackDispatcher = KNodeEventLoop.default.hook.defaultDispatcher
         applicationName = "GenericUI"
         appVersion = "1.0.0"

@@ -1,6 +1,7 @@
 package com.nexustools.genericui.component.fragment
 
 import com.nexustools.genericui.window.WindowConfiguration
+import com.nexustools.genericui.window.WindowPresentationMode
 
 /**
  * Interface implemented by containers, fragments, and applications that host and switch [Fragment]s
@@ -43,7 +44,7 @@ interface FragmentHost {
     fun onBackPressed(): Boolean =
         currentFragment?.onBackPressed() ?: false
 
-    fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
-        currentFragment?.onPictureInPictureModeChanged(isInPictureInPictureMode)
+    fun onPresentationModeChanged(mode: WindowPresentationMode) {
+        currentFragment?.presentationMode = mode
     }
 }

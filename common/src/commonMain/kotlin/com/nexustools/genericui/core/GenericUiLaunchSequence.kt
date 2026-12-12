@@ -145,7 +145,9 @@ object GenericUiLaunchSequence {
             }
             val mainWindow = createdApp.mainWindow
             if (descriptor.windowTitle.isNotBlank() &&
-                (mainWindow.getTitle().isBlank() || mainWindow.getTitle() == "GenericUI Application")
+                (mainWindow.getTitle().isBlank() ||
+                    mainWindow.getTitle() == "GenericUI Application" ||
+                    mainWindow.getTitle() == "GenericUI")
             ) {
                 mainWindow.setTitle(descriptor.windowTitle)
             }
@@ -169,10 +171,11 @@ object GenericUiLaunchSequence {
             if (descriptor.fullscreen || descriptor.fullscreenExplicitlySet) {
                 createdApp.defaultMainWindowFullscreen = descriptor.fullscreen
             }
-            val iconUriOrPath = descriptor.iconPath?.takeIf { it.isNotBlank() }
-                ?: descriptor.iconResourceId?.toResourceUri()
-            if (iconUriOrPath != null) {
-                mainWindow.setWindowIcon(iconUriOrPath)
+            val iconPath = descriptor.iconPath?.takeIf { it.isNotBlank() }
+            if (iconPath != null) {
+                mainWindow.setWindowIcon(iconPath)
+            } else {
+                descriptor.iconResourceId?.let { mainWindow.setWindowIcon(it) }
             }
             descriptor.globalStyleSheetResourceId?.let { createdApp.addStyleSheet(it) }
             descriptor.globalStyleSheetPath?.takeIf { it.isNotBlank() }?.let { createdApp.addStyleSheet(it) }
@@ -249,23 +252,26 @@ object GenericUiLaunchSequence {
         if (descriptor.windowAlwaysOnTop) {
             mainWindow.setAlwaysOnTop(true)
         }
-        if (descriptor.minWindowWidth != 320 || descriptor.minWindowHeight != 240) {
+        if (isDesktopTarget && (descriptor.minWindowWidth != 320 || descriptor.minWindowHeight != 240)) {
             mainWindow.setMinWindowSize(Size(descriptor.minWindowWidth, descriptor.minWindowHeight))
         }
-        descriptor.windowAspectRatio?.let { ratio ->
-            mainWindow.setAspectRatio(ratio)
+        if (isDesktopTarget) {
+            descriptor.windowAspectRatio?.let { ratio ->
+                mainWindow.setAspectRatio(ratio)
+            }
         }
-        if (descriptor.windowSizeExplicitlySet) {
+        if (isDesktopTarget && descriptor.windowSizeExplicitlySet) {
             app.setDefaultMainWindowGeometry(descriptor.windowWidth, descriptor.windowHeight)
             mainWindow.setWindowSize(Size(descriptor.windowWidth, descriptor.windowHeight))
         }
         if (descriptor.fullscreen || descriptor.fullscreenExplicitlySet) {
             app.defaultMainWindowFullscreen = descriptor.fullscreen
         }
-        val iconUriOrPath = descriptor.iconPath?.takeIf { it.isNotBlank() }
-            ?: descriptor.iconResourceId?.toResourceUri()
-        if (iconUriOrPath != null) {
-            mainWindow.setWindowIcon(iconUriOrPath)
+        val iconPath = descriptor.iconPath?.takeIf { it.isNotBlank() }
+        if (iconPath != null) {
+            mainWindow.setWindowIcon(iconPath)
+        } else {
+            descriptor.iconResourceId?.let { mainWindow.setWindowIcon(it) }
         }
 
         descriptor.globalStyleSheetResourceId?.let { app.addStyleSheet(it) }

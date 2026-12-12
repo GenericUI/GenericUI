@@ -7,33 +7,40 @@ import com.nexustools.genericui.enums.bootstrap.*
  */
 object BootstrapClassMapper {
 
+    private val WHITESPACE_REGEX = Regex("\\s+")
+
     /**
      * Returns ONLY the Bootstrap 5 CSS classes derived from enum properties on [snapshot],
      * strictly excluding user-added [BootstrapStyleSnapshot.customClasses].
      */
     fun toEnumClassSet(snapshot: BootstrapStyleSnapshot): Set<String> {
         val tokens = linkedSetOf<String>()
-        val prefix = snapshot.componentPrefix
+        val prefix = snapshot.componentPrefix.trim()
+        val prefixTokens = if (prefix.isEmpty()) emptyList() else prefix.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+        val primaryPrefix = prefixTokens.firstOrNull().orEmpty()
+        val extraPrefixTokens = if (prefixTokens.size > 1) prefixTokens.drop(1) else emptyList()
 
         val semanticType = snapshot.type?.takeIf { it.isSemantic }
-        if (semanticType != null && prefix.isNotEmpty()) {
-            if (prefix == "badge" || prefix.startsWith("badge ")) {
-                prefix.split(' ').filter { it.isNotEmpty() }.forEach { tokens.add(it) }
+        if (semanticType != null && primaryPrefix.isNotEmpty()) {
+            if (primaryPrefix == "badge") {
+                prefixTokens.forEach { tokens.add(it) }
                 tokens.add("text-bg-${semanticType.cssSuffix}")
                 tokens.add("bg-${semanticType.cssSuffix}")
                 tokens.add("badge-${semanticType.cssSuffix}")
             } else {
-                tokens.add(prefix)
-                if (snapshot.outline && prefix == "btn") {
-                    tokens.add("$prefix-outline-${semanticType.cssSuffix}")
+                tokens.add(primaryPrefix)
+                if (snapshot.outline && (primaryPrefix == "btn" || primaryPrefix == "styled-btn")) {
+                    tokens.add("$primaryPrefix-outline-${semanticType.cssSuffix}")
                 } else {
-                    tokens.add("$prefix-${semanticType.cssSuffix}")
+                    tokens.add("$primaryPrefix-${semanticType.cssSuffix}")
                 }
+                extraPrefixTokens.forEach { tokens.add(it) }
             }
         }
-        if (snapshot.size != null && prefix.isNotEmpty()) {
-            if (prefix !in tokens) tokens.add(prefix)
-            tokens.add("$prefix-${snapshot.size.cssSuffix}")
+        if (snapshot.size != null && primaryPrefix.isNotEmpty()) {
+            if (primaryPrefix !in tokens) tokens.add(primaryPrefix)
+            tokens.add("$primaryPrefix-${snapshot.size.cssSuffix}")
+            extraPrefixTokens.forEach { tokens.add(it) }
         }
         snapshot.width?.let { tokens.add(it.cssClass) }
         snapshot.height?.let { tokens.add(it.cssClass) }
@@ -108,7 +115,11 @@ object BootstrapClassMapper {
         toClassTokens(snapshot).joinToString(" ")
 
     fun fromClassString(classString: String, componentPrefix: String = "btn"): BootstrapStyleSnapshot {
-        val rawTokens = classString.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val rawTokens = classString.trim().split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+        val trimmedPrefix = componentPrefix.trim()
+        val prefixTokens = if (trimmedPrefix.isEmpty()) emptyList() else trimmedPrefix.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+        val primaryPrefix = prefixTokens.firstOrNull().orEmpty()
+        val extraPrefixTokens = if (prefixTokens.size > 1) prefixTokens.drop(1).toSet() else emptySet()
         var type: BootstrapType? = null
         var outline = false
         var size: BootstrapSize? = null
@@ -164,10 +175,16 @@ object BootstrapClassMapper {
         val customClasses = linkedSetOf<String>()
 
         var sawComponentPrefixToken = false
+        val sawExtraPrefixTokens = linkedSetOf<String>()
         var sawStandaloneBorderToken = false
+        var sawStandaloneRatioToken = false
         for (token in rawTokens) {
-            if (token == componentPrefix) {
+            if (primaryPrefix.isNotEmpty() && token == primaryPrefix) {
                 sawComponentPrefixToken = true
+                continue
+            }
+            if (token in extraPrefixTokens) {
+                sawExtraPrefixTokens.add(token)
                 continue
             }
             if (token == "border") {
@@ -175,12 +192,17 @@ object BootstrapClassMapper {
                 customClasses.add(token)
                 continue
             }
+            if (token == "ratio") {
+                sawStandaloneRatioToken = true
+                customClasses.add(token)
+                continue
+            }
             if (token == "flex-fill") {
                 flexFill = true
                 continue
             }
-            if (componentPrefix.isNotEmpty() && token.startsWith("$componentPrefix-outline-")) {
-                val suffix = token.removePrefix("$componentPrefix-outline-")
+            if (primaryPrefix.isNotEmpty() && token.startsWith("$primaryPrefix-outline-")) {
+                val suffix = token.removePrefix("$primaryPrefix-outline-")
                 val matched = BootstrapType.fromCssSuffix(suffix)
                 if (matched != null) {
                     type = matched
@@ -188,8 +210,8 @@ object BootstrapClassMapper {
                     continue
                 }
             }
-            if (componentPrefix.isNotEmpty() && token.startsWith("$componentPrefix-")) {
-                val suffix = token.removePrefix("$componentPrefix-")
+            if (primaryPrefix.isNotEmpty() && token.startsWith("$primaryPrefix-")) {
+                val suffix = token.removePrefix("$primaryPrefix-")
                 val matchedType = BootstrapType.fromCssSuffix(suffix)
                 if (matchedType != null) {
                     type = matchedType
@@ -328,9 +350,15 @@ object BootstrapClassMapper {
         if (sawStandaloneBorderToken && (borderType != null || borderWidth != null)) {
             customClasses.remove("border")
         }
+        if (sawStandaloneRatioToken && aspectRatio != null) {
+            customClasses.remove("ratio")
+        }
 
-        if (sawComponentPrefixToken && type == null && size == null && componentPrefix.isNotEmpty()) {
-            customClasses.add(componentPrefix)
+        if (type == null && size == null) {
+            if (sawComponentPrefixToken && primaryPrefix.isNotEmpty()) {
+                customClasses.add(primaryPrefix)
+            }
+            sawExtraPrefixTokens.forEach { customClasses.add(it) }
         }
 
         return BootstrapStyleSnapshot(

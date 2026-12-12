@@ -59,9 +59,7 @@ open class Tab(
     var tintImageToTheme: Boolean = tintImageToTheme ?: run {
         val initialSource = icon
             ?: iconRes?.relativePath?.takeIf { it.isNotBlank() }
-            ?: iconRes?.toResourceUri()
             ?: image?.resourceId?.relativePath?.takeIf { it.isNotBlank() }
-            ?: image?.resourceId?.toResourceUri()
             ?: image?.sourceUrl
         if (image != null && image.tintMode != ImageTintMode.NONE) {
             true
@@ -94,16 +92,27 @@ open class Tab(
             ownerNotifyUpdated?.invoke(this)
         }
 
+    private fun syncIconToNative(impl: TabNativeImpl<*>? = typedNative<TabNativeImpl<*>>()) {
+        if (impl == null) return
+        val resId = iconRes ?: image?.resourceId
+        if (resId != null) {
+            impl.setIconResourceNative(resId)
+        } else {
+            impl.setIconNative(icon ?: image?.sourceUrl)
+        }
+    }
+
     var icon: String? = icon
         set(value) {
             field = value
             if (!isSyncingIconState) {
+                if (value != null && iconRes != null) {
+                    iconRes = null
+                }
                 val resolvedTint = resolveTintForSource(value, null)
                 applyResolvedTint(resolvedTint, explicit = false)
                 typedNative<TabNativeImpl<*>>()?.setTintImageToThemeNative(this.tintImageToTheme)
-            }
-            typedNative<TabNativeImpl<*>>()?.setIconNative(value)
-            if (!isSyncingIconState) {
+                typedNative<TabNativeImpl<*>>()?.setIconNative(value)
                 ownerNotifyUpdated?.invoke(this)
             }
         }
@@ -113,14 +122,13 @@ open class Tab(
             field = value
             if (isSyncingIconState) return
             if (value != null) {
-                val uri = value.toResourceUri()
-                val sourceForTint = value.relativePath.takeIf { it.isNotBlank() } ?: uri
+                val sourceForTint = value.relativePath.takeIf { it.isNotBlank() } ?: value.name
                 val resolvedTint = resolveTintForSource(sourceForTint, null)
                 applyResolvedTint(resolvedTint, explicit = false)
                 isSyncingIconState = true
                 try {
-                    if (icon != uri) {
-                        icon = uri
+                    if (icon != null) {
+                        icon = null
                     }
                     if (image?.resourceId != value) {
                         image = Image(value).apply {
@@ -132,8 +140,10 @@ open class Tab(
                 }
                 typedNative<TabNativeImpl<*>>()?.let { impl ->
                     impl.setTintImageToThemeNative(this.tintImageToTheme)
-                    impl.setIconNative(uri)
+                    impl.setIconResourceNative(value)
                 }
+            } else {
+                typedNative<TabNativeImpl<*>>()?.setIconResourceNative(null)
             }
             ownerNotifyUpdated?.invoke(this)
         }
@@ -147,9 +157,9 @@ open class Tab(
             field = value
             if (isSyncingIconState) return
             if (value != null) {
-                val resolvedUri = value.resourceId?.toResourceUri()
-                    ?: value.sourceUrl?.takeIf { it.isNotBlank() }
-                val sourceForTint = value.resourceId?.relativePath?.takeIf { it.isNotBlank() } ?: resolvedUri
+                val resId = value.resourceId
+                val resolvedUrl = value.sourceUrl?.takeIf { it.isNotBlank() }
+                val sourceForTint = resId?.relativePath?.takeIf { it.isNotBlank() } ?: resolvedUrl
                 val resolvedTint = resolveTintForSource(sourceForTint, value)
                 applyResolvedTint(resolvedTint, explicit = false)
                 if (resolvedTint && value.tintMode == ImageTintMode.NONE) {
@@ -161,11 +171,11 @@ open class Tab(
                 }
                 isSyncingIconState = true
                 try {
-                    if (value.resourceId != null && iconRes != value.resourceId) {
-                        iconRes = value.resourceId
+                    if (resId != null && iconRes != resId) {
+                        iconRes = resId
                     }
-                    if (resolvedUri != null && icon != resolvedUri) {
-                        icon = resolvedUri
+                    if (resId == null && resolvedUrl != null && icon != resolvedUrl) {
+                        icon = resolvedUrl
                     }
                 } finally {
                     isSyncingIconState = false
@@ -173,7 +183,7 @@ open class Tab(
                 typedNative<TabNativeImpl<*>>()?.let { impl ->
                     impl.setTintImageToThemeNative(this.tintImageToTheme)
                     impl.setIconSizePxNative(iconSizePx)
-                    impl.setIconNative(icon ?: resolvedUri)
+                    syncIconToNative(impl)
                 }
             } else if (previous != null) {
                 isSyncingIconState = true
@@ -248,7 +258,6 @@ open class Tab(
             return
         }
         val resolvedSource = image.resourceId?.relativePath?.takeIf { it.isNotBlank() }
-            ?: image.resourceId?.toResourceUri()
             ?: image.sourceUrl
         val resolvedTint = tintToTheme ?: resolveTintForSource(resolvedSource, image)
         applyResolvedTint(resolvedTint, explicit = tintToTheme != null)
@@ -259,14 +268,13 @@ open class Tab(
     }
 
     fun setImage(resId: ResourceID, tintToTheme: Boolean? = null) {
-        val uri = resId.toResourceUri()
-        val sourceForTint = resId.relativePath.takeIf { it.isNotBlank() } ?: uri
+        val sourceForTint = resId.relativePath.takeIf { it.isNotBlank() } ?: resId.name
         val resolvedTint = tintToTheme ?: resolveTintForSource(sourceForTint, null)
         applyResolvedTint(resolvedTint, explicit = tintToTheme != null)
         isSyncingIconState = true
         try {
             this.iconRes = resId
-            this.icon = uri
+            this.icon = null
             this.image = Image(resId).apply {
                 setMonocolorThemeRecolor(resolvedTint)
             }
@@ -275,7 +283,7 @@ open class Tab(
         }
         typedNative<TabNativeImpl<*>>()?.let { impl ->
             impl.setTintImageToThemeNative(this.tintImageToTheme)
-            impl.setIconNative(uri)
+            impl.setIconResourceNative(resId)
         }
         ownerNotifyUpdated?.invoke(this)
     }
@@ -366,6 +374,7 @@ open class Tab(
 
     internal var ownerNotifyUpdated: ((Tab) -> Unit)? = null
     internal var ownerRequestClose: ((Tab) -> Boolean)? = null
+    internal var ownerRequestSelect: ((Tab) -> Unit)? = null
 
     internal val nativeTabImpl: TabNativeImpl<*>?
         get() = typedNative<TabNativeImpl<*>>()
@@ -384,12 +393,10 @@ open class Tab(
                 isSyncingIconState = true
                 try {
                     this.image = image
-                    val resolvedUri = image.resourceId?.toResourceUri()
-                        ?: image.sourceUrl?.takeIf { it.isNotBlank() }
+                    val resolvedUri = image.sourceUrl?.takeIf { it.isNotBlank() }
                     if (image.resourceId != null) {
                         this.iconRes = image.resourceId
-                    }
-                    if (resolvedUri != null && this.icon.isNullOrBlank()) {
+                    } else if (resolvedUri != null && this.icon.isNullOrBlank()) {
                         this.icon = resolvedUri
                     }
                 } finally {
@@ -400,12 +407,8 @@ open class Tab(
                 }
             }
             iconRes != null -> {
-                val uri = iconRes.toResourceUri()
                 isSyncingIconState = true
                 try {
-                    if (this.icon.isNullOrBlank()) {
-                        this.icon = uri
-                    }
                     this.image = Image(iconRes).apply {
                         setMonocolorThemeRecolor(this@Tab.tintImageToTheme)
                     }
@@ -449,7 +452,30 @@ open class Tab(
     override val supportsFocus: Boolean
         get() = true
 
+    override val isFocusLeaf: Boolean
+        get() = true
+
+    override fun performDefaultAction(): Boolean {
+        if (!isEnabled) return false
+        val selector = ownerRequestSelect
+        if (selector != null) {
+            selector.invoke(this)
+            return true
+        }
+        if (isSelectable && !isSelected) {
+            isSelected = true
+            onSelected?.invoke()
+            return true
+        }
+        return false
+    }
+
     internal override fun onComputedStyleChanged(previous: ComputedStyle?, current: ComputedStyle) {
+        image?.onThemeChanged()
+    }
+
+    override fun onThemeChanged() {
+        super.onThemeChanged()
         image?.onThemeChanged()
     }
 
@@ -464,7 +490,7 @@ open class Tab(
         impl.setTintImageToThemeNative(tintImageToTheme)
         impl.setIconSizePxNative(iconSizePx)
         impl.setIconPlacementNative(iconPlacement)
-        impl.setIconNative(icon ?: image?.resourceId?.toResourceUri() ?: image?.sourceUrl)
+        syncIconToNative(impl)
         impl.setTooltipNative(tooltip)
         impl.setClosableNative(isCloseable)
         impl.setDirtyNative(isDirty)

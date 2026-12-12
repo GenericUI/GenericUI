@@ -2,24 +2,30 @@ package com.nexustools.genericui.component.fragment.helper
 
 import com.nexustools.genericui.component.action.Button
 import com.nexustools.genericui.component.feedback.Spinner
+import com.nexustools.genericui.component.fragment.ChildFragmentHost
 import com.nexustools.genericui.component.fragment.Fragment
 import com.nexustools.genericui.component.fragment.FragmentBundle
 import com.nexustools.genericui.component.fragment.FragmentHost
 import com.nexustools.genericui.component.layout.Container
 import com.nexustools.genericui.component.layout.LayeredContainer
 import com.nexustools.genericui.component.layout.LayeredLayout
+import com.nexustools.genericui.component.navigation.BottomNavigationBar
 import com.nexustools.genericui.component.navigation.Navbar
+import com.nexustools.genericui.component.shell.MenuBar
 import com.nexustools.genericui.component.typography.Label
 import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.enums.bootstrap.BootstrapSize
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.enums.fragment.FragmentState
+import com.nexustools.genericui.enums.window.DisplayCutoutMode
 import com.nexustools.genericui.enums.window.SoftInputMode
 import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.css.PrecompiledStyleSheet
 import com.nexustools.genericui.window.TitleBar
+import com.nexustools.genericui.window.WindowChromePreference
 import com.nexustools.genericui.window.WindowConfiguration
+import com.nexustools.genericui.window.WindowPresentationMode
 import kotlin.reflect.KClass
 
 /**
@@ -42,7 +48,7 @@ open class FragmentHostFragment(
     appTitle: String = "",
     transitionSpec: FragmentTransitionSpec = FragmentTransitionSpec.None,
     val navigationChrome: FragmentNavigationChromeConfig = FragmentNavigationChromeConfig()
-) : Fragment(), FragmentHost {
+) : Fragment(), FragmentHost, ChildFragmentHost {
 
     val hostSystem: FragmentHostSystem = FragmentHostSystem(
         rootContainer = this,
@@ -123,6 +129,7 @@ open class FragmentHostFragment(
         }
         hostSystem.onActiveFragmentChanged = {
             refreshNavigationChrome()
+            requestChromeSync()
         }
         refreshNavigationChrome()
     }
@@ -145,6 +152,26 @@ open class FragmentHostFragment(
                 hostSystem.notifySoftInputModeChanged()
             }
         }
+
+    override val windowChromePreference: WindowChromePreference
+        get() = currentFragment?.windowChromePreference ?: super.windowChromePreference
+
+    override val activeChildFragment: Fragment?
+        get() = currentFragment
+
+    override fun getDisplayCutoutMode(): DisplayCutoutMode =
+        currentFragment?.let { child ->
+            child.getDisplayCutoutMode().takeIf { it != DisplayCutoutMode.DEFAULT }
+        } ?: super.getDisplayCutoutMode()
+
+    override fun getNavBar(): Navbar? =
+        currentFragment?.getNavBar() ?: super.getNavBar()
+
+    override fun getMenuBar(): MenuBar? =
+        currentFragment?.getMenuBar() ?: super.getMenuBar()
+
+    override fun getBottomNavigationBar(): BottomNavigationBar? =
+        currentFragment?.getBottomNavigationBar() ?: super.getBottomNavigationBar()
 
     override fun isFullscreen(): Boolean =
         currentFragment?.isFullscreen() ?: super.isFullscreen()
@@ -303,9 +330,11 @@ open class FragmentHostFragment(
             } else if (changed || attachedWindow?.getTitleBar() !== tb) {
                 syncChromeToAttachedWindow()
             }
-            hostingWindow?.let { win ->
-                if (win.getTitleBar() !== tb) {
-                    win.setTitleBar(tb)
+            if (windowChromePreference == WindowChromePreference.SYSTEM_DEFAULT) {
+                hostingWindow?.let { win ->
+                    if (win.getTitleBar() !== tb) {
+                        win.setTitleBar(tb)
+                    }
                 }
             }
         } else {
@@ -430,9 +459,9 @@ open class FragmentHostFragment(
         currentFragment?.onWindowFocusChanged(hasFocus)
     }
 
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
-        super<Fragment>.onPictureInPictureModeChanged(isInPictureInPictureMode)
-        currentFragment?.onPictureInPictureModeChanged(isInPictureInPictureMode)
+    override fun onPresentationModeChanged(mode: WindowPresentationMode) {
+        super<Fragment>.onPresentationModeChanged(mode)
+        currentFragment?.presentationMode = mode
     }
 
     override fun onBackPressed(): Boolean {

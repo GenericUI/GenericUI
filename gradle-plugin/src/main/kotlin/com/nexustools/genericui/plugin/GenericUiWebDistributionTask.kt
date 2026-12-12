@@ -231,11 +231,25 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
     @get:InputFiles
     abstract val jsTestOutputDirs: ConfigurableFileCollection
 
+    @get:Optional
+    @get:InputFiles
+    abstract val wasmJsTestOutputDirs: ConfigurableFileCollection
+
+    @get:Input
+    @get:Optional
+    abstract val enableJsRuntime: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val enableWasmRuntime: Property<Boolean>
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
     init {
         includeTestScripts.convention(false)
+        enableJsRuntime.convention(true)
+        enableWasmRuntime.convention(true)
         serviceWorkerEnabled.convention(false)
         serviceWorkerPluginPaths.convention(emptyList())
         serviceWorkerInlinePlugins.convention(emptyMap())
@@ -322,7 +336,10 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
             GenericUiDefaultIconProvider.ensureWindowsIcoFromSourceOrDefault(iconFile, rootDir, iconTargetDir, "favicon.ico")
         }
 
-        // 3. Stage single ${resolvedBase}.wasm and ${resolvedBase}.js directly in outDir (no wasm/ or js/ folders)
+        // 3. Stage separated Wasm (wasm/<base>.wasm + wasm/<base>.wasm-loader.mjs) and JS-IR
+        // (js/<base>.js) bundles, plus separated test-wasm/ and test-js/ bundles when requested.
+        val stageJs = enableJsRuntime.getOrElse(true)
+        val stageWasm = enableWasmRuntime.getOrElse(true)
         val requestedVariant = buildVariant.orNull?.trim()?.lowercase()
         val orderedWasmDirs = when (requestedVariant) {
             "development" -> listOf(
@@ -346,7 +363,7 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                 dir.listFiles()?.filter { it.isFile }?.maxOfOrNull { it.lastModified() } ?: 0L
             }
         }
-        val wasmDirs = orderedWasmDirs.filter { it.exists() && it.isDirectory }
+        val wasmDirs = if (stageWasm) orderedWasmDirs.filter { it.exists() && it.isDirectory } else emptyList()
 
         val orderedJsDirs = when (requestedVariant) {
             "development" -> listOf(
@@ -370,43 +387,83 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                 dir.listFiles()?.filter { it.isFile }?.maxOfOrNull { it.lastModified() } ?: 0L
             }
         }
-        val configuredJsDirs = jsOutputDirs.files.filter { it.exists() && it.isDirectory }
+        val configuredJsDirs = if (stageJs) jsOutputDirs.files.filter { it.exists() && it.isDirectory } else emptyList()
         val jsDirs = (configuredJsDirs + orderedJsDirs.filter { it.exists() && it.isDirectory }).distinct()
 
-        val stagedWasmRelPath = "$resolvedBase.wasm"
-        val stagedJsRelPath = "$resolvedBase.js"
+        val stagedWasmRelPath = "wasm/$resolvedBase.wasm"
+        val stagedWasmLoaderRelPath = "wasm/$resolvedBase.wasm-loader.mjs"
+        val stagedJsRelPath = "js/$resolvedBase.js"
         val targetWasmFile = File(outDir, stagedWasmRelPath)
+        val targetWasmLoaderFile = File(outDir, stagedWasmLoaderRelPath)
         val targetJsFile = File(outDir, stagedJsRelPath)
 
         var foundWasmBin: File? = null
         var foundWasmGlueJs: File? = null
-        for (dir in wasmDirs) {
-            val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
-            if (foundWasmBin == null) {
-                foundWasmBin = files.firstOrNull {
-                    it.extension.equals("wasm", ignoreCase = true) && it.nameWithoutExtension.startsWith(resolvedBase)
-                } ?: files.filter { it.extension.equals("wasm", ignoreCase = true) }
-                    .maxByOrNull { it.length() }
+        if (stageWasm) {
+            for (dir in wasmDirs) {
+                val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
+                if (foundWasmBin == null) {
+                    foundWasmBin = files.firstOrNull {
+                        it.extension.equals("wasm", ignoreCase = true) && it.nameWithoutExtension.startsWith(resolvedBase)
+                    } ?: files.filter { it.extension.equals("wasm", ignoreCase = true) }
+                        .maxByOrNull { it.length() }
+                }
+                if (foundWasmGlueJs == null) {
+                    foundWasmGlueJs = files.firstOrNull {
+                        it.name == "$resolvedBase.wasm-loader.mjs" ||
+                            it.name == "$resolvedBase.mjs" ||
+                            it.name == "$resolvedBase.js" ||
+                            it.name == "$resolvedBase-wasm-js.js"
+                    } ?: files.firstOrNull {
+                        it.extension in setOf("js", "mjs") &&
+                            !it.name.endsWith(".uninstantiated.mjs") &&
+                            it.name != "genericui-loader.js" &&
+                            it.name != "loader.js"
+                    }
+                }
+                if (foundWasmBin != null && foundWasmGlueJs != null) break
             }
-            if (foundWasmGlueJs == null) {
-                foundWasmGlueJs = files.firstOrNull {
-                    it.name == "$resolvedBase.js" || it.name == "$resolvedBase-wasm-js.js"
-                } ?: files.firstOrNull {
-                    it.extension in setOf("js", "mjs") &&
-                        !it.name.endsWith(".uninstantiated.mjs") &&
-                        it.name != "genericui-loader.js" &&
-                        it.name != "loader.js"
+
+            if (foundWasmBin != null && foundWasmBin.canonicalFile != targetWasmFile.canonicalFile) {
+                targetWasmFile.parentFile?.mkdirs()
+                foundWasmBin.copyTo(targetWasmFile, overwrite = true)
+            }
+
+            if (foundWasmGlueJs != null) {
+                targetWasmLoaderFile.parentFile?.mkdirs()
+                val stagedWasmLocalName = "$resolvedBase.wasm"
+                var loaderText = foundWasmGlueJs.readText(Charsets.UTF_8)
+                if (foundWasmBin != null && foundWasmBin.name != stagedWasmLocalName) {
+                    loaderText = loaderText.replace(foundWasmBin.name, stagedWasmLocalName)
+                }
+                loaderText = Regex(""""([A-Za-z0-9_.-]+\.wasm)"""").replace(loaderText) {
+                    "\"$stagedWasmLocalName\""
+                }
+                targetWasmLoaderFile.writeText(loaderText, Charsets.UTF_8)
+
+                foundWasmGlueJs.parentFile?.listFiles()?.filter { companion ->
+                    companion.isFile &&
+                        companion.canonicalFile != foundWasmGlueJs.canonicalFile &&
+                        companion.extension in setOf("mjs", "js") &&
+                        companion.name != "loader.js" &&
+                        companion.name != "genericui-loader.js" &&
+                        (companion.name.endsWith(".uninstantiated.mjs") || companion.extension == "mjs")
+                }?.forEach { companion ->
+                    val dstCompanion = File(targetWasmLoaderFile.parentFile, companion.name)
+                    var compText = companion.readText(Charsets.UTF_8)
+                    if (foundWasmBin != null && foundWasmBin.name != stagedWasmLocalName) {
+                        compText = compText.replace(foundWasmBin.name, stagedWasmLocalName)
+                    }
+                    compText = Regex(""""([A-Za-z0-9_.-]+\.wasm)"""").replace(compText) {
+                        "\"$stagedWasmLocalName\""
+                    }
+                    dstCompanion.writeText(compText, Charsets.UTF_8)
                 }
             }
-            if (foundWasmBin != null && foundWasmGlueJs != null) break
         }
 
-        if (foundWasmBin != null && foundWasmBin.canonicalFile != targetWasmFile.canonicalFile) {
-            foundWasmBin.copyTo(targetWasmFile, overwrite = true)
-        }
-
-        var foundJsBundle: File? = foundWasmGlueJs
-        if (foundJsBundle == null) {
+        var foundJsBundle: File? = null
+        if (stageJs) {
             for (dir in jsDirs) {
                 val jsFiles = dir.listFiles()?.filter {
                     it.isFile && it.extension == "js" && it.name != "genericui-loader.js" && it.name != "loader.js"
@@ -415,17 +472,10 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                     ?: jsFiles.maxByOrNull { it.length() }
                 if (foundJsBundle != null) break
             }
-        }
-
-        if (foundJsBundle != null) {
-            var jsSourceText = foundJsBundle.readText(Charsets.UTF_8)
-            if (foundWasmBin != null && foundWasmBin.name != stagedWasmRelPath) {
-                jsSourceText = jsSourceText.replace(foundWasmBin.name, stagedWasmRelPath)
+            if (foundJsBundle != null) {
+                targetJsFile.parentFile?.mkdirs()
+                foundJsBundle.copyTo(targetJsFile, overwrite = true)
             }
-            jsSourceText = Regex(""""([A-Za-z0-9_.-]+\.wasm)"""").replace(jsSourceText) {
-                "\"$stagedWasmRelPath\""
-            }
-            targetJsFile.writeText(jsSourceText, Charsets.UTF_8)
         }
 
         // Stage dedicated <swBase>.sw.wasm + <swBase>.sw.js worker bundles ONLY when a Web
@@ -443,6 +493,7 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
             val explicitSwJs = (wasmDirs + jsDirs).asSequence()
                 .flatMap { it.listFiles()?.asSequence().orEmpty() }
                 .firstOrNull { it.isFile && it.name == "$swBase.sw.js" }
+                ?: foundWasmGlueJs
                 ?: foundJsBundle
             if (explicitSwJs != null) {
                 var swJsSourceText = explicitSwJs.readText(Charsets.UTF_8)
@@ -457,53 +508,172 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         }
 
         val stagedWasmSha1 = if (targetWasmFile.isFile) sha1HexOfFile(targetWasmFile) else sha1HexOfString(stagedWasmRelPath)
+        val stagedWasmLoaderSha1 = if (targetWasmLoaderFile.isFile) sha1HexOfFile(targetWasmLoaderFile) else stagedWasmSha1
         val stagedJsSha1 = if (targetJsFile.isFile) sha1HexOfFile(targetJsFile) else sha1HexOfString(stagedJsRelPath)
 
-        // 3b. When includeTestScripts is true, stage compiled test .js files and web-test-harness.js
-        val testLoaderScriptTags = mutableListOf<String>()
+        // 3b. When includeTestScripts is true, stage separated test-js/ and test-wasm/ bundles
+        val testHarnessWasmTags = mutableListOf<String>()
+        val testHarnessJsTags = mutableListOf<String>()
         if (includeTestScripts.getOrElse(false)) {
-            val defaultTestJsDirs = listOf(
-                File(buildDir, "compileSync/js/test/testDevelopmentExecutable/kotlin"),
-                File(buildDir, "compileSync/js/test/developmentExecutable/kotlin"),
-                File(buildDir, "js/packages/${resolvedBase}-test/kotlin")
-            )
-            val candidateTestDirs = (jsTestOutputDirs.files + defaultTestJsDirs)
-                .filter { it.exists() && it.isDirectory }
-                .distinctBy { it.canonicalPath }
+            val wasmRefRegex = Regex("""(['"])(\./)?([A-Za-z0-9_.-]+\.wasm)(['"])""")
+            if (stageWasm) {
+                val defaultTestWasmDirs = listOf(
+                    File(buildDir, "compileSync/wasmJs/jestElectricRunner/jestElectricRunnerDevelopmentExecutable/kotlin"),
+                    File(buildDir, "compileSync/wasmJs/jestElectricRunner/developmentExecutable/kotlin"),
+                    File(buildDir, "dist/wasmJs/jestElectricRunnerDevelopmentExecutable"),
+                    File(buildDir, "compileSync/wasmJs/kjestTest/kjestTestDevelopmentExecutable/kotlin"),
+                    File(buildDir, "compileSync/wasmJs/kjestTest/developmentExecutable/kotlin"),
+                    File(buildDir, "dist/wasmJs/kjestTestDevelopmentExecutable"),
+                    File(buildDir, "compileSync/wasmJs/test/testDevelopmentExecutable/kotlin"),
+                    File(buildDir, "compileSync/wasmJs/test/developmentExecutable/kotlin")
+                )
+                val candidateTestWasmDirs = (wasmJsTestOutputDirs.files + defaultTestWasmDirs)
+                    .filter { it.exists() && it.isDirectory }
+                    .distinctBy { it.canonicalPath }
 
-            val stagedTestJsNames = linkedSetOf<String>()
-            for (testDir in candidateTestDirs) {
-                val testJsFiles = testDir.listFiles()
-                    ?.filter {
+                val wasmDirFiles = candidateTestWasmDirs.firstNotNullOfOrNull { dir ->
+                    val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
+                    if (files.any { it.extension.equals("wasm", ignoreCase = true) }) files else null
+                }.orEmpty()
+
+                val foundTestWasmBin: File? = wasmDirFiles.firstOrNull {
+                    it.extension.equals("wasm", ignoreCase = true)
+                }
+                val preferredMjsName = foundTestWasmBin?.let { "${it.nameWithoutExtension}.mjs" }
+                val foundTestWasmLoader: File? = wasmDirFiles.firstOrNull {
+                    preferredMjsName != null && it.name == preferredMjsName
+                } ?: wasmDirFiles.firstOrNull {
+                    it.extension in setOf("mjs", "js") &&
+                        !it.name.endsWith(".uninstantiated.mjs") &&
+                        !it.name.endsWith(".import-object.mjs") &&
+                        !it.name.endsWith(".js-builtins.mjs") &&
+                        it.name != "custom-formatters.js" &&
+                        it.name != "loader.js" &&
+                        it.name != "genericui-loader.js"
+                }
+
+                val testWasmLocalName = "${resolvedBase}-test.wasm"
+                val testWasmRel = "test-wasm/$testWasmLocalName"
+                val testWasmLoaderRel = "test-wasm/${resolvedBase}-test.wasm-loader.mjs"
+                val dstTestWasm = File(outDir, testWasmRel)
+                val dstTestWasmLoader = File(outDir, testWasmLoaderRel)
+                if (foundTestWasmBin != null) {
+                    dstTestWasm.parentFile?.mkdirs()
+                    foundTestWasmBin.copyTo(dstTestWasm, overwrite = true)
+                }
+                if (foundTestWasmLoader != null) {
+                    dstTestWasmLoader.parentFile?.mkdirs()
+                    var loaderText = foundTestWasmLoader.readText(Charsets.UTF_8)
+                    if (foundTestWasmBin != null && foundTestWasmBin.name != testWasmLocalName) {
+                        loaderText = loaderText.replace(foundTestWasmBin.name, testWasmLocalName)
+                    }
+                    loaderText = wasmRefRegex.replace(loaderText) { m ->
+                        "${m.groupValues[1]}${m.groupValues[2]}$testWasmLocalName${m.groupValues[4]}"
+                    }
+                    dstTestWasmLoader.writeText(loaderText, Charsets.UTF_8)
+                    foundTestWasmLoader.parentFile?.listFiles()?.filter { companion ->
+                        companion.isFile &&
+                            companion.canonicalFile != foundTestWasmLoader.canonicalFile &&
+                            companion.extension in setOf("mjs", "js") &&
+                            companion.name != "loader.js" &&
+                            companion.name != "genericui-loader.js"
+                    }?.forEach { companion ->
+                        val dstComp = File(dstTestWasmLoader.parentFile, companion.name)
+                        var compText = companion.readText(Charsets.UTF_8)
+                        if (foundTestWasmBin != null && foundTestWasmBin.name != testWasmLocalName) {
+                            compText = compText.replace(foundTestWasmBin.name, testWasmLocalName)
+                        }
+                        compText = wasmRefRegex.replace(compText) { m ->
+                            "${m.groupValues[1]}${m.groupValues[2]}$testWasmLocalName${m.groupValues[4]}"
+                        }
+                        dstComp.writeText(compText, Charsets.UTF_8)
+                    }
+                }
+                if (dstTestWasmLoader.isFile || dstTestWasm.isFile) {
+                    val binSha = if (dstTestWasm.isFile) sha1HexOfFile(dstTestWasm) else sha1HexOfString(testWasmRel)
+                    val loaderSha = if (dstTestWasmLoader.isFile) sha1HexOfFile(dstTestWasmLoader) else binSha
+                    val srcRel = if (dstTestWasmLoader.isFile) testWasmLoaderRel else testWasmRel
+                    val binAttr = if (dstTestWasm.isFile) """ data-wasm-binary="${escapeHtml(testWasmRel)}?$binSha"""" else ""
+                    testHarnessWasmTags.add("""    <script type="loader-wasm" src="${escapeHtml(srcRel)}?$loaderSha"$binAttr></script>""")
+                } else if (targetWasmLoaderFile.isFile || targetWasmFile.isFile) {
+                    val loaderSrc = if (targetWasmLoaderFile.isFile) stagedWasmLoaderRelPath else stagedWasmRelPath
+                    val binAttr = if (targetWasmFile.isFile) """ data-wasm-binary="$stagedWasmRelPath?$stagedWasmSha1"""" else ""
+                    testHarnessWasmTags.add("""    <script type="loader-wasm" src="$loaderSrc?$stagedWasmLoaderSha1"$binAttr></script>""")
+                }
+            }
+
+            if (stageJs) {
+                val defaultTestJsDirs = listOf(
+                    File(buildDir, "compileSync/js/jestElectricRunner/jestElectricRunnerDevelopmentExecutable/kotlin"),
+                    File(buildDir, "compileSync/js/jestElectricRunner/developmentExecutable/kotlin"),
+                    File(buildDir, "dist/js/jestElectricRunnerDevelopmentExecutable"),
+                    File(buildDir, "compileSync/js/kjestTest/kjestTestDevelopmentExecutable/kotlin"),
+                    File(buildDir, "compileSync/js/kjestTest/developmentExecutable/kotlin"),
+                    File(buildDir, "dist/js/kjestTestDevelopmentExecutable"),
+                    File(buildDir, "compileSync/js/test/testDevelopmentExecutable/kotlin"),
+                    File(buildDir, "compileSync/js/test/developmentExecutable/kotlin"),
+                    File(buildDir, "js/packages/${resolvedBase}-test/kotlin")
+                )
+                val candidateTestDirs = (jsTestOutputDirs.files + defaultTestJsDirs)
+                    .filter { it.exists() && it.isDirectory }
+                    .distinctBy { it.canonicalPath }
+
+                val allFoundTestJs = candidateTestDirs.firstNotNullOfOrNull { dir ->
+                    val files = dir.listFiles()?.filter {
                         it.isFile &&
                             it.extension.equals("js", ignoreCase = true) &&
                             it.name != "loader.js" &&
                             it.name != "genericui-loader.js" &&
-                            it.name != "web-test-harness.js" &&
-                            it.name != stagedJsRelPath
+                            it.name != "web-test-harness.js"
+                    }?.sortedBy { it.name }.orEmpty()
+                    files.takeIf { it.isNotEmpty() }
+                }.orEmpty().distinctBy { it.name }
+
+                val primaryTestJs = allFoundTestJs.firstOrNull { it.name.endsWith("-jestElectricRunner.js") }
+                    ?: allFoundTestJs.firstOrNull { it.name.contains("jestElectricRunner", ignoreCase = true) }
+                    ?: allFoundTestJs.firstOrNull { it.name == "${resolvedBase}-test.js" }
+                    ?: allFoundTestJs.firstOrNull { it.name == "${resolvedBase}_test.js" }
+                    ?: allFoundTestJs.firstOrNull { it.name.endsWith("-kjestTest.js") }
+                    ?: allFoundTestJs.firstOrNull { it.name.contains("kjestTest", ignoreCase = true) }
+                    ?: allFoundTestJs.maxByOrNull { it.length() }
+
+                val stagedTestJsRel = "test-js/${resolvedBase}-test.js"
+                if (primaryTestJs != null) {
+                    val orderedTestJs = sortUmdJsFilesTopologically(allFoundTestJs, primaryTestJs)
+                    for (jsFile in orderedTestJs) {
+                        val isPrimary = jsFile.canonicalFile == primaryTestJs.canonicalFile
+                        val relPath = if (isPrimary) stagedTestJsRel else "test-js/${jsFile.name}"
+                        val dstFile = File(outDir, relPath)
+                        dstFile.parentFile?.mkdirs()
+                        if (jsFile.canonicalFile != dstFile.canonicalFile) {
+                            jsFile.copyTo(dstFile, overwrite = true)
+                        }
+                        val fileHash = sha1HexOfFile(dstFile)
+                        testHarnessJsTags.add("""    <script type="loader-js" src="${escapeHtml(relPath)}?$fileHash"></script>""")
                     }
-                    ?.sortedBy { it.name }
-                    .orEmpty()
-                for (testJs in testJsFiles) {
-                    val dstTestJs = File(outDir, testJs.name)
-                    if (testJs.canonicalFile != dstTestJs.canonicalFile) {
-                        testJs.copyTo(dstTestJs, overwrite = true)
-                    }
-                    if (stagedTestJsNames.add(testJs.name)) {
-                        val hash = sha1HexOfFile(dstTestJs)
-                        testLoaderScriptTags.add("""    <script type="loader-js" src="${escapeHtml(testJs.name)}?$hash"></script>""")
-                    }
+                } else if (targetJsFile.isFile) {
+                    testHarnessJsTags.add("""    <script type="loader-js" src="$stagedJsRelPath?$stagedJsSha1"></script>""")
                 }
             }
 
             val harnessFile = File(outDir, "web-test-harness.js")
             harnessFile.writeText(WEB_TEST_HARNESS_JS_SOURCE, Charsets.UTF_8)
-            val harnessHash = sha1HexOfFile(harnessFile)
-            testLoaderScriptTags.add("""    <script type="loader-js" src="web-test-harness.js?$harnessHash"></script>""")
+            val resolvedHarnessSha1 = sha1HexOfFile(harnessFile)
+            testHarnessJsTags.add("""    <script type="loader-js" src="web-test-harness.js?$resolvedHarnessSha1"></script>""")
         }
 
-        // 4. Stage compiled SASS/CSS app stylesheet into app/ (autoloaded via <link rel="stylesheet">)
-        // and packaged local Bootstrap 5 + Bootstrap Icons + loading.svg into gui/
+        // 4. Stage compiled SASS/CSS app stylesheet into app/ (autoloaded via <link rel="stylesheet">),
+        // compile & stage active extension stylesheets into gui/ext/<cat>/<ext>/styles/style.css,
+        // and package local Bootstrap 5 + Bootstrap Icons + loading.svg into gui/
+        val extensionStylesheetRelPaths = stageExtensionStyleSheets(outDir, guiDir)
+        val extensionStylesheetTags = extensionStylesheetRelPaths.map { extRelPath ->
+            val extFile = File(outDir, extRelPath)
+            val extSha1 = if (extFile.isFile) sha1HexOfFile(extFile) else sha1HexOfString(extRelPath)
+            val slug = extRelPath.removePrefix("gui/ext/").removeSuffix("/styles/style.css")
+                .replace('/', '-').replace(Regex("[^a-zA-Z0-9_-]"), "-").lowercase()
+            """    <link id="genericui-ext-$slug-css" rel="stylesheet" href="$extRelPath?$extSha1">"""
+        }
+
         val appStylesheetRelPath = resolveAndStageAppStylesheet(rootDir, buildDir, appDir)
         val extraStylesheetTag = if (appStylesheetRelPath != null) {
             val dstCss = File(outDir, appStylesheetRelPath)
@@ -528,14 +698,24 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         val namespaceXmlSha1 = sha1Hex(namespaceXmlFile)
 
         val genericUiCssFile = File(guiDir, "genericui.css")
-        genericUiCssFile.writeText(GENERICUI_CSS_SOURCE, Charsets.UTF_8)
+        genericUiCssFile.writeText(resolveGenericUiCssSource(rootDir), Charsets.UTF_8)
         val genericUiCssHash = sha1Hex(genericUiCssFile)
 
         // 5b. Pre-generate gui/genericui-theme.css when custom theme colors/overrides OR upstream/consumer theme.scss exist
         val buildThemeStylesheetTag = maybeGenerateBuildThemeCss(guiDir, rootDir)
 
+        val activeHeadStylesheetPaths = linkedSetOf(
+            "gui/bootstrap.min.css",
+            "gui/bootstrap-icons.min.css",
+            "gui/genericui.css"
+        ).apply {
+            addAll(extensionStylesheetRelPaths)
+            if (buildThemeStylesheetTag.isNotBlank()) add("gui/genericui-theme.css")
+            if (!appStylesheetRelPath.isNullOrBlank()) add(appStylesheetRelPath)
+        }
+
         // 6. Scan packaged resources (gui/ and app/) and emit resources.json in root outDir with per-file SHA-1 hashes
-        val resourceDescriptors = scanPackagedResources(outDir, resolvedManifestFileName, resolvedBase)
+        val resourceDescriptors = scanPackagedResources(outDir, resolvedManifestFileName, resolvedBase, activeHeadStylesheetPaths)
         val resourcesManifestJson = buildResourcesManifestJson(resourceDescriptors, pretty = true)
         val resourcesJsonFile = File(outDir, "resources.json")
         resourcesJsonFile.writeText(resourcesManifestJson, Charsets.UTF_8)
@@ -657,17 +837,33 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
             else -> "auto"
         }
 
-        val primaryLoaderJsTag = """    <script type="loader-js" src="$stagedJsRelPath?$stagedJsSha1"></script>"""
-        val allLoaderJsTags = if (testLoaderScriptTags.isEmpty()) {
-            primaryLoaderJsTag
+        val themeInitScript = if (resolvedThemeMode == "auto") {
+            """    <script id="genericui-theme-init">(function(){var d=document.documentElement;var m=typeof window.matchMedia==="function"&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.setAttribute("data-bs-theme",m);d.classList.toggle("bs-theme-dark",m==="dark");d.classList.toggle("bs-theme-light",m==="light");d.style.colorScheme=m;})();</script>"""
         } else {
-            (listOf(primaryLoaderJsTag) + testLoaderScriptTags).joinToString("\n")
+            ""
         }
+
+        val resolvedWasmLoaderUrl = if (targetWasmLoaderFile.isFile) stagedWasmLoaderRelPath else stagedWasmRelPath
+        val resolvedWasmBinaryAttr = if (targetWasmFile.isFile) """ data-wasm-binary="$stagedWasmRelPath?$stagedWasmSha1"""" else ""
+        val wasmLoaderScriptTag = if (stageWasm) {
+            """    <script type="loader-wasm" src="$resolvedWasmLoaderUrl?$stagedWasmLoaderSha1"$resolvedWasmBinaryAttr></script>"""
+        } else {
+            ""
+        }
+        val jsLoaderScriptTag = if (stageJs) {
+            """    <script type="loader-js" src="$stagedJsRelPath?$stagedJsSha1"></script>"""
+        } else {
+            ""
+        }
+        val commonExtraStylesheets = (extensionStylesheetTags + listOf(buildThemeStylesheetTag, extraStylesheetTag))
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
 
         val indexHtml = INDEX_HTML_TEMPLATE
             .replace("{{LANG}}", escapeHtml(resolvedLang))
             .replace("{{TITLE}}", escapeHtml(resolvedTitle))
             .replace("{{THEME_MODE}}", resolvedThemeMode)
+            .replace("{{THEME_INIT_SCRIPT}}", themeInitScript)
             .replace("{{NAMESPACE_XML_URL}}", "genericui-namespace.xml")
             .replace("{{NAMESPACE_XML_HASH}}", namespaceXmlSha1)
             .replace("{{RESOURCES_JSON_URL}}", "resources.json")
@@ -692,18 +888,16 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                 "{{BOOTSTRAP_ICONS_LINK}}",
                 """    <link id="genericui-bootstrap-icons-css" rel="stylesheet" href="gui/bootstrap-icons.min.css?$bootstrapIconsCssSha1">"""
             )
-            .replace(
-                "{{EXTRA_STYLESHEETS}}",
-                listOf(buildThemeStylesheetTag, extraStylesheetTag)
-                    .filter { it.isNotBlank() }
-                    .joinToString("\n")
-            )
+            .replace("{{EXTRA_STYLESHEETS}}", commonExtraStylesheets)
             .replace("{{RESOURCE_MANIFEST_JSON}}", inlineResourceManifestJson)
             .replace("{{EXTRA_SCRIPTS}}", serviceWorkerRegistrationScript)
+            .replace("""    <script type="loader-wasm" src="{{WASM_LOADER_URL}}?{{WASM_LOADER_HASH}}"{{WASM_BINARY_ATTR}}></script>""", wasmLoaderScriptTag)
+            .replace("""    <script type="loader-js" src="{{JS_URL}}?{{JS_HASH}}"></script>""", jsLoaderScriptTag)
+            .replace("{{WASM_LOADER_URL}}", resolvedWasmLoaderUrl)
+            .replace("{{WASM_LOADER_HASH}}", stagedWasmLoaderSha1)
             .replace("{{WASM_URL}}", stagedWasmRelPath)
             .replace("{{WASM_HASH}}", stagedWasmSha1)
-            .replace("{{WASM_BINARY_ATTR}}", "")
-            .replace("""    <script type="loader-js" src="{{JS_URL}}?{{JS_HASH}}"></script>""", allLoaderJsTags)
+            .replace("{{WASM_BINARY_ATTR}}", resolvedWasmBinaryAttr)
             .replace("{{JS_URL}}", stagedJsRelPath)
             .replace("{{JS_HASH}}", stagedJsSha1)
             .replace("{{LOADER_JS_URL}}", "loader.js")
@@ -713,6 +907,102 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
             .joinToString("\n")
 
         File(outDir, "index.html").writeText(indexHtml, Charsets.UTF_8)
+
+        if (includeTestScripts.getOrElse(false)) {
+            val defaultPinnedRuntime = when {
+                stageWasm && !stageJs -> "wasmJs"
+                stageJs && !stageWasm -> "js"
+                else -> ""
+            }
+            val testHarnessHtml = TEST_HARNESS_HTML_TEMPLATE
+                .replace("{{LANG}}", escapeHtml(resolvedLang))
+                .replace("{{TITLE}}", escapeHtml(resolvedTitle))
+                .replace("{{THEME_MODE}}", resolvedThemeMode)
+                .replace("{{THEME_INIT_SCRIPT}}", themeInitScript)
+                .replace("{{NAMESPACE_XML_URL}}", "genericui-namespace.xml")
+                .replace("{{NAMESPACE_XML_HASH}}", namespaceXmlSha1)
+                .replace("{{RESOURCES_JSON_URL}}", "resources.json")
+                .replace("{{RESOURCES_JSON_HASH}}", resourcesJsonSha1)
+                .replace("{{GENERICUI_CSS_URL}}", "gui/genericui.css")
+                .replace("{{GENERICUI_CSS_HASH}}", genericUiCssHash)
+                .replace("{{FAVICON_LINK}}", faviconLink)
+                .replace("{{SPLASH_ICON}}", splashIconHtml)
+                .replace("{{SPLASH_STATUS}}", "Initializing")
+                .replace("{{SPLASH_PROGRESS_BAR_CLASS}}", "progress-bar progress-bar-striped progress-bar-animated")
+                .replace("{{BOOTSTRAP_CSS_URL}}", "gui/bootstrap.min.css?$bootstrapCssSha1")
+                .replace("{{BOOTSTRAP_CSS_INTEGRITY}}", "")
+                .replace("{{BOOTSTRAP_JS_URL}}", "gui/bootstrap.bundle.min.js?$bootstrapJsSha1")
+                .replace("{{BOOTSTRAP_JS_INTEGRITY}}", "")
+                .replace("{{CROSSORIGIN}}", "")
+                .replace(""" integrity=""""""", "")
+                .replace(""" crossorigin=""""""", "")
+                .replace(
+                    "{{BOOTSTRAP_ICONS_LINK}}",
+                    """    <link id="genericui-bootstrap-icons-css" rel="stylesheet" href="gui/bootstrap-icons.min.css?$bootstrapIconsCssSha1">"""
+                )
+                .replace("{{EXTRA_STYLESHEETS}}", commonExtraStylesheets)
+                .replace("{{EXTRA_SCRIPTS}}", serviceWorkerRegistrationScript)
+                .replace("{{DEFAULT_TEST_RUNTIME}}", defaultPinnedRuntime)
+                .replace("{{TEST_WASM_TAGS}}", testHarnessWasmTags.joinToString("\n"))
+                .replace("{{TEST_JS_TAGS}}", testHarnessJsTags.joinToString("\n"))
+                .replace("{{LOADER_JS_URL}}", "loader.js")
+                .replace("{{LOADER_JS_HASH}}", loaderSha1)
+                .lineSequence()
+                .filter { line -> line.isNotBlank() || !line.contains("{{") }
+                .joinToString("\n")
+            File(outDir, "test-harness.html").writeText(testHarnessHtml, Charsets.UTF_8)
+        }
+    }
+
+    private fun sortUmdJsFilesTopologically(
+        files: List<File>,
+        primaryTestFile: File
+    ): List<File> {
+        val uniqueFiles = files.distinctBy { it.name }.sortedBy { it.name }
+        val byName = uniqueFiles.associateBy { it.name }
+        val depRegex = Regex("""(?:require\(|['"])\./([A-Za-z0-9_.\-]+\.js)['"]""")
+        val depsByName = HashMap<String, List<String>>(uniqueFiles.size)
+        for (file in uniqueFiles) {
+            val header = try {
+                file.bufferedReader(Charsets.UTF_8).use { reader ->
+                    val buf = CharArray(8192)
+                    val read = reader.read(buf)
+                    if (read > 0) String(buf, 0, read) else ""
+                }
+            } catch (_: Throwable) {
+                ""
+            }
+            val deps = depRegex.findAll(header)
+                .map { it.groupValues[1] }
+                .filter { it != file.name && it in byName }
+                .distinct()
+                .sorted()
+                .toList()
+            depsByName[file.name] = deps
+        }
+
+        val state = HashMap<String, Int>(uniqueFiles.size) // 1 = visiting, 2 = visited
+        val ordered = ArrayList<File>(uniqueFiles.size)
+
+        fun visit(name: String) {
+            when (state[name]) {
+                1, 2 -> return
+            }
+            state[name] = 1
+            for (dep in depsByName[name].orEmpty()) {
+                visit(dep)
+            }
+            state[name] = 2
+            byName[name]?.let { ordered.add(it) }
+        }
+
+        for (file in uniqueFiles) {
+            if (file.name != primaryTestFile.name) {
+                visit(file.name)
+            }
+        }
+        visit(primaryTestFile.name)
+        return ordered
     }
 
     private fun maybeGenerateBuildThemeCss(guiDir: File, rootDir: File? = null): String {
@@ -779,7 +1069,107 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         }
         themeCssFile.parentFile?.mkdirs()
         themeCssFile.writeText(cssText, Charsets.UTF_8)
-        return """    <link id="genericui-build-theme-css" rel="stylesheet" href="gui/genericui-theme.css">"""
+        val themeCssSha1 = sha1HexOfFile(themeCssFile)
+        return """    <link id="genericui-build-theme-css" rel="stylesheet" href="gui/genericui-theme.css?$themeCssSha1">"""
+    }
+
+    private fun resolveGenericUiCssSource(rootDir: File): String {
+        val localCandidates = listOf(
+            File(rootDir, "web/src/commonMain/resources/templates/genericui.css"),
+            File(rootDir, "lib/GenericUI/web/src/commonMain/resources/templates/genericui.css"),
+            File(rootDir, "../GenericUI/web/src/commonMain/resources/templates/genericui.css")
+        )
+        localCandidates.firstOrNull { it.isFile }?.let { file ->
+            val text = file.readText(Charsets.UTF_8)
+            if (text.isNotBlank()) return text
+        }
+        val classpathCandidates = listOf(
+            "META-INF/genericui/templates/genericui.css",
+            "templates/genericui.css"
+        )
+        for (cpPath in classpathCandidates) {
+            val stream = GenericUiWebDistributionTask::class.java.classLoader.getResourceAsStream(cpPath)
+                ?: Thread.currentThread().contextClassLoader?.getResourceAsStream(cpPath)
+            if (stream != null) {
+                val text = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                if (text.isNotBlank()) return text
+            }
+        }
+        return GENERICUI_CSS_SOURCE
+    }
+
+    private fun stageExtensionStyleSheets(outDir: File, guiDir: File): List<String> {
+        val stagedRelPaths = linkedSetOf<String>()
+        val extRoot = File(guiDir, "ext")
+        if (extRoot.isDirectory) {
+            extRoot.walkTopDown()
+                .filter {
+                    it.isFile &&
+                        !it.name.startsWith("_") &&
+                        it.nameWithoutExtension.equals("style", ignoreCase = true) &&
+                        it.extension.lowercase() in setOf("scss", "sass", "css") &&
+                        it.parentFile?.name.equals("styles", ignoreCase = true)
+                }
+                .sortedBy { it.relativeTo(outDir).invariantSeparatorsPath }
+                .forEach { srcFile ->
+                    val cssRel = srcFile.relativeTo(outDir).invariantSeparatorsPath
+                        .replace(Regex("\\.(scss|sass)$", RegexOption.IGNORE_CASE), ".css")
+                    val targetCssFile = File(outDir, cssRel)
+                    if (srcFile.extension.lowercase() in setOf("scss", "sass")) {
+                        val compiled = GenericUiModuleStylePrecompiler.compileScssToWebCss(srcFile, minify = false)
+                        targetCssFile.parentFile?.mkdirs()
+                        targetCssFile.writeText(if (compiled.isEmpty()) "" else compiled + "\n", Charsets.UTF_8)
+                        stagedRelPaths.add(cssRel)
+                    } else if (srcFile.canonicalFile == targetCssFile.canonicalFile) {
+                        stagedRelPaths.add(cssRel)
+                    }
+                }
+        }
+
+        val upstreamSources = upstreamResourceManifestPaths.getOrElse(emptyList()).map(::File) +
+            upstreamResourceClasspath.files
+        if (upstreamSources.isNotEmpty()) {
+            val manifests = GenericUiModuleResourceManifestParser.readManifestsFromSources(upstreamSources)
+            for (manifest in manifests) {
+                if (!manifest.scopePrefix.startsWith("gui/ext/")) continue
+                for (entry in manifest.entries) {
+                    if (entry.type != "STYLE") continue
+                    val canonical = entry.canonicalRelativePath.replace('\\', '/').trimStart('/')
+                    if (!canonical.startsWith("gui/ext/") || canonical.contains("/_")) continue
+                    val fileName = canonical.substringAfterLast('/')
+                    val stem = fileName.substringBeforeLast('.', fileName)
+                    if (!stem.equals("style", ignoreCase = true) || fileName.startsWith("_")) continue
+                    val ext = canonical.substringAfterLast('.', "").lowercase()
+                    if (ext !in setOf("scss", "sass", "css")) continue
+                    val cssRel = canonical.replace(Regex("\\.(scss|sass)$", RegexOption.IGNORE_CASE), ".css")
+                    val targetCssFile = File(outDir, cssRel)
+                    if (!targetCssFile.isFile) {
+                        val rawSource = entry.textContent
+                        if (!rawSource.isNullOrBlank()) {
+                            val compiled = if (ext in setOf("scss", "sass")) {
+                                val light = GenericUiThemeConfig.defaultLightColors(GenericUiThemeConfig.DEFAULT_PRIMARY_COLOR)
+                                val dark = GenericUiThemeConfig.defaultDarkColors(GenericUiThemeConfig.DEFAULT_PRIMARY_COLOR)
+                                val vars = GenericUiSassCompileTask.buildThemeScssVariables(light, light, dark, "auto")
+                                GenericUiSassCompileTask.transformSassSourceToCssStatic(
+                                    source = rawSource,
+                                    minifyOutput = false,
+                                    initialVariables = vars,
+                                    targetBackendMask = GenericUiBackendStyleMask.WEB
+                                ).trim()
+                            } else {
+                                rawSource.trim()
+                            }
+                            targetCssFile.parentFile?.mkdirs()
+                            targetCssFile.writeText(if (compiled.isEmpty()) "" else compiled + "\n", Charsets.UTF_8)
+                        }
+                    }
+                    if (targetCssFile.isFile) {
+                        stagedRelPaths.add(cssRel)
+                    }
+                }
+            }
+        }
+        return stagedRelPaths.sorted()
     }
 
     private fun discoverConsumerThemeScss(rootDir: File?): List<String> {
@@ -847,6 +1237,10 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         val surface = normalizeCssHex(
             palette[GenericUiThemeConfig.KEY_SURFACE] ?: if (isDark) "#2b3035" else "#f8f9fa"
         )
+        val surfaceElevated = normalizeCssHex(
+            palette[GenericUiThemeConfig.KEY_SURFACE_ELEVATED]
+                ?: if (isDark) GenericUiThemeConfig.DEFAULT_DARK_SURFACE_ELEVATED else GenericUiThemeConfig.DEFAULT_LIGHT_SURFACE_ELEVATED
+        )
         val textPrimary = normalizeCssHex(
             palette[GenericUiThemeConfig.KEY_TEXT_PRIMARY] ?: if (isDark) "#f8f9fa" else "#212529"
         )
@@ -857,7 +1251,14 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
             palette[GenericUiThemeConfig.KEY_BORDER] ?: if (isDark) "#495057" else "#dee2e6"
         )
 
+        val (pr, pg, pb) = parseHexRgb(primary)
+        val linkHoverHex = scaleHexRgb(pr, pg, pb, if (isDark) 1.12 else 0.88)
+        val onPrimaryHex = wcagContrastOnHex(primary)
+        val (tr, tg, tb) = parseHexRgb(textPrimary)
+        val (br, bg, bb) = parseHexRgb(border)
+
         appendLine("$scopeSelector {")
+        appendLine("  color-scheme: ${if (isDark) "dark" else "light"};")
         emitBsCssVar("primary", primary)
         emitBsCssVar("secondary", secondary)
         emitBsCssVar("success", success)
@@ -868,15 +1269,49 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         emitBsCssVar("dark", dark)
         appendLine("  --bs-link-color: $primary;")
         appendLine("  --bs-link-color-rgb: ${hexToRgbTuple(primary)};")
+        appendLine("  --bs-link-hover-color: $linkHoverHex;")
+        appendLine("  --bs-link-hover-color-rgb: ${hexToRgbTuple(linkHoverHex)};")
+        appendLine("  --bs-focus-ring-color: rgba($pr, $pg, $pb, 0.25);")
         appendLine("  --bs-body-bg: $background;")
         appendLine("  --bs-body-bg-rgb: ${hexToRgbTuple(background)};")
-        appendLine("  --bs-tertiary-bg: $surface;")
-        appendLine("  --bs-tertiary-bg-rgb: ${hexToRgbTuple(surface)};")
         appendLine("  --bs-body-color: $textPrimary;")
         appendLine("  --bs-body-color-rgb: ${hexToRgbTuple(textPrimary)};")
+        appendLine("  --bs-secondary-bg: $surface;")
+        appendLine("  --bs-secondary-bg-rgb: ${hexToRgbTuple(surface)};")
+        appendLine("  --bs-tertiary-bg: $surfaceElevated;")
+        appendLine("  --bs-tertiary-bg-rgb: ${hexToRgbTuple(surfaceElevated)};")
         appendLine("  --bs-secondary-color: $textSecondary;")
         appendLine("  --bs-secondary-color-rgb: ${hexToRgbTuple(textSecondary)};")
+        appendLine("  --bs-tertiary-color: $textSecondary;")
+        appendLine("  --bs-tertiary-color-rgb: ${hexToRgbTuple(textSecondary)};")
+        appendLine("  --bs-emphasis-color: $textPrimary;")
+        appendLine("  --bs-emphasis-color-rgb: ${hexToRgbTuple(textPrimary)};")
         appendLine("  --bs-border-color: $border;")
+        appendLine("  --bs-border-color-translucent: rgba($br, $bg, $bb, ${if (isDark) "0.65" else "0.55"});")
+        appendLine("  --bs-modal-bg: $surfaceElevated;")
+        appendLine("  --bs-modal-color: $textPrimary;")
+        appendLine("  --bs-modal-border-color: $border;")
+        appendLine("  --bs-card-bg: $surface;")
+        appendLine("  --bs-card-cap-bg: $surfaceElevated;")
+        appendLine("  --bs-card-color: $textPrimary;")
+        appendLine("  --bs-card-border-color: $border;")
+        appendLine("  --bs-dropdown-bg: $surfaceElevated;")
+        appendLine("  --bs-dropdown-color: $textPrimary;")
+        appendLine("  --bs-dropdown-border-color: $border;")
+        appendLine("  --bs-dropdown-link-color: $textPrimary;")
+        appendLine("  --bs-dropdown-link-hover-bg: rgba($pr, $pg, $pb, 0.14);")
+        appendLine("  --bs-dropdown-link-hover-color: $textPrimary;")
+        appendLine("  --bs-dropdown-link-active-bg: $primary;")
+        appendLine("  --bs-dropdown-link-active-color: $onPrimaryHex;")
+        appendLine("  --bs-popover-bg: $surfaceElevated;")
+        appendLine("  --bs-popover-header-bg: $surface;")
+        appendLine("  --bs-popover-body-color: $textPrimary;")
+        appendLine("  --bs-popover-border-color: $border;")
+        appendLine("  --bs-table-bg: transparent;")
+        appendLine("  --bs-table-color: $textPrimary;")
+        appendLine("  --bs-table-border-color: $border;")
+        appendLine("  --bs-table-striped-bg: rgba($tr, $tg, $tb, 0.04);")
+        appendLine("  --bs-table-hover-bg: rgba($tr, $tg, $tb, 0.08);")
         appendLine("  --genericui-theme-color: $primary;")
         appendLine("  --genericui-accent: $accent;")
         appendLine("}")
@@ -892,9 +1327,29 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
             "dark" to dark
         )
         for ((name, colorHex) in semanticVariants) {
-            emitBsComponentRules(scopeSelector, name, colorHex)
+            emitBsComponentRules(
+                isDark = isDark,
+                name = name,
+                baseHex = colorHex,
+                surfaceHex = surface,
+                textPrimaryHex = textPrimary,
+                textSecondaryHex = textSecondary,
+                borderHex = border
+            )
         }
+
+        appendLine("${scopedWebRuleSelector(isDark, ".form-check-input:checked")} { background-color: $primary; border-color: $primary; }")
+        appendLine("${scopedWebRuleSelector(isDark, ".form-range::-webkit-slider-thumb")} { background-color: $primary; }")
+        appendLine("${scopedWebRuleSelector(isDark, ".form-range::-moz-range-thumb")} { background-color: $primary; }")
+        appendLine("${scopedWebRuleSelector(isDark, ".nav-pills .nav-link.active")} { background-color: $primary; color: $onPrimaryHex; }")
     }
+
+    private fun scopedWebRuleSelector(isDark: Boolean, selector: String): String =
+        if (isDark) {
+            "[data-bs-theme=\"dark\"] $selector"
+        } else {
+            "[data-bs-theme=\"light\"] $selector, :root:not([data-bs-theme=\"dark\"]):not([data-bs-theme=\"light\"]) $selector"
+        }
 
     private fun StringBuilder.emitBsCssVar(name: String, hex: String) {
         appendLine("  --bs-$name: $hex;")
@@ -902,17 +1357,38 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
     }
 
     private fun StringBuilder.emitBsComponentRules(
-        scopeSelector: String,
+        isDark: Boolean,
         name: String,
-        baseHex: String
+        baseHex: String,
+        surfaceHex: String,
+        textPrimaryHex: String,
+        textSecondaryHex: String,
+        borderHex: String
     ) {
         val (r, g, b) = parseHexRgb(baseHex)
-        val luma = (r * 299 + g * 587 + b * 114) / 1000
-        val fgHex = if (luma >= 150) "#212529" else "#ffffff"
+        val fgHex = wcagContrastOnHex(baseHex)
         val hoverHex = scaleHexRgb(r, g, b, 0.90)
         val activeHex = scaleHexRgb(r, g, b, 0.84)
 
-        appendLine("$scopeSelector .btn-$name, .btn-$name {")
+        val (sr, sg, sb) = parseHexRgb(surfaceHex)
+        val (tr, tg, tb) = parseHexRgb(textPrimaryHex)
+        val alertBgHex = if (isDark) {
+            mixHexRgb(r, g, b, sr, sg, sb, 0.80)
+        } else {
+            mixHexRgb(r, g, b, 255, 255, 255, 0.82)
+        }
+        val alertBorderHex = if (isDark) {
+            mixHexRgb(r, g, b, sr, sg, sb, 0.45)
+        } else {
+            mixHexRgb(r, g, b, 255, 255, 255, 0.62)
+        }
+        val alertColorHex = if (isDark) {
+            mixHexRgb(r, g, b, tr, tg, tb, 0.65)
+        } else {
+            scaleHexRgb(r, g, b, 0.65)
+        }
+
+        appendLine("${scopedWebRuleSelector(isDark, ".btn-$name")} {")
         appendLine("  --bs-btn-color: $fgHex;")
         appendLine("  --bs-btn-bg: $baseHex;")
         appendLine("  --bs-btn-border-color: $baseHex;")
@@ -922,27 +1398,62 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         appendLine("  --bs-btn-active-color: $fgHex;")
         appendLine("  --bs-btn-active-bg: $activeHex;")
         appendLine("  --bs-btn-active-border-color: $activeHex;")
-        appendLine("  background-color: $baseHex;")
-        appendLine("  border-color: $baseHex;")
-        appendLine("  color: $fgHex;")
+        appendLine("  --bs-btn-disabled-color: $fgHex;")
+        appendLine("  --bs-btn-disabled-bg: $baseHex;")
+        appendLine("  --bs-btn-disabled-border-color: $baseHex;")
         appendLine("}")
 
-        appendLine("$scopeSelector .btn-outline-$name, .btn-outline-$name {")
-        appendLine("  --bs-btn-color: $baseHex;")
-        appendLine("  --bs-btn-border-color: $baseHex;")
+        val outlineColorHex = if (isDark && name == "secondary") textPrimaryHex else baseHex
+        val outlineBorderHex = if (isDark && name == "secondary") borderHex else baseHex
+        val outlineDisabledColorHex = if (isDark && name == "secondary") textSecondaryHex else baseHex
+        val outlineDisabledBorderHex = if (isDark && name == "secondary") borderHex else baseHex
+
+        appendLine("${scopedWebRuleSelector(isDark, ".btn-outline-$name")} {")
+        appendLine("  --bs-btn-color: $outlineColorHex;")
+        appendLine("  --bs-btn-border-color: $outlineBorderHex;")
         appendLine("  --bs-btn-hover-color: $fgHex;")
         appendLine("  --bs-btn-hover-bg: $baseHex;")
         appendLine("  --bs-btn-hover-border-color: $baseHex;")
         appendLine("  --bs-btn-active-color: $fgHex;")
         appendLine("  --bs-btn-active-bg: $activeHex;")
         appendLine("  --bs-btn-active-border-color: $activeHex;")
-        appendLine("  color: $baseHex;")
-        appendLine("  border-color: $baseHex;")
+        appendLine("  --bs-btn-disabled-color: $outlineDisabledColorHex;")
+        appendLine("  --bs-btn-disabled-border-color: $outlineDisabledBorderHex;")
         appendLine("}")
 
-        appendLine("$scopeSelector .bg-$name, .bg-$name { background-color: $baseHex !important; }")
-        appendLine("$scopeSelector .text-$name, .text-$name { color: $baseHex !important; }")
-        appendLine("$scopeSelector .border-$name, .border-$name { border-color: $baseHex !important; }")
+        appendLine("${scopedWebRuleSelector(isDark, ".bg-$name")} { background-color: $baseHex !important; }")
+        appendLine("${scopedWebRuleSelector(isDark, ".text-$name")} { color: $baseHex !important; }")
+        appendLine("${scopedWebRuleSelector(isDark, ".border-$name")} { border-color: $baseHex !important; }")
+        appendLine("${scopedWebRuleSelector(isDark, ".text-bg-$name")} { color: $fgHex !important; background-color: $baseHex !important; }")
+        appendLine("${scopedWebRuleSelector(isDark, ".badge.bg-$name")} { color: $fgHex; background-color: $baseHex !important; }")
+        appendLine("${scopedWebRuleSelector(isDark, ".progress-bar.bg-$name")} { background-color: $baseHex !important; }")
+        appendLine("${scopedWebRuleSelector(isDark, ".alert-$name")} {")
+        appendLine("  --bs-alert-color: $alertColorHex;")
+        appendLine("  --bs-alert-bg: $alertBgHex;")
+        appendLine("  --bs-alert-border-color: $alertBorderHex;")
+        appendLine("}")
+    }
+
+    private fun srgbRelativeLuminance(r: Int, g: Int, b: Int): Double {
+        fun linear(channel: Int): Double {
+            val c = channel.coerceIn(0, 255) / 255.0
+            return if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    }
+
+    private fun wcagContrastOnHex(hex: String): String {
+        val (r, g, b) = parseHexRgb(hex)
+        return if (srgbRelativeLuminance(r, g, b) > 0.30) "#121212" else "#ffffff"
+    }
+
+    private fun mixHexRgb(r1: Int, g1: Int, b1: Int, r2: Int, g2: Int, b2: Int, weightSecond: Double): String {
+        val w2 = weightSecond.coerceIn(0.0, 1.0)
+        val w1 = 1.0 - w2
+        val mr = (r1 * w1 + r2 * w2).toInt().coerceIn(0, 255)
+        val mg = (g1 * w1 + g2 * w2).toInt().coerceIn(0, 255)
+        val mb = (b1 * w1 + b2 * w2).toInt().coerceIn(0, 255)
+        return "#%02x%02x%02x".format(mr, mg, mb)
     }
 
     private fun normalizeCssHex(raw: String): String {
@@ -987,11 +1498,15 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
     ) {
         val allowedRootEntries = buildSet {
             add("index.html")
+            add("test-harness.html")
+            add("web-test-harness.js")
             add("loader.js")
             add("genericui-namespace.xml")
             add("resources.json")
-            add("$resolvedBase.js")
-            add("$resolvedBase.wasm")
+            add("wasm")
+            add("js")
+            add("test-wasm")
+            add("test-js")
             add("gui")
             add("app")
             if (isManifestActive) {
@@ -1185,10 +1700,19 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         ).filter { it.exists() && it.isDirectory }
         val stagedFromWebCss = mutableSetOf<File>()
 
+        File(appDir, "genericui-theme.css").takeIf { it.exists() }?.delete()
+        val excludedCssNames = setOf(
+            "genericui.css",
+            "genericui-styles.css",
+            "genericui-theme.css",
+            "bootstrap.min.css",
+            "bootstrap-icons.min.css",
+            "genericui-resource-vars.css"
+        )
         for (cssDir in compiledCssDirs) {
             val isWebCssDir = cssDir.canonicalFile == webCssDir.canonicalFile
             cssDir.walkTopDown().filter { it.isFile && it.extension.equals("css", ignoreCase = true) }.forEach { cssFile ->
-                if (cssFile.name in setOf("genericui.css", "genericui-styles.css", "bootstrap.min.css", "bootstrap-icons.min.css", "genericui-resource-vars.css")) {
+                if (cssFile.name in excludedCssNames) {
                     return@forEach
                 }
                 val relInCssDir = cssFile.relativeTo(cssDir).invariantSeparatorsPath.removePrefix("app/")
@@ -1258,7 +1782,7 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         for (cssDir in compiledCssDirs) {
             val firstCompiled = cssDir.walkTopDown().firstOrNull {
                 it.isFile && it.extension.equals("css", ignoreCase = true) &&
-                    it.name !in setOf("genericui.css", "genericui-styles.css", "bootstrap.min.css", "bootstrap-icons.min.css", "genericui-resource-vars.css")
+                    it.name !in excludedCssNames
             }
             if (firstCompiled != null) {
                 val relInCssDir = firstCompiled.relativeTo(cssDir).invariantSeparatorsPath.removePrefix("app/")
@@ -1297,7 +1821,7 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                 File(userDir, "web/src/commonMain/resources/genericui/$relPath"),
                 File(userDir, "../web/src/commonMain/resources/genericui/$relPath"),
                 File(userDir, "../../web/src/commonMain/resources/genericui/$relPath"),
-                File("D:/IdeaProjects/GenericUI/web/src/commonMain/resources/genericui/$relPath")
+                File("D:/Projects/GenericUI/web/src/commonMain/resources/genericui/$relPath")
             )
             val srcFile = candidates.firstOrNull { it.exists() && it.isFile && it.length() > 256L }
             if (srcFile != null && srcFile.canonicalFile != dstFile.canonicalFile) {
@@ -1318,10 +1842,12 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
     private fun scanPackagedResources(
         outDir: File,
         manifestFileName: String,
-        resolvedBase: String
+        resolvedBase: String,
+        activeStylesheetPaths: Set<String> = emptySet()
     ): List<GenericUiWebResourceDescriptor> {
         val excludedPaths = setOf(
             "index.html",
+            "test-harness.html",
             "loader.js",
             "genericui-loader.js",
             "web-test-harness.js",
@@ -1343,6 +1869,10 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                 if (relPath in excludedPaths) return@mapNotNull null
                 val lowerRel = relPath.lowercase()
                 if (lowerRel.startsWith("meta-inf/") ||
+                    lowerRel.startsWith("js/") ||
+                    lowerRel.startsWith("wasm/") ||
+                    lowerRel.startsWith("test-js/") ||
+                    lowerRel.startsWith("test-wasm/") ||
                     lowerRel.endsWith(".sw.js") || lowerRel.endsWith(".sw.wasm") ||
                     lowerRel.endsWith(".php") || lowerRel.endsWith(".map") ||
                     lowerRel.endsWith(".scss") || lowerRel.endsWith(".sass") ||
@@ -1358,17 +1888,19 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         for (relPath in files) {
             val (type, baseName) = classifyResourceTypeAndName(relPath)
             val mimeType = inferResourceMimeType(relPath)
-            var candidateName = baseName
-            var candidateId = "$type/$candidateName"
+            val lastSlash = relPath.lastIndexOf('/')
+            val lastDot = relPath.lastIndexOf('.')
+            val stemPath = if (lastDot > lastSlash) relPath.substring(0, lastDot) else relPath
+            var candidateId = stemPath.ifEmpty { "$type/$baseName" }
             if (!seenIds.add(candidateId)) {
-                val fileNameWithExt = relPath.substringAfterLast('/')
-                candidateName = fileNameWithExt
-                candidateId = "$type/$candidateName"
-                if (!seenIds.add(candidateId)) {
-                    candidateName = relPath.replace('/', '_')
-                    candidateId = "$type/$candidateName"
-                    seenIds.add(candidateId)
-                }
+                candidateId = relPath
+                seenIds.add(candidateId)
+            }
+            val preloadMode = when {
+                mimeType.startsWith("image/") || type == "drawable" || type == "images" -> "image"
+                relPath in activeStylesheetPaths -> "active-link"
+                mimeType == "text/css" || type == "styles" -> "preload-link"
+                else -> "none"
             }
             val fileOnDisk = File(outDir, relPath)
             val fileHash = if (fileOnDisk.isFile) sha1HexOfFile(fileOnDisk) else sha1HexOfString(relPath)
@@ -1377,36 +1909,51 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                 GenericUiWebResourceDescriptor(
                     id = candidateId,
                     type = type,
-                    name = candidateName,
+                    name = baseName,
                     path = relPath,
                     hash = fileHash,
                     mimeType = mimeType,
-                    size = fileSize
+                    size = fileSize,
+                    preloadMode = preloadMode
                 )
             )
         }
-        val wasmFile = File(outDir, "$resolvedBase.wasm")
+        val wasmFile = File(outDir, "wasm/$resolvedBase.wasm")
         if (wasmFile.isFile) {
             descriptors.add(
                 GenericUiWebResourceDescriptor(
                     id = "wasm/$resolvedBase",
                     type = "wasm",
                     name = resolvedBase,
-                    path = "$resolvedBase.wasm",
+                    path = "wasm/$resolvedBase.wasm",
                     hash = sha1HexOfFile(wasmFile),
                     mimeType = "application/wasm",
                     size = wasmFile.length()
                 )
             )
         }
-        val jsFile = File(outDir, "$resolvedBase.js")
+        val wasmLoaderFile = File(outDir, "wasm/$resolvedBase.wasm-loader.mjs")
+        if (wasmLoaderFile.isFile) {
+            descriptors.add(
+                GenericUiWebResourceDescriptor(
+                    id = "wasm/$resolvedBase.wasm-loader",
+                    type = "js",
+                    name = "$resolvedBase.wasm-loader",
+                    path = "wasm/$resolvedBase.wasm-loader.mjs",
+                    hash = sha1HexOfFile(wasmLoaderFile),
+                    mimeType = "application/javascript",
+                    size = wasmLoaderFile.length()
+                )
+            )
+        }
+        val jsFile = File(outDir, "js/$resolvedBase.js")
         if (jsFile.isFile) {
             descriptors.add(
                 GenericUiWebResourceDescriptor(
                     id = "js/$resolvedBase",
                     type = "js",
                     name = resolvedBase,
-                    path = "$resolvedBase.js",
+                    path = "js/$resolvedBase.js",
                     hash = sha1HexOfFile(jsFile),
                     mimeType = "application/javascript",
                     size = jsFile.length()
@@ -1443,7 +1990,7 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
             "drawable", "drawables", "mipmap", "icons", "cursors", "cursor" -> "drawable"
             "images", "image", "img" -> "images"
             "styles", "style", "css", "scss", "sass" -> "styles"
-            "raw", "scripts" -> "raw"
+            "raw", "scripts", "media", "audio", "video" -> "raw"
             "font", "fonts" -> "font"
             "values", "value" -> "values"
             "xml" -> "xml"
@@ -1485,6 +2032,17 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
             lower.endsWith(".woff") -> "font/woff"
             lower.endsWith(".ttf") -> "font/ttf"
             lower.endsWith(".otf") -> "font/otf"
+            lower.endsWith(".mp4") || lower.endsWith(".m4v") -> "video/mp4"
+            lower.endsWith(".webm") -> "video/webm"
+            lower.endsWith(".mkv") -> "video/x-matroska"
+            lower.endsWith(".mov") -> "video/quicktime"
+            lower.endsWith(".mp3") -> "audio/mpeg"
+            lower.endsWith(".wav") -> "audio/wav"
+            lower.endsWith(".ogg") -> "audio/ogg"
+            lower.endsWith(".opus") -> "audio/opus"
+            lower.endsWith(".flac") -> "audio/flac"
+            lower.endsWith(".m4a") -> "audio/mp4"
+            lower.endsWith(".aac") -> "audio/aac"
             lower.endsWith(".wasm") -> "application/wasm"
             lower.endsWith(".txt") || lower.endsWith(".md") || lower.endsWith(".csv") ||
                 lower.endsWith(".glsl") || lower.endsWith(".wgsl") -> "text/plain"
@@ -1509,14 +2067,15 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                     append("""    "path": "${escapeJson(d.path)}",""").append("\n")
                     append("""    "hash": "${escapeJson(d.hash)}",""").append("\n")
                     append("""    "mimeType": "${escapeJson(d.mimeType)}",""").append("\n")
-                    append("""    "size": ${d.size}""").append("\n")
+                    append("""    "size": ${d.size},""").append("\n")
+                    append("""    "preloadMode": "${escapeJson(d.preloadMode)}"""").append("\n")
                     append("  }")
                 }
             }
             "[\n$entries\n]\n"
         } else {
             val entries = descriptors.joinToString(",") { d ->
-                """{"id":"${escapeJson(d.id)}","type":"${escapeJson(d.type)}","name":"${escapeJson(d.name)}","path":"${escapeJson(d.path)}","hash":"${escapeJson(d.hash)}","mimeType":"${escapeJson(d.mimeType)}","size":${d.size}}"""
+                """{"id":"${escapeJson(d.id)}","type":"${escapeJson(d.type)}","name":"${escapeJson(d.name)}","path":"${escapeJson(d.path)}","hash":"${escapeJson(d.hash)}","mimeType":"${escapeJson(d.mimeType)}","size":${d.size},"preloadMode":"${escapeJson(d.preloadMode)}"}"""
             }
             "[$entries]"
         }
@@ -1595,6 +2154,9 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         paths.add("loader.js")
         paths.add("resources.json")
         paths.add("gui/genericui.css")
+        if (File(outDir, "gui/genericui-theme.css").isFile) {
+            paths.add("gui/genericui-theme.css")
+        }
         paths.add("gui/bootstrap.min.css")
         paths.add("gui/bootstrap.bundle.min.js")
         paths.add("gui/bootstrap-icons.min.css")
@@ -1602,8 +2164,11 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         if (!appStylesheetRelPath.isNullOrBlank()) {
             paths.add(appStylesheetRelPath)
         }
-        paths.add(stagedWasmRelPath)
-        paths.add(stagedJsRelPath)
+        if (File(outDir, stagedWasmRelPath).isFile) paths.add(stagedWasmRelPath)
+        if (File(outDir, "wasm/$resolvedBase.wasm-loader.mjs").isFile) {
+            paths.add("wasm/$resolvedBase.wasm-loader.mjs")
+        }
+        if (File(outDir, stagedJsRelPath).isFile) paths.add(stagedJsRelPath)
         swBinaryBases.forEach { swBase ->
             if (File(outDir, "$swBase.sw.wasm").isFile) {
                 paths.add("$swBase.sw.wasm")
@@ -2140,13 +2705,14 @@ ${importPluginsCode}    if (SW_WASM_BASES.length > 0 && typeof importScripts ===
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{TITLE}}</title>
+{{THEME_INIT_SCRIPT}}
     <link id="genericui-namespace-spec" rel="namespace" data-namespace-prefix="genericui" data-namespace-uri="https://nexustools.com/ns/genericui" type="application/xml" href="{{NAMESPACE_XML_URL}}?{{NAMESPACE_XML_HASH}}">
     <link id="genericui-resources-manifest" rel="resources" type="application/json" href="{{RESOURCES_JSON_URL}}?{{RESOURCES_JSON_HASH}}">
-    <link id="genericui-css" rel="stylesheet" href="{{GENERICUI_CSS_URL}}?{{GENERICUI_CSS_HASH}}">
 {{FAVICON_LINK}}
 {{WEB_MANIFEST_AND_PWA_LINKS}}
     <link id="genericui-bootstrap-css" rel="stylesheet" href="{{BOOTSTRAP_CSS_URL}}" integrity="{{BOOTSTRAP_CSS_INTEGRITY}}" crossorigin="{{CROSSORIGIN}}">
 {{BOOTSTRAP_ICONS_LINK}}
+    <link id="genericui-css" rel="stylesheet" href="{{GENERICUI_CSS_URL}}?{{GENERICUI_CSS_HASH}}">
 {{EXTRA_STYLESHEETS}}
 </head>
 <body class="bg-body text-body m-0 p-0">
@@ -2171,13 +2737,57 @@ ${importPluginsCode}    if (SW_WASM_BASES.length > 0 && typeof importScripts ===
     <genericui:app></genericui:app>
     <script id="genericui-bootstrap-js" src="{{BOOTSTRAP_JS_URL}}" integrity="{{BOOTSTRAP_JS_INTEGRITY}}" crossorigin="{{CROSSORIGIN}}" defer></script>
 {{EXTRA_SCRIPTS}}
-    <script type="loader-wasm" src="{{WASM_URL}}?{{WASM_HASH}}"{{WASM_BINARY_ATTR}}></script>
+    <script type="loader-wasm" src="{{WASM_LOADER_URL}}?{{WASM_LOADER_HASH}}"{{WASM_BINARY_ATTR}}></script>
     <script type="loader-js" src="{{JS_URL}}?{{JS_HASH}}"></script>
     <script id="genericui-loader-script" src="{{LOADER_JS_URL}}?{{LOADER_JS_HASH}}" defer></script>
 </body>
 </html>"""
 
         const val DEFAULT_INDEX_TEMPLATE: String = INDEX_HTML_TEMPLATE
+
+        const val TEST_HARNESS_HTML_TEMPLATE: String = """<!DOCTYPE html>
+<html lang="{{LANG}}" xmlns:genericui="https://nexustools.com/ns/genericui" data-bs-theme="{{THEME_MODE}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{TITLE}} - Test Harness</title>
+{{THEME_INIT_SCRIPT}}
+    <link id="genericui-namespace-spec" rel="namespace" data-namespace-prefix="genericui" data-namespace-uri="https://nexustools.com/ns/genericui" type="application/xml" href="{{NAMESPACE_XML_URL}}?{{NAMESPACE_XML_HASH}}">
+    <link id="genericui-resources-manifest" rel="resources" type="application/json" href="{{RESOURCES_JSON_URL}}?{{RESOURCES_JSON_HASH}}">
+{{FAVICON_LINK}}
+    <link id="genericui-bootstrap-css" rel="stylesheet" href="{{BOOTSTRAP_CSS_URL}}" integrity="{{BOOTSTRAP_CSS_INTEGRITY}}" crossorigin="{{CROSSORIGIN}}">
+{{BOOTSTRAP_ICONS_LINK}}
+    <link id="genericui-css" rel="stylesheet" href="{{GENERICUI_CSS_URL}}?{{GENERICUI_CSS_HASH}}">
+{{EXTRA_STYLESHEETS}}
+    <script id="genericui-test-runtime-pin">(function(g){var q="";try{if(g.location&&typeof g.location.search==="string"&&typeof g.URLSearchParams==="function"){q=new g.URLSearchParams(g.location.search).get("runtime")||"";}}catch(e){}var r=String(q||g.__GENERICUI_TEST_RUNTIME__||"{{DEFAULT_TEST_RUNTIME}}").trim();var norm=r.toLowerCase();if(norm==="wasmjs"||norm==="wasm"||norm==="wasm-js")r="wasmJs";else if(norm==="js"||norm==="jsir"||norm==="js-ir")r="js";else r="";if(r){g.__GENERICUI_TEST_RUNTIME__=r;g.GenericUiLoaderConfig=Object.assign({},g.GenericUiLoaderConfig||{},{pinnedRuntime:r});}})(typeof window!=="undefined"?window:globalThis);</script>
+</head>
+<body class="bg-body text-body m-0 p-0">
+    <div id="genericui-splash" class="genericui-splash position-fixed top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center bg-body text-body p-4">
+        <div class="genericui-splash-content d-flex flex-column align-items-center justify-content-center w-100">
+{{SPLASH_ICON}}
+            <div id="genericui-splash-title" class="fw-semibold fs-5 mb-2 text-center">{{TITLE}}</div>
+            <div id="genericui-splash-status" class="genericui-splash-status text-body-secondary small mb-3 text-center" data-status="initializing"><span id="genericui-splash-status-icon" class="genericui-splash-status-icon spinner-border spinner-border-sm" aria-hidden="true"></span><span id="genericui-splash-status-text" class="genericui-splash-status-text">{{SPLASH_STATUS}}</span></div>
+            <div id="genericui-splash-progress" class="genericui-splash-progress progress w-100 mb-2" role="progressbar" aria-label="Application loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div id="genericui-splash-progress-bar" class="{{SPLASH_PROGRESS_BAR_CLASS}}" aria-valuenow="0"></div>
+            </div>
+            <div id="genericui-splash-error" class="genericui-splash-error alert alert-danger d-none text-start w-100 mt-3 mb-0 shadow-sm" role="alert">
+                <div class="d-flex align-items-center mb-2">
+                    <i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>
+                    <strong id="genericui-splash-error-title">Error</strong>
+                </div>
+                <div id="genericui-splash-error-message" class="genericui-splash-error-message small fw-semibold mb-2"></div>
+                <pre id="genericui-splash-error-stack" class="genericui-splash-error-stack small mb-0 p-2 bg-dark text-light rounded overflow-auto"></pre>
+            </div>
+        </div>
+    </div>
+    <genericui:app></genericui:app>
+    <script id="genericui-bootstrap-js" src="{{BOOTSTRAP_JS_URL}}" integrity="{{BOOTSTRAP_JS_INTEGRITY}}" crossorigin="{{CROSSORIGIN}}" defer></script>
+{{EXTRA_SCRIPTS}}
+{{TEST_WASM_TAGS}}
+{{TEST_JS_TAGS}}
+    <script id="genericui-loader-script" src="{{LOADER_JS_URL}}?{{LOADER_JS_HASH}}" data-pinned-runtime="{{DEFAULT_TEST_RUNTIME}}" defer></script>
+</body>
+</html>"""
 
         const val GENERICUI_CSS_SOURCE: String = """/* GenericUI Default Namespace & Layout Stylesheet (genericui.css) */
 html,
@@ -2230,6 +2840,81 @@ genericui\:fragment-container {
 }
 
 /* Scrolling in a GenericUI web app requires an explicit ScrollView for cross-target uniformity */
+genericui\:container,
+genericui\:box,
+genericui\:hstack,
+genericui\:vstack,
+genericui\:flexbox,
+genericui\:grid,
+genericui\:splitpane,
+genericui\:dockarea,
+genericui\:dockworkspace,
+genericui\:dockgroup,
+genericui\:card,
+genericui\:panelwindow,
+genericui\:mdiwindow,
+genericui\:mdicontainer,
+genericui\:mdidesktop,
+genericui\:tabcontainer,
+genericui\:collapsiblepanel,
+genericui\:accordion,
+genericui\:accordionitem,
+genericui\:styled-container,
+genericui\:styled-component,
+genericui\:styled-slider,
+genericui\:col,
+genericui\:row,
+genericui\:formgroup,
+genericui\:radiogroup,
+genericui\:aspectratiocontainer,
+genericui\:banner,
+genericui\:jumbotron,
+genericui\:well,
+genericui\:listgroup,
+genericui\:listgroupitem,
+genericui\:nav,
+genericui\:navbar,
+genericui\:sidenav,
+genericui\:bottomnavigationbar,
+genericui\:breadcrumb,
+genericui\:pagination,
+genericui\:stepper,
+genericui\:toolbar,
+genericui\:buttongroup,
+genericui\:inputgroup,
+genericui\:drawer,
+genericui\:bottomsheet,
+genericui\:alert,
+genericui\:toast,
+genericui\:toastcontainer,
+genericui\:dialogwindow > .modal-dialog > .modal-content,
+genericui\:modal > .modal-dialog > .modal-content {
+    overflow: hidden;
+    box-sizing: border-box;
+}
+
+/* Popup & Menu Chrome must remain overflow: visible so submenus & arrows are not clipped */
+genericui\:popover,
+.popover,
+genericui\:contextmenu,
+genericui\:contextmenu.dropdown-menu,
+genericui\:menu,
+genericui\:dropdown,
+.dropdown-menu,
+genericui\:tooltip {
+    overflow: visible;
+}
+
+/* Overlay & Slider Overhang Chrome must remain overflow: visible so seek bubbles, knobs, and popovers never clip */
+.player-overlay-bottom,
+.seek-bar,
+genericui\:seekbar,
+.expanding-volume-slider,
+genericui\:expanding-volume-slider,
+.seek-hover-bubble {
+    overflow: visible;
+}
+
 genericui\:scrollview,
 genericui\:stepscrollview,
 genericui\:fragment.scroll-fragment,
@@ -2256,8 +2941,8 @@ genericui\:menubar {
     margin: 0;
     z-index: 1050;
     overflow: visible;
-    background-color: var(--bs-tertiary-bg, #212529);
-    border-bottom: 1px solid var(--bs-border-color, rgba(255, 255, 255, 0.15));
+    background-color: var(--bs-tertiary-bg, var(--bs-body-bg));
+    border-bottom: 1px solid var(--bs-border-color, var(--bs-border-color-translucent));
     user-select: none;
     box-sizing: border-box;
 }
@@ -2286,10 +2971,10 @@ genericui\:menu > .genericui-menu-toggle {
     text-decoration: none;
 }
 
-genericui\:menu > .genericui-menu-toggle:hover,
+genericui\:menu:not(.disabled):not([aria-disabled="true"]) > .genericui-menu-toggle:not(.disabled):not([aria-disabled="true"]):hover,
 genericui\:menu.show > .genericui-menu-toggle,
 genericui\:menu > .genericui-menu-toggle.show {
-    background-color: var(--bs-secondary-bg, rgba(255, 255, 255, 0.1));
+    background-color: var(--bs-secondary-bg);
 }
 
 genericui\:menu > .dropdown-menu {
@@ -2357,7 +3042,7 @@ genericui\:menuseparator {
     height: 0;
     margin: 0.35rem 0;
     overflow: hidden;
-    border-top: 1px solid var(--bs-border-color, rgba(255, 255, 255, 0.15));
+    border-top: 1px solid var(--bs-border-color, var(--bs-border-color-translucent));
     opacity: 1;
 }
 
@@ -2377,12 +3062,12 @@ genericui\:component,
 genericui\:composite,
 genericui\:container,
 genericui\:styled-container,
-genericui\:layered-container,
 genericui\:styled-component,
 genericui\:styled-slider,
 genericui\:box,
 genericui\:col,
 genericui\:aspectratiocontainer,
+genericui\:layered-container,
 genericui\:lazylist,
 genericui\:lazycolumn,
 genericui\:lazygrid,
@@ -2410,7 +3095,11 @@ genericui\:panelwindow,
 genericui\:categorizedtreeview,
 genericui\:menuseparator,
 genericui\:contextmenu,
-genericui\:mdidesktop {
+genericui\:mdidesktop,
+genericui\:overlay-host,
+genericui\:overlay-host-root,
+genericui\:overlay-persistent-root,
+genericui\:desktop-video-overlay {
     display: block;
     box-sizing: border-box;
 }
@@ -2448,7 +3137,8 @@ genericui\:banner,
 genericui\:toastcontainer,
 genericui\:progressbar,
 genericui\:drawer,
-genericui\:bottomsheet {
+genericui\:bottomsheet,
+genericui\:seekbar {
     display: flex;
     box-sizing: border-box;
 }
@@ -2458,13 +3148,40 @@ genericui\:toolpaletteitem,
 genericui\:colorswatchbox,
 genericui\:breadcrumbitem,
 genericui\:buttongroup,
-genericui\:avatar {
+genericui\:avatar,
+genericui\:expanding-volume-slider,
+genericui\:volume-icon-stack {
     display: inline-flex;
     box-sizing: border-box;
 }
 
+/* Media Overlay & Control Custom Element Defaults */
+genericui\:expanding-volume-slider {
+    align-items: center;
+    position: relative;
+    overflow: visible;
+}
+
+genericui\:volume-icon-stack {
+    align-items: center;
+    justify-content: center;
+    position: relative;
+}
+
+genericui\:seekbar {
+    align-items: center;
+    position: relative;
+    overflow: visible;
+}
+
+genericui\:overlay-host,
+genericui\:overlay-host-root,
+genericui\:overlay-persistent-root,
+genericui\:desktop-video-overlay {
+    position: relative;
+}
+
 /* Inline-Block GenericUI Custom Elements */
-genericui\:spacer,
 genericui\:tab,
 genericui\:closeabletab,
 genericui\:pinnedtab,
@@ -2477,31 +3194,102 @@ genericui\:tooltip {
     box-sizing: border-box;
 }
 
-/* LayeredContainer (genericui:layered-container) */
-genericui\:layered-container,
-.gui-layered-container {
-    position: relative;
-    overflow: hidden;
-}
-
-/* Disabled Components & Unified Overlay Hidden State */
-.disabled,
-[disabled],
-[aria-disabled="true"] {
-    pointer-events: none;
-    cursor: default;
-}
-
-.hidden {
-    opacity: 0;
-    pointer-events: none;
-    cursor: none;
-}
-
 /* Grid GenericUI Custom Elements */
 genericui\:toolpalette {
     display: grid;
     box-sizing: border-box;
+}
+
+/* Lazy Virtualized Scroll Containers & Viewports */
+genericui\:lazylist,
+genericui\:lazycolumn,
+genericui\:lazygrid,
+genericui\:lazygridtree,
+genericui\:treeview {
+    display: block;
+    flex: 1 1 0%;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    box-sizing: border-box;
+}
+
+.lazy-list-viewport,
+.lazy-grid-viewport,
+.tree-view-viewport {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    box-sizing: border-box;
+}
+
+/* LayeredContainer */
+.gui-layered-container,
+genericui\:layered-container,
+genericui\:web-pip-root,
+.pip-web-floating-root {
+    display: block;
+    position: relative;
+    overflow: hidden;
+    box-sizing: border-box;
+}
+
+.pip-content-slot,
+genericui\:pip-content {
+    display: block;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+}
+
+.pip-content-slot > * {
+    display: block;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+}
+
+.ratio > .gui-layered-container,
+.ratio > genericui\:layered-container {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.gui-layer-item.gui-layer-fill {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+}
+
+.gui-layer-item.gui-layer-float {
+    position: absolute;
+    box-sizing: border-box;
+}
+
+.gui-layer-item.gui-layer-float > * {
+    pointer-events: auto;
+}
+
+.gui-layer-pass-through {
+    pointer-events: none;
+}
+
+.gui-layer-pass-through a,
+.gui-layer-pass-through button,
+.gui-layer-pass-through input,
+.gui-layer-pass-through select,
+.gui-layer-pass-through textarea,
+.gui-layer-pass-through [role="button"] {
+    pointer-events: auto;
 }
 
 /* Splash Screen (#genericui-splash) */
@@ -2570,6 +3358,43 @@ genericui\:toolpalette {
     cursor: text;
 }
 
+/* Bootstrap Modal & Dialog Semi-Transparent Black Backdrop with Blur Filter */
+.modal-backdrop,
+genericui\:backdrop {
+    background-color: rgba(0, 0, 0, 0.55);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+}
+
+.modal,
+genericui\:modal,
+genericui\:dialogwindow.modal,
+genericui\:modal.modal,
+.genericui-window.modal {
+    background-color: transparent;
+}
+
+.modal-content {
+    background-color: var(--bs-modal-bg, var(--bs-body-bg));
+    color: var(--bs-modal-color, var(--bs-body-color));
+    border-color: var(--bs-modal-border-color, var(--bs-border-color));
+}
+
+/* Fit-to-content DialogWindow default sizing */
+genericui\:dialogwindow > .modal-dialog {
+    width: fit-content;
+    max-width: calc(100vw - 2rem);
+}
+
+genericui\:dialogwindow > .modal-dialog > .modal-content {
+    width: fit-content;
+    min-width: 100%;
+    max-width: calc(100vw - 2rem);
+    height: auto;
+    max-height: calc(100dvh - 2rem);
+    overflow: hidden;
+}
+
 /* ProgressBar Busy Mode Bouncing Bootstrap Animation */
 genericui\:progressbar.progress.genericui-progress-busy,
 .progress.genericui-progress-busy {
@@ -2602,7 +3427,512 @@ genericui\:progressbar.progress.genericui-progress-busy > .progress-bar.genericu
     100% {
         transform: translateX(247.3333%) scaleX(0.86);
     }
-}"""
+}
+
+.styled-textfield,
+.styled-textarea {
+    box-sizing: border-box;
+    font-family: inherit;
+    font-size: 1rem;
+    line-height: 1.5;
+    padding: 0.375rem 0.75rem;
+    border-style: solid;
+    border-width: 1px;
+    border-color: var(--bs-border-color, #dee2e6);
+    border-radius: var(--bs-border-radius, 0.375rem);
+    background-color: var(--bs-body-bg, #ffffff);
+    color: var(--bs-body-color, inherit);
+    background-clip: padding-box;
+}
+
+.styled-textarea {
+    resize: vertical;
+}
+
+.styled-textfield[data-has-placeholder-color="true"]::placeholder,
+.styled-textarea[data-has-placeholder-color="true"]::placeholder {
+    color: var(--gui-placeholder-color);
+    opacity: 1;
+}
+
+/* StyledButton Base Reset, Sizing & Semantic Variants */
+.styled-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    background: transparent;
+    background-color: var(--bs-btn-bg, transparent);
+    border: 1px solid var(--bs-btn-border-color, transparent);
+    border-radius: var(--bs-border-radius, 0.375rem);
+    padding: 0.375rem 0.75rem;
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.5;
+    cursor: pointer;
+    color: var(--bs-btn-color, inherit);
+    text-decoration: none;
+    user-select: none;
+    -webkit-user-select: none;
+    box-sizing: border-box;
+    transition: color 0.15s ease-in-out, background-color 0.15s ease-in-out, border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+}
+
+.styled-btn:hover:not(:disabled):not(.disabled):not([aria-disabled="true"]) {
+    color: var(--bs-btn-hover-color, var(--bs-btn-color, inherit));
+    background-color: var(--bs-btn-hover-bg, var(--bs-btn-bg, transparent));
+    border-color: var(--bs-btn-hover-border-color, var(--bs-btn-border-color, transparent));
+}
+
+.styled-btn:active:not(:disabled):not(.disabled):not([aria-disabled="true"]),
+.styled-btn.active {
+    color: var(--bs-btn-active-color, var(--bs-btn-hover-color, var(--bs-btn-color, inherit)));
+    background-color: var(--bs-btn-active-bg, var(--bs-btn-hover-bg, var(--bs-btn-bg, transparent)));
+    border-color: var(--bs-btn-active-border-color, var(--bs-btn-hover-border-color, var(--bs-btn-border-color, transparent)));
+}
+
+.styled-btn:focus-visible {
+    outline: 0;
+    box-shadow: 0 0 0 0.25rem var(--bs-focus-ring-color, rgba(13, 110, 253, 0.25));
+}
+
+.styled-btn:disabled,
+.styled-btn.disabled,
+.styled-btn[aria-disabled="true"] {
+    pointer-events: none;
+    cursor: not-allowed;
+    opacity: 0.65;
+    color: var(--bs-btn-disabled-color, var(--bs-btn-color, inherit));
+    background-color: var(--bs-btn-disabled-bg, var(--bs-btn-bg, transparent));
+    border-color: var(--bs-btn-disabled-border-color, var(--bs-btn-border-color, transparent));
+}
+
+.styled-btn-sm {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.875rem;
+    border-radius: var(--bs-border-radius-sm, 0.25rem);
+}
+
+.styled-btn-lg {
+    padding: 0.5rem 1rem;
+    font-size: 1.25rem;
+    border-radius: var(--bs-border-radius-lg, 0.5rem);
+}
+
+.styled-btn-primary {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: var(--bs-primary, #0d6efd);
+    --bs-btn-border-color: var(--bs-primary, #0d6efd);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--bs-primary, #0d6efd);
+    --bs-btn-hover-border-color: var(--bs-primary, #0d6efd);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--bs-primary, #0d6efd);
+    --bs-btn-active-border-color: var(--bs-primary, #0d6efd);
+    --bs-btn-disabled-color: #fff;
+    --bs-btn-disabled-bg: var(--bs-primary, #0d6efd);
+    --bs-btn-disabled-border-color: var(--bs-primary, #0d6efd);
+}
+
+.styled-btn-secondary {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: var(--bs-secondary, #6c757d);
+    --bs-btn-border-color: var(--bs-secondary, #6c757d);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--bs-secondary, #6c757d);
+    --bs-btn-hover-border-color: var(--bs-secondary, #6c757d);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--bs-secondary, #6c757d);
+    --bs-btn-active-border-color: var(--bs-secondary, #6c757d);
+    --bs-btn-disabled-color: #fff;
+    --bs-btn-disabled-bg: var(--bs-secondary, #6c757d);
+    --bs-btn-disabled-border-color: var(--bs-secondary, #6c757d);
+}
+
+.styled-btn-success {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: var(--bs-success, #198754);
+    --bs-btn-border-color: var(--bs-success, #198754);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--bs-success, #198754);
+    --bs-btn-hover-border-color: var(--bs-success, #198754);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--bs-success, #198754);
+    --bs-btn-active-border-color: var(--bs-success, #198754);
+    --bs-btn-disabled-color: #fff;
+    --bs-btn-disabled-bg: var(--bs-success, #198754);
+    --bs-btn-disabled-border-color: var(--bs-success, #198754);
+}
+
+.styled-btn-danger {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: var(--bs-danger, #dc3545);
+    --bs-btn-border-color: var(--bs-danger, #dc3545);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--bs-danger, #dc3545);
+    --bs-btn-hover-border-color: var(--bs-danger, #dc3545);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--bs-danger, #dc3545);
+    --bs-btn-active-border-color: var(--bs-danger, #dc3545);
+    --bs-btn-disabled-color: #fff;
+    --bs-btn-disabled-bg: var(--bs-danger, #dc3545);
+    --bs-btn-disabled-border-color: var(--bs-danger, #dc3545);
+}
+
+.styled-btn-warning {
+    --bs-btn-color: #000;
+    --bs-btn-bg: var(--bs-warning, #ffc107);
+    --bs-btn-border-color: var(--bs-warning, #ffc107);
+    --bs-btn-hover-color: #000;
+    --bs-btn-hover-bg: var(--bs-warning, #ffc107);
+    --bs-btn-hover-border-color: var(--bs-warning, #ffc107);
+    --bs-btn-active-color: #000;
+    --bs-btn-active-bg: var(--bs-warning, #ffc107);
+    --bs-btn-active-border-color: var(--bs-warning, #ffc107);
+    --bs-btn-disabled-color: #000;
+    --bs-btn-disabled-bg: var(--bs-warning, #ffc107);
+    --bs-btn-disabled-border-color: var(--bs-warning, #ffc107);
+}
+
+.styled-btn-info {
+    --bs-btn-color: #000;
+    --bs-btn-bg: var(--bs-info, #0dcaf0);
+    --bs-btn-border-color: var(--bs-info, #0dcaf0);
+    --bs-btn-hover-color: #000;
+    --bs-btn-hover-bg: var(--bs-info, #0dcaf0);
+    --bs-btn-hover-border-color: var(--bs-info, #0dcaf0);
+    --bs-btn-active-color: #000;
+    --bs-btn-active-bg: var(--bs-info, #0dcaf0);
+    --bs-btn-active-border-color: var(--bs-info, #0dcaf0);
+    --bs-btn-disabled-color: #000;
+    --bs-btn-disabled-bg: var(--bs-info, #0dcaf0);
+    --bs-btn-disabled-border-color: var(--bs-info, #0dcaf0);
+}
+
+.styled-btn-light {
+    --bs-btn-color: #000;
+    --bs-btn-bg: var(--bs-light, #f8f9fa);
+    --bs-btn-border-color: var(--bs-light, #f8f9fa);
+    --bs-btn-hover-color: #000;
+    --bs-btn-hover-bg: var(--bs-light, #f8f9fa);
+    --bs-btn-hover-border-color: var(--bs-light, #f8f9fa);
+    --bs-btn-active-color: #000;
+    --bs-btn-active-bg: var(--bs-light, #f8f9fa);
+    --bs-btn-active-border-color: var(--bs-light, #f8f9fa);
+    --bs-btn-disabled-color: #000;
+    --bs-btn-disabled-bg: var(--bs-light, #f8f9fa);
+    --bs-btn-disabled-border-color: var(--bs-light, #f8f9fa);
+}
+
+.styled-btn-dark {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: var(--bs-dark, #212529);
+    --bs-btn-border-color: var(--bs-dark, #212529);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--bs-dark, #212529);
+    --bs-btn-hover-border-color: var(--bs-dark, #212529);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--bs-dark, #212529);
+    --bs-btn-active-border-color: var(--bs-dark, #212529);
+    --bs-btn-disabled-color: #fff;
+    --bs-btn-disabled-bg: var(--bs-dark, #212529);
+    --bs-btn-disabled-border-color: var(--bs-dark, #212529);
+}
+
+.styled-btn-link {
+    --bs-btn-color: var(--bs-link-color, var(--bs-primary, #0d6efd));
+    --bs-btn-bg: transparent;
+    --bs-btn-border-color: transparent;
+    --bs-btn-hover-color: var(--bs-link-hover-color, var(--bs-primary, #0d6efd));
+    --bs-btn-hover-bg: transparent;
+    --bs-btn-hover-border-color: transparent;
+    --bs-btn-active-color: var(--bs-link-hover-color, var(--bs-primary, #0d6efd));
+    --bs-btn-active-bg: transparent;
+    --bs-btn-active-border-color: transparent;
+    --bs-btn-disabled-color: var(--bs-secondary-color, #6c757d);
+    --bs-btn-disabled-bg: transparent;
+    --bs-btn-disabled-border-color: transparent;
+    text-decoration: underline;
+}
+
+.styled-btn-outline-primary {
+    --bs-btn-color: var(--bs-primary, #0d6efd);
+    --bs-btn-bg: transparent;
+    --bs-btn-border-color: var(--bs-primary, #0d6efd);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--bs-primary, #0d6efd);
+    --bs-btn-hover-border-color: var(--bs-primary, #0d6efd);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--bs-primary, #0d6efd);
+    --bs-btn-active-border-color: var(--bs-primary, #0d6efd);
+    --bs-btn-disabled-color: var(--bs-primary, #0d6efd);
+    --bs-btn-disabled-bg: transparent;
+    --bs-btn-disabled-border-color: var(--bs-primary, #0d6efd);
+}
+
+.styled-btn-outline-secondary {
+    --bs-btn-color: var(--bs-body-color, var(--bs-secondary, #6c757d));
+    --bs-btn-bg: transparent;
+    --bs-btn-border-color: var(--bs-border-color, var(--bs-secondary, #6c757d));
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--bs-secondary, #6c757d);
+    --bs-btn-hover-border-color: var(--bs-secondary, #6c757d);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--bs-secondary, #6c757d);
+    --bs-btn-active-border-color: var(--bs-secondary, #6c757d);
+    --bs-btn-disabled-color: var(--bs-secondary-color, #6c757d);
+    --bs-btn-disabled-bg: transparent;
+    --bs-btn-disabled-border-color: var(--bs-border-color, var(--bs-secondary, #6c757d));
+}
+
+.styled-btn-outline-success {
+    --bs-btn-color: var(--bs-success, #198754);
+    --bs-btn-bg: transparent;
+    --bs-btn-border-color: var(--bs-success, #198754);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--bs-success, #198754);
+    --bs-btn-hover-border-color: var(--bs-success, #198754);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--bs-success, #198754);
+    --bs-btn-active-border-color: var(--bs-success, #198754);
+    --bs-btn-disabled-color: var(--bs-success, #198754);
+    --bs-btn-disabled-bg: transparent;
+    --bs-btn-disabled-border-color: var(--bs-success, #198754);
+}
+
+.styled-btn-outline-danger {
+    --bs-btn-color: var(--bs-danger, #dc3545);
+    --bs-btn-bg: transparent;
+    --bs-btn-border-color: var(--bs-danger, #dc3545);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--bs-danger, #dc3545);
+    --bs-btn-hover-border-color: var(--bs-danger, #dc3545);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--bs-danger, #dc3545);
+    --bs-btn-active-border-color: var(--bs-danger, #dc3545);
+    --bs-btn-disabled-color: var(--bs-danger, #dc3545);
+    --bs-btn-disabled-bg: transparent;
+    --bs-btn-disabled-border-color: var(--bs-danger, #dc3545);
+}
+
+.styled-btn-outline-warning {
+    --bs-btn-color: var(--bs-warning, #ffc107);
+    --bs-btn-bg: transparent;
+    --bs-btn-border-color: var(--bs-warning, #ffc107);
+    --bs-btn-hover-color: #000;
+    --bs-btn-hover-bg: var(--bs-warning, #ffc107);
+    --bs-btn-hover-border-color: var(--bs-warning, #ffc107);
+    --bs-btn-active-color: #000;
+    --bs-btn-active-bg: var(--bs-warning, #ffc107);
+    --bs-btn-active-border-color: var(--bs-warning, #ffc107);
+    --bs-btn-disabled-color: var(--bs-warning, #ffc107);
+    --bs-btn-disabled-bg: transparent;
+    --bs-btn-disabled-border-color: var(--bs-warning, #ffc107);
+}
+
+.styled-btn-outline-info {
+    --bs-btn-color: var(--bs-info, #0dcaf0);
+    --bs-btn-bg: transparent;
+    --bs-btn-border-color: var(--bs-info, #0dcaf0);
+    --bs-btn-hover-color: #000;
+    --bs-btn-hover-bg: var(--bs-info, #0dcaf0);
+    --bs-btn-hover-border-color: var(--bs-info, #0dcaf0);
+    --bs-btn-active-color: #000;
+    --bs-btn-active-bg: var(--bs-info, #0dcaf0);
+    --bs-btn-active-border-color: var(--bs-info, #0dcaf0);
+    --bs-btn-disabled-color: var(--bs-info, #0dcaf0);
+    --bs-btn-disabled-bg: transparent;
+    --bs-btn-disabled-border-color: var(--bs-info, #0dcaf0);
+}
+
+.styled-btn-outline-light {
+    --bs-btn-color: var(--bs-light, #f8f9fa);
+    --bs-btn-bg: transparent;
+    --bs-btn-border-color: var(--bs-light, #f8f9fa);
+    --bs-btn-hover-color: #000;
+    --bs-btn-hover-bg: var(--bs-light, #f8f9fa);
+    --bs-btn-hover-border-color: var(--bs-light, #f8f9fa);
+    --bs-btn-active-color: #000;
+    --bs-btn-active-bg: var(--bs-light, #f8f9fa);
+    --bs-btn-active-border-color: var(--bs-light, #f8f9fa);
+    --bs-btn-disabled-color: var(--bs-light, #f8f9fa);
+    --bs-btn-disabled-bg: transparent;
+    --bs-btn-disabled-border-color: var(--bs-light, #f8f9fa);
+}
+
+.styled-btn-outline-dark {
+    --bs-btn-color: var(--bs-body-color, var(--bs-dark, #212529));
+    --bs-btn-bg: transparent;
+    --bs-btn-border-color: var(--bs-dark, #212529);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--bs-dark, #212529);
+    --bs-btn-hover-border-color: var(--bs-dark, #212529);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--bs-dark, #212529);
+    --bs-btn-active-border-color: var(--bs-dark, #212529);
+    --bs-btn-disabled-color: var(--bs-secondary-color, #6c757d);
+    --bs-btn-disabled-bg: transparent;
+    --bs-btn-disabled-border-color: var(--bs-dark, #212529);
+}
+
+/* StyledSlider Structural Layout */
+genericui\:styled-slider,
+.styled-slider {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 64px;
+    height: 24px;
+    box-sizing: border-box;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.styled-slider .styled-slider-track {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    height: 4px;
+    border: none;
+    padding: 0;
+    border-radius: 999px;
+    transform: translate(0, -50%);
+    z-index: 1;
+    cursor: pointer;
+    background-color: var(--bs-secondary-bg, rgba(128, 128, 128, 0.35));
+    transition: height 0.15s ease, background-color 0.15s ease;
+}
+
+.styled-slider .styled-slider-progress {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    height: 4px;
+    border-radius: 999px;
+    transform: translate(0, -50%);
+    pointer-events: none;
+    z-index: 3;
+    background-color: var(--bs-secondary, #6c757d);
+    transition: height 0.15s ease, background-color 0.15s ease;
+}
+
+.styled-slider .styled-slider-knob {
+    position: absolute;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    margin: 0;
+    appearance: none;
+    -webkit-appearance: none;
+    border-radius: 999px;
+    border: 2px solid var(--bs-border-color, var(--bs-secondary-color));
+    background-color: var(--bs-body-bg);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    transform: translate(-50%, -50%);
+    z-index: 4;
+    cursor: pointer;
+    outline: none;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.styled-slider:hover .styled-slider-knob {
+    transform: translate(-50%, -50%) scale(1.15);
+}
+
+.styled-slider:active .styled-slider-knob {
+    transform: translate(-50%, -50%) scale(1.22);
+}
+
+/* Tab Link & Icon Vertical Alignment */
+.nav-tabs .nav-link,
+.nav-pills .nav-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.25;
+}
+
+.nav-link .tab-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    line-height: 1;
+}
+
+.nav-link .tab-icon > svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.nav-link .tab-label,
+.nav-link .tab-title {
+    display: inline-flex;
+    align-items: center;
+    line-height: 1.25;
+}
+
+/* Theme-Tinted Mask Icons & Button Icon Sizing */
+.genericui-icon-mask {
+    display: inline-block;
+    width: 1.15em;
+    height: 1.15em;
+    background-color: currentColor;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+    vertical-align: middle;
+    flex-shrink: 0;
+    pointer-events: none;
+}
+
+.genericui-btn-icon-img {
+    display: inline-block;
+    width: 1.15em;
+    height: 1.15em;
+    vertical-align: middle;
+    object-fit: contain;
+    flex-shrink: 0;
+    pointer-events: none;
+}
+
+.nav-link .tab-icon .genericui-icon-mask {
+    width: 100%;
+    height: 100%;
+}
+
+.d-flex {
+    min-width: 0;
+    min-height: 0;
+}
+
+.w-100 {
+    width: 100%;
+}
+
+/* Disabled component interaction lock */
+.disabled,
+[disabled],
+[aria-disabled="true"] {
+    pointer-events: none;
+    cursor: default;
+}
+
+/* Core Hidden Visibility State */
+.hidden {
+    opacity: 0;
+    pointer-events: none;
+    cursor: none;
+}
+"""
 
         const val NAMESPACE_CSS_SOURCE: String = """genericui\:app, genericui\:component, genericui\:composite, genericui\:fragment, genericui\:fragment-container, genericui\:container, genericui\:styled-container, genericui\:layered-container, genericui\:styled-component, genericui\:styled-slider, genericui\:box, genericui\:col, genericui\:scrollview, genericui\:stepscrollview, genericui\:aspectratiocontainer, genericui\:lazylist, genericui\:lazycolumn, genericui\:lazygrid, genericui\:lazygridtree, genericui\:treeview, genericui\:collapsiblepanel, genericui\:accordion, genericui\:accordionitem, genericui\:jumbotron, genericui\:well, genericui\:listgroupitem, genericui\:tabcontainer, genericui\:formgroup, genericui\:radiogroup, genericui\:markdownview, genericui\:alert, genericui\:toast, genericui\:skeletonplaceholder, genericui\:modal, genericui\:popover, genericui\:backdrop, genericui\:dialogwindow, genericui\:dockpanel, genericui\:panelwindow, genericui\:categorizedtreeview, genericui\:menuitem, genericui\:checkmenuitem, genericui\:radiomenuitem, genericui\:menuseparator, genericui\:contextmenu, genericui\:mdidesktop { display: block; box-sizing: border-box; }
 genericui\:window, genericui\:menubar, genericui\:splitpane, genericui\:titlebar, genericui\:statusbar, genericui\:mdicontainer, genericui\:mdiwindow, genericui\:dockworkspace, genericui\:dockarea, genericui\:dockgroup, genericui\:row, genericui\:flexbox, genericui\:hstack, genericui\:vstack, genericui\:lazyrow, genericui\:card, genericui\:listgroup, genericui\:navbar, genericui\:nav, genericui\:sidenav, genericui\:bottomnavigationbar, genericui\:breadcrumb, genericui\:pagination, genericui\:stepper, genericui\:toolbar, genericui\:inputgroup, genericui\:compoundunitinput, genericui\:filedropzone, genericui\:masterdetailstepselect, genericui\:horizontalcarouselselector, genericui\:banner, genericui\:toastcontainer, genericui\:progressbar, genericui\:drawer, genericui\:bottomsheet { display: flex; box-sizing: border-box; }
@@ -2731,7 +4061,17 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
     global.__GENERICUI_LOADER_ACTIVE__ = true;
 
     const setTheme = (theme) => {
-        document.documentElement.setAttribute('data-bs-theme', theme);
+        var doc = global.document;
+        if (!doc || !doc.documentElement) return;
+        var root = doc.documentElement;
+        root.setAttribute('data-bs-theme', theme);
+        if (root.classList) {
+            root.classList.toggle('bs-theme-dark', theme === 'dark');
+            root.classList.toggle('bs-theme-light', theme === 'light');
+        }
+        if (root.style) {
+            root.style.colorScheme = (theme === 'dark' || theme === 'light') ? theme : '';
+        }
     };
     global.setTheme = setTheme;
 
@@ -3750,7 +5090,10 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             case "svg":
                 return "image/svg+xml";
             case "ico":
+            case "cur":
                 return "image/x-icon";
+            case "bmp":
+                return "image/bmp";
             case "woff2":
                 return "font/woff2";
             case "woff":
@@ -3772,10 +5115,19 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
                 return "audio/wav";
             case "ogg":
                 return "audio/ogg";
+            case "opus":
+                return "audio/opus";
+            case "flac":
+                return "audio/flac";
+            case "m4a":
+                return "audio/mp4";
             case "mp4":
+            case "m4v":
                 return "video/mp4";
             case "webm":
                 return "video/webm";
+            case "mkv":
+                return "video/x-matroska";
         }
         var t = String(resourceType || "").toLowerCase();
         if (t === "style" || t === "styles" || t === "stylesheet" || t === "css") {
@@ -3836,7 +5188,7 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
         return stem || String(id || "");
     }
 
-    function registerNameKeysInStore(store, type, name, record) {
+    function registerNameKeysInStore(store, type, name, record, onlyIfAbsent) {
         if (!name) {
             return;
         }
@@ -3845,24 +5197,118 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
         if (underscored !== name) {
             variants.push(underscored);
         }
+        function putKey(k) {
+            if (!k) return;
+            if (!onlyIfAbsent || !store[k]) {
+                store[k] = record;
+            }
+        }
         for (var i = 0; i < variants.length; i++) {
             var n = variants[i];
-            store[n] = record;
+            putKey(n);
             if (type) {
-                store[type + "/" + n] = record;
-                store["res://" + type + "/" + n] = record;
-                store["@" + type + "/" + n] = record;
+                putKey(type + "/" + n);
+                putKey("res://" + type + "/" + n);
+                putKey("@" + type + "/" + n);
                 if (type === "style" || type === "styles") {
-                    store["style/" + n] = record;
-                    store["res://style/" + n] = record;
-                    store["@style/" + n] = record;
-                    store["styles/" + n] = record;
-                    store["res://styles/" + n] = record;
-                    store["@styles/" + n] = record;
-                    store["styles/" + n + ".css"] = record;
+                    putKey("style/" + n);
+                    putKey("res://style/" + n);
+                    putKey("@style/" + n);
+                    putKey("styles/" + n);
+                    putKey("res://styles/" + n);
+                    putKey("@styles/" + n);
+                    putKey("styles/" + n + ".css");
                 }
             }
         }
+    }
+
+    function stripQueryAndHash(urlOrPath) {
+        return String(urlOrPath || "").split("?")[0].split("#")[0];
+    }
+
+    function computeCanonicalStem(cleanPath) {
+        if (!cleanPath) {
+            return "";
+        }
+        var lastSlash = cleanPath.lastIndexOf("/");
+        var lastDot = cleanPath.lastIndexOf(".");
+        return lastDot > lastSlash ? cleanPath.substring(0, lastDot) : cleanPath;
+    }
+
+    function putIfAbsent(store, key, record) {
+        if (key && !store[key]) {
+            store[key] = record;
+        }
+    }
+
+    function registerUrlRecordKeysInStore(store, entry, hashedUrl, resolvedUrl, record) {
+        if (!store || !record) {
+            return;
+        }
+        var id = entry && entry.id != null ? String(entry.id) : (entry && entry.resourceId != null ? String(entry.resourceId) : "");
+        var path = (entry && (entry.path || entry.url || entry.src || entry.href)) ? String(entry.path || entry.url || entry.src || entry.href) : "";
+        var type = (entry && (entry.type || entry.resourceType)) ? String(entry.type || entry.resourceType) : inferResourceType(path);
+        var name = (entry && entry.name) ? String(entry.name) : inferResourceName(path, id);
+
+        if (resolvedUrl) {
+            store[resolvedUrl] = record;
+        }
+        if (hashedUrl) {
+            store[hashedUrl] = record;
+        }
+        if (id) {
+            store[id] = record;
+            store["res://" + id] = record;
+        }
+        if (path) {
+            store[path] = record;
+            var cleanPath = stripQueryAndHash(path).replace(/^\.?\//, "");
+            if (cleanPath) {
+                store[cleanPath] = record;
+                store["res://" + cleanPath] = record;
+                var canonicalStem = computeCanonicalStem(cleanPath);
+                if (canonicalStem) {
+                    store[canonicalStem] = record;
+                    store["res://" + canonicalStem] = record;
+                }
+                if (cleanPath.indexOf("app/") !== 0 && cleanPath.indexOf("gui/") !== 0 && cleanPath.indexOf("res/") !== 0) {
+                    putIfAbsent(store, "app/" + cleanPath, record);
+                } else {
+                    var strippedScoped = cleanPath.substring(4);
+                    if (strippedScoped) {
+                        putIfAbsent(store, strippedScoped, record);
+                        putIfAbsent(store, "res://" + strippedScoped, record);
+                    }
+                }
+                var lastSlashIdx = cleanPath.lastIndexOf("/");
+                var fileName = lastSlashIdx >= 0 ? cleanPath.substring(lastSlashIdx + 1) : cleanPath;
+                if (fileName) {
+                    putIfAbsent(store, fileName, record);
+                    putIfAbsent(store, "app/" + fileName, record);
+                    putIfAbsent(store, "drawable/" + fileName, record);
+                    putIfAbsent(store, "res://drawable/" + fileName, record);
+                }
+                var relForIdent = cleanPath
+                    .replace(/^(?:app|res|gui)\//i, "")
+                    .replace(/^ext\/[^\/]+\/[^\/]+\//i, "")
+                    .replace(/^(?:drawable|mipmap|icons|images)\//i, "");
+                if (relForIdent && relForIdent.indexOf("/") !== -1) {
+                    var relNoExt = relForIdent.replace(/\.[^.\/]+$/, "");
+                    var subdirIdent = relNoExt
+                        .replace(/[-.\s\/]+/g, "_")
+                        .replace(/[^A-Za-z0-9_]/g, "")
+                        .toLowerCase();
+                    if (subdirIdent) {
+                        registerNameKeysInStore(store, type, subdirIdent, record, true);
+                    }
+                }
+                if (/\.scss$/i.test(cleanPath)) {
+                    putIfAbsent(store, cleanPath.replace(/\.scss$/i, ".css"), record);
+                }
+            }
+        }
+        registerNameKeysInStore(store, type, name, record, Boolean(path));
     }
 
     function applyGenericUiResourcesCatalog(jsonText) {
@@ -3883,26 +5329,51 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             if (drawables && typeof drawables === "object") {
                 var keys = Object.keys(drawables);
                 for (var i = 0; i < keys.length; i++) {
-                    var resName = keys[i];
-                    var item = drawables[resName];
+                    var catalogKey = keys[i];
+                    var item = drawables[catalogKey];
                     if (item && typeof item === "object") {
-                        var itemPath = item.path ? String(item.path).replace(/^\.?\//, "") : "";
-                        var rec = (itemPath && (store[itemPath] || store["app/" + itemPath] || store["res/" + itemPath] || store["res://" + itemPath])) ||
-                            store["drawable/" + resName] ||
-                            store[resName];
+                        var itemPath = item.path
+                            ? String(item.path).replace(/^\.?\//, "")
+                            : (catalogKey.indexOf("/") !== -1 ? catalogKey.replace(/^\.?\//, "") : "");
+                        var itemName = item.name ? String(item.name) : inferResourceName(itemPath || catalogKey, item.id);
+                        var itemStem = computeCanonicalStem(itemPath);
+                        var rec = (itemPath && (store[itemPath] || store["res://" + itemPath])) ||
+                            (itemStem && (store[itemStem] || store["res://" + itemStem])) ||
+                            (itemPath && (store["app/" + itemPath] || store["res/" + itemPath])) ||
+                            store[catalogKey] ||
+                            (itemName ? (store["drawable/" + itemName] || store[itemName]) : null);
+                        if (!rec && itemPath) {
+                            rec = {
+                                kind: "deferred",
+                                id: item.id != null ? String(item.id) : "",
+                                type: "drawable",
+                                name: itemName,
+                                path: itemPath,
+                                url: resolveAbsoluteUrl(itemPath),
+                                relativeUrl: itemPath,
+                                mimeType: guessMimeType(itemPath, "drawable")
+                            };
+                        }
                         if (rec) {
                             if (item.id != null) {
-                                store[String(item.id)] = rec;
-                                store["res://" + String(item.id)] = rec;
+                                var numId = String(item.id);
+                                store[numId] = rec;
+                                store["res://" + numId] = rec;
                             }
                             if (itemPath) {
                                 store[itemPath] = rec;
-                                if (itemPath.indexOf("app/") !== 0 && itemPath.indexOf("gui/") !== 0 && itemPath.indexOf("res/") !== 0) {
-                                    store["app/" + itemPath] = rec;
-                                }
                                 store["res://" + itemPath] = rec;
+                                if (itemStem) {
+                                    store[itemStem] = rec;
+                                    store["res://" + itemStem] = rec;
+                                }
+                                if (itemPath.indexOf("app/") !== 0 && itemPath.indexOf("gui/") !== 0 && itemPath.indexOf("res/") !== 0) {
+                                    putIfAbsent(store, "app/" + itemPath, rec);
+                                }
                             }
-                            registerNameKeysInStore(store, "drawable", resName, rec);
+                            if (itemName) {
+                                registerNameKeysInStore(store, "drawable", itemName, rec, true);
+                            }
                         }
                     }
                 }
@@ -3991,22 +5462,27 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             var cleanPath = path.replace(/^\.?\//, "").split("?")[0];
             store[cleanPath] = record;
             store["res://" + cleanPath] = record;
+            var canonicalStem = computeCanonicalStem(cleanPath);
+            if (canonicalStem) {
+                store[canonicalStem] = record;
+                store["res://" + canonicalStem] = record;
+            }
             if (cleanPath.indexOf("app/") !== 0 && cleanPath.indexOf("gui/") !== 0 && cleanPath.indexOf("res/") !== 0) {
-                store["app/" + cleanPath] = record;
+                putIfAbsent(store, "app/" + cleanPath, record);
             }
             var lastSlashIdx = cleanPath.lastIndexOf("/");
             var fileName = lastSlashIdx >= 0 ? cleanPath.substring(lastSlashIdx + 1) : cleanPath;
             if (fileName) {
-                if (!store[fileName]) store[fileName] = record;
-                if (!store["app/" + fileName]) store["app/" + fileName] = record;
-                if (!store["drawable/" + fileName]) store["drawable/" + fileName] = record;
-                if (!store["res://drawable/" + fileName]) store["res://drawable/" + fileName] = record;
+                putIfAbsent(store, fileName, record);
+                putIfAbsent(store, "app/" + fileName, record);
+                putIfAbsent(store, "drawable/" + fileName, record);
+                putIfAbsent(store, "res://drawable/" + fileName, record);
             }
             if (cleanPath.indexOf("app/") === 0 || cleanPath.indexOf("gui/") === 0 || cleanPath.indexOf("res/") === 0) {
                 var strippedScoped = cleanPath.substring(4);
                 if (strippedScoped) {
-                    store[strippedScoped] = record;
-                    store["res://" + strippedScoped] = record;
+                    putIfAbsent(store, strippedScoped, record);
+                    putIfAbsent(store, "res://" + strippedScoped, record);
                 }
             }
             var relForIdent = cleanPath
@@ -4020,14 +5496,14 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
                     .replace(/[^A-Za-z0-9_]/g, "")
                     .toLowerCase();
                 if (subdirIdent) {
-                    registerNameKeysInStore(store, type, subdirIdent, record);
+                    registerNameKeysInStore(store, type, subdirIdent, record, true);
                 }
             }
             if (/\.scss$/i.test(cleanPath)) {
-                store[cleanPath.replace(/\.scss$/i, ".css")] = record;
+                putIfAbsent(store, cleanPath.replace(/\.scss$/i, ".css"), record);
             }
         }
-        registerNameKeysInStore(store, type, name, record);
+        registerNameKeysInStore(store, type, name, record, Boolean(path));
 
         if (text && (name === "genericui-resources" || /genericui-resources\.json$/i.test(path))) {
             applyGenericUiResourcesCatalog(text);
@@ -4040,8 +5516,9 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
         if (!record || !record.mimeType || record.mimeType.indexOf("image/") !== 0 || !record.dataUrl || typeof global.Image !== "function") {
             return Promise.resolve(record);
         }
-        if (record.imageElement && record.imageElement.complete && record.imageElement.naturalWidth > 0) {
-            record.naturalWidth = record.imageElement.naturalWidth;
+        if (record.imageElement && record.imageElement.complete) {
+            record.loaded = true;
+            record.naturalWidth = record.imageElement.naturalWidth || 0;
             record.naturalHeight = record.imageElement.naturalHeight || 0;
             return Promise.resolve(record);
         }
@@ -4068,6 +5545,7 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
                 if (timer !== null && typeof global.clearTimeout === "function") {
                     global.clearTimeout(timer);
                 }
+                record.loaded = true;
                 record.naturalWidth = img.naturalWidth || 0;
                 record.naturalHeight = img.naturalHeight || 0;
                 resolve(record);
@@ -4089,7 +5567,7 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             if (!img.src) {
                 img.src = record.dataUrl;
             }
-            if (img.complete && img.naturalWidth > 0) {
+            if (img.complete) {
                 if (typeof img.decode === "function") {
                     try {
                         var dp = img.decode();
@@ -4153,14 +5631,16 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             var drawableList = [];
             var dKeys = Object.keys(manifestData.drawables);
             for (var d = 0; d < dKeys.length; d++) {
-                var dName = dKeys[d];
-                var dItem = manifestData.drawables[dName];
+                var dKey = dKeys[d];
+                var dItem = manifestData.drawables[dKey];
                 if (dItem && dItem.path) {
+                    var dName = dItem.name ? String(dItem.name) : inferResourceName(dItem.path, dItem.id);
                     drawableList.push({
-                        id: dItem.id != null ? String(dItem.id) : ("drawable/" + dName),
+                        id: dItem.id != null ? String(dItem.id) : dKey,
                         type: "drawable",
                         name: dName,
-                        path: dItem.path
+                        path: dItem.path,
+                        preloadMode: "image"
                     });
                 }
             }
@@ -4192,6 +5672,33 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
         return /\.php$/i.test(clean) ||
             /\.map$/i.test(clean) ||
             /\.s[ac]ss$/i.test(clean);
+    }
+
+    function resolveEntryPreloadMode(item) {
+        if (!item) {
+            return "none";
+        }
+        if (item.bytes instanceof Uint8Array || Array.isArray(item.bytes) ||
+            (typeof item.dataUrl === "string" && item.dataUrl.indexOf("data:") === 0) ||
+            (typeof item.base64 === "string" && item.base64.length > 0) ||
+            typeof item.text === "string"
+        ) {
+            return "inline";
+        }
+        var explicitMode = item.preloadMode ? String(item.preloadMode).toLowerCase() : "";
+        if (explicitMode === "image" || explicitMode === "active-link" || explicitMode === "preload-link" || explicitMode === "none") {
+            return explicitMode;
+        }
+        var itemType = String(item.type || item.resourceType || "").toLowerCase();
+        var targetPath = item.path || item.url || item.src || item.href || "";
+        var mimeType = String(item.mimeType || item.contentType || guessMimeType(targetPath || item.name, itemType)).toLowerCase();
+        if (mimeType.indexOf("image/") === 0 || itemType === "drawable" || itemType === "images" || itemType === "image") {
+            return "image";
+        }
+        if (mimeType === "text/css" || itemType === "style" || itemType === "styles") {
+            return "preload-link";
+        }
+        return "none";
     }
 
     function filterManifestEntries(entries, config) {
@@ -4228,7 +5735,10 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             if (targetPath && shouldSkipManifestResourcePath(targetPath) && !item.bytes && !item.dataUrl && !item.base64 && typeof item.text !== "string") {
                 continue;
             }
-            state.resourceBytes += itemSize;
+            var mode = resolveEntryPreloadMode(item);
+            if (mode !== "none") {
+                state.resourceBytes += itemSize;
+            }
             filtered.push(item);
         }
         var wasmSupported = state.wasmSupported !== null ? state.wasmSupported : detectWasmSupport();
@@ -4236,6 +5746,91 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
         var appBundleBytes = useWasm ? (state.wasmBinaryBytes + state.wasmJsBytes) : state.jsIrBytes;
         state.totalBytes = state.resourceBytes + appBundleBytes;
         return filtered;
+    }
+
+    function fetchResourcesCatalogIfNeeded() {
+        if (state.pendingResourcesCatalog || typeof global.fetch !== "function") {
+            return Promise.resolve(state.pendingResourcesCatalog || null);
+        }
+        return global.fetch("./gui/genericui-resources.json", { credentials: "same-origin" })
+            .then(function (resp) {
+                if (!resp || !resp.ok) {
+                    return null;
+                }
+                return resp.text();
+            })
+            .then(function (text) {
+                if (text && text.replace(/^\s+|\s+$/g, "")) {
+                    applyGenericUiResourcesCatalog(text);
+                }
+                return state.pendingResourcesCatalog || null;
+            })
+            .catch(function () {
+                return null;
+            });
+    }
+
+    function endsWithString(str, suffix) {
+        if (!str || !suffix || str.length < suffix.length) {
+            return false;
+        }
+        return str.indexOf(suffix, str.length - suffix.length) !== -1;
+    }
+
+    function normalizeRelUrlForCompare(url) {
+        return stripQueryAndHash(url).replace(/^\.?\//, "").replace(/^\/+/, "");
+    }
+
+    function findMatchingHeadLink(doc, relValue, rawTargetUrl, hashedUrl) {
+        if (!doc || !doc.head || typeof doc.head.querySelectorAll !== "function") {
+            return null;
+        }
+        var targetNorm = normalizeRelUrlForCompare(rawTargetUrl || hashedUrl);
+        var absTarget = resolveAbsoluteUrl(hashedUrl || rawTargetUrl);
+        var absTargetBase = stripQueryAndHash(absTarget);
+        var links = doc.head.querySelectorAll('link[rel="' + relValue + '"]');
+        for (var i = 0; i < links.length; i++) {
+            var link = links[i];
+            if (!link) continue;
+            var hrefAttr = typeof link.getAttribute === "function" ? (link.getAttribute("href") || "") : (link.href || "");
+            var hrefProp = link.href || hrefAttr;
+            if (hrefAttr === hashedUrl || hrefAttr === rawTargetUrl || hrefProp === absTarget) {
+                return link;
+            }
+            var candBase = stripQueryAndHash(hrefProp);
+            var attrNorm = normalizeRelUrlForCompare(hrefAttr);
+            if (absTargetBase && candBase && candBase === absTargetBase) {
+                return link;
+            }
+            if (targetNorm && attrNorm && (attrNorm === targetNorm || endsWithString(attrNorm, "/" + targetNorm) || endsWithString(targetNorm, "/" + attrNorm))) {
+                return link;
+            }
+        }
+        return null;
+    }
+
+    function registerDeferredResourceEntry(entry, rawTargetUrl, hashedUrl, resolvedAbsoluteUrl) {
+        if (!global.__GENERICUI_PRELOADED_RESOURCES__) {
+            global.__GENERICUI_PRELOADED_RESOURCES__ = {};
+        }
+        var store = global.__GENERICUI_PRELOADED_RESOURCES__;
+        var id = entry && entry.id != null ? String(entry.id) : (entry && entry.resourceId != null ? String(entry.resourceId) : "");
+        var type = (entry && (entry.type || entry.resourceType)) ? String(entry.type || entry.resourceType) : inferResourceType(rawTargetUrl);
+        var name = (entry && entry.name) ? String(entry.name) : inferResourceName(rawTargetUrl, id);
+        var mimeType = (entry && (entry.mimeType || entry.contentType)) ? String(entry.mimeType || entry.contentType) : guessMimeType(rawTargetUrl || name, type);
+        var record = {
+            kind: "deferred",
+            id: id,
+            type: type,
+            name: name,
+            path: rawTargetUrl,
+            hash: entry && (entry.hash || entry.sha1 || entry.version) ? String(entry.hash || entry.sha1 || entry.version) : "",
+            url: resolvedAbsoluteUrl,
+            relativeUrl: hashedUrl,
+            mimeType: mimeType
+        };
+        registerUrlRecordKeysInStore(store, entry, hashedUrl, resolvedAbsoluteUrl, record);
+        return record;
     }
 
     function resolveManifestEntries(config) {
@@ -4301,6 +5896,10 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             updateProgress(maxPct, STATUS_LOADING_RESOURCES);
             return Promise.resolve(null);
         }
+        if (!global.__GENERICUI_PRELOADED_RESOURCES__) {
+            global.__GENERICUI_PRELOADED_RESOURCES__ = {};
+        }
+        var store = global.__GENERICUI_PRELOADED_RESOURCES__;
         var entrySize = (typeof entry.size === "number" && entry.size > 0) ? entry.size : 0;
         function advanceInlineBytes(bytesLen) {
             if (state.totalBytes > 0) {
@@ -4351,35 +5950,276 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             return Promise.resolve(recEmpty);
         }
         var entryHash = entry.hash || entry.sha1 || entry.version || "";
-        var targetUrl = buildHashedResourceUrl(rawTargetUrl, entryHash);
-        return downloadWithProgress(targetUrl, minPct, maxPct, STATUS_LOADING_RESOURCES, entrySize)
-            .then(function (downloadedBytes) {
-                return registerPreloadedResourceEntry(entry, downloadedBytes);
-            })
-            .then(preloadRecordImageElement)
-            .catch(function (err) {
-                if (config && config.requireResourceManifest === true) {
-                    throw err;
-                }
-                logDiagnostic("resource preload skipped for " + resolveAbsoluteUrl(targetUrl) + ": " + (err && err.message ? err.message : String(err)));
-                if (global.console && typeof global.console.warn === "function") {
-                    global.console.warn("[GenericUI Loader] Failed to preload resource " + resolveAbsoluteUrl(targetUrl) + "\n" + formatErrorDetails(err).stack, err);
-                }
+        var hashedUrl = buildHashedResourceUrl(rawTargetUrl, entryHash);
+        var resolvedAbsoluteUrl = resolveAbsoluteUrl(hashedUrl);
+        var id = entry.id != null ? String(entry.id) : (entry.resourceId != null ? String(entry.resourceId) : "");
+        var type = (entry.type || entry.resourceType) ? String(entry.type || entry.resourceType) : inferResourceType(rawTargetUrl);
+        var name = entry.name ? String(entry.name) : inferResourceName(rawTargetUrl, id);
+        var mimeType = (entry.mimeType || entry.contentType) ? String(entry.mimeType || entry.contentType) : guessMimeType(rawTargetUrl || name, type);
+        var mode = resolveEntryPreloadMode(entry);
+
+        if (mode === "none") {
+            return Promise.resolve(registerDeferredResourceEntry(entry, rawTargetUrl, hashedUrl, resolvedAbsoluteUrl));
+        }
+
+        if (mode === "image") {
+            var imgRecord = {
+                kind: "image",
+                id: id,
+                type: type,
+                name: name,
+                path: rawTargetUrl,
+                hash: entryHash,
+                url: resolvedAbsoluteUrl,
+                relativeUrl: hashedUrl,
+                imageElement: null,
+                loaded: false,
+                naturalWidth: 0,
+                naturalHeight: 0,
+                mimeType: mimeType
+            };
+            registerUrlRecordKeysInStore(store, entry, hashedUrl, resolvedAbsoluteUrl, imgRecord);
+            if (typeof global.Image !== "function") {
                 advanceInlineBytes(0);
-                return null;
+                return Promise.resolve(imgRecord);
+            }
+            return new Promise(function (resolve) {
+                var img = new global.Image();
+                img.decoding = "async";
+                imgRecord.imageElement = img;
+                var settled = false;
+                var timer = typeof global.setTimeout === "function"
+                    ? global.setTimeout(function () {
+                        if (!settled) {
+                            settled = true;
+                            imgRecord.loaded = false;
+                            logDiagnostic("image preload timed out for " + resolvedAbsoluteUrl);
+                            advanceInlineBytes(0);
+                            resolve(imgRecord);
+                        }
+                    }, 8000)
+                    : null;
+                function finishImage(isLoaded) {
+                    if (settled) {
+                        return;
+                    }
+                    settled = true;
+                    if (timer !== null && typeof global.clearTimeout === "function") {
+                        global.clearTimeout(timer);
+                    }
+                    imgRecord.url = img.src || resolvedAbsoluteUrl;
+                    imgRecord.loaded = isLoaded;
+                    imgRecord.naturalWidth = img.naturalWidth || 0;
+                    imgRecord.naturalHeight = img.naturalHeight || 0;
+                    registerUrlRecordKeysInStore(store, entry, hashedUrl, imgRecord.url, imgRecord);
+                    advanceInlineBytes(0);
+                    resolve(imgRecord);
+                }
+                img.onload = function () {
+                    if (typeof img.decode === "function") {
+                        try {
+                            var decPromise = img.decode();
+                            if (decPromise && typeof decPromise.then === "function") {
+                                decPromise.then(function () { finishImage(true); }, function () { finishImage(true); });
+                                return;
+                            }
+                        } catch (decErr) {
+                        }
+                    }
+                    finishImage(true);
+                };
+                img.onerror = function () {
+                    logDiagnostic("image preload error for " + resolvedAbsoluteUrl);
+                    finishImage(false);
+                };
+                img.src = hashedUrl;
+                if (img.complete) {
+                    if (typeof img.decode === "function") {
+                        try {
+                            var syncDec = img.decode();
+                            if (syncDec && typeof syncDec.then === "function") {
+                                syncDec.then(function () { finishImage(true); }, function () { finishImage(true); });
+                                return;
+                            }
+                        } catch (syncDecErr) {
+                        }
+                    }
+                    finishImage(true);
+                }
             });
+        }
+
+        if (mode === "active-link") {
+            var els = getDomElements();
+            var existingLink = findMatchingHeadLink(els.doc, "stylesheet", rawTargetUrl, hashedUrl);
+            var activeStyleRecord = {
+                kind: "style",
+                id: id,
+                type: type,
+                name: name,
+                path: rawTargetUrl,
+                hash: entryHash,
+                url: (existingLink && existingLink.href) ? existingLink.href : resolvedAbsoluteUrl,
+                relativeUrl: hashedUrl,
+                linkElement: existingLink || null,
+                loaded: true,
+                mimeType: "text/css"
+            };
+            registerUrlRecordKeysInStore(store, entry, hashedUrl, activeStyleRecord.url, activeStyleRecord);
+            if (!existingLink || existingLink.sheet) {
+                advanceInlineBytes(0);
+                return Promise.resolve(activeStyleRecord);
+            }
+            return new Promise(function (resolve) {
+                var settled = false;
+                var timer = typeof global.setTimeout === "function"
+                    ? global.setTimeout(function () {
+                        if (!settled) {
+                            settled = true;
+                            advanceInlineBytes(0);
+                            resolve(activeStyleRecord);
+                        }
+                    }, 8000)
+                    : null;
+                function finishLink(ok) {
+                    if (settled) {
+                        return;
+                    }
+                    settled = true;
+                    if (timer !== null && typeof global.clearTimeout === "function") {
+                        global.clearTimeout(timer);
+                    }
+                    activeStyleRecord.loaded = ok;
+                    activeStyleRecord.url = existingLink.href || resolvedAbsoluteUrl;
+                    registerUrlRecordKeysInStore(store, entry, hashedUrl, activeStyleRecord.url, activeStyleRecord);
+                    advanceInlineBytes(0);
+                    resolve(activeStyleRecord);
+                }
+                existingLink.addEventListener("load", function () { finishLink(true); }, { once: true });
+                existingLink.addEventListener("error", function () { finishLink(false); }, { once: true });
+                if (existingLink.sheet) {
+                    finishLink(true);
+                }
+            });
+        }
+
+        if (mode === "preload-link") {
+            var pEls = getDomElements();
+            var doc = pEls.doc;
+            var preloadRecord = {
+                kind: "style",
+                id: id,
+                type: type,
+                name: name,
+                path: rawTargetUrl,
+                hash: entryHash,
+                url: resolvedAbsoluteUrl,
+                relativeUrl: hashedUrl,
+                preloadLink: null,
+                loaded: false,
+                mimeType: "text/css"
+            };
+            registerUrlRecordKeysInStore(store, entry, hashedUrl, resolvedAbsoluteUrl, preloadRecord);
+            if (!doc || !doc.head || typeof doc.createElement !== "function") {
+                preloadRecord.loaded = true;
+                advanceInlineBytes(0);
+                return Promise.resolve(preloadRecord);
+            }
+            var existingPreload = findMatchingHeadLink(doc, "preload", rawTargetUrl, hashedUrl);
+            if (existingPreload) {
+                preloadRecord.preloadLink = existingPreload;
+                preloadRecord.url = existingPreload.href || resolvedAbsoluteUrl;
+                preloadRecord.loaded = true;
+                registerUrlRecordKeysInStore(store, entry, hashedUrl, preloadRecord.url, preloadRecord);
+                advanceInlineBytes(0);
+                return Promise.resolve(preloadRecord);
+            }
+            var preloadLink = doc.createElement("link");
+            preloadLink.setAttribute("rel", "preload");
+            preloadLink.setAttribute("as", "style");
+            preloadLink.setAttribute("href", hashedUrl);
+            preloadRecord.preloadLink = preloadLink;
+            return new Promise(function (resolve) {
+                var settled = false;
+                var timer = typeof global.setTimeout === "function"
+                    ? global.setTimeout(function () {
+                        if (!settled) {
+                            settled = true;
+                            preloadRecord.loaded = false;
+                            advanceInlineBytes(0);
+                            resolve(preloadRecord);
+                        }
+                    }, 8000)
+                    : null;
+                function finishPreload(ok) {
+                    if (settled) {
+                        return;
+                    }
+                    settled = true;
+                    if (timer !== null && typeof global.clearTimeout === "function") {
+                        global.clearTimeout(timer);
+                    }
+                    preloadRecord.loaded = ok;
+                    preloadRecord.url = preloadLink.href || resolvedAbsoluteUrl;
+                    registerUrlRecordKeysInStore(store, entry, hashedUrl, preloadRecord.url, preloadRecord);
+                    advanceInlineBytes(0);
+                    resolve(preloadRecord);
+                }
+                preloadLink.addEventListener("load", function () { finishPreload(true); }, { once: true });
+                preloadLink.addEventListener("error", function () { finishPreload(false); }, { once: true });
+                doc.head.appendChild(preloadLink);
+            });
+        }
+
+        advanceInlineBytes(0);
+        return Promise.resolve(null);
     }
 
     function preloadAllResources(config) {
         updateProgress(0, STATUS_LOADING_RESOURCES);
-        return resolveManifestEntries(config).then(function (entries) {
+        return Promise.all([
+            resolveManifestEntries(config),
+            fetchResourcesCatalogIfNeeded()
+        ]).then(function (results) {
+            var entries = results[0];
             if (!entries || entries.length === 0) {
+                if (state.pendingResourcesCatalog) {
+                    applyGenericUiResourcesCatalog(state.pendingResourcesCatalog);
+                }
                 if (state.totalBytes <= 0) {
                     updateProgress(50, STATUS_LOADING_RESOURCES);
                 }
                 return global.__GENERICUI_PRELOADED_RESOURCES__;
             }
-            var count = entries.length;
+            var preloadEntries = [];
+            for (var i = 0; i < entries.length; i++) {
+                var item = entries[i];
+                if (!item) continue;
+                var mode = resolveEntryPreloadMode(item);
+                if (mode === "none") {
+                    var rawUrl = item.path || item.url || item.src || item.href;
+                    if (rawUrl) {
+                        var h = item.hash || item.sha1 || item.version || "";
+                        var hUrl = buildHashedResourceUrl(rawUrl, h);
+                        registerDeferredResourceEntry(item, rawUrl, hUrl, resolveAbsoluteUrl(hUrl));
+                    }
+                } else {
+                    preloadEntries.push(item);
+                }
+            }
+            if (preloadEntries.length === 0) {
+                if (state.pendingResourcesCatalog) {
+                    applyGenericUiResourcesCatalog(state.pendingResourcesCatalog);
+                }
+                if (state.totalBytes <= 0) {
+                    updateProgress(50, STATUS_LOADING_RESOURCES);
+                } else {
+                    var onlyDeferredPct = Math.min(99, Math.round((state.loadedBytes / state.totalBytes) * 100));
+                    updateProgress(onlyDeferredPct, STATUS_LOADING_RESOURCES);
+                }
+                return global.__GENERICUI_PRELOADED_RESOURCES__;
+            }
+            var count = preloadEntries.length;
             var nextIndex = 0;
             var completed = 0;
             var concurrency = Math.max(1, Math.min(6, count));
@@ -4388,7 +6228,7 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
                 if (nextIndex >= count) {
                     return Promise.resolve();
                 }
-                var item = entries[nextIndex++];
+                var item = preloadEntries[nextIndex++];
                 return preloadSingleResource(item, 5, 5, config).then(function () {
                     completed++;
                     if (state.totalBytes <= 0) {
@@ -4648,26 +6488,46 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
                     return;
                 }
 
-                if (isEsModule && typeof global.Blob === "function" && global.URL && typeof global.URL.createObjectURL === "function") {
-                    var blob = new global.Blob([code], { type: "text/javascript" });
-                    var blobUrl = global.URL.createObjectURL(blob);
-                    var modScript = els.doc.createElement("script");
-                    modScript.type = "module";
-                    modScript.src = blobUrl;
-                    modScript.onload = function () {
-                        global.URL.revokeObjectURL(blobUrl);
-                        finalizeExecution(beforeKeys);
-                    };
-                    modScript.onerror = function () {
-                        global.URL.revokeObjectURL(blobUrl);
-                        settleReject(createLoaderError(
-                            "Failed to execute ES module script " + resolveAbsoluteUrl(sourceUrl),
-                            null,
-                            { phase: isWasm ? "Wasm glue script" : "JS bundle", scriptUrl: resolveAbsoluteUrl(sourceUrl), bytes: jsBytes ? jsBytes.byteLength : 0 }
-                        ));
-                    };
-                    (els.doc.body || els.doc.head || els.doc.documentElement).appendChild(modScript);
-                    return;
+                if (isEsModule) {
+                    if (sourceUrl) {
+                        var directModScript = els.doc.createElement("script");
+                        directModScript.type = "module";
+                        directModScript.src = sourceUrl;
+                        directModScript.onload = function () {
+                            finalizeExecution(beforeKeys);
+                        };
+                        directModScript.onerror = function () {
+                            settleReject(createLoaderError(
+                                "Failed to execute ES module script " + resolveAbsoluteUrl(sourceUrl),
+                                null,
+                                { phase: isWasm ? "Wasm glue script" : "JS bundle", scriptUrl: resolveAbsoluteUrl(sourceUrl), bytes: jsBytes ? jsBytes.byteLength : 0 }
+                            ));
+                        };
+                        logDiagnostic("executing ES module script " + resolveAbsoluteUrl(sourceUrl) + " via <script type=\"module\" src>");
+                        (els.doc.body || els.doc.head || els.doc.documentElement).appendChild(directModScript);
+                        return;
+                    }
+                    if (typeof global.Blob === "function" && global.URL && typeof global.URL.createObjectURL === "function") {
+                        var blob = new global.Blob([code], { type: "text/javascript" });
+                        var blobUrl = global.URL.createObjectURL(blob);
+                        var modScript = els.doc.createElement("script");
+                        modScript.type = "module";
+                        modScript.src = blobUrl;
+                        modScript.onload = function () {
+                            global.URL.revokeObjectURL(blobUrl);
+                            finalizeExecution(beforeKeys);
+                        };
+                        modScript.onerror = function () {
+                            global.URL.revokeObjectURL(blobUrl);
+                            settleReject(createLoaderError(
+                                "Failed to execute ES module script " + resolveAbsoluteUrl(sourceUrl),
+                                null,
+                                { phase: isWasm ? "Wasm glue script" : "JS bundle", scriptUrl: resolveAbsoluteUrl(sourceUrl), bytes: jsBytes ? jsBytes.byteLength : 0 }
+                            ));
+                        };
+                        (els.doc.body || els.doc.head || els.doc.documentElement).appendChild(modScript);
+                        return;
+                    }
                 }
 
                 if (code.length > 0) {
@@ -4712,6 +6572,31 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
         return val;
     }
 
+    function normalizePinnedRuntime(raw) {
+        if (!raw) {
+            return "";
+        }
+        var lower = String(raw).replace(/^\s+|\s+$/g, "").toLowerCase();
+        if (lower === "wasm" || lower === "wasmjs" || lower === "wasm-js") {
+            return "wasmJs";
+        }
+        if (lower === "js" || lower === "jsir" || lower === "js-ir") {
+            return "js";
+        }
+        return "";
+    }
+
+    function readQueryRuntimeParam() {
+        try {
+            if (global.location && typeof global.location.search === "string" && typeof global.URLSearchParams === "function") {
+                var params = new global.URLSearchParams(global.location.search);
+                return params.get("runtime") || "";
+            }
+        } catch (e) {
+        }
+        return "";
+    }
+
     function resolveLoaderConfig() {
         var cfg = global.GenericUiLoaderConfig || {};
         var els = getDomElements();
@@ -4726,6 +6611,13 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             }
             return "";
         }
+
+        var pinnedRuntime = normalizePinnedRuntime(
+            readQueryRuntimeParam() ||
+            global.__GENERICUI_TEST_RUNTIME__ ||
+            cfg.pinnedRuntime ||
+            readTagAttr(scriptEl, "data-pinned-runtime")
+        );
 
         var rawWasmSrc = readTagAttr(wasmTag, "src");
         var isDirectWasmBinary = /\.wasm(\?.*)?$/i.test(rawWasmSrc);
@@ -4743,13 +6635,16 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             for (var j = 1; j < allJsTags.length; j++) {
                 var extraSrc = readTagAttr(allJsTags[j], "src");
                 if (extraSrc) {
+                    if (pinnedRuntime === "wasmJs" && /(?:^|\/)(?:js|test-js)\//i.test(extraSrc)) {
+                        continue;
+                    }
                     additionalJsUrls.push(extraSrc);
                 }
             }
         }
 
         var wasmJsUrl = cfg.wasmJsUrl ||
-            (isDirectWasmBinary ? jsIrUrl : rawWasmSrc) ||
+            (isDirectWasmBinary ? "" : rawWasmSrc) ||
             readTagAttr(scriptEl, "data-wasm-js-url") ||
             readTagAttr(splashEl, "data-wasm-js-url");
 
@@ -4759,6 +6654,13 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             (isDirectWasmBinary ? rawWasmSrc : "") ||
             readTagAttr(scriptEl, "data-wasm-binary-url") ||
             readTagAttr(splashEl, "data-wasm-binary-url");
+
+        if (pinnedRuntime === "js") {
+            wasmJsUrl = "";
+            wasmBinaryUrl = "";
+        } else if (pinnedRuntime === "wasmJs") {
+            jsIrUrl = "";
+        }
 
         var resourcesLink = els.resourcesLink;
         var resourceManifestUrl = cfg.resourceManifestUrl ||
@@ -4772,6 +6674,7 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             : (parseInt(readTagAttr(scriptEl, "data-fade-duration-ms") || readTagAttr(splashEl, "data-fade-duration-ms"), 10) || 350);
 
         return {
+            pinnedRuntime: pinnedRuntime,
             wasmJsUrl: wasmJsUrl,
             wasmBinaryUrl: wasmBinaryUrl,
             jsIrUrl: jsIrUrl,
@@ -4841,16 +6744,36 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
     }
 
     function loadWasmPrimaryWithFallback(config) {
-        var canFallback = Boolean(config.jsIrUrl && config.jsIrUrl !== config.wasmJsUrl);
+        var strictWasmOnly = config.pinnedRuntime === "wasmJs";
+        var strictJsOnly = config.pinnedRuntime === "js";
+        var canFallback = !strictWasmOnly && Boolean(config.jsIrUrl && config.jsIrUrl !== config.wasmJsUrl);
         state.canFallbackToJs = canFallback;
         logDiagnostic("config" + describeContext({
+            pinnedRuntime: config.pinnedRuntime || "(auto)",
             wasmJsUrl: config.wasmJsUrl ? resolveAbsoluteUrl(config.wasmJsUrl) : "",
             wasmBinaryUrl: config.wasmBinaryUrl ? resolveAbsoluteUrl(config.wasmBinaryUrl) : "",
             jsIrUrl: config.jsIrUrl ? resolveAbsoluteUrl(config.jsIrUrl) : "",
             canFallbackToJs: canFallback
         }));
+        if (strictJsOnly) {
+            return loadJsIrFallback(config, STATUS_LOADING_APPLICATION, null);
+        }
         var wasmSupported = state.wasmSupported !== null ? state.wasmSupported : detectWasmSupport();
         logDiagnostic("WebAssembly + WasmGC support detected: " + wasmSupported);
+        if (strictWasmOnly && !wasmSupported) {
+            return Promise.reject(createLoaderError(
+                "Strict wasmJs runtime pinned, but WebAssembly (with WasmGC) is not supported in this runtime.",
+                null,
+                { pinnedRuntime: "wasmJs", userAgent: global.navigator ? global.navigator.userAgent : "" }
+            ));
+        }
+        if (strictWasmOnly && !config.wasmJsUrl) {
+            return Promise.reject(createLoaderError(
+                "Strict wasmJs runtime pinned, but no WasmJS bundle loader URL was configured.",
+                null,
+                { pinnedRuntime: "wasmJs", wasmBinaryUrl: config.wasmBinaryUrl || "" }
+            ));
+        }
         if (wasmSupported && config.wasmJsUrl) {
             installWasmHooks();
             state.loadingWasm = true;
@@ -5058,8 +6981,11 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
             })
             .then(function () {
                 registerServiceWorkerIfEnabled();
+                global.__GENERICUI_LOADER_READY__ = true;
             })
             .catch(function (err) {
+                global.__GENERICUI_LOADER_ERROR__ = err ? (err.message || String(err)) : "Loader failed";
+                global.__GENERICUI_LOADER_READY__ = true;
                 showError(err, STATUS_ERROR);
             });
     }
@@ -5109,6 +7035,7 @@ genericui\:toolpalette { display: grid; box-sizing: border-box; }"""
         }
     }
 })(typeof window !== "undefined" ? window : globalThis);
+
 """.trimIndent()
 
         const val WEB_TEST_HARNESS_JS_SOURCE: String = """(function (global) {

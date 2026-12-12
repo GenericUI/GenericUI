@@ -2,13 +2,12 @@ package com.nexustools.genericui.resources
 
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.style.color.RgbaColor
-import com.nexustools.knode.buffer.KNodeBuffer
 import com.nexustools.knode.io.KNodeReadable
 import com.nexustools.knode.modules.stream.KNodeStream
 
 /**
- * Default cross-platform [ResourceResolverNativeImpl] resolving values, binary payloads,
- * and asynchronous [KNodeReadable] streams from [Resources.activeTable].
+ * Default cross-platform [ResourceResolverNativeImpl] resolving metadata, URLs, scalar values,
+ * and asynchronous [KNodeReadable] streams from [Resources.activeTable] and subclasses.
  */
 open class DefaultResourceResolverNativeImpl : ResourceResolverNativeImpl {
 
@@ -18,8 +17,7 @@ open class DefaultResourceResolverNativeImpl : ResourceResolverNativeImpl {
     override fun resolveUrl(resId: ResourceID): String =
         Resources.activeTable.getUrl(resId)
 
-    override fun resolveBytes(resId: ResourceID): ByteArray? =
-        Resources.activeTable.getRawBytes(resId)
+    override fun resolveBytes(resId: ResourceID): ByteArray? = null
 
     override fun resolveString(resId: ResourceID): String? =
         Resources.activeTable.getStringOrNull(resId)
@@ -31,15 +29,12 @@ open class DefaultResourceResolverNativeImpl : ResourceResolverNativeImpl {
         Resources.activeTable.getDimenOrNull(resId)
 
     override suspend fun openResourceStream(resId: ResourceID): KNodeReadable? {
+        require(resId.type.isReadable) {
+            "Resource type ${resId.type} is not Readable-compatible: $resId"
+        }
         val rawBytes = resolveBytes(resId)
         if (rawBytes != null) {
             return KNodeStream.readableFromBytes(rawBytes)
-        }
-        val rawText = Resources.activeTable.getRawText(resId)
-            ?: Resources.activeTable.getStringOrNull(resId)
-            ?: Resources.activeTable.getDrawable(resId)?.svgSource
-        if (rawText != null) {
-            return KNodeStream.readableFromBuffer(KNodeBuffer.from(rawText))
         }
         return null
     }

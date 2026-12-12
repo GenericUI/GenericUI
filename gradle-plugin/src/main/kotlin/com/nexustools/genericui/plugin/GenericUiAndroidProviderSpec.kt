@@ -1,6 +1,7 @@
 package com.nexustools.genericui.plugin
 
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Specification for a custom Android `<provider>` (`ContentProvider`) component.
@@ -31,4 +32,27 @@ open class GenericUiAndroidProviderSpec(val className: String) : Serializable {
         copy.initOrder = initOrder
         metaDataList.mapTo(copy.metaDataList) { it.copy() }
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+        other as GenericUiAndroidProviderSpec
+        return className == other.className &&
+            authorities == other.authorities &&
+            exported == other.exported &&
+            enabled == other.enabled &&
+            grantUriPermissions == other.grantUriPermissions &&
+            initOrder == other.initOrder &&
+            metaDataList == other.metaDataList
+    }
+
+    override fun hashCode(): Int = Objects.hash(
+        className,
+        authorities,
+        exported,
+        enabled,
+        grantUriPermissions,
+        initOrder,
+        metaDataList
+    )
 }

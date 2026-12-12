@@ -165,7 +165,8 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
         val svgPaths: List<String>,
         val viewBoxWidth: Float,
         val viewBoxHeight: Float,
-        val base64Data: String?
+        val base64Data: String?,
+        val subDirSegments: List<String> = emptyList()
     ) {
         val win32ResourceId: Int
             get() = win32IdFor(0x01, numericId)
@@ -202,7 +203,8 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
         val rawValue: String,
         val base64Data: String? = null,
         val scopePrefix: String = "app",
-        val categoryDir: String = ""
+        val categoryDir: String = "",
+        val subDirSegments: List<String> = emptyList()
     ) {
         fun win32ResourceId(typeCode: Int): Int = win32IdFor(typeCode, numericId)
 
@@ -232,7 +234,8 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
         val relativePath: String,
         val textContent: String?,
         val base64Content: String?,
-        val categoryDir: String = "raw"
+        val categoryDir: String = "raw",
+        val subDirSegments: List<String> = emptyList()
     ) {
         fun win32ResourceId(typeCode: Int = 0x07): Int = win32IdFor(typeCode, numericId)
 
@@ -300,7 +303,8 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
             file: File,
             relPath: String,
             ext: String,
-            defaultViewBox: Float = 24f
+            defaultViewBox: Float = 24f,
+            subDirSegments: List<String> = emptyList()
         ): DrawableEntry {
             val canonicalRel = canonicalAppPath(relPath)
             val numId = (0x7f01 shl 16) or (nextDrawableIdx++ and 0xFFFF)
@@ -317,7 +321,8 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
                     svgPaths = pathList,
                     viewBoxWidth = vbW,
                     viewBoxHeight = vbH,
-                    base64Data = null
+                    base64Data = null,
+                    subDirSegments = subDirSegments
                 )
             } else {
                 val b64 = Base64.getEncoder().encodeToString(file.readBytes())
@@ -330,14 +335,16 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
                     svgPaths = emptyList(),
                     viewBoxWidth = defaultViewBox,
                     viewBoxHeight = defaultViewBox,
-                    base64Data = b64
+                    base64Data = b64,
+                    subDirSegments = subDirSegments
                 )
             }
         }
 
-        fun recordAndroidVariant(entry: DrawableEntry, parentDirLower: String) {
+        fun recordAndroidVariant(entry: DrawableEntry, parentDirLower: String, baseIdent: String = entry.name) {
             val (kind, qualifier) = extractAndroidKindAndQualifier(parentDirLower)
-            val resolvedFlatName = drawables[entry.name]?.flatName ?: entry.flatName
+            val scopedKey = if (entry.subDirSegments.isEmpty()) baseIdent else "${entry.subDirSegments.joinToString("/")}/$baseIdent"
+            val resolvedFlatName = drawables[scopedKey]?.flatName ?: drawables[baseIdent]?.flatName ?: entry.flatName
             val key = "$kind$qualifier/$resolvedFlatName"
             if (key !in androidVariants) {
                 androidVariants[key] = AndroidDrawableVariant(
@@ -373,6 +380,12 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
                 lower.startsWith("cursor")
         }
 
+        fun sanitizedSubDirs(segments: List<String>): List<String> =
+            segments.mapNotNull { seg -> sanitizeIdentifier(seg).takeIf { it.isNotEmpty() } }
+
+        fun scopeKey(subDirs: List<String>, name: String): String =
+            if (subDirs.isEmpty()) name else "${subDirs.joinToString("/")}/$name"
+
         val subdirUnprefixedCandidates = linkedMapOf<String, MutableList<Pair<String, () -> DrawableEntry>>>()
 
         for (root in existingDirs) {
@@ -384,50 +397,73 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
                 )
                 .forEach { file ->
                 val relPath = file.relativeTo(root).invariantSeparatorsPath
-                val parentDir = file.parentFile?.name?.lowercase() ?: ""
+                val pathSegments = relPath.split('/').dropLast(1)
+                val topDirLower = pathSegments.firstOrNull()?.lowercase() ?: ""
+                val parentDir = pathSegments.lastOrNull()?.lowercase() ?: ""
                 val ext = file.extension.lowercase()
                 val ident = sanitizeIdentifier(file.nameWithoutExtension)
-                val pathSegments = relPath.split('/').dropLast(1)
+
+                val isTopDrawableRoot = topDirLower.startsWith("drawable") ||
+                    topDirLower.startsWith("mipmap") ||
+                    topDirLower == "icons" ||
+                    topDirLower == "images"
+                val isTopStyleRoot = topDirLower in setOf("styles", "style", "css", "scss", "sass")
+                val isTopRawRoot = topDirLower == "raw" || topDirLower == "scripts"
+                val isTopMediaRoot = topDirLower in setOf("media", "audio", "video")
+                val isTopFontRoot = topDirLower == "font" || topDirLower == "fonts"
+                val isTopXmlRoot = topDirLower.startsWith("xml")
 
                 when {
                     parentDir == "cursors" || parentDir == "cursor" || ext == "cur" -> {
                         if (ident.isNotEmpty() && (ext == "cur" || ext in drawableExts)) {
                             cursors.putIfAbsent(ident, file)
-                            val entry = buildDrawableEntry(ident, file, relPath, ext, defaultViewBox = 32f)
-                            if (ident !in drawables) {
-                                drawables[ident] = entry
+                            val subDirs = if (isTopDrawableRoot) sanitizedSubDirs(pathSegments.drop(1)) else emptyList()
+                            val dKey = scopeKey(subDirs, ident)
+                            val entry = buildDrawableEntry(ident, file, relPath, ext, defaultViewBox = 32f, subDirSegments = subDirs)
+                            if (dKey !in drawables) {
+                                drawables[dKey] = entry
                             }
                             recordAndroidVariant(entry, parentDir)
                         }
                     }
-                    parentDir.startsWith("drawable") || parentDir.startsWith("mipmap") ||
+                    (isTopDrawableRoot || parentDir.startsWith("drawable") || parentDir.startsWith("mipmap") ||
                         parentDir == "icons" || parentDir == "images" ||
-                        (file.parentFile == root && ext in drawableExts) -> {
-                        if (ident.isNotEmpty() && ext in drawableExts) {
+                        (file.parentFile == root && ext in drawableExts)) &&
+                        ext in drawableExts &&
+                        (isTopDrawableRoot || !isExcludedDrawableFolderSegment(topDirLower)) -> {
+                        if (ident.isNotEmpty()) {
                             if (ident.contains("cursor")) {
                                 cursors.putIfAbsent(ident, file)
                             }
-                            val entry = buildDrawableEntry(ident, file, relPath, ext, defaultViewBox = 24f)
-                            if (ident !in drawables) {
-                                drawables[ident] = entry
+                            val subDirs = if (isTopDrawableRoot) sanitizedSubDirs(pathSegments.drop(1)) else emptyList()
+                            val dKey = scopeKey(subDirs, ident)
+                            val effIdent = if (dKey !in drawables) ident else "${ident}_${sanitizeIdentifier(ext)}"
+                            val effKey = scopeKey(subDirs, effIdent)
+                            val entry = buildDrawableEntry(effIdent, file, relPath, ext, defaultViewBox = 24f, subDirSegments = subDirs)
+                            if (effKey !in drawables) {
+                                drawables[effKey] = entry
                             }
-                            recordAndroidVariant(entry, parentDir)
+                            recordAndroidVariant(entry, parentDir.ifEmpty { "drawable" }, baseIdent = ident)
                         }
                     }
-                    (parentDir in setOf("styles", "style", "css", "scss", "sass") ||
-                        relPath.substringBefore('/', "").lowercase() in setOf("styles", "style", "css", "scss", "sass") ||
+                    (isTopStyleRoot || parentDir in setOf("styles", "style", "css", "scss", "sass") ||
                         file.parentFile == root) &&
                         ext in setOf("scss", "sass", "css") && !file.name.startsWith("_") -> {
-                        if (ident.isNotEmpty() && ident !in styles) {
-                            val numId = (0x7f0c shl 16) or (nextStyleIdx++ and 0xFFFF)
-                            styles[ident] = RawEntry(
-                                name = ident,
-                                numericId = numId,
-                                relativePath = canonicalAppPath(relPath),
-                                textContent = file.readText(),
-                                base64Content = null,
-                                categoryDir = "style"
-                            )
+                        if (ident.isNotEmpty()) {
+                            val subDirs = if (isTopStyleRoot) sanitizedSubDirs(pathSegments.drop(1)) else emptyList()
+                            val sKey = scopeKey(subDirs, ident)
+                            if (sKey !in styles) {
+                                val numId = (0x7f0c shl 16) or (nextStyleIdx++ and 0xFFFF)
+                                styles[sKey] = RawEntry(
+                                    name = ident,
+                                    numericId = numId,
+                                    relativePath = canonicalAppPath(relPath),
+                                    textContent = file.readText(),
+                                    base64Content = null,
+                                    categoryDir = "style",
+                                    subDirSegments = subDirs
+                                )
+                            }
                         }
                     }
                     parentDir.startsWith("values") && ext == "xml" -> {
@@ -465,54 +501,93 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
                             }
                         )
                     }
-                    parentDir == "raw" || parentDir == "scripts" -> {
-                        val effectiveIdent = if (ident !in raws) ident else "${ident}_${sanitizeIdentifier(ext)}"
-                        if (ident.isNotEmpty() && effectiveIdent.isNotEmpty() && effectiveIdent !in raws) {
+                    isTopRawRoot || isTopMediaRoot || parentDir == "raw" || parentDir == "scripts" ||
+                        parentDir in setOf("media", "audio", "video") -> {
+                        val subDirs = when {
+                            isTopRawRoot -> sanitizedSubDirs(pathSegments.drop(1))
+                            isTopMediaRoot -> sanitizedSubDirs(pathSegments)
+                            else -> emptyList()
+                        }
+                        val baseKey = scopeKey(subDirs, ident)
+                        val effectiveIdent = if (baseKey !in raws) ident else "${ident}_${sanitizeIdentifier(ext)}"
+                        val effKey = scopeKey(subDirs, effectiveIdent)
+                        if (ident.isNotEmpty() && effectiveIdent.isNotEmpty() && effKey !in raws) {
                             val numId = (0x7f07 shl 16) or (nextRawIdx++ and 0xFFFF)
                             val isText = ext in setOf("txt", "json", "js", "ts", "glsl", "wgsl", "xml", "csv", "md")
-                            raws[effectiveIdent] = RawEntry(
+                            raws[effKey] = RawEntry(
                                 name = effectiveIdent,
                                 numericId = numId,
                                 relativePath = canonicalAppPath(relPath),
                                 textContent = if (isText) file.readText() else null,
                                 base64Content = if (!isText) Base64.getEncoder().encodeToString(file.readBytes()) else null,
-                                categoryDir = "raw"
+                                categoryDir = "raw",
+                                subDirSegments = subDirs
                             )
                         }
                     }
-                    parentDir == "font" || parentDir == "fonts" -> {
-                        val effectiveIdent = if (ident !in fonts) ident else "${ident}_${sanitizeIdentifier(ext)}"
-                        if (ident.isNotEmpty() && effectiveIdent.isNotEmpty() && effectiveIdent !in fonts && ext in setOf("ttf", "otf", "woff", "woff2")) {
+                    (isTopFontRoot || parentDir == "font" || parentDir == "fonts") &&
+                        ext in setOf("ttf", "otf", "woff", "woff2") -> {
+                        val subDirs = if (isTopFontRoot) sanitizedSubDirs(pathSegments.drop(1)) else emptyList()
+                        val baseKey = scopeKey(subDirs, ident)
+                        val effectiveIdent = if (baseKey !in fonts) ident else "${ident}_${sanitizeIdentifier(ext)}"
+                        val effKey = scopeKey(subDirs, effectiveIdent)
+                        if (ident.isNotEmpty() && effectiveIdent.isNotEmpty() && effKey !in fonts) {
                             val numId = (0x7f08 shl 16) or (nextFontIdx++ and 0xFFFF)
                             val b64 = Base64.getEncoder().encodeToString(file.readBytes())
-                            fonts[effectiveIdent] = ValueEntry(effectiveIdent, numId, canonicalAppPath(relPath), b64, categoryDir = "font")
+                            fonts[effKey] = ValueEntry(
+                                name = effectiveIdent,
+                                numericId = numId,
+                                rawValue = canonicalAppPath(relPath),
+                                base64Data = b64,
+                                categoryDir = "font",
+                                subDirSegments = subDirs
+                            )
                         }
                     }
-                    parentDir.startsWith("xml") && ext == "xml" -> {
-                        if (ident.isNotEmpty() && ident !in xmls) {
-                            val numId = (0x7f09 shl 16) or (nextXmlIdx++ and 0xFFFF)
-                            xmls[ident] = RawEntry(
-                                name = ident,
-                                numericId = numId,
-                                relativePath = canonicalAppPath(relPath),
-                                textContent = file.readText(),
-                                base64Content = null,
-                                categoryDir = "xml"
-                            )
+                    (isTopXmlRoot || parentDir.startsWith("xml")) && ext == "xml" -> {
+                        if (ident.isNotEmpty()) {
+                            val subDirs = if (isTopXmlRoot) sanitizedSubDirs(pathSegments.drop(1)) else emptyList()
+                            val xKey = scopeKey(subDirs, ident)
+                            if (xKey !in xmls) {
+                                val numId = (0x7f09 shl 16) or (nextXmlIdx++ and 0xFFFF)
+                                xmls[xKey] = RawEntry(
+                                    name = ident,
+                                    numericId = numId,
+                                    relativePath = canonicalAppPath(relPath),
+                                    textContent = file.readText(),
+                                    base64Content = null,
+                                    categoryDir = "xml",
+                                    subDirSegments = subDirs
+                                )
+                            }
                         }
                     }
                     ext in drawableExts && pathSegments.none { isExcludedDrawableFolderSegment(it) } -> {
-                        val relPathWithoutExt = relPath.substringBeforeLast('.', relPath)
-                        val subdirIdent = sanitizeIdentifier(relPathWithoutExt.replace('/', '_'))
-                        if (subdirIdent.isNotEmpty() && subdirIdent !in drawables) {
-                            val entry = buildDrawableEntry(subdirIdent, file, relPath, ext, defaultViewBox = 24f)
-                            drawables[subdirIdent] = entry
-                            recordAndroidVariant(entry, parentDir)
-                        }
-                        if (ident.isNotEmpty() && ident != subdirIdent) {
-                            subdirUnprefixedCandidates.getOrPut(ident) { mutableListOf() }.add(
-                                subdirIdent to { buildDrawableEntry(ident, file, relPath, ext, defaultViewBox = 24f) }
-                            )
+                        val subDirs = sanitizedSubDirs(pathSegments)
+                        if (ident.isNotEmpty()) {
+                            val dKey = scopeKey(subDirs, ident)
+                            val entry = drawables[dKey] ?: buildDrawableEntry(
+                                entryName = ident,
+                                file = file,
+                                relPath = relPath,
+                                ext = ext,
+                                defaultViewBox = 24f,
+                                subDirSegments = subDirs
+                            ).also { built ->
+                                drawables[dKey] = built
+                                recordAndroidVariant(built, parentDir.ifEmpty { "drawable" })
+                            }
+                            if (subDirs.isNotEmpty()) {
+                                subdirUnprefixedCandidates.getOrPut(ident) { mutableListOf() }.add(
+                                    dKey to {
+                                        entry.copy(
+                                            name = ident,
+                                            numericId = (0x7f01 shl 16) or (nextDrawableIdx++ and 0xFFFF),
+                                            subDirSegments = emptyList()
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -522,7 +597,7 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
         for ((ident, candidates) in subdirUnprefixedCandidates) {
             if (ident !in drawables) {
                 val uniqueBySubdir = candidates.distinctBy { it.first }
-                if (uniqueBySubdir.size == 1) {
+                if (uniqueBySubdir.size == 1 && drawables.values.none { it.subDirSegments.firstOrNull() == ident }) {
                     val entry = uniqueBySubdir[0].second()
                     drawables[ident] = entry
                     recordAndroidVariant(entry, "drawable")
@@ -534,13 +609,15 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
         pkgDir.mkdirs()
 
         // Ensure R.drawable.icon resolves to the project's favicon/icon or the default GenericUI icon.svg
-        if ("icon" !in drawables) {
-            val faviconDrawable = drawables["favicon"]
+        if (drawables.values.none { it.subDirSegments.isEmpty() && it.name == "icon" }) {
+            val faviconDrawable = drawables.values.firstOrNull { it.subDirSegments.isEmpty() && it.name == "favicon" }
+                ?: drawables.values.firstOrNull { it.name == "favicon" }
             val numId = (0x7f01 shl 16) or (nextDrawableIdx++ and 0xFFFF)
             if (faviconDrawable != null) {
                 drawables["icon"] = faviconDrawable.copy(
                     name = "icon",
-                    numericId = numId
+                    numericId = numId,
+                    subDirSegments = emptyList()
                 )
             } else {
                 val defaultSvg = GenericUiDefaultIconProvider.loadDefaultIconSvgText(projDir)
@@ -555,7 +632,8 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
                     svgPaths = pathList,
                     viewBoxWidth = vbW,
                     viewBoxHeight = vbH,
-                    base64Data = null
+                    base64Data = null,
+                    subDirSegments = emptyList()
                 )
             }
         }
@@ -876,10 +954,8 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
         appendLine("import com.nexustools.genericui.core.GenericUI")
         appendLine("import com.nexustools.genericui.enums.ui.ThemeMode")
         appendLine("import com.nexustools.genericui.res.DrawableResource")
-        appendLine("import com.nexustools.genericui.resources.ResourceID")
-        appendLine("import com.nexustools.genericui.resources.ResourceResolver")
-        appendLine("import com.nexustools.genericui.resources.ResourceType")
         appendLine("import com.nexustools.genericui.res.Resources")
+        appendLine("import com.nexustools.genericui.resources.*")
         appendLine()
         appendLine("/**")
         appendLine(" * Auto-generated by GenericUI `compileGenericUiResources`.")
@@ -902,107 +978,238 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
         appendLine("        GenericUI.defaultThemeMode = DEFAULT_THEME_MODE")
         appendLine("        val table = Resources.activeTable")
         for (d in drawables) {
-            val pathsLiteral = if (d.svgPaths.isEmpty()) {
-                "emptyList()"
-            } else {
-                "listOf(" + d.svgPaths.joinToString(", ") { escapeKotlinString(it) } + ")"
-            }
-            val svgSrcLiteral = d.svgSource?.let { escapeKotlinString(it) } ?: "null"
-            val b64Literal = d.base64Data?.let { escapeKotlinString(it) } ?: "null"
             appendLine(
                 "        table.registerDrawable(DrawableResource(" +
-                    "resId = ResourceID(0x${d.numericId.toString(16)}, ResourceType.DRAWABLE, ${escapeKotlinString(d.name)}, ${escapeKotlinString(d.relativePath)}), " +
+                    "resId = DrawableResourceID(0x${d.numericId.toString(16)}, ${escapeKotlinString(d.name)}, ${escapeKotlinString(d.relativePath)}), " +
                     "format = ${escapeKotlinString(d.format)}, " +
-                    "svgSource = $svgSrcLiteral, " +
-                    "svgPathDataList = $pathsLiteral, " +
                     "viewBoxWidth = ${d.viewBoxWidth}f, " +
-                    "viewBoxHeight = ${d.viewBoxHeight}f, " +
-                    "base64Data = $b64Literal))"
+                    "viewBoxHeight = ${d.viewBoxHeight}f))"
             )
         }
         for (s in strings) {
             appendLine(
-                "        table.registerString(ResourceID(0x${s.numericId.toString(16)}, ResourceType.STRING, ${escapeKotlinString(s.name)}), ${escapeKotlinString(s.rawValue)})"
+                "        table.registerString(StringResourceID(0x${s.numericId.toString(16)}, ${escapeKotlinString(s.name)}), ${escapeKotlinString(s.rawValue)})"
             )
         }
         for (c in colors) {
             appendLine(
-                "        table.registerColor(ResourceID(0x${c.numericId.toString(16)}, ResourceType.COLOR, ${escapeKotlinString(c.name)}), ${escapeKotlinString(c.rawValue)})"
+                "        table.registerColor(ColorResourceID(0x${c.numericId.toString(16)}, ${escapeKotlinString(c.name)}), ${escapeKotlinString(c.rawValue)})"
             )
         }
         for (dm in dimens) {
             val numericVal = dm.rawValue.replace(Regex("[^0-9.-]"), "").toFloatOrNull() ?: 0f
             appendLine(
-                "        table.registerDimen(ResourceID(0x${dm.numericId.toString(16)}, ResourceType.DIMEN, ${escapeKotlinString(dm.name)}), ${numericVal}f)"
+                "        table.registerDimen(DimenResourceID(0x${dm.numericId.toString(16)}, ${escapeKotlinString(dm.name)}), ${numericVal}f)"
             )
         }
         for (iv in integers) {
             val intVal = iv.rawValue.trim().toIntOrNull() ?: 0
             appendLine(
-                "        table.registerInteger(ResourceID(0x${iv.numericId.toString(16)}, ResourceType.INTEGER, ${escapeKotlinString(iv.name)}), $intVal)"
+                "        table.registerInteger(IntegerResourceID(0x${iv.numericId.toString(16)}, ${escapeKotlinString(iv.name)}), $intVal)"
             )
         }
         for (bv in bools) {
             val boolVal = bv.rawValue.trim().equals("true", ignoreCase = true)
             appendLine(
-                "        table.registerBool(ResourceID(0x${bv.numericId.toString(16)}, ResourceType.BOOL, ${escapeKotlinString(bv.name)}), $boolVal)"
+                "        table.registerBool(BoolResourceID(0x${bv.numericId.toString(16)}, ${escapeKotlinString(bv.name)}), $boolVal)"
             )
         }
         for (rw in raws) {
-            if (rw.textContent != null) {
-                appendLine(
-                    "        table.registerRawText(ResourceID(0x${rw.numericId.toString(16)}, ResourceType.RAW, ${escapeKotlinString(rw.name)}, ${escapeKotlinString(rw.relativePath)}), ${escapeKotlinString(rw.textContent)})"
-                )
-            } else if (rw.base64Content != null) {
-                appendLine(
-                    "        table.registerRawBase64(ResourceID(0x${rw.numericId.toString(16)}, ResourceType.RAW, ${escapeKotlinString(rw.name)}, ${escapeKotlinString(rw.relativePath)}), ${escapeKotlinString(rw.base64Content)})"
-                )
-            }
+            appendLine(
+                "        table.registerResourceId(RawResourceID(0x${rw.numericId.toString(16)}, ${escapeKotlinString(rw.name)}, ${escapeKotlinString(rw.relativePath)}))"
+            )
         }
         for (fn in fonts) {
             appendLine(
-                "        table.registerFont(ResourceID(0x${fn.numericId.toString(16)}, ResourceType.FONT, ${escapeKotlinString(fn.name)}, ${escapeKotlinString(fn.rawValue)}), ${escapeKotlinString(fn.rawValue)})"
+                "        table.registerFont(FontResourceID(0x${fn.numericId.toString(16)}, ${escapeKotlinString(fn.name)}, ${escapeKotlinString(fn.rawValue)}), ${escapeKotlinString(fn.rawValue)})"
             )
-            if (fn.base64Data != null) {
-                appendLine(
-                    "        table.registerRawBase64(ResourceID(0x${fn.numericId.toString(16)}, ResourceType.FONT, ${escapeKotlinString(fn.name)}, ${escapeKotlinString(fn.rawValue)}), ${escapeKotlinString(fn.base64Data)})"
-                )
-            }
         }
         for (xm in xmls) {
-            if (xm.textContent != null) {
-                appendLine(
-                    "        table.registerRawText(ResourceID(0x${xm.numericId.toString(16)}, ResourceType.XML, ${escapeKotlinString(xm.name)}, ${escapeKotlinString(xm.relativePath)}), ${escapeKotlinString(xm.textContent)})"
-                )
-            }
+            appendLine(
+                "        table.registerResourceId(XmlResourceID(0x${xm.numericId.toString(16)}, ${escapeKotlinString(xm.name)}, ${escapeKotlinString(xm.relativePath)}))"
+            )
         }
         for (st in styles) {
-            val resIdExpr = "ResourceID(0x${st.numericId.toString(16)}, ResourceType.STYLE, ${escapeKotlinString(st.name)}, ${escapeKotlinString(st.relativePath)})"
-            val text = st.textContent
-            if (text != null) {
-                val textExpr = if (text.length <= 32768) {
-                    escapeKotlinString(text)
-                } else {
-                    buildString {
-                        append("buildString { ")
-                        var offset = 0
-                        while (offset < text.length) {
-                            val end = (offset + 16384).coerceAtMost(text.length)
-                            append("append(")
-                            append(escapeKotlinString(text.substring(offset, end)))
-                            append("); ")
-                            offset = end
-                        }
-                        append("}")
-                    }
-                }
-                appendLine("        table.registerStyle($resIdExpr, $textExpr)")
-            } else {
-                appendLine("        table.registerResourceId($resIdExpr)")
-            }
+            appendLine(
+                "        table.registerResourceId(StyleResourceID(0x${st.numericId.toString(16)}, ${escapeKotlinString(st.name)}, ${escapeKotlinString(st.relativePath)}))"
+            )
         }
         appendLine("    }")
         appendLine("}")
+    }
+
+    private class ResTreeBranch {
+        val decls: MutableList<Pair<String, String>> = mutableListOf()
+        val children: LinkedHashMap<String, ResTreeBranch> = linkedMapOf()
+    }
+
+    private fun appendNestedCategoryObjects(
+        sb: StringBuilder,
+        drawables: List<DrawableEntry>,
+        strings: List<ValueEntry>,
+        colors: List<ValueEntry>,
+        dimens: List<ValueEntry>,
+        integers: List<ValueEntry>,
+        bools: List<ValueEntry>,
+        raws: List<RawEntry>,
+        fonts: List<ValueEntry>,
+        xmls: List<RawEntry>,
+        styles: List<RawEntry>
+    ) {
+        fun addLeaf(root: ResTreeBranch, subDirs: List<String>, propName: String, rhsExpr: String) {
+            var cur = root
+            for (seg in subDirs) {
+                cur = cur.children.getOrPut(seg) { ResTreeBranch() }
+            }
+            cur.decls.add(propName to rhsExpr)
+        }
+
+        fun emitBranch(node: ResTreeBranch, indent: String) {
+            val usedNames = node.children.keys.toMutableSet()
+            for ((rawName, rhsExpr) in node.decls) {
+                var propName = rawName
+                if (!usedNames.add(propName)) {
+                    var idx = 2
+                    while (!usedNames.add("${rawName}_$idx")) idx++
+                    propName = "${rawName}_$idx"
+                }
+                sb.appendLine("${indent}val $propName: $rhsExpr")
+            }
+            for ((segName, child) in node.children) {
+                sb.appendLine("${indent}object $segName {")
+                emitBranch(child, "$indent    ")
+                sb.appendLine("${indent}    init { GeneratedResourceRegistry.ensureInitialized() }")
+                sb.appendLine("${indent}}")
+            }
+        }
+
+        fun emitCategory(catName: String, root: ResTreeBranch) {
+            sb.appendLine("    object $catName {")
+            emitBranch(root, "        ")
+            sb.appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
+            sb.appendLine("    }")
+            sb.appendLine()
+        }
+
+        val drawableTree = ResTreeBranch().apply {
+            for (d in drawables) {
+                addLeaf(
+                    this,
+                    d.subDirSegments,
+                    d.name,
+                    "DrawableResourceID = DrawableResourceID(0x${d.numericId.toString(16)}, ${escapeKotlinString(d.name)}, ${escapeKotlinString(d.relativePath)})"
+                )
+            }
+        }
+        emitCategory("drawable", drawableTree)
+
+        val stringTree = ResTreeBranch().apply {
+            for (s in strings) {
+                addLeaf(
+                    this,
+                    s.subDirSegments,
+                    s.name,
+                    "StringResourceID = StringResourceID(0x${s.numericId.toString(16)}, ${escapeKotlinString(s.name)})"
+                )
+            }
+        }
+        emitCategory("string", stringTree)
+
+        val colorTree = ResTreeBranch().apply {
+            for (c in colors) {
+                addLeaf(
+                    this,
+                    c.subDirSegments,
+                    c.name,
+                    "ColorResourceID = ColorResourceID(0x${c.numericId.toString(16)}, ${escapeKotlinString(c.name)})"
+                )
+            }
+        }
+        emitCategory("color", colorTree)
+
+        val dimenTree = ResTreeBranch().apply {
+            for (dm in dimens) {
+                addLeaf(
+                    this,
+                    dm.subDirSegments,
+                    dm.name,
+                    "DimenResourceID = DimenResourceID(0x${dm.numericId.toString(16)}, ${escapeKotlinString(dm.name)})"
+                )
+            }
+        }
+        emitCategory("dimen", dimenTree)
+
+        val integerTree = ResTreeBranch().apply {
+            for (iv in integers) {
+                addLeaf(
+                    this,
+                    iv.subDirSegments,
+                    iv.name,
+                    "IntegerResourceID = IntegerResourceID(0x${iv.numericId.toString(16)}, ${escapeKotlinString(iv.name)})"
+                )
+            }
+        }
+        emitCategory("integer", integerTree)
+
+        val boolTree = ResTreeBranch().apply {
+            for (bv in bools) {
+                addLeaf(
+                    this,
+                    bv.subDirSegments,
+                    bv.name,
+                    "BoolResourceID = BoolResourceID(0x${bv.numericId.toString(16)}, ${escapeKotlinString(bv.name)})"
+                )
+            }
+        }
+        emitCategory("bool", boolTree)
+
+        val rawTree = ResTreeBranch().apply {
+            for (rw in raws) {
+                addLeaf(
+                    this,
+                    rw.subDirSegments,
+                    rw.name,
+                    "RawResourceID = RawResourceID(0x${rw.numericId.toString(16)}, ${escapeKotlinString(rw.name)}, ${escapeKotlinString(rw.relativePath)})"
+                )
+            }
+        }
+        emitCategory("raw", rawTree)
+
+        val fontTree = ResTreeBranch().apply {
+            for (fn in fonts) {
+                addLeaf(
+                    this,
+                    fn.subDirSegments,
+                    fn.name,
+                    "FontResourceID = FontResourceID(0x${fn.numericId.toString(16)}, ${escapeKotlinString(fn.name)}, ${escapeKotlinString(fn.rawValue)})"
+                )
+            }
+        }
+        emitCategory("font", fontTree)
+
+        val xmlTree = ResTreeBranch().apply {
+            for (xm in xmls) {
+                addLeaf(
+                    this,
+                    xm.subDirSegments,
+                    xm.name,
+                    "XmlResourceID = XmlResourceID(0x${xm.numericId.toString(16)}, ${escapeKotlinString(xm.name)}, ${escapeKotlinString(xm.relativePath)})"
+                )
+            }
+        }
+        emitCategory("xml", xmlTree)
+
+        val styleTree = ResTreeBranch().apply {
+            for (st in styles) {
+                addLeaf(
+                    this,
+                    st.subDirSegments,
+                    st.name,
+                    "StyleResourceID = StyleResourceID(0x${st.numericId.toString(16)}, ${escapeKotlinString(st.name)}, ${escapeKotlinString(st.relativePath)})"
+                )
+            }
+        }
+        emitCategory("style", styleTree)
     }
 
     private fun buildRClassKotlin(
@@ -1020,103 +1227,25 @@ abstract class GenericUiResourceCompilerTask : DefaultTask() {
     ): String = buildString {
         appendLine("package $pkgName")
         appendLine()
-        appendLine("import com.nexustools.genericui.resources.ResourceID")
-        appendLine("import com.nexustools.genericui.resources.ResourceType")
+        appendLine("import com.nexustools.genericui.resources.*")
         appendLine()
         appendLine("/**")
         appendLine(" * Android-like `R` resource class generated by the GenericUI Gradle plugin.")
         appendLine(" */")
         appendLine("object R {")
-        appendLine("    object drawable {")
-        for (d in drawables) {
-            appendLine(
-                "        val ${d.name}: ResourceID = ResourceID(0x${d.numericId.toString(16)}, ResourceType.DRAWABLE, ${escapeKotlinString(d.name)}, ${escapeKotlinString(d.relativePath)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object string {")
-        for (s in strings) {
-            appendLine(
-                "        val ${s.name}: ResourceID = ResourceID(0x${s.numericId.toString(16)}, ResourceType.STRING, ${escapeKotlinString(s.name)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object color {")
-        for (c in colors) {
-            appendLine(
-                "        val ${c.name}: ResourceID = ResourceID(0x${c.numericId.toString(16)}, ResourceType.COLOR, ${escapeKotlinString(c.name)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object dimen {")
-        for (dm in dimens) {
-            appendLine(
-                "        val ${dm.name}: ResourceID = ResourceID(0x${dm.numericId.toString(16)}, ResourceType.DIMEN, ${escapeKotlinString(dm.name)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object integer {")
-        for (iv in integers) {
-            appendLine(
-                "        val ${iv.name}: ResourceID = ResourceID(0x${iv.numericId.toString(16)}, ResourceType.INTEGER, ${escapeKotlinString(iv.name)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object bool {")
-        for (bv in bools) {
-            appendLine(
-                "        val ${bv.name}: ResourceID = ResourceID(0x${bv.numericId.toString(16)}, ResourceType.BOOL, ${escapeKotlinString(bv.name)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object raw {")
-        for (rw in raws) {
-            appendLine(
-                "        val ${rw.name}: ResourceID = ResourceID(0x${rw.numericId.toString(16)}, ResourceType.RAW, ${escapeKotlinString(rw.name)}, ${escapeKotlinString(rw.relativePath)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object font {")
-        for (fn in fonts) {
-            appendLine(
-                "        val ${fn.name}: ResourceID = ResourceID(0x${fn.numericId.toString(16)}, ResourceType.FONT, ${escapeKotlinString(fn.name)}, ${escapeKotlinString(fn.rawValue)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object xml {")
-        for (xm in xmls) {
-            appendLine(
-                "        val ${xm.name}: ResourceID = ResourceID(0x${xm.numericId.toString(16)}, ResourceType.XML, ${escapeKotlinString(xm.name)}, ${escapeKotlinString(xm.relativePath)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object style {")
-        for (st in styles) {
-            appendLine(
-                "        val ${st.name}: ResourceID = ResourceID(0x${st.numericId.toString(16)}, ResourceType.STYLE, ${escapeKotlinString(st.name)}, ${escapeKotlinString(st.relativePath)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
+        appendNestedCategoryObjects(
+            sb = this,
+            drawables = drawables,
+            strings = strings,
+            colors = colors,
+            dimens = dimens,
+            integers = integers,
+            bools = bools,
+            raws = raws,
+            fonts = fonts,
+            xmls = xmls,
+            styles = styles
+        )
         appendLine("    init {")
         appendLine("        GeneratedResourceRegistry.ensureInitialized()")
         appendLine("    }")
@@ -1159,7 +1288,6 @@ object RC {
     fun getDrawable(resId: ResourceID): DrawableResource? = Resources.getDrawable(resId)
     suspend fun openReadable(resId: ResourceID): com.nexustools.knode.io.KNodeReadable? = Resources.openReadable(resId)
     suspend fun openStream(resId: ResourceID): com.nexustools.knode.io.KNodeReadable? = Resources.openReadable(resId)
-    fun icon(resId: ResourceID): String = resId.toResourceUri()
 }
 """.trimIndent() + "\n"
 
@@ -1178,105 +1306,26 @@ object RC {
     ): String = buildString {
         appendLine("package $pkgName")
         appendLine()
-        appendLine("import com.nexustools.genericui.resources.ResourceType")
-        appendLine()
-        appendLine("import com.nexustools.genericui.resources.ResourceID")
+        appendLine("import com.nexustools.genericui.resources.*")
         appendLine()
         appendLine("/**")
         appendLine(" * Unified `Resource` object generated by the GenericUI Gradle plugin (`1 Class Per File`),")
         appendLine(" * exposing typed [ResourceID] constants and cross-platform [com.nexustools.genericui.resources.ResourceResolver] helpers.")
         appendLine(" */")
         appendLine("object Resource {")
-        appendLine("    object drawable {")
-        for (d in drawables) {
-            appendLine(
-                "        val ${d.name}: ResourceID = ResourceID(0x${d.numericId.toString(16)}, ResourceType.DRAWABLE, ${escapeKotlinString(d.name)}, ${escapeKotlinString(d.relativePath)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object string {")
-        for (s in strings) {
-            appendLine(
-                "        val ${s.name}: ResourceID = ResourceID(0x${s.numericId.toString(16)}, ResourceType.STRING, ${escapeKotlinString(s.name)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object color {")
-        for (c in colors) {
-            appendLine(
-                "        val ${c.name}: ResourceID = ResourceID(0x${c.numericId.toString(16)}, ResourceType.COLOR, ${escapeKotlinString(c.name)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object dimen {")
-        for (dm in dimens) {
-            appendLine(
-                "        val ${dm.name}: ResourceID = ResourceID(0x${dm.numericId.toString(16)}, ResourceType.DIMEN, ${escapeKotlinString(dm.name)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object integer {")
-        for (iv in integers) {
-            appendLine(
-                "        val ${iv.name}: ResourceID = ResourceID(0x${iv.numericId.toString(16)}, ResourceType.INTEGER, ${escapeKotlinString(iv.name)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object bool {")
-        for (bv in bools) {
-            appendLine(
-                "        val ${bv.name}: ResourceID = ResourceID(0x${bv.numericId.toString(16)}, ResourceType.BOOL, ${escapeKotlinString(bv.name)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object raw {")
-        for (rw in raws) {
-            appendLine(
-                "        val ${rw.name}: ResourceID = ResourceID(0x${rw.numericId.toString(16)}, ResourceType.RAW, ${escapeKotlinString(rw.name)}, ${escapeKotlinString(rw.relativePath)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object font {")
-        for (fn in fonts) {
-            appendLine(
-                "        val ${fn.name}: ResourceID = ResourceID(0x${fn.numericId.toString(16)}, ResourceType.FONT, ${escapeKotlinString(fn.name)}, ${escapeKotlinString(fn.rawValue)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object xml {")
-        for (xm in xmls) {
-            appendLine(
-                "        val ${xm.name}: ResourceID = ResourceID(0x${xm.numericId.toString(16)}, ResourceType.XML, ${escapeKotlinString(xm.name)}, ${escapeKotlinString(xm.relativePath)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
-        appendLine("    object style {")
-        for (st in styles) {
-            appendLine(
-                "        val ${st.name}: ResourceID = ResourceID(0x${st.numericId.toString(16)}, ResourceType.STYLE, ${escapeKotlinString(st.name)}, ${escapeKotlinString(st.relativePath)})"
-            )
-        }
-        appendLine("        init { GeneratedResourceRegistry.ensureInitialized() }")
-        appendLine("    }")
-        appendLine()
+        appendNestedCategoryObjects(
+            sb = this,
+            drawables = drawables,
+            strings = strings,
+            colors = colors,
+            dimens = dimens,
+            integers = integers,
+            bools = bools,
+            raws = raws,
+            fonts = fonts,
+            xmls = xmls,
+            styles = styles
+        )
         appendLine("    init {")
         appendLine("        GeneratedResourceRegistry.ensureInitialized()")
         appendLine("    }")
@@ -2303,10 +2352,17 @@ object RC {
         File(outDir, "genericui-resource-vars.css").writeText(css.toString())
 
         val json = StringBuilder("{\n  \"drawables\": {\n")
-        drawables.forEachIndexed { idx, d ->
-            val comma = if (idx < drawables.lastIndex) "," else ""
+        val seenJsonPaths = linkedSetOf<String>()
+        val uniqueDrawables = drawables.mapNotNull { d ->
             val relPath = d.relativePath.replace('\\', '/').trimStart('/').ifEmpty { "app/drawable/${d.name}.${d.format}" }
-            json.appendLine("    \"${d.name}\": { \"id\": ${d.numericId}, \"format\": \"${d.format}\", \"path\": ${escapeJsonString(relPath)} }$comma")
+            if (seenJsonPaths.add(relPath)) relPath to d else null
+        }
+        uniqueDrawables.forEachIndexed { idx, (relPath, d) ->
+            val comma = if (idx < uniqueDrawables.lastIndex) "," else ""
+            val key = escapeJsonString(relPath)
+            json.appendLine(
+                "    $key: { \"id\": ${d.numericId}, \"name\": ${escapeJsonString(d.name)}, \"format\": ${escapeJsonString(d.format)}, \"path\": $key }$comma"
+            )
         }
         json.appendLine("  },\n  \"strings\": {")
         strings.forEachIndexed { idx, s ->

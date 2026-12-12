@@ -6,6 +6,7 @@ import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.event.KeyShortcut
 import com.nexustools.genericui.nativeimpl.shell.MenuItemNativeImpl
 import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.resources.ResourceResolver
 
 open class MenuItem(
     label: String = "",
@@ -16,6 +17,17 @@ open class MenuItem(
 
     private var labelState: String = label
     private var iconState: String? = icon
+    private var isSyncingIcon: Boolean = false
+    var iconRes: ResourceID? = null
+        set(value) {
+            field = value
+            if (isSyncingIcon) return
+            if (value != null) {
+                iconState = null
+            }
+            typedNative<MenuItemNativeImpl<*>>()?.setIcon(iconState ?: value?.let { ResourceResolver.getUrl(it) })
+            notifyMenuMutated()
+        }
     private var shortcutState: KeyShortcut? = shortcut
     protected var checkedState: Boolean = false
     internal var onMenuMutated: (() -> Unit)? = null
@@ -54,10 +66,11 @@ open class MenuItem(
         onClick: (() -> Unit)? = null
     ) : this(
         label = label,
-        icon = iconRes.toResourceUri(),
+        icon = null,
         shortcut = shortcut ?: KeyShortcut.parse(shortcutText),
         onClick = onClick
     ) {
+        this.iconRes = iconRes
         checkedState = checked
         if (disabled) {
             isEnabled = false
@@ -77,7 +90,7 @@ open class MenuItem(
         super.onAttachNative(impl)
         val menuImpl = impl as? MenuItemNativeImpl<*> ?: return
         menuImpl.setLabel(labelState)
-        menuImpl.setIcon(iconState)
+        menuImpl.setIcon(iconState ?: iconRes?.let { ResourceResolver.getUrl(it) })
         menuImpl.setShortcut(shortcutState)
         menuImpl.setChecked(checkedState)
     }
@@ -91,16 +104,27 @@ open class MenuItem(
     fun getLabel(): String = typedNative<MenuItemNativeImpl<*>>()?.getLabel() ?: labelState
 
     fun setIcon(icon: String?) {
+        if (iconRes != null) {
+            isSyncingIcon = true
+            try {
+                iconRes = null
+            } finally {
+                isSyncingIcon = false
+            }
+        }
         iconState = icon
         typedNative<MenuItemNativeImpl<*>>()?.setIcon(icon)
         notifyMenuMutated()
     }
 
     fun setIconResource(resId: ResourceID) {
-        setIcon(resId.toResourceUri())
+        iconRes = resId
     }
 
-    fun getIcon(): String? = typedNative<MenuItemNativeImpl<*>>()?.getIcon() ?: iconState
+    fun getIcon(): String? =
+        typedNative<MenuItemNativeImpl<*>>()?.getIcon()
+            ?: iconState
+            ?: iconRes?.let { ResourceResolver.getUrl(it) }
 
     fun setShortcut(shortcut: KeyShortcut?) {
         shortcutState = shortcut
@@ -143,4 +167,22 @@ open class MenuItem(
                 notifyMenuMutated()
             }
         }
+
+    override fun triggerClick() {
+        if (!isEnabled) return
+        var enclosingContextMenu: ContextMenu? = null
+        var curr = parent
+        while (curr != null) {
+            if (curr is ContextMenu) {
+                enclosingContextMenu = curr
+                break
+            }
+            curr = curr.parent
+        }
+        val wasShowing = enclosingContextMenu?.isShowing == true
+        super.triggerClick()
+        if (wasShowing && enclosingContextMenu?.isShowing == true) {
+            enclosingContextMenu.hide()
+        }
+    }
 }

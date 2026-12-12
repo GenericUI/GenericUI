@@ -3,6 +3,8 @@ package com.nexustools.genericui.component.content
 import com.nexustools.genericui.core.AbstractContainer
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.nativeimpl.content.TableNativeImpl
+import com.nexustools.genericui.threading.PlatformReentrantLock
+import com.nexustools.genericui.threading.withLock
 
 /**
  * Structured data table component (`<table class="table">`).
@@ -15,11 +17,12 @@ class Table : AbstractContainer() {
         htmlTag = "table"
     }
 
+    private val tableStateLock = PlatformReentrantLock()
     private val _columns = mutableListOf<TableColumn>()
-    val columns: List<TableColumn> get() = _columns
+    val columns: List<TableColumn> get() = tableStateLock.withLock { _columns.toList() }
 
     private val _rows = mutableListOf<TableRow>()
-    val rows: List<TableRow> get() = _rows
+    val rows: List<TableRow> get() = tableStateLock.withLock { _rows.toList() }
 
     private var columnWeightsState: FloatArray = FloatArray(0)
     val columnWeights: FloatArray
@@ -46,15 +49,21 @@ class Table : AbstractContainer() {
     fun getColumnWeights(): FloatArray = columnWeightsState.copyOf()
 
     fun setColumns(cols: List<TableColumn>): Table = apply {
-        _columns.clear()
-        _columns.addAll(cols)
-        typedNative<TableNativeImpl<*>>()?.setHeaders(_columns.map { it.headerText })
+        val headers = tableStateLock.withLock {
+            _columns.clear()
+            _columns.addAll(cols)
+            _columns.map { it.headerText }
+        }
+        typedNative<TableNativeImpl<*>>()?.setHeaders(headers)
     }
 
     fun setRows(tableRows: List<TableRow>): Table = apply {
-        _rows.clear()
-        _rows.addAll(tableRows)
-        typedNative<TableNativeImpl<*>>()?.setRows(_rows.map { r -> r.cells.map { it.text } })
+        val rowsCopy = tableStateLock.withLock {
+            _rows.clear()
+            _rows.addAll(tableRows)
+            _rows.map { r -> r.cells.map { it.text } }
+        }
+        typedNative<TableNativeImpl<*>>()?.setRows(rowsCopy)
     }
 
     protected override fun createNativeImpl(factory: NativeFactory): TableNativeImpl<*> =
@@ -63,12 +72,19 @@ class Table : AbstractContainer() {
     override fun syncStateToNative() {
         super.syncStateToNative()
         val impl = typedNative<TableNativeImpl<*>>() ?: return
-        impl.setHeaders(_columns.map { it.headerText })
-        impl.setRows(_rows.map { r -> r.cells.map { it.text } })
+        val (headers, rowsCopy, weights) = tableStateLock.withLock {
+            Triple(
+                _columns.map { it.headerText },
+                _rows.map { r -> r.cells.map { it.text } },
+                columnWeightsState
+            )
+        }
+        impl.setHeaders(headers)
+        impl.setRows(rowsCopy)
         impl.setStriped(isStriped)
         impl.setHoverable(isHoverable)
-        if (columnWeightsState.isNotEmpty()) {
-            impl.setColumnWeights(columnWeightsState)
+        if (weights.isNotEmpty()) {
+            impl.setColumnWeights(weights)
         }
     }
 }

@@ -19,7 +19,7 @@ class ToolPalette(
         htmlTag = "genericui:toolpalette"
     }
 
-    var columns: Int = columns
+    var columns: Int = columns.coerceAtLeast(1)
         set(value) {
             field = value.coerceAtLeast(1)
             typedNative<ToolPaletteNativeImpl<*>>()?.setColumns(field)

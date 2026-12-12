@@ -28,7 +28,7 @@ kotlin {
             }
         }
 
-        val commonTest by getting {
+        val commonJest = maybeCreate("commonJest").apply {
             dependencies {
                 implementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
             }
@@ -36,74 +36,77 @@ kotlin {
 
         val systemMain by creating {
             dependsOn(commonMain)
+            dependencies {
+                api("com.nexustools.knode:desktop:0.1.0-SNAPSHOT")
+            }
         }
 
-        val systemTest by creating {
-            dependsOn(commonTest)
+        val systemJest = maybeCreate("systemJest").apply {
+            dependsOn(commonJest)
         }
 
         val jvmMain by getting {
             dependsOn(systemMain)
         }
 
-        val jvmTest by getting {
-            dependsOn(systemTest)
+        val jvmJest = maybeCreate("jvmJest").apply {
+            dependsOn(systemJest)
         }
 
         val posixMain by creating {
             dependsOn(systemMain)
         }
 
-        val posixTest by creating {
-            dependsOn(systemTest)
+        val posixJest = maybeCreate("posixJest").apply {
+            dependsOn(systemJest)
         }
 
         val linuxMain by creating {
             dependsOn(posixMain)
         }
 
-        val linuxTest by creating {
-            dependsOn(posixTest)
+        val linuxJest = maybeCreate("linuxJest").apply {
+            dependsOn(posixJest)
         }
 
         val linuxX64Main by getting {
             dependsOn(linuxMain)
         }
 
-        val linuxX64Test by getting {
-            dependsOn(linuxTest)
+        val linuxX64Jest = maybeCreate("linuxX64Jest").apply {
+            dependsOn(linuxJest)
         }
 
         val linuxArm64Main by getting {
             dependsOn(linuxMain)
         }
 
-        val linuxArm64Test by getting {
-            dependsOn(linuxTest)
+        val linuxArm64Jest = maybeCreate("linuxArm64Jest").apply {
+            dependsOn(linuxJest)
         }
 
         val macosMain by creating {
             dependsOn(posixMain)
         }
 
-        val macosTest by creating {
-            dependsOn(posixTest)
+        val macosJest = maybeCreate("macosJest").apply {
+            dependsOn(posixJest)
         }
 
         val macosArm64Main by getting {
             dependsOn(macosMain)
         }
 
-        val macosArm64Test by getting {
-            dependsOn(macosTest)
+        val macosArm64Jest = maybeCreate("macosArm64Jest").apply {
+            dependsOn(macosJest)
         }
 
         val mingwX64Main by getting {
             dependsOn(systemMain)
         }
 
-        val mingwX64Test by getting {
-            dependsOn(systemTest)
+        val mingwX64Jest = maybeCreate("mingwX64Jest").apply {
+            dependsOn(systemJest)
         }
     }
 }

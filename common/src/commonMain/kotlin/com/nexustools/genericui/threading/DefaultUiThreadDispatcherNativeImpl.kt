@@ -194,20 +194,23 @@ open class DefaultUiThreadDispatcherNativeImpl(
             }
             return executed
         }
-        if (!logicDrainActive.compareAndSet(expectedValue = false, newValue = true)) return 0
-        isDrainingLogicQueue = true
-        logicExecutionDepth++
         var executed = 0
-        try {
-            while (executed < MAX_QUEUE_DRAIN_STEPS) {
-                val next = pollLogicTask() ?: break
-                next()
-                executed++
+        while (executed < MAX_QUEUE_DRAIN_STEPS) {
+            if (!logicDrainActive.compareAndSet(expectedValue = false, newValue = true)) break
+            isDrainingLogicQueue = true
+            logicExecutionDepth++
+            try {
+                while (executed < MAX_QUEUE_DRAIN_STEPS) {
+                    val next = pollLogicTask() ?: break
+                    next()
+                    executed++
+                }
+            } finally {
+                logicExecutionDepth--
+                isDrainingLogicQueue = false
+                logicDrainActive.store(false)
             }
-        } finally {
-            logicExecutionDepth--
-            isDrainingLogicQueue = false
-            logicDrainActive.store(false)
+            if (!hasPendingLogicTasks()) break
         }
         return executed
     }
@@ -222,23 +225,35 @@ open class DefaultUiThreadDispatcherNativeImpl(
             }
             return executed
         }
-        if (!isOnUiThread()) return 0
-        if (!uiDrainActive.compareAndSet(expectedValue = false, newValue = true)) return 0
-        isDrainingUiQueue = true
-        uiExecutionDepth++
         var executed = 0
-        try {
-            while (executed < MAX_QUEUE_DRAIN_STEPS) {
-                val next = pollUiTask() ?: break
-                next()
-                executed++
+        while (executed < MAX_QUEUE_DRAIN_STEPS) {
+            if (!isOnUiThread()) break
+            if (!uiDrainActive.compareAndSet(expectedValue = false, newValue = true)) break
+            isDrainingUiQueue = true
+            uiExecutionDepth++
+            try {
+                while (executed < MAX_QUEUE_DRAIN_STEPS) {
+                    val next = pollUiTask() ?: break
+                    next()
+                    executed++
+                }
+            } finally {
+                uiExecutionDepth--
+                isDrainingUiQueue = false
+                uiDrainActive.store(false)
             }
-        } finally {
-            uiExecutionDepth--
-            isDrainingUiQueue = false
-            uiDrainActive.store(false)
+            if (!hasPendingUiTasks()) break
         }
         return executed
+    }
+
+    internal fun resetQueuesForTests() {
+        withUiQueueLock {
+            uiTaskQueue.clear()
+        }
+        withLogicQueueLock {
+            logicTaskQueue.clear()
+        }
     }
 
     override fun flushAllQueues() {

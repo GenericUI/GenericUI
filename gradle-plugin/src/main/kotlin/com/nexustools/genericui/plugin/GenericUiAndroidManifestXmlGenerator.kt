@@ -256,6 +256,21 @@ object GenericUiAndroidManifestXmlGenerator {
         )
         GenericUiExtensionContributorRegistry.validateActiveContributors(extContext, discoveredSymbols)
 
+        val appContributions = GenericUiExtensionContributorRegistry.collectAndroidContributions(extContext, null)
+        val perFragContributions = fragments.associateWith { frag ->
+            GenericUiExtensionContributorRegistry.collectAndroidContributions(extContext, frag)
+        }
+        val allManifestContributions = (appContributions + perFragContributions.values.flatten())
+            .map { it.manifestContribution }
+        for (contrib in allManifestContributions) {
+            for ((relPath, content) in contrib.generatedResFiles) {
+                val cleanRel = relPath.trim().replace('\\', '/').trimStart('/')
+                if (cleanRel.isNotEmpty() && cleanRel !in generatedResFiles) {
+                    generatedResFiles[cleanRel] = content
+                }
+            }
+        }
+
         val manifestXml = renderManifestXml(
             resolvedAppId = resolvedAppId,
             resolvedAppName = resolvedAppName,
@@ -269,7 +284,8 @@ object GenericUiAndroidManifestXmlGenerator {
             widgetXmlNames = widgetXmlNames,
             placeholders = basePlaceholders,
             enabledExtensionPaths = normalizedExtPaths,
-            extensionContext = extContext
+            appContributions = appContributions,
+            perFragContributions = perFragContributions
         )
 
         return GenericUiAndroidManifestOutput(
@@ -307,13 +323,10 @@ object GenericUiAndroidManifestXmlGenerator {
         widgetXmlNames: Map<String, String>,
         placeholders: Map<String, String>,
         enabledExtensionPaths: Set<String>,
-        extensionContext: ExtensionBuildContext
+        appContributions: List<AndroidExtensionContribution>,
+        perFragContributions: Map<GenericUiDiscoveredFragment, List<AndroidExtensionContribution>>
     ): String = buildString {
         val usesToolsNamespace = usesToolsPrefix(model)
-        val appContributions = GenericUiExtensionContributorRegistry.collectAndroidContributions(extensionContext, null)
-        val perFragContributions = fragments.associateWith { frag ->
-            GenericUiExtensionContributorRegistry.collectAndroidContributions(extensionContext, frag)
-        }
         val allManifestContributions = (appContributions + perFragContributions.values.flatten())
             .map { it.manifestContribution }
 
@@ -385,12 +398,26 @@ object GenericUiAndroidManifestXmlGenerator {
             appendInlineTag(this, indent = "    ", tag = "uses-feature", attrs = featAttrs)
         }
 
-        if (model.queries.isNotEmpty()) {
+        val contributedQueryIntentActions = allManifestContributions
+            .flatMap { it.queryIntentActions }
+            .map { expandPlaceholders(it.trim(), placeholders) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val existingQueryIntentActions = model.queries.intents
+            .filter { it.categories.isEmpty() && it.dataSpecs.isEmpty() }
+            .flatMap { spec -> spec.actions.map { expandPlaceholders(it.trim(), placeholders) } }
+            .toSet()
+        val extraQueryIntents = contributedQueryIntentActions
+            .filter { it !in existingQueryIntentActions }
+            .map { actionName -> GenericUiAndroidIntentFilterSpec().apply { action(actionName) } }
+        val allQueryIntents = model.queries.intents + extraQueryIntents
+
+        if (model.queries.isNotEmpty() || extraQueryIntents.isNotEmpty()) {
             appendLine("""    <queries>""")
             for (pkg in model.queries.packageNames) {
                 appendLine("""        <package android:name="${escapeXml(expandPlaceholders(pkg, placeholders))}" />""")
             }
-            for (intentSpec in model.queries.intents) {
+            for (intentSpec in allQueryIntents) {
                 renderIntentElement(this, indent = "        ", tag = "intent", filter = intentSpec, includeFilterAttrs = false, placeholders = placeholders)
             }
             for (auth in model.queries.providerAuthorities) {
@@ -565,13 +592,18 @@ object GenericUiAndroidManifestXmlGenerator {
             model.activityOverrides[key]?.let { merged.overlayWith(it) }
         }
 
-        val activityContributions = AndroidActivityExtensionRegistry.resolveContributions(frag, enabledExtensionPaths)
-        val contributionEnablesPip = activityContributions.any { it.supportsPictureInPictureManifest } ||
-            spiContributions.any { it.manifestContribution.supportsPictureInPicture }
-        val contributionConfigChanges = (
-            activityContributions.flatMap { it.requiredConfigChanges } +
-                spiContributions.flatMap { it.manifestContribution.activityConfigChanges }
-            ).distinct()
+        val contributionConfigChanges = spiContributions
+            .flatMap { it.manifestContribution.activityConfigChanges }
+            .distinct()
+        val spiActivityAttributes = linkedMapOf<String, String>()
+        for (contrib in spiContributions) {
+            for ((k, v) in contrib.manifestContribution.activityAttributes) {
+                val normalized = normalizeAttrName(k)
+                if (normalized.isNotEmpty()) {
+                    spiActivityAttributes[normalized] = expandPlaceholders(v, placeholders)
+                }
+            }
+        }
 
         val customActivityClass = merged.activityClass?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { expandPlaceholders(it, placeholders) }
@@ -594,12 +626,6 @@ object GenericUiAndroidManifestXmlGenerator {
             .ifEmpty { merged.screenOrientation?.trim().orEmpty() }
             .ifEmpty { model.screenOrientation.trim() }
             .ifEmpty { "unspecified" }
-        val pip = when {
-            merged.supportsPictureInPicture == false -> false
-            merged.supportsPictureInPicture == true -> true
-            contributionEnablesPip -> true
-            else -> model.supportsPictureInPicture
-        }
 
         val attrs = linkedMapOf<String, String>()
         attrs["android:name"] = resolvedActivityName
@@ -615,7 +641,6 @@ object GenericUiAndroidManifestXmlGenerator {
             attrs["android:windowSoftInputMode"] = expandPlaceholders(it, placeholders)
         }
         attrs["android:configChanges"] = expandPlaceholders(configChanges, placeholders)
-        attrs["android:supportsPictureInPicture"] = pip.toString()
         attrs["android:screenOrientation"] = expandPlaceholders(orientation, placeholders)
         merged.resizeableActivity?.let { attrs["android:resizeableActivity"] = it.toString() }
         merged.showWhenLocked?.let { attrs["android:showWhenLocked"] = it.toString() }
@@ -647,8 +672,22 @@ object GenericUiAndroidManifestXmlGenerator {
         merged.lockTaskMode?.trim()?.takeIf { it.isNotEmpty() }?.let {
             attrs["android:lockTaskMode"] = expandPlaceholders(it, placeholders)
         }
-        for ((k, v) in merged.rawAttributes) {
+        // Strict raw-attribute precedence: activityDefaults < SPI contributions < mainActivity / activityOverrides
+        for ((k, v) in model.activityDefaults.rawAttributes) {
             attrs[normalizeAttrName(k)] = expandPlaceholders(v, placeholders)
+        }
+        for ((k, v) in spiActivityAttributes) {
+            attrs[k] = v
+        }
+        if (isMain) {
+            for ((k, v) in model.mainActivity.rawAttributes) {
+                attrs[normalizeAttrName(k)] = expandPlaceholders(v, placeholders)
+            }
+        }
+        for (key in candidateKeys) {
+            model.activityOverrides[key]?.rawAttributes?.forEach { (k, v) ->
+                attrs[normalizeAttrName(k)] = expandPlaceholders(v, placeholders)
+            }
         }
 
         val effectiveMeta = merged.metaDataList.toMutableList()
@@ -704,9 +743,17 @@ object GenericUiAndroidManifestXmlGenerator {
                 "android:label" to frag.simpleName,
                 "android:exported" to "false",
                 "android:configChanges" to expandPlaceholders(configChanges, placeholders),
-                "android:supportsPictureInPicture" to pip.toString(),
                 "android:screenOrientation" to expandPlaceholders(orientation, placeholders)
             )
+            for ((k, v) in spiActivityAttributes) {
+                fallbackAttrs[k] = v
+            }
+            for ((k, v) in merged.rawAttributes) {
+                val normKey = normalizeAttrName(k)
+                if (normKey in spiActivityAttributes) {
+                    fallbackAttrs[normKey] = expandPlaceholders(v, placeholders)
+                }
+            }
             appendOpenTag(sb, indent = "        ", tag = "activity", attrs = fallbackAttrs, selfClosing = true)
         }
     }
@@ -1094,11 +1141,8 @@ object GenericUiAndroidManifestXmlGenerator {
     private fun renderAutomotiveAppDescXml(auto: GenericUiAndroidAutoConfig): String = buildString {
         appendLine("""<?xml version="1.0" encoding="utf-8"?>""")
         appendLine("""<automotiveApp>""")
-        if (auto.usesMedia) {
-            appendLine("""    <uses name="media" />""")
-        }
-        if (auto.usesNotification) {
-            appendLine("""    <uses name="notification" />""")
+        for (capability in auto.usesCapabilities.map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
+            appendLine("""    <uses name="${escapeXml(capability)}" />""")
         }
         appendLine("""</automotiveApp>""")
     }

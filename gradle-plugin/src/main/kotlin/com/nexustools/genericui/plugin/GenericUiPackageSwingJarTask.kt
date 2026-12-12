@@ -1,7 +1,10 @@
 package com.nexustools.genericui.plugin
 
+import com.nexustools.genericui.plugin.spi.ExtensionIncludedBuildJvmDependency
+import com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.Project
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.attributes.Attribute
@@ -18,6 +21,8 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 import java.io.BufferedOutputStream
+import java.io.ByteArrayInputStream
+import java.io.DataInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
@@ -92,7 +97,63 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
 
     @get:Input
     @get:Optional
-    abstract val requireNjsClasses: Property<Boolean>
+    abstract val includedBuildJvmDependencySpecs: ListProperty<String>
+
+    @get:Input
+    @get:Optional
+    abstract val requiredSwingRuntimeClasses: ListProperty<String>
+
+    @get:Input
+    @get:Optional
+    abstract val requireGenericUiRuntime: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val daemonProjectPath: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val daemonProjectRootPath: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val daemonId: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val daemonDisplayName: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val daemonExecutableName: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val daemonIpcEndpointName: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val daemonJvmMainClass: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val daemonAutoStartOnLogin: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val daemonEnableRemoteBridge: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val daemonEnableCursesAttach: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val daemonTrayIcon: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val daemonAssetsSpecs: ListProperty<String>
 
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
@@ -102,6 +163,10 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         description = "Packages all classes, resources, GenericUI modules, and JVM runtime libraries into a single executable Swing fat JAR."
         notCompatibleWithConfigurationCache("Packages Swing fat JAR from runtime configurations and compiled classes")
         outputs.upToDateWhen { false }
+        includedBuildJvmDependencySpecs.convention(emptyList())
+        requiredSwingRuntimeClasses.convention(emptyList())
+        requireGenericUiRuntime.convention(true)
+        daemonAssetsSpecs.convention(emptyList())
     }
 
     @TaskAction
@@ -135,7 +200,84 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         val resolvedMainClass = resolveEffectiveMainClass(buildDir, appClassesJar)
 
         // 3. Resolve all runtime JARs (composite GenericUI modules, local subprojects, and Maven libraries)
-        val runtimeJars = resolveJvmRuntimeJars(workDir, rootDir)
+        val runtimeJars = resolveJvmRuntimeJars(project, workDir, rootDir)
+
+        // 3b. Optional co-bundled JVM daemon classes, runtime JARs, bundle properties, and assets
+        val coBundleDaemonPath = daemonProjectPath.orNull?.trim()?.takeIf { it.isNotEmpty() }
+        val coBundleDaemonRoot = daemonProjectRootPath.orNull?.trim()?.takeIf { it.isNotEmpty() }?.let { File(it) }
+        val daemonAdditionalJars = mutableListOf<File>()
+        val additionalByteEntries = LinkedHashMap<String, ByteArray>()
+        val extraRequiredClasses = mutableListOf<String>()
+        val extraRequiredResources = mutableListOf<String>()
+        val daemonAssetEntries = LinkedHashMap<String, File>()
+
+        if (coBundleDaemonPath != null && coBundleDaemonRoot != null) {
+            val daemonProj = project.rootProject.findProject(coBundleDaemonPath)
+                ?: project.findProject(coBundleDaemonPath)
+            val daemonBuildDir = daemonProj?.layout?.buildDirectory?.asFile?.orNull
+                ?: File(coBundleDaemonRoot, "build")
+            val daemonClassesJar = collectProjectJvmClassesAndResourcesJar(
+                targetProject = daemonProj,
+                targetProjectPath = coBundleDaemonPath,
+                buildDir = daemonBuildDir,
+                workDir = workDir,
+                jarFileName = "daemon-jvm-classes-and-resources.jar",
+                includeGenericUiHierarchicalResources = false
+            )
+            checkNoClassCollisions(appClassesJar, daemonClassesJar, coBundleDaemonPath)
+            daemonAdditionalJars += daemonClassesJar
+            if (daemonProj != null) {
+                daemonAdditionalJars += resolveJvmRuntimeJars(daemonProj, workDir, coBundleDaemonRoot)
+            }
+
+            val resolvedDaemonMain = resolveEffectiveDaemonJvmMainClass(daemonClassesJar, daemonProj)
+            extraRequiredClasses += resolvedDaemonMain
+            extraRequiredResources += GenericUiDaemonCoBundler.JVM_BUNDLE_RESOURCE_PATH
+
+            val resolvedDaemonId = daemonId.orNull?.trim()?.ifEmpty { "daemon" } ?: "daemon"
+            val resolvedExecName = daemonExecutableName.orNull?.trim()?.ifEmpty { resolvedDaemonId } ?: resolvedDaemonId
+            val resolvedDisplayName = daemonDisplayName.orNull?.trim()?.ifEmpty { "Daemon" } ?: "Daemon"
+            val resolvedEndpoint = daemonIpcEndpointName.orNull?.trim()?.ifEmpty { resolvedDaemonId } ?: resolvedDaemonId
+            val bundlePropsText = GenericUiDaemonCoBundler.renderJvmBundleProperties(
+                resolvedDaemonId = resolvedDaemonId,
+                resolvedDisplayName = resolvedDisplayName,
+                sourceProject = coBundleDaemonPath,
+                execName = resolvedExecName,
+                jvmMainClass = resolvedDaemonMain,
+                autostart = daemonAutoStartOnLogin.getOrElse(false),
+                resolvedEndpoint = resolvedEndpoint,
+                remoteEnabled = daemonEnableRemoteBridge.getOrElse(false),
+                cursesEnabled = daemonEnableCursesAttach.getOrElse(true),
+                tray = daemonTrayIcon.orNull?.trim().orEmpty()
+            )
+            additionalByteEntries[GenericUiDaemonCoBundler.JVM_BUNDLE_RESOURCE_PATH] =
+                bundlePropsText.toByteArray(StandardCharsets.UTF_8)
+
+            val parsedAssets = GenericUiDaemonGuiExtensionSpec.parseDaemonAssets(
+                daemonAssetsSpecs.getOrElse(emptyList()).joinToString("\n")
+            )
+            for (asset in parsedAssets) {
+                val srcDir = File(asset.sourceRelativePath).let { f ->
+                    if (f.isAbsolute) f else File(coBundleDaemonRoot, f.path)
+                }
+                if (!srcDir.exists()) {
+                    throw GradleException(
+                        "Configured daemonAssets source directory does not exist: '${srcDir.absolutePath}'."
+                    )
+                }
+                val prefix = asset.distRelativePath.trim().trim('/')
+                if (srcDir.isDirectory) {
+                    srcDir.walkTopDown().filter { it.isFile }.forEach { f ->
+                        val rel = f.relativeTo(srcDir).invariantSeparatorsPath.trimStart('/')
+                        val entryName = if (prefix.isEmpty()) rel else "$prefix/$rel"
+                        daemonAssetEntries.putIfAbsent(entryName, f)
+                    }
+                } else {
+                    val entryName = if (prefix.isEmpty()) srcDir.name else "$prefix/${srcDir.name}"
+                    daemonAssetEntries.putIfAbsent(entryName, srcDir)
+                }
+            }
+        }
 
         // 4. Clean output directory so only the single executable fat JAR remains
         outDir.listFiles()?.forEach { child ->
@@ -153,12 +295,19 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         val jarFileName = "$resolvedBaseName-$variant.jar"
         val finalJar = File(outDir, jarFileName)
 
-        // 5. Merge app classes/resources + runtime JARs + bundled JNI libraries into a single executable fat JAR
-        val allInputJars = buildList {
-            add(appClassesJar)
-            addAll(runtimeJars)
-        }
+        // 5. Merge app classes/resources + daemon classes + runtime JARs + bundled JNI libraries into a single executable fat JAR
+        val allInputJars = deduplicateJarFiles(
+            buildList {
+                add(appClassesJar)
+                addAll(daemonAdditionalJars)
+                addAll(runtimeJars)
+            }
+        )
         val nativeJarEntries = collectBundledNativeEntries(buildDir, rootDir)
+        val combinedFileEntries = LinkedHashMap<String, File>().apply {
+            putAll(nativeJarEntries)
+            putAll(daemonAssetEntries)
+        }
         buildFatSwingJar(
             inputJars = allInputJars,
             mainClass = resolvedMainClass,
@@ -166,30 +315,58 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
             appVersion = resolvedVersion,
             gitHash = resolvedGitHash,
             outputJarFile = finalJar,
-            additionalEntries = nativeJarEntries
+            additionalEntries = combinedFileEntries,
+            additionalByteEntries = additionalByteEntries
         )
 
         val finishedMs = System.currentTimeMillis().coerceAtLeast(taskStartMs)
         finalJar.setLastModified(finishedMs)
 
-        // 6. Verify that the fat JAR contains Main-Class, GenericUI Swing runtime classes, NJS (when WebView/NJS active), and Kotlin stdlib
-        val hasWebView = ":extensions:ui:webview" in enabledGenericUiModulePaths.orNull.orEmpty()
-        val requireNjs = (requireNjsClasses.orNull == true) || hasWebView
+        // 6. Verify that the fat JAR contains Main-Class, GenericUI Swing runtime classes, contributor runtime classes, and Kotlin stdlib
+        val activeExtPaths = enabledGenericUiModulePaths.orNull.orEmpty()
+            .map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val parsedIncludedDeps = includedBuildJvmDependencySpecs.getOrElse(emptyList())
+            .mapNotNull { ExtensionIncludedBuildJvmDependency.fromJsonString(it) }
+        val contributorRequiredClasses = (
+            requiredSwingRuntimeClasses.getOrElse(emptyList()) +
+                parsedIncludedDeps.flatMap { it.requiredClasses } +
+                GenericUiExtensionContributorRegistry.collectRequiredSwingRuntimeClasses(activeExtPaths, rootDir) +
+                extraRequiredClasses
+            ).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         verifySwingFatJar(
             jarFile = finalJar,
             expectedMainClass = resolvedMainClass,
-            requireGenericUiRuntimeClasses = true,
-            requireNjsRuntimeClasses = requireNjs,
-            requireWebViewWorkerClasses = hasWebView
+            requireGenericUiRuntimeClasses = requireGenericUiRuntime.getOrElse(true),
+            requiredCustomClasses = contributorRequiredClasses,
+            requiredResources = extraRequiredResources
         )
+        if (coBundleDaemonPath != null) {
+            verifyNoNativeDaemonInJvmDist(outDir, finalJar)
+        }
     }
 
     private fun collectAppJvmClassesAndResourcesJar(
         buildDir: File,
         rootDir: File,
         workDir: File
+    ): File = collectProjectJvmClassesAndResourcesJar(
+        targetProject = project,
+        targetProjectPath = project.path,
+        buildDir = buildDir,
+        workDir = workDir,
+        jarFileName = "app-jvm-classes-and-resources.jar",
+        includeGenericUiHierarchicalResources = true
+    )
+
+    private fun collectProjectJvmClassesAndResourcesJar(
+        targetProject: Project?,
+        targetProjectPath: String,
+        buildDir: File,
+        workDir: File,
+        jarFileName: String,
+        includeGenericUiHierarchicalResources: Boolean
     ): File {
-        val appJar = File(workDir, "app-jvm-classes-and-resources.jar")
+        val outJar = File(workDir, jarFileName)
         val seenEntries = HashSet<String>()
         var classCount = 0
 
@@ -201,14 +378,16 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         ).filter { it.isDirectory }
 
         val hierarchicalResDir = File(buildDir, "generated/genericui/resources/backends/web")
-        val resourceDirs = listOf(
-            hierarchicalResDir,
-            File(buildDir, "generated/genericui/desktop-resources/runtime-assets"),
-            File(buildDir, "processedResources/jvm/main"),
-            File(buildDir, "resources/main")
-        ).filter { it.isDirectory }
+        val resourceDirs = buildList {
+            if (includeGenericUiHierarchicalResources) {
+                add(hierarchicalResDir)
+                add(File(buildDir, "generated/genericui/desktop-resources/runtime-assets"))
+            }
+            add(File(buildDir, "processedResources/jvm/main"))
+            add(File(buildDir, "resources/main"))
+        }.filter { it.isDirectory }
 
-        JarOutputStream(BufferedOutputStream(FileOutputStream(appJar))).use { jos ->
+        JarOutputStream(BufferedOutputStream(FileOutputStream(outJar))).use { jos ->
             for (dir in classDirs) {
                 dir.walkTopDown().filter { it.isFile }.forEach { file ->
                     val relPath = file.relativeTo(dir).invariantSeparatorsPath.trimStart('/')
@@ -271,7 +450,7 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
             }
 
             for (resDir in resourceDirs) {
-                val isHierarchicalStagingDir = resDir == hierarchicalResDir
+                val isHierarchicalStagingDir = includeGenericUiHierarchicalResources && resDir == hierarchicalResDir
                 resDir.walkTopDown().filter { it.isFile }.forEach { file ->
                     val relPath = file.relativeTo(resDir).invariantSeparatorsPath.trimStart('/')
                     if (isHierarchicalStagingDir && (
@@ -295,12 +474,181 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
 
         if (classCount == 0) {
             throw GradleException(
-                "No compiled JVM .class files found for project '${project.path}' in " +
+                "No compiled JVM .class files found for project '$targetProjectPath' in " +
                     "${File(buildDir, "classes/kotlin/jvm/main").absolutePath}. " +
                     "Ensure 'compileKotlinJvm' succeeded."
             )
         }
-        return appJar
+        return outJar
+    }
+
+    private fun checkNoClassCollisions(appJar: File, daemonJar: File, daemonPath: String) {
+        val appClasses = HashSet<String>()
+        JarFile(appJar).use { jf ->
+            val entries = jf.entries()
+            while (entries.hasMoreElements()) {
+                val e = entries.nextElement()
+                if (!e.isDirectory && e.name.endsWith(".class")) {
+                    appClasses.add(e.name.trimStart('/'))
+                }
+            }
+        }
+        JarFile(daemonJar).use { jf ->
+            val entries = jf.entries()
+            while (entries.hasMoreElements()) {
+                val e = entries.nextElement()
+                val name = e.name.trimStart('/')
+                if (!e.isDirectory && name.endsWith(".class") && name in appClasses) {
+                    throw GradleException(
+                        "Co-bundled daemon '$daemonPath' defines duplicate class '$name' already present in '${project.path}'."
+                    )
+                }
+            }
+        }
+    }
+
+    private fun resolveEffectiveDaemonJvmMainClass(daemonClassesJar: File, daemonProj: Project?): String {
+        val explicit = daemonJvmMainClass.orNull?.trim()?.takeIf { it.isNotEmpty() }
+        if (explicit != null) return explicit
+
+        val derived = if (daemonProj != null) {
+            GenericUiDaemonNativeCoBundleWiring.resolveDefaultJvmMainClassFromDaemonProject(daemonProj)
+        } else {
+            "MainKt"
+        }
+        val derivedEntry = "${derived.replace('.', '/')}.class"
+        val mainCandidates = mutableListOf<String>()
+        JarFile(daemonClassesJar).use { jf ->
+            if (jf.getEntry(derivedEntry) != null) {
+                return derived
+            }
+            val entries = jf.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (entry.isDirectory || !entry.name.endsWith(".class")) continue
+                val bytes = jf.getInputStream(entry).use { it.readBytes() }
+                if (hasPublicStaticMainMethod(bytes)) {
+                    mainCandidates += entry.name.trimStart('/').removeSuffix(".class").replace('/', '.')
+                }
+            }
+        }
+        val expectedPkg = derived.substringBeforeLast('.', missingDelimiterValue = "")
+        return mainCandidates.firstOrNull { expectedPkg.isNotEmpty() && it.startsWith("$expectedPkg.") }
+            ?: mainCandidates.firstOrNull()
+            ?: derived
+    }
+
+    private fun hasPublicStaticMainMethod(classBytes: ByteArray): Boolean {
+        return try {
+            DataInputStream(ByteArrayInputStream(classBytes)).use { dis ->
+                if (dis.readInt() != 0xCAFEBABE.toInt()) return false
+                dis.readUnsignedShort() // minor
+                dis.readUnsignedShort() // major
+                val cpCount = dis.readUnsignedShort()
+                val utf8Pool = arrayOfNulls<String>(cpCount)
+                var i = 1
+                while (i < cpCount) {
+                    when (val tag = dis.readUnsignedByte()) {
+                        1 -> utf8Pool[i] = dis.readUTF()
+                        3, 4 -> dis.skipBytes(4)
+                        5, 6 -> {
+                            dis.skipBytes(8)
+                            i++ // long/double occupy 2 slots
+                        }
+                        7, 8, 16, 19, 20 -> dis.skipBytes(2)
+                        9, 10, 11, 12, 17, 18 -> dis.skipBytes(4)
+                        15 -> dis.skipBytes(3)
+                        else -> return false
+                    }
+                    i++
+                }
+                dis.readUnsignedShort() // access_flags
+                dis.readUnsignedShort() // this_class
+                dis.readUnsignedShort() // super_class
+                val ifacesCount = dis.readUnsignedShort()
+                dis.skipBytes(ifacesCount * 2)
+
+                fun skipMembers() {
+                    val count = dis.readUnsignedShort()
+                    repeat(count) {
+                        dis.readUnsignedShort() // access
+                        dis.readUnsignedShort() // name
+                        dis.readUnsignedShort() // desc
+                        val attrs = dis.readUnsignedShort()
+                        repeat(attrs) {
+                            dis.readUnsignedShort() // attr name
+                            val len = dis.readInt()
+                            dis.skipBytes(len)
+                        }
+                    }
+                }
+                skipMembers() // fields
+
+                val methodsCount = dis.readUnsignedShort()
+                repeat(methodsCount) {
+                    val access = dis.readUnsignedShort()
+                    val nameIdx = dis.readUnsignedShort()
+                    val descIdx = dis.readUnsignedShort()
+                    val attrs = dis.readUnsignedShort()
+                    repeat(attrs) {
+                        dis.readUnsignedShort()
+                        val len = dis.readInt()
+                        dis.skipBytes(len)
+                    }
+                    if ((access and 0x0009) == 0x0009 &&
+                        utf8Pool.getOrNull(nameIdx) == "main" &&
+                        utf8Pool.getOrNull(descIdx) == "([Ljava/lang/String;)V"
+                    ) {
+                        return true
+                    }
+                }
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun deduplicateJarFiles(jars: List<File>): List<File> {
+        val result = mutableListOf<File>()
+        val seenCanonical = HashSet<String>()
+        for (file in jars) {
+            if (!file.isFile || file.length() == 0L) continue
+            val canonical = try {
+                file.canonicalPath
+            } catch (_: Throwable) {
+                file.absolutePath
+            }
+            if (seenCanonical.add(canonical)) {
+                result.add(file)
+            }
+        }
+        return result
+    }
+
+    private fun verifyNoNativeDaemonInJvmDist(outDir: File, finalJar: File) {
+        outDir.listFiles()?.forEach { child ->
+            if (child != finalJar) {
+                throw GradleException(
+                    "JVM dist packaging verification failed: unexpected file '${child.absolutePath}' next to single JAR '${finalJar.name}'."
+                )
+            }
+        }
+        JarFile(finalJar).use { jf ->
+            val entries = jf.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                val name = entry.name.trimStart('/')
+                if (name.startsWith("META-INF/native/")) {
+                    val fileName = name.substringAfterLast('/')
+                    if (GenericUiBuildNativeSharedLibsTask.isManagedSharedLibraryFileName(fileName)) {
+                        throw GradleException(
+                            "JVM dist packaging verification failed: native KNode/GenericUI shared library '$name' must not be packaged in JVM fat JAR '${finalJar.absolutePath}'."
+                        )
+                    }
+                }
+            }
+        }
     }
 
     internal fun resolveEffectiveMainClass(buildDir: File, appClassesJar: File): String {
@@ -362,7 +710,16 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         return candidates.firstOrNull() ?: "com.nexustools.genericui.generated.GeneratedSwingMain"
     }
 
-    private fun resolveJvmRuntimeJars(workDir: File, rootDir: File): List<File> {
+    private fun resolveJvmRuntimeJars(
+        workDir: File,
+        rootDir: File
+    ): List<File> = resolveJvmRuntimeJars(project, workDir, rootDir)
+
+    private fun resolveJvmRuntimeJars(
+        targetProject: Project,
+        workDir: File,
+        rootDir: File
+    ): List<File> {
         val candidateConfigNames = listOf(
             "jvmRuntimeClasspath",
             "jvmCompileClasspath",
@@ -370,14 +727,38 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
             "compileClasspath"
         )
         val resolvableConfigs = candidateConfigNames
-            .mapNotNull { project.configurations.findByName(it) }
+            .mapNotNull { targetProject.configurations.findByName(it) }
             .filter { it.isCanBeResolved }
 
         val rawFiles = LinkedHashSet<File>()
         val moduleCoords = LinkedHashSet<String>()
         val projectModulePaths = LinkedHashSet<String>()
-        val njsModuleNames = LinkedHashSet<String>()
         projectModulePaths.addAll(enabledGenericUiModulePaths.orNull.orEmpty())
+
+        val activeExtPaths = projectModulePaths.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val configuredIncludedDeps = buildMap {
+            for (specJson in includedBuildJvmDependencySpecs.getOrElse(emptyList())) {
+                ExtensionIncludedBuildJvmDependency.fromJsonString(specJson)?.let { dep ->
+                    put("${dep.buildName}:${dep.mavenGroup}", dep)
+                }
+            }
+            for (dep in GenericUiExtensionContributorRegistry.collectIncludedBuildJvmDependencies(activeExtPaths, rootDir)) {
+                putIfAbsent("${dep.buildName}:${dep.mavenGroup}", dep)
+            }
+        }
+        val allKnownIncludedDeps = buildMap {
+            putAll(configuredIncludedDeps)
+            for (contributor in GenericUiExtensionContributorRegistry.allContributors(rootDir)) {
+                for (dep in contributor.includedBuildJvmDependencies) {
+                    putIfAbsent("${dep.buildName}:${dep.mavenGroup}", dep)
+                }
+            }
+        }.values.toList()
+        val requestedBuildModules = LinkedHashMap<ExtensionIncludedBuildJvmDependency, LinkedHashSet<String>>()
+        for (dep in configuredIncludedDeps.values) {
+            val target = requestedBuildModules.getOrPut(dep) { linkedSetOf() }
+            target.addAll(dep.modulePaths.map { it.trim().trim(':') }.filter { it.isNotEmpty() })
+        }
 
         val artifactTypeAttr = Attribute.of("artifactType", String::class.java)
         for (cfg in resolvableConfigs) {
@@ -411,9 +792,13 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                     when (val id = comp.id) {
                         is ModuleComponentIdentifier -> {
                             if (id.group.isNotBlank() && id.module.isNotBlank() && id.version.isNotBlank()) {
+                                val matchedIncluded = allKnownIncludedDeps.firstOrNull { it.mavenGroup == id.group }
                                 when {
-                                    id.group == "com.nexustools.njs" -> {
-                                        njsModuleNames.add(id.module.trim())
+                                    matchedIncluded != null -> {
+                                        val modName = id.module.trim()
+                                        if (modName.isNotEmpty()) {
+                                            requestedBuildModules.getOrPut(matchedIncluded) { linkedSetOf() }.add(modName)
+                                        }
                                     }
                                     id.group.startsWith("com.nexustools.genericui") -> {
                                         mapGenericUiMavenToModulePath(id.group, id.module)?.let { projectModulePaths.add(it) }
@@ -431,14 +816,25 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                             } catch (_: Throwable) {
                                 ""
                             }
+                            val matchedByBuild = allKnownIncludedDeps.firstOrNull { dep ->
+                                val b = ":${dep.buildName}"
+                                buildPath == b || buildPath.endsWith(b)
+                            }
+                            val matchedByPrefix = matchedByBuild ?: allKnownIncludedDeps.firstOrNull { dep ->
+                                projPath.startsWith(":${dep.buildName}:")
+                            }
                             when {
-                                buildPath == ":NJS" || buildPath.endsWith(":NJS") -> {
+                                matchedByBuild != null -> {
                                     val modName = projPath.trim(':')
-                                    if (modName.isNotEmpty()) njsModuleNames.add(modName)
+                                    if (modName.isNotEmpty()) {
+                                        requestedBuildModules.getOrPut(matchedByBuild) { linkedSetOf() }.add(modName)
+                                    }
                                 }
-                                projPath.startsWith(":NJS:") -> {
-                                    val modName = projPath.removePrefix(":NJS:").trim(':')
-                                    if (modName.isNotEmpty()) njsModuleNames.add(modName)
+                                matchedByPrefix != null -> {
+                                    val modName = projPath.removePrefix(":${matchedByPrefix.buildName}:").trim(':')
+                                    if (modName.isNotEmpty()) {
+                                        requestedBuildModules.getOrPut(matchedByPrefix) { linkedSetOf() }.add(modName)
+                                    }
                                 }
                                 projPath.isNotEmpty() -> {
                                     projectModulePaths.add(projPath)
@@ -461,25 +857,23 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         )
         rawFiles.addAll(compositeModuleJars)
 
-        val hasWebView = ":extensions:ui:webview" in projectModulePaths
-        if (requireNjsClasses.orNull == true || hasWebView) {
-            njsModuleNames.add("common")
-            njsModuleNames.add("jvm")
-        }
-        if (njsModuleNames.isNotEmpty()) {
-            rawFiles.addAll(
-                resolveNjsJvmClassesJars(
-                    njsModuleNames = njsModuleNames,
-                    rootDir = rootDir,
-                    moduleJarsDir = moduleJarsDir
+        for ((dep, moduleNames) in requestedBuildModules) {
+            if (moduleNames.isNotEmpty()) {
+                rawFiles.addAll(
+                    resolveIncludedBuildJvmClassesJars(
+                        dependency = dep,
+                        moduleNames = moduleNames,
+                        rootDir = rootDir,
+                        moduleJarsDir = moduleJarsDir
+                    )
                 )
-            )
+            }
         }
 
         if (moduleCoords.isNotEmpty()) {
             try {
-                val deps = moduleCoords.map { coord -> project.dependencies.create(coord) }.toTypedArray()
-                val detached = project.configurations.detachedConfiguration(*deps)
+                val deps = moduleCoords.map { coord -> targetProject.dependencies.create(coord) }.toTypedArray()
+                val detached = targetProject.configurations.detachedConfiguration(*deps)
                 detached.isTransitive = false
                 detached.incoming.artifactView {
                     lenient(true)
@@ -535,15 +929,27 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         moduleJarsDir: File
     ): List<File> {
         val candidateGenericUiRoots = LinkedHashSet<File>()
+        fun addIfGenericUiRoot(dir: File?) {
+            if (dir != null &&
+                dir.isDirectory &&
+                (
+                    File(dir, "desktop/build.gradle.kts").isFile ||
+                        File(dir, "extensions").isDirectory ||
+                        dir.name.equals("GenericUI", ignoreCase = true)
+                    )
+            ) {
+                candidateGenericUiRoots.add(dir)
+            }
+        }
         includedBuildRootPaths.orNull.orEmpty().forEach { path ->
             val f = File(path)
-            if (f.isDirectory) candidateGenericUiRoots.add(f)
+            addIfGenericUiRoot(f)
+            addIfGenericUiRoot(File(f, "lib/GenericUI"))
         }
         try {
             project.gradle.includedBuilds.forEach { ib ->
-                if (ib.projectDir.isDirectory) {
-                    candidateGenericUiRoots.add(ib.projectDir)
-                }
+                addIfGenericUiRoot(ib.projectDir)
+                addIfGenericUiRoot(File(ib.projectDir, "lib/GenericUI"))
             }
         } catch (_: Throwable) {
             // Ignore composite builds without projectDir metadata.
@@ -618,42 +1024,47 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         return collectedJars
     }
 
-    internal fun resolveNjsJvmClassesJars(
-        njsModuleNames: Collection<String>,
+    internal fun resolveIncludedBuildJvmClassesJars(
+        dependency: ExtensionIncludedBuildJvmDependency,
+        moduleNames: Collection<String>,
         rootDir: File,
         moduleJarsDir: File
     ): List<File> {
-        val candidateNjsRoots = LinkedHashSet<File>()
-        fun addIfNjsRoot(dir: File?) {
-            if (dir != null &&
-                dir.isDirectory &&
-                File(dir, "common/build.gradle.kts").isFile &&
-                File(dir, "jvm/build.gradle.kts").isFile
+        val candidateRoots = LinkedHashSet<File>()
+        val probeSubdirs = dependency.modulePaths
+            .map { "${it.trim().trim(':').replace(':', '/')}/build.gradle.kts" }
+            .filter { it.isNotEmpty() }
+        fun addIfMatchingRoot(dir: File?) {
+            if (dir != null && dir.isDirectory &&
+                (probeSubdirs.isEmpty() || probeSubdirs.all { File(dir, it).isFile })
             ) {
-                candidateNjsRoots.add(dir)
+                candidateRoots.add(dir)
             }
         }
+        val relSubdir = dependency.relativeBuildSubdir?.trim('/')?.takeIf { it.isNotEmpty() }
         includedBuildRootPaths.orNull.orEmpty().forEach { path ->
             val f = File(path)
-            addIfNjsRoot(f)
-            addIfNjsRoot(File(f, "lib/NJS"))
+            addIfMatchingRoot(f)
+            if (relSubdir != null) addIfMatchingRoot(File(f, relSubdir))
         }
         try {
             project.gradle.includedBuilds.forEach { ib ->
-                addIfNjsRoot(ib.projectDir)
-                addIfNjsRoot(File(ib.projectDir, "lib/NJS"))
+                addIfMatchingRoot(ib.projectDir)
+                if (relSubdir != null) addIfMatchingRoot(File(ib.projectDir, relSubdir))
             }
         } catch (_: Throwable) {
             // Ignore composite builds without projectDir metadata.
         }
-        listOfNotNull(
-            File(project.rootProject.projectDir, "lib/NJS"),
-            File(rootDir, "lib/NJS"),
-            File(project.rootProject.projectDir, "lib/GenericUI/lib/NJS"),
-            File(rootDir, "lib/GenericUI/lib/NJS"),
-            rootDir.parentFile?.let { File(it, "lib/NJS") },
-            project.rootProject.projectDir.parentFile?.let { File(it, "GenericUI/lib/NJS") }
-        ).forEach { addIfNjsRoot(it) }
+        if (relSubdir != null) {
+            listOfNotNull(
+                File(project.rootProject.projectDir, relSubdir),
+                File(rootDir, relSubdir),
+                File(project.rootProject.projectDir, "lib/GenericUI/$relSubdir"),
+                File(rootDir, "lib/GenericUI/$relSubdir"),
+                rootDir.parentFile?.let { File(it, relSubdir) },
+                project.rootProject.projectDir.parentFile?.let { File(it, "GenericUI/$relSubdir") }
+            ).forEach { addIfMatchingRoot(it) }
+        }
 
         val resolvedModuleDirs = LinkedHashMap<String, Pair<String, File>>()
         val currentProjectCanonical = try {
@@ -661,17 +1072,18 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         } catch (_: Throwable) {
             project.projectDir.absolutePath
         }
-        for (rawMod in njsModuleNames) {
+        val labelPrefix = dependency.buildName.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+        for (rawMod in moduleNames) {
             val cleanMod = rawMod.trim().trim(':').ifEmpty { continue }
             val candidateDirs = mutableListOf<File>()
             try {
-                project.rootProject.findProject(":NJS:$cleanMod")?.projectDir?.let { candidateDirs.add(it) }
+                project.rootProject.findProject(":${dependency.buildName}:$cleanMod")?.projectDir?.let { candidateDirs.add(it) }
             } catch (_: Throwable) {
-                // Ignore cross-build NJS lookup failures.
+                // Ignore cross-build lookup failures.
             }
             val relSub = cleanMod.replace(':', '/')
-            for (njsRoot in candidateNjsRoots) {
-                candidateDirs.add(File(njsRoot, relSub))
+            for (candRoot in candidateRoots) {
+                candidateDirs.add(File(candRoot, relSub))
             }
             for (dir in candidateDirs) {
                 if (!dir.isDirectory) continue
@@ -681,7 +1093,7 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                     dir.absolutePath
                 }
                 if (canonical == currentProjectCanonical) continue
-                resolvedModuleDirs.putIfAbsent(canonical, "njs-$cleanMod" to dir)
+                resolvedModuleDirs.putIfAbsent(canonical, "$labelPrefix-$cleanMod" to dir)
             }
         }
 
@@ -720,7 +1132,12 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
 
         if (classDirs.isNotEmpty()) {
             val safeName = modulePath.trim(':').replace(':', '-').ifEmpty { moduleDir.name }
-            val packagedJar = File(moduleJarsDir, "$safeName-jvm-classes.jar")
+            var packagedJar = File(moduleJarsDir, "$safeName-jvm-classes.jar")
+            var suffix = 1
+            while (packagedJar.exists()) {
+                packagedJar = File(moduleJarsDir, "$safeName-jvm-classes-$suffix.jar")
+                suffix++
+            }
             val seenEntries = HashSet<String>()
             var count = 0
             JarOutputStream(BufferedOutputStream(FileOutputStream(packagedJar))).use { jos ->
@@ -814,7 +1231,8 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         appVersion: String,
         outputJarFile: File,
         additionalEntries: Map<String, File> = emptyMap(),
-        gitHash: String = ""
+        gitHash: String = "",
+        additionalByteEntries: Map<String, ByteArray> = emptyMap()
     ) {
         outputJarFile.parentFile?.mkdirs()
 
@@ -902,6 +1320,14 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                 srcFile.inputStream().buffered().use { it.copyTo(jos) }
                 jos.closeEntry()
             }
+
+            for ((entryPath, bytes) in additionalByteEntries) {
+                val normalized = entryPath.trimStart('/')
+                if (normalized.isEmpty() || !seenEntries.add(normalized)) continue
+                jos.putNextEntry(JarEntry(normalized))
+                jos.write(bytes)
+                jos.closeEntry()
+            }
         }
     }
 
@@ -909,8 +1335,8 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
         jarFile: File,
         expectedMainClass: String,
         requireGenericUiRuntimeClasses: Boolean = true,
-        requireNjsRuntimeClasses: Boolean = false,
-        requireWebViewWorkerClasses: Boolean = false
+        requiredCustomClasses: Collection<String> = emptyList(),
+        requiredResources: Collection<String> = emptyList()
     ) {
         if (!jarFile.isFile || jarFile.length() == 0L) {
             throw GradleException(
@@ -949,12 +1375,11 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
             requiredClasses.add("com.nexustools.genericui.component.fragment.Fragment")
             requiredClasses.add("kotlin.Unit")
         }
-        if (requireNjsRuntimeClasses) {
-            requiredClasses.add("com.nexustools.njs.runtime.Global")
-            requiredClasses.add("com.nexustools.njs.compiler.JavaTranspiler")
-        }
-        if (requireWebViewWorkerClasses) {
-            requiredClasses.add("com.nexustools.genericui.ext.webview.desktop.process.WebViewWorkerMain")
+        for (customClass in requiredCustomClasses) {
+            val trimmed = customClass.trim()
+            if (trimmed.isNotEmpty()) {
+                requiredClasses.add(trimmed)
+            }
         }
 
         val missingClasses = requiredClasses.filter { fqcn ->
@@ -965,6 +1390,15 @@ abstract class GenericUiPackageSwingJarTask : DefaultTask() {
                 "Swing fat JAR packaging failed: required classes are missing from ${jarFile.absolutePath}: " +
                     missingClasses.joinToString(", ") + ". " +
                     "Ensure all GenericUI Swing modules (:common, :system, :jvm, :desktop), Kotlin stdlib, and app classes are compiled."
+            )
+        }
+
+        val missingResources = requiredResources.map { it.trim().trimStart('/') }
+            .filter { it.isNotEmpty() && it !in presentEntries }
+        if (missingResources.isNotEmpty()) {
+            throw GradleException(
+                "Swing fat JAR packaging failed: required resource(s) are missing from ${jarFile.absolutePath}: " +
+                    missingResources.joinToString(", ")
             )
         }
     }

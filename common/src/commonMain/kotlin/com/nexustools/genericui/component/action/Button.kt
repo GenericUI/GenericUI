@@ -57,7 +57,7 @@ open class Button(
         classPrefix: String = "btn"
     ) : this(
         text = text,
-        icon = image.resourceId?.toResourceUri() ?: image.sourceUrl,
+        icon = image.sourceUrl,
         type = type,
         size = size,
         outline = outline,
@@ -76,7 +76,7 @@ open class Button(
         iconResId: ResourceID? = null
     ) : this(
         text = if (textResId.type == ResourceType.DRAWABLE && iconResId == null) "" else ResourceResolver.getString(textResId),
-        icon = if (textResId.type == ResourceType.DRAWABLE && iconResId == null) textResId.toResourceUri() else iconResId?.toResourceUri()
+        icon = null
     ) {
         if (textResId.type == ResourceType.DRAWABLE && iconResId == null) {
             this.iconRes = textResId
@@ -97,7 +97,7 @@ open class Button(
         outline: Boolean = false
     ) : this(
         text = "",
-        icon = iconRes.toResourceUri(),
+        icon = null,
         type = type,
         size = size,
         outline = outline
@@ -118,13 +118,24 @@ open class Button(
         outline: Boolean = false
     ) : this(
         text = ResourceResolver.getString(textRes),
-        icon = iconRes?.toResourceUri(),
+        icon = null,
         type = type,
         size = size,
         outline = outline
     ) {
         this.textRes = textRes
         this.iconRes = iconRes
+    }
+
+    private fun syncIconToNative(impl: ButtonNativeImpl<*>? = typedNative<ButtonNativeImpl<*>>()) {
+        if (impl == null) return
+        impl.setTintImageToTheme(tintImageToTheme)
+        val resId = iconRes ?: image?.resourceId
+        if (resId != null) {
+            impl.setIconResource(resId)
+        } else {
+            impl.setIcon(icon ?: image?.sourceUrl)
+        }
     }
 
     /**
@@ -136,7 +147,7 @@ open class Button(
         set(value) {
             field = value
             image?.setMonocolorThemeRecolor(value)
-            typedNative<ButtonNativeImpl<*>>()?.setIcon(icon)
+            syncIconToNative()
             onButtonVisualContentChanged()
         }
 
@@ -151,19 +162,23 @@ open class Button(
                 if (tintImageToTheme && value.tintMode == com.nexustools.genericui.style.color.ImageTintMode.NONE) {
                     value.setMonocolorThemeRecolor(true)
                 }
-                val resolvedUri = value.resourceId?.toResourceUri()
-                    ?: value.sourceUrl?.takeIf { it.isNotBlank() }
-                if (value.resourceId != null && iconRes != value.resourceId) {
-                    iconRes = value.resourceId
-                } else if (resolvedUri != null && icon != resolvedUri) {
-                    icon = resolvedUri
+                val resId = value.resourceId
+                if (resId != null) {
+                    if (iconRes != resId) {
+                        iconRes = resId
+                    }
+                } else {
+                    val resolvedUrl = value.sourceUrl?.takeIf { it.isNotBlank() }
+                    if (resolvedUrl != null && icon != resolvedUrl) {
+                        icon = resolvedUrl
+                    }
                 }
             } else if (previous != null) {
                 iconRes = null
                 icon = null
             }
             notifyParentCacheDirty()
-            typedNative<ButtonNativeImpl<*>>()?.setIcon(icon)
+            syncIconToNative()
             onButtonVisualContentChanged()
         }
 
@@ -216,16 +231,15 @@ open class Button(
         set(value) {
             field = value
             if (value != null) {
-                val uri = value.toResourceUri()
-                if (icon != uri) {
-                    icon = uri
-                }
                 if (image?.resourceId != value) {
                     image = Image(value).apply {
                         setMonocolorThemeRecolor(tintImageToTheme)
                     }
                 }
             }
+            notifyParentCacheDirty()
+            syncIconToNative()
+            onButtonVisualContentChanged()
         }
 
     override var text: String = text
@@ -241,17 +255,22 @@ open class Button(
         set(value) {
             if (field != value) {
                 field = value
+                if (value != null && iconRes != null) {
+                    iconRes = null
+                }
                 notifyParentCacheDirty()
-                typedNative<ButtonNativeImpl<*>>()?.setIcon(value)
+                if (iconRes == null) {
+                    typedNative<ButtonNativeImpl<*>>()?.setIcon(value)
+                }
                 onButtonVisualContentChanged()
             }
         }
 
     /**
-     * Returns `true` when this button has an [icon] or [image] and no [text] caption.
+     * Returns `true` when this button has an [icon], [iconRes], or [image] and no [text] caption.
      */
     override val isIconOnly: Boolean
-        get() = (!icon.isNullOrBlank() || image != null) && text.isBlank()
+        get() = (iconRes != null || !icon.isNullOrBlank() || image != null) && text.isBlank()
 
     override var type: BootstrapType?
         get() = bootstrap.type
@@ -312,11 +331,21 @@ open class Button(
     override val supportsFocus: Boolean
         get() = true
 
+    override val isFocusLeaf: Boolean
+        get() = true
+
+    override fun performDefaultAction(): Boolean {
+        if (!isEnabled) return false
+        triggerClick()
+        return true
+    }
+
     internal override fun onComputedStyleChanged(previous: ComputedStyle?, current: ComputedStyle) {
         image?.onThemeChanged()
     }
 
-    internal open fun onThemeChanged() {
+    override fun onThemeChanged() {
+        super.onThemeChanged()
         image?.onThemeChanged()
     }
 
@@ -327,7 +356,7 @@ open class Button(
         super.syncStateToNative()
         val impl = typedNative<ButtonNativeImpl<*>>() ?: return
         impl.setText(text)
-        impl.setIcon(icon ?: image?.resourceId?.toResourceUri() ?: image?.sourceUrl)
+        syncIconToNative(impl)
         impl.setTooltipText(tooltipText)
     }
 }

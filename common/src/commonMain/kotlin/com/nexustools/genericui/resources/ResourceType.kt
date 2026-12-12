@@ -8,20 +8,21 @@ package com.nexustools.genericui.resources
  */
 enum class ResourceType(
     val typeCode: Int,
-    val directoryName: String
+    val directoryName: String,
+    val isReadable: Boolean
 ) {
-    DRAWABLE(0x01, "drawable"),
-    STRING(0x02, "string"),
-    COLOR(0x03, "color"),
-    DIMEN(0x04, "dimen"),
-    INTEGER(0x05, "integer"),
-    BOOL(0x06, "bool"),
-    RAW(0x07, "raw"),
-    FONT(0x08, "font"),
-    XML(0x09, "xml"),
-    MENU(0x0A, "menu"),
-    LAYOUT(0x0B, "layout"),
-    STYLE(0x0C, "style");
+    DRAWABLE(0x01, "drawable", isReadable = false),
+    STRING(0x02, "string", isReadable = false),
+    COLOR(0x03, "color", isReadable = false),
+    DIMEN(0x04, "dimen", isReadable = false),
+    INTEGER(0x05, "integer", isReadable = false),
+    BOOL(0x06, "bool", isReadable = false),
+    RAW(0x07, "raw", isReadable = true),
+    FONT(0x08, "font", isReadable = false),
+    XML(0x09, "xml", isReadable = true),
+    MENU(0x0A, "menu", isReadable = true),
+    LAYOUT(0x0B, "layout", isReadable = true),
+    STYLE(0x0C, "style", isReadable = false);
 
     fun buildNumericId(entryIndex: Int): Int =
         buildNumericId(entryIndex, DEFAULT_APP_MODULE_BYTE)

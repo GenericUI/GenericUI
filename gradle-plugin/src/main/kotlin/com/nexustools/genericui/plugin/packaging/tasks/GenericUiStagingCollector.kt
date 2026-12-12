@@ -97,15 +97,40 @@ object GenericUiStagingCollector {
         )
     }
 
+    @JvmOverloads
     fun collectStagedEntries(
         distDir: File,
         platform: ReleaseTargetPlatform,
         metadata: ReleaseAppMetadata,
-        packaging: GenericUiPackagingConfig
+        packaging: GenericUiPackagingConfig,
+        secondaryExecutableNames: Set<String> = emptySet(),
+        secondaryExecutableSuffixes: Set<String> = emptySet()
     ): List<ReleaseArchiveEntry> {
         if (!distDir.exists()) return emptyList()
 
-        val rawEntries = walkDirectoryPreservingSymlinks(distDir)
+        val descriptors = if (secondaryExecutableNames.isEmpty() && secondaryExecutableSuffixes.isEmpty()) {
+            com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                .allDescriptors(metadata.projectRootDir)
+        } else {
+            emptyList()
+        }
+        val resolvedNames = secondaryExecutableNames.ifEmpty {
+            descriptors.flatMap { it.secondaryExecutableNames }
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }
+        val resolvedSuffixes = secondaryExecutableSuffixes.ifEmpty {
+            descriptors.flatMap { it.secondaryExecutableSuffixes }
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }
+        val rawEntries = walkDirectoryPreservingSymlinks(
+            rootDir = distDir,
+            secondaryExecutableNames = resolvedNames,
+            secondaryExecutableSuffixes = resolvedSuffixes
+        )
 
         return when (platform) {
             ReleaseTargetPlatform.MACOS -> normalizeMacEntries(distDir, rawEntries, metadata)
@@ -114,7 +139,11 @@ object GenericUiStagingCollector {
         }
     }
 
-    private fun walkDirectoryPreservingSymlinks(rootDir: File): List<ReleaseArchiveEntry> {
+    private fun walkDirectoryPreservingSymlinks(
+        rootDir: File,
+        secondaryExecutableNames: Set<String>,
+        secondaryExecutableSuffixes: Set<String>
+    ): List<ReleaseArchiveEntry> {
         val entries = mutableListOf<ReleaseArchiveEntry>()
         val rootPath = rootDir.toPath().toAbsolutePath().normalize()
 
@@ -147,7 +176,13 @@ object GenericUiStagingCollector {
                 val fileName = file.fileName.toString()
                 val posixExec = hasPosixExecutePermission(file)
                 val isExec = posixExec ||
-                    isKnownExecutableOrSharedLib(rel, fileName, data)
+                    isKnownExecutableOrSharedLib(
+                        relPath = rel,
+                        fileName = fileName,
+                        data = data,
+                        secondaryExecutableNames = secondaryExecutableNames,
+                        secondaryExecutableSuffixes = secondaryExecutableSuffixes
+                    )
                 entries.add(
                     ReleaseArchiveEntry(
                         relativePath = rel,
@@ -331,19 +366,27 @@ object GenericUiStagingCollector {
         }
     }
 
-    private fun isKnownExecutableOrSharedLib(relPath: String, fileName: String, data: ByteArray): Boolean {
+    private fun isKnownExecutableOrSharedLib(
+        relPath: String,
+        fileName: String,
+        data: ByteArray,
+        secondaryExecutableNames: Set<String> = emptySet(),
+        secondaryExecutableSuffixes: Set<String> = emptySet()
+    ): Boolean {
         val lower = fileName.lowercase()
+        val baseWithoutExt = lower.substringBeforeLast('.', lower)
         if (lower.endsWith(".exe") ||
             lower.endsWith(".sh") ||
             lower.endsWith(".kexe") ||
             lower.endsWith(".so") ||
             lower.contains(".so.") ||
             lower.endsWith(".dylib") ||
-            lower.endsWith("-sw") ||
-            lower.endsWith("-wv") ||
-            lower.endsWith("-gpu") ||
-            lower.contains("serviceworker") ||
-            lower.endsWith("-webview") ||
+            secondaryExecutableSuffixes.any { suffix ->
+                suffix.isNotEmpty() && (lower.endsWith(suffix) || baseWithoutExt.endsWith(suffix))
+            } ||
+            secondaryExecutableNames.any { nameToken ->
+                nameToken.isNotEmpty() && lower.contains(nameToken)
+            } ||
             relPath.contains("/Contents/Helpers/") ||
             relPath.contains("/Contents/MacOS/")
         ) {

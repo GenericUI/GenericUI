@@ -420,7 +420,7 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
         }
     }
 
-    private fun writeZeroNdkCmakeToolchainFile(
+    internal fun writeZeroNdkCmakeToolchainFile(
         toolchain: GenericUiAndroidToolchain,
         abi: String,
         minApiLevel: Int,
@@ -540,7 +540,7 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
         hashFile.writeText(currentHash, StandardCharsets.UTF_8)
     }
 
-    private fun computeCompileFingerprint(
+    internal fun computeCompileFingerprint(
         compiler: File,
         compileArgs: List<String>,
         sourceFile: File,
@@ -568,7 +568,7 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
         return GenericUiArchiveExtractor.sha256Hex(sb.toString().toByteArray(StandardCharsets.UTF_8))
     }
 
-    private fun computeLinkFingerprint(
+    internal fun computeLinkFingerprint(
         linkCommand: List<String>,
         objectFiles: List<File>
     ): String {
@@ -583,7 +583,7 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
         return GenericUiArchiveExtractor.sha256Hex(sb.toString().toByteArray(StandardCharsets.UTF_8))
     }
 
-    private fun parseDepfileHeaders(depFile: File): List<File> {
+    internal fun parseDepfileHeaders(depFile: File): List<File> {
         val raw = try {
             depFile.readText(StandardCharsets.UTF_8)
         } catch (_: Throwable) {
@@ -677,7 +677,7 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
         return if (proc != null && hasHeaders) headerOutDir else null
     }
 
-    private fun resolveLibrarySources(
+    internal fun resolveLibrarySources(
         projectDir: File,
         archiveRoot: File?,
         lib: GenericUiJniLibrarySpec
@@ -718,7 +718,7 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
         return collected.values.sortedBy { it.invariantSeparatorsPath }
     }
 
-    private fun resolveLibraryIncludeDirs(
+    internal fun resolveLibraryIncludeDirs(
         projectDir: File,
         archiveRoot: File?,
         lib: GenericUiJniLibrarySpec
@@ -834,13 +834,13 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
     private fun isCppSource(file: File): Boolean =
         file.extension.lowercase() in CPP_EXTENSIONS
 
-    private fun buildDefineFlags(defines: Map<String, String?>): List<String> = buildList {
+    internal fun buildDefineFlags(defines: Map<String, String?>): List<String> = buildList {
         for ((k, v) in defines) {
             if (v == null) add("-D$k") else add("-D$k=$v")
         }
     }
 
-    private fun parseSourcesManifest(manifestFile: File?): Map<String, File> {
+    internal fun parseSourcesManifest(manifestFile: File?): Map<String, File> {
         if (manifestFile == null || !manifestFile.isFile) return emptyMap()
         val result = linkedMapOf<String, File>()
         for (line in manifestFile.readLines(StandardCharsets.UTF_8)) {
@@ -855,7 +855,7 @@ abstract class GenericUiCompileJniTask : DefaultTask() {
         return result
     }
 
-    private fun pruneStaleOutputs(rootDir: File, expectedRelPaths: Set<String>) {
+    internal fun pruneStaleOutputs(rootDir: File, expectedRelPaths: Set<String>) {
         if (!rootDir.isDirectory) return
         rootDir.walkTopDown().filter { it.isFile }.forEach { file ->
             val rel = file.relativeTo(rootDir).invariantSeparatorsPath

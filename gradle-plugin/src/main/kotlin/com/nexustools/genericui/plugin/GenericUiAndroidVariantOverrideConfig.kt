@@ -37,7 +37,6 @@ open class GenericUiAndroidVariantOverrideConfig(
         if ("targetSdk" in exp) result.targetSdk = overlay.targetSdk
         if ("screenOrientation" in exp) result.screenOrientation = overlay.screenOrientation
         if ("configChanges" in exp) result.configChanges = overlay.configChanges
-        if ("supportsPictureInPicture" in exp) result.supportsPictureInPicture = overlay.supportsPictureInPicture
         if ("applicationClass" in exp) result.applicationClass = overlay.applicationClass
         if ("theme" in exp) result.theme = overlay.theme
 
@@ -159,8 +158,10 @@ open class GenericUiAndroidVariantOverrideConfig(
         val mergedAuto = result.androidAuto.overlayWith(overlay.androidAuto)
         result.androidAuto.enabled = mergedAuto.enabled
         result.androidAuto.mediaBrowserService = mergedAuto.mediaBrowserService
-        result.androidAuto.usesMedia = mergedAuto.usesMedia
-        result.androidAuto.usesNotification = mergedAuto.usesNotification
+        result.androidAuto.usesCapabilities.clear()
+        result.androidAuto.usesCapabilities.addAll(mergedAuto.usesCapabilities)
+        result.androidAuto.explicitFields.clear()
+        result.androidAuto.explicitFields.addAll(mergedAuto.explicitFields)
 
         val mergedShortcuts = result.shortcuts.overlayWith(overlay.shortcuts)
         result.shortcuts.enabled = mergedShortcuts.enabled

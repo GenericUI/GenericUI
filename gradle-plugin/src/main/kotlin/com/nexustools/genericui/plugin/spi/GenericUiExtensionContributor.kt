@@ -28,17 +28,65 @@ interface GenericUiExtensionContributor : KNodeExtensionContributor {
     override val triggerModulePaths: Set<String>
         get() = setOf(extensionModulePath)
 
+    val dslAlias: String?
+        get() = null
+
     val dslModulePath: String?
         get() = null
 
     val alienModulePath: String?
         get() = null
 
+    val requiredExtensionModulePaths: List<String>
+        get() = emptyList()
+
+    val targetScopes: List<GenericUiVariantScope>
+        get() = emptyList()
+
+    val companionModules: Map<String, String>
+        get() = emptyMap()
+
+    val providerInstallersByScope: Map<GenericUiVariantScope, List<String>>
+        get() = emptyMap()
+
+    val requiredKNodeExtensions: List<String>
+        get() = emptyList()
+
+    val requiredKNodeBuiltins: List<String>
+        get() = emptyList()
+
+    val requiredSwingRuntimeClasses: List<String>
+        get() = emptyList()
+
+    val includedBuildJvmDependencies: List<ExtensionIncludedBuildJvmDependency>
+        get() = emptyList()
+
+    val trayIconOptionKeys: List<String>
+        get() = emptyList()
+
+    val macosTrayIconOptionKeys: List<String>
+        get() = emptyList()
+
+    val macosLocalNetworkDescOptionKeys: List<String>
+        get() = emptyList()
+
+    val macosBonjourServicesOptionKeys: List<String>
+        get() = emptyList()
+
+    val secondaryExecutableNames: List<String>
+        get() = emptyList()
+
+    val secondaryExecutableSuffixes: List<String>
+        get() = emptyList()
+
     val annotationScanSpecs: List<ExtensionAnnotationScanSpec>
         get() = emptyList()
 
     val binaryCodecScanSpecs: List<ExtensionAnnotationScanSpec>
         get() = emptyList()
+
+    override fun requiredBuiltinModules(context: KNodeExtensionBuildContext): List<String> =
+        if (isEnabled(context)) requiredKNodeBuiltins else emptyList()
 
     override fun isEnabled(context: KNodeExtensionBuildContext): Boolean {
         val active = context.enabledExtensionModulePaths + context.customExtensionModulePaths
@@ -107,7 +155,42 @@ interface GenericUiExtensionContributor : KNodeExtensionContributor {
     fun providerInstallerCalls(
         backendScope: GenericUiVariantScope,
         context: ExtensionBuildContext
-    ): List<String> = emptyList()
+    ): List<String> = resolveScopedInstallers(backendScope)
+
+    fun resolveScopedInstallers(backendScope: GenericUiVariantScope): List<String> {
+        val byScope = providerInstallersByScope
+        if (byScope.isEmpty()) return emptyList()
+        return resolveMostSpecificList(byScope, backendScope)
+    }
+
+    fun contributeNativeBundles(context: ExtensionBuildContext): List<ExtensionNativeBundleSpec> = emptyList()
+
+    fun contributeMavenDependencies(context: ExtensionBuildContext): List<ExtensionMavenDependencySpec> = emptyList()
+
+    fun contributeCodegen(context: ExtensionBuildContext): List<ExtensionCodegenContribution> = emptyList()
+
+    fun contributeMainLaunchHooks(
+        backendScope: GenericUiVariantScope,
+        context: ExtensionBuildContext
+    ): List<ExtensionMainLaunchHook> = emptyList()
+
+    fun contributeAppDelegateBridgeMethods(
+        context: ExtensionBuildContext
+    ): List<ExtensionAppDelegateBridgeMethod> = emptyList()
+
+    companion object {
+        fun resolveMostSpecificList(
+            byScope: Map<GenericUiVariantScope, List<String>>,
+            targetScope: GenericUiVariantScope
+        ): List<String> {
+            if (byScope.isEmpty()) return emptyList()
+            val chain = GenericUiVariantScope.chainFromCommonToTarget(targetScope)
+            for (idx in chain.indices.reversed()) {
+                byScope[chain[idx]]?.let { return it }
+            }
+            return emptyList()
+        }
+    }
 
     fun generatedLauncherSources(
         backendScope: GenericUiVariantScope,

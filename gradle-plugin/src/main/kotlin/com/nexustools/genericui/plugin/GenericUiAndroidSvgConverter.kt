@@ -39,7 +39,7 @@ import kotlin.math.max
  */
 object GenericUiAndroidSvgConverter {
 
-    const val DEFAULT_SDK_COMMON_VERSION: String = "32.1.1"
+    const val DEFAULT_SDK_COMMON_VERSION: String = "32.5.3"
     private const val PIPELINE_CACHE_VERSION: String = "svg2vec-v1"
     private const val MAX_VECTOR_DP: Double = 108.0
 
@@ -732,12 +732,12 @@ object GenericUiAndroidSvgConverter {
             "https://dl.google.com/dl/android/maven2" to "com/android/tools/common/$sdkCommonVersion/common-$sdkCommonVersion.jar",
             "https://dl.google.com/dl/android/maven2" to "com/android/tools/annotations/$sdkCommonVersion/annotations-$sdkCommonVersion.jar",
             "https://dl.google.com/dl/android/maven2" to "com/android/tools/layoutlib/layoutlib-api/$sdkCommonVersion/layoutlib-api-$sdkCommonVersion.jar",
-            "https://repo1.maven.org/maven2" to "com/google/guava/guava/33.3.1-jre/guava-33.3.1-jre.jar",
+            "https://repo1.maven.org/maven2" to "com/google/guava/guava/33.8.0-jre/guava-33.8.0-jre.jar",
             "https://repo1.maven.org/maven2" to "com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar",
-            "https://repo1.maven.org/maven2" to "org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar",
-            "https://repo1.maven.org/maven2" to "org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
+            "https://repo1.maven.org/maven2" to "org/jetbrains/kotlin/kotlin-stdlib/2.5.0/kotlin-stdlib-2.5.0.jar",
+            "https://repo1.maven.org/maven2" to "org/jetbrains/annotations/26.1.0/annotations-26.1.0.jar",
             "https://repo1.maven.org/maven2" to "net/sf/kxml/kxml2/2.3.0/kxml2-2.3.0.jar",
-            "https://repo1.maven.org/maven2" to "com/google/code/gson/gson/2.11.0/gson-2.11.0.jar"
+            "https://repo1.maven.org/maven2" to "com/google/code/gson/gson/2.15.0/gson-2.15.0.jar"
         )
         val downloaded = mutableListOf<File>()
         for ((repoBase, relPath) in coords) {

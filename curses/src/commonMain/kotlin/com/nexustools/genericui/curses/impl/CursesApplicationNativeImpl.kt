@@ -26,8 +26,8 @@ class CursesApplicationNativeImpl(
     private val styleSheets = mutableListOf<PrecompiledStyleSheet>()
     private var offlineState: Boolean = false
     private var offlineListener: ((Boolean) -> Unit)? = null
-    private var macAppMenu: MenuNativeImpl<*>? = null
-    private var macAppTitle: String? = null
+    private var systemAppMenu: MenuNativeImpl<*>? = null
+    private var systemAppTitle: String? = null
 
     var isEventLoopActive: Boolean = false
         private set
@@ -84,9 +84,9 @@ class CursesApplicationNativeImpl(
         }
     }
 
-    override fun setMacApplicationMenu(menuImpl: MenuNativeImpl<*>?, appTitle: String?) {
-        macAppMenu = menuImpl
-        macAppTitle = appTitle
+    override fun setSystemApplicationMenu(menuImpl: MenuNativeImpl<*>?, appTitle: String?) {
+        systemAppMenu = menuImpl
+        systemAppTitle = appTitle
     }
 
     override fun runEventLoop(onStarted: () -> Unit) {

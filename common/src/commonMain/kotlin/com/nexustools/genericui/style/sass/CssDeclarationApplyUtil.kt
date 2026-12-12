@@ -60,6 +60,7 @@ import com.nexustools.genericui.style.css.CssGridTemplateAreas
 import com.nexustools.genericui.style.css.CssGridTrackList
 import com.nexustools.genericui.style.css.CssIterationCount
 import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssMathEvaluator
 import com.nexustools.genericui.style.css.CssProperty
 import com.nexustools.genericui.style.css.CssShadowList
 import com.nexustools.genericui.style.css.CssStyleSheet
@@ -177,7 +178,8 @@ internal object CssDeclarationApplyUtil {
             "accent-color" -> resolveColor(cleanVal, isDarkTheme)?.let {
                 style.setProp(CssProperty.ACCENT_COLOR, isImp) { style.accentColor = it }
             }
-            "opacity" -> cleanVal.toFloatOrNull()?.let {
+            "opacity" -> (cleanVal.toFloatOrNull()
+                ?: if (CssMathEvaluator.isMathFunction(cleanVal)) CssMathEvaluator.evaluateScalar(cleanVal) else null)?.let {
                 style.setProp(CssProperty.OPACITY, isImp) { style.opacity = it }
             }
             "display" -> CssDisplay.fromCss(cleanVal)?.let {
@@ -609,6 +611,10 @@ internal object CssDeclarationApplyUtil {
                 val specs = CssTransitionSpec.parseList(cleanVal)
                 if (specs.isNotEmpty()) {
                     style.setProp(CssProperty.TRANSITION, isImp) { style.transitions = specs }
+                } else if (cleanVal.equals("none", ignoreCase = true)) {
+                    style.setProp(CssProperty.TRANSITION_PROPERTY, isImp) {
+                        style.transitionProperties = listOf(CssTransitionProperty.None)
+                    }
                 }
             }
             "animation" -> {

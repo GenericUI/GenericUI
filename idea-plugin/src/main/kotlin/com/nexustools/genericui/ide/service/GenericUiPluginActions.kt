@@ -1,5 +1,6 @@
 package com.nexustools.genericui.ide.service
 
+import com.nexustools.genericui.ide.model.GenericUiExtensionCatalog
 import com.nexustools.genericui.ide.model.GenericUiProjectConfig
 import com.nexustools.genericui.ide.ui.GenericUiManageTargetsDialog
 import com.nexustools.genericui.ide.ui.GenericUiNewProjectWizardDialog
@@ -24,15 +25,21 @@ class GenericUiPluginActions(
     /**
      * Creates a configured [GenericUiNewProjectWizardDialog] ready to display or manipulate programmatically.
      */
-    fun createNewProjectWizard(initialConfig: GenericUiProjectConfig? = null): GenericUiNewProjectWizardDialog {
-        return GenericUiNewProjectWizardDialog(projectManagerService, initialConfig)
+    fun createNewProjectWizard(
+        initialConfig: GenericUiProjectConfig? = null,
+        initialCatalog: GenericUiExtensionCatalog? = null
+    ): GenericUiNewProjectWizardDialog {
+        return GenericUiNewProjectWizardDialog(projectManagerService, initialConfig, initialCatalog)
     }
 
     /**
      * Creates a configured [GenericUiManageTargetsDialog] pre-populated with the targets and extensions
      * parsed from [projectDir]'s `build.gradle.kts`.
      */
-    fun createManageTargetsDialog(projectDir: Path): GenericUiManageTargetsDialog {
-        return GenericUiManageTargetsDialog(projectDir, projectManagerService)
+    fun createManageTargetsDialog(
+        projectDir: Path,
+        catalogOverride: GenericUiExtensionCatalog? = null
+    ): GenericUiManageTargetsDialog {
+        return GenericUiManageTargetsDialog(projectDir, projectManagerService, catalogOverride)
     }
 }

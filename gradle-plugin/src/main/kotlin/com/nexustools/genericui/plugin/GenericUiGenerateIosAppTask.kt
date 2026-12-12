@@ -233,6 +233,24 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             )
             val generatedFiles = mutableListOf<File>()
 
+            val appleContributions = collectAppleContributions(
+                appName = appName,
+                appId = appId,
+                appVersion = appVersion,
+                enabledExtensionModulePaths = enabledExtensionModulePaths,
+                projectRootDir = projectRootDir,
+                extensionOptions = extensionOptions
+            )
+            val entitlements = linkedMapOf<String, Any>()
+            for (c in appleContributions) {
+                entitlements.putAll(c.entitlements)
+            }
+            val entitlementsFileName = if (entitlements.isNotEmpty()) {
+                "${sanitizedFramework}.entitlements"
+            } else {
+                null
+            }
+
             val infoPlistFile = File(outputDir, "Info.plist")
             infoPlistFile.writeText(
                 renderInfoPlist(
@@ -246,14 +264,43 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                     enabledExtensionModulePaths = enabledExtensionModulePaths,
                     extensionOptions = extensionOptions,
                     projectRootDir = projectRootDir,
-                    copyright = copyright
+                    copyright = copyright,
+                    appleContributionsOverride = appleContributions
                 ),
                 Charsets.UTF_8
             )
             generatedFiles.add(infoPlistFile)
 
+            if (entitlementsFileName != null) {
+                val entitlementsFile = File(outputDir, entitlementsFileName)
+                entitlementsFile.writeText(renderEntitlementsPlist(entitlements), Charsets.UTF_8)
+                generatedFiles.add(entitlementsFile)
+            }
+
+            val appDelegateBridgeMethods =
+                com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectAppDelegateBridgeMethods(
+                        com.nexustools.genericui.plugin.spi.ExtensionBuildContext(
+                            projectRootDir = projectRootDir ?: File("."),
+                            projectName = appName,
+                            appId = appId,
+                            appName = appName,
+                            appVersion = appVersion,
+                            baseName = frameworkName,
+                            generatedPackageName = appId,
+                            enabledExtensionModulePaths = enabledExtensionModulePaths
+                                .map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+                            extensionOptions = extensionOptions
+                        )
+                    )
             val iosAppSwiftFile = File(outputDir, "iOSApp.swift")
-            iosAppSwiftFile.writeText(renderIosAppSwift(), Charsets.UTF_8)
+            iosAppSwiftFile.writeText(
+                renderIosAppSwift(
+                    frameworkName = sanitizedFramework,
+                    appDelegateBridgeMethods = appDelegateBridgeMethods
+                ),
+                Charsets.UTF_8
+            )
             generatedFiles.add(iosAppSwiftFile)
 
             val contentViewSwiftFile = File(outputDir, "ContentView.swift")
@@ -355,7 +402,8 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                     deviceFamily = deviceFamily,
                     projectName = xcodeProjName,
                     frameworkSearchSubdirDebug = frameworkSearchSubdirDebug,
-                    frameworkSearchSubdirRelease = frameworkSearchSubdirRelease
+                    frameworkSearchSubdirRelease = frameworkSearchSubdirRelease,
+                    entitlementsFileName = entitlementsFileName
                 ),
                 Charsets.UTF_8
             )
@@ -374,7 +422,8 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                     deviceFamily = deviceFamily,
                     projectName = xcodeProjName,
                     frameworkSearchSubdirDebug = frameworkSearchSubdirDebug,
-                    frameworkSearchSubdirRelease = frameworkSearchSubdirRelease
+                    frameworkSearchSubdirRelease = frameworkSearchSubdirRelease,
+                    entitlementsFileName = entitlementsFileName
                 ),
                 Charsets.UTF_8
             )
@@ -404,22 +453,14 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             return fallbackRelPaths.map { File(projectRootDir, it) }.firstOrNull { it.exists() && it.isFile }
         }
 
-        fun renderInfoPlist(
+        private fun collectAppleContributions(
             appName: String,
             appId: String,
             appVersion: String,
-            orientations: List<String> = DEFAULT_ORIENTATIONS,
-            deviceFamily: Int = DEVICE_FAMILY_IPHONE,
-            enabledExtensionModulePaths: List<String> = emptyList(),
-            projectRootDir: File? = null,
-            extensionOptions: Map<String, String> = emptyMap(),
-            copyright: String = "",
-            buildVersion: String = "",
-            gitHash: String = ""
-        ): String {
-            val orientationEntries = orientations.joinToString("\n") {
-                "        <string>${escapeXml(it)}</string>"
-            }
+            enabledExtensionModulePaths: List<String>,
+            projectRootDir: File?,
+            extensionOptions: Map<String, String>
+        ): List<com.nexustools.genericui.plugin.spi.AppleMobileExtensionContribution> {
             val normalizedExtensions = enabledExtensionModulePaths.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
             val discoveredFrags = if (projectRootDir != null) {
                 GenericUiFragmentScanner.scanProject(projectRootDir)
@@ -433,7 +474,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             } else {
                 emptyList()
             }
-            val appleContributions = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            return com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
                 .collectAppleMobileContributions(
                     com.nexustools.genericui.plugin.spi.ExtensionBuildContext(
                         projectRootDir = projectRootDir ?: File("."),
@@ -449,10 +490,65 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                         extensionOptions = extensionOptions
                     )
                 )
-            val backgroundModes = linkedSetOf<String>()
-            if (":extensions:ui:pip" in normalizedExtensions || ":extensions:media:media" in normalizedExtensions) {
-                backgroundModes.add("audio")
+        }
+
+        fun renderEntitlementsPlist(entitlements: Map<String, Any>): String = buildString {
+            appendLine("""<?xml version="1.0" encoding="UTF-8"?>""")
+            appendLine("""<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">""")
+            appendLine("""<plist version="1.0">""")
+            appendLine("""<dict>""")
+            for ((k, v) in entitlements) {
+                appendLine("    <key>${escapeXml(k)}</key>")
+                appendPlistValue(this, indent = "    ", value = v)
             }
+            appendLine("""</dict>""")
+            appendLine("""</plist>""")
+        }
+
+        private fun appendPlistValue(sb: StringBuilder, indent: String, value: Any) {
+            when (value) {
+                is Boolean -> sb.appendLine(if (value) "$indent<true/>" else "$indent<false/>")
+                is Int, is Long -> sb.appendLine("$indent<integer>$value</integer>")
+                is Collection<*> -> {
+                    sb.appendLine("$indent<array>")
+                    for (item in value) {
+                        if (item != null) {
+                            appendPlistValue(sb, "$indent    ", item)
+                        }
+                    }
+                    sb.appendLine("$indent</array>")
+                }
+                else -> sb.appendLine("$indent<string>${escapeXml(value.toString())}</string>")
+            }
+        }
+
+        fun renderInfoPlist(
+            appName: String,
+            appId: String,
+            appVersion: String,
+            orientations: List<String> = DEFAULT_ORIENTATIONS,
+            deviceFamily: Int = DEVICE_FAMILY_IPHONE,
+            enabledExtensionModulePaths: List<String> = emptyList(),
+            projectRootDir: File? = null,
+            extensionOptions: Map<String, String> = emptyMap(),
+            copyright: String = "",
+            buildVersion: String = "",
+            gitHash: String = "",
+            appleContributionsOverride: List<com.nexustools.genericui.plugin.spi.AppleMobileExtensionContribution>? = null
+        ): String {
+            val orientationEntries = orientations.joinToString("\n") {
+                "        <string>${escapeXml(it)}</string>"
+            }
+            val normalizedExtensions = enabledExtensionModulePaths.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            val appleContributions = appleContributionsOverride ?: collectAppleContributions(
+                appName = appName,
+                appId = appId,
+                appVersion = appVersion,
+                enabledExtensionModulePaths = enabledExtensionModulePaths,
+                projectRootDir = projectRootDir,
+                extensionOptions = extensionOptions
+            )
+            val backgroundModes = linkedSetOf<String>()
             appleContributions.flatMap { it.backgroundModes }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
@@ -468,9 +564,10 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
 
             val trimmedCopyright = copyright.trim()
             val trimmedGitHash = gitHash.trim()
+            val effectiveAppleBuildVersion = if (buildVersion.trim() == trimmedGitHash) "" else buildVersion
             val resolvedPlistBuildVersion = GenericUiGitVersionResolver.resolveNumericAppleBuildVersion(
                 version = appVersion,
-                buildVersion = buildVersion
+                buildVersion = effectiveAppleBuildVersion
             )
             val fullVersionWithHash = GenericUiGitVersionResolver.formatVersionWithGitHash(
                 version = appVersion,
@@ -567,22 +664,50 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             """.trimMargin()
         }
 
-        fun renderIosAppSwift(): String =
-            """
-                |// AUTO-GENERATED BY GenericUI Gradle Plugin — DO NOT EDIT.
-                |import SwiftUI
-                |
-                |@main
-                |struct iOSApp: App {
-                |    var body: some Scene {
-                |        WindowGroup {
-                |            ContentView()
-                |                .ignoresSafeArea()
-                |        }
-                |    }
-                |}
-                |
-            """.trimMargin()
+        fun renderIosAppSwift(
+            frameworkName: String = "GenericUiApp",
+            appDelegateBridgeMethods: List<com.nexustools.genericui.plugin.spi.ExtensionAppDelegateBridgeMethod> = emptyList()
+        ): String = buildString {
+            appendLine("// AUTO-GENERATED BY GenericUI Gradle Plugin — DO NOT EDIT.")
+            appendLine("import UIKit")
+            appendLine("import SwiftUI")
+            appendLine("import $frameworkName")
+            appendLine()
+            if (appDelegateBridgeMethods.isNotEmpty()) {
+                appendLine("final class GenericUiIosAppDelegateAdaptor: NSObject, UIApplicationDelegate {")
+                appDelegateBridgeMethods.forEachIndexed { idx, method ->
+                    if (idx > 0) appendLine()
+                    val sigLines = method.swiftDelegateSignature.trim().lines()
+                    sigLines.forEachIndexed { sIdx, line ->
+                        if (sIdx == sigLines.lastIndex) {
+                            appendLine("    $line {")
+                        } else {
+                            appendLine("    $line")
+                        }
+                    }
+                    for (bodyLine in method.swiftDelegateBody.trim().lines()) {
+                        appendLine("        $bodyLine")
+                    }
+                    appendLine("    }")
+                }
+                appendLine("}")
+                appendLine()
+            }
+            appendLine("@main")
+            appendLine("struct iOSApp: App {")
+            if (appDelegateBridgeMethods.isNotEmpty()) {
+                appendLine("    @UIApplicationDelegateAdaptor(GenericUiIosAppDelegateAdaptor.self) var appDelegate")
+                appendLine()
+            }
+            appendLine("    var body: some Scene {")
+            appendLine("        WindowGroup {")
+            appendLine("            ContentView()")
+            appendLine("                .ignoresSafeArea()")
+            appendLine("        }")
+            appendLine("    }")
+            appendLine("}")
+            appendLine()
+        }
 
         fun renderContentViewSwift(frameworkName: String): String =
             """
@@ -618,9 +743,15 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             projectName: String = if (deviceFamily == DEVICE_FAMILY_IPAD) "ipadosApp" else "iosApp",
             frameworkSearchSubdirDebug: String = "debugFramework",
             frameworkSearchSubdirRelease: String = "releaseFramework",
-            buildVersion: String = appVersion
-        ): String =
-            """
+            buildVersion: String = appVersion,
+            entitlementsFileName: String? = null
+        ): String {
+            val entitlementsSettingLine = if (!entitlementsFileName.isNullOrBlank()) {
+                "\n                |        CODE_SIGN_ENTITLEMENTS: \"$entitlementsFileName\""
+            } else {
+                ""
+            }
+            return """
                 |# AUTO-GENERATED BY GenericUI Gradle Plugin — DO NOT EDIT.
                 |name: $projectName
                 |options:
@@ -649,7 +780,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |        MARKETING_VERSION: "$appVersion"
                 |        CURRENT_PROJECT_VERSION: "$buildVersion"
                 |        TARGETED_DEVICE_FAMILY: "$deviceFamily"
-                |        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+                |        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon$entitlementsSettingLine
                 |        FRAMEWORK_SEARCH_PATHS:
                 |          - "$(inherited)"
                 |          - "$(SRCROOT)/../bin/iosArm64/$frameworkSearchSubdirDebug"
@@ -662,6 +793,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |          - "$frameworkName"
                 |
             """.trimMargin()
+        }
 
         fun renderPbxproj(
             appName: String,
@@ -673,9 +805,25 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             projectName: String = if (deviceFamily == DEVICE_FAMILY_IPAD) "ipadosApp" else "iosApp",
             frameworkSearchSubdirDebug: String = "debugFramework",
             frameworkSearchSubdirRelease: String = "releaseFramework",
-            buildVersion: String = appVersion
-        ): String =
-            """
+            buildVersion: String = appVersion,
+            entitlementsFileName: String? = null
+        ): String {
+            val entitlementsFileRefLine = if (!entitlementsFileName.isNullOrBlank()) {
+                "\n                |\t\tA20000080000000000000008 /* $entitlementsFileName */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = $entitlementsFileName; sourceTree = \"<group>\"; };"
+            } else {
+                ""
+            }
+            val entitlementsGroupChildLine = if (!entitlementsFileName.isNullOrBlank()) {
+                "\n                |\t\t\t\tA20000080000000000000008 /* $entitlementsFileName */,"
+            } else {
+                ""
+            }
+            val entitlementsBuildSettingLine = if (!entitlementsFileName.isNullOrBlank()) {
+                "\n                |\t\t\t\tCODE_SIGN_ENTITLEMENTS = $entitlementsFileName;"
+            } else {
+                ""
+            }
+            return """
                 |// !$*UTF8*$!
                 |{
                 |	archiveVersion = 1;
@@ -698,7 +846,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |		A20000040000000000000004 /* $projectName.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = $projectName.app; sourceTree = BUILT_PRODUCTS_DIR; };
                 |		A20000050000000000000005 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
                 |		A20000060000000000000006 /* gui */ = {isa = PBXFileReference; lastKnownFileType = folder; name = gui; path = Resources/gui; sourceTree = "<group>"; };
-                |		A20000070000000000000007 /* app */ = {isa = PBXFileReference; lastKnownFileType = folder; name = app; path = Resources/app; sourceTree = "<group>"; };
+                |		A20000070000000000000007 /* app */ = {isa = PBXFileReference; lastKnownFileType = folder; name = app; path = Resources/app; sourceTree = "<group>"; };$entitlementsFileRefLine
                 |/* End PBXFileReference section */
                 |
                 |/* Begin PBXGroup section */
@@ -710,7 +858,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |				A20000030000000000000003 /* Info.plist */,
                 |				A20000050000000000000005 /* Assets.xcassets */,
                 |				A20000060000000000000006 /* gui */,
-                |				A20000070000000000000007 /* app */,
+                |				A20000070000000000000007 /* app */,$entitlementsGroupChildLine
                 |				A20000040000000000000004 /* $projectName.app */,
                 |			);
                 |			sourceTree = "<group>";
@@ -787,7 +935,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |			isa = XCBuildConfiguration;
                 |			buildSettings = {
                 |				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-                |				CLANG_ENABLE_MODULES = YES;
+                |				CLANG_ENABLE_MODULES = YES;$entitlementsBuildSettingLine
                 |				CURRENT_PROJECT_VERSION = "$buildVersion";
                 |				FRAMEWORK_SEARCH_PATHS = (
                 |					"$(inherited)",
@@ -814,7 +962,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |			isa = XCBuildConfiguration;
                 |			buildSettings = {
                 |				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-                |				CLANG_ENABLE_MODULES = YES;
+                |				CLANG_ENABLE_MODULES = YES;$entitlementsBuildSettingLine
                 |				CURRENT_PROJECT_VERSION = "$buildVersion";
                 |				FRAMEWORK_SEARCH_PATHS = (
                 |					"$(inherited)",
@@ -864,6 +1012,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |}
                 |
             """.trimMargin()
+        }
 
         private fun escapeXml(value: String): String =
             value

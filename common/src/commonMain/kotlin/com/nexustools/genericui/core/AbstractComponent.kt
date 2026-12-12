@@ -4,6 +4,7 @@ import com.nexustools.genericui.component.composite.Composite
 import com.nexustools.genericui.component.shell.ContextMenu
 import com.nexustools.genericui.enums.bootstrap.*
 import com.nexustools.genericui.enums.system.BackendTarget
+import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.enums.window.DisplayCutoutMode
 import com.nexustools.genericui.event.InputFocusManager
 import com.nexustools.genericui.event.KeyEvent
@@ -22,10 +23,12 @@ import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.css.PrecompiledStyleSheet
 import com.nexustools.genericui.style.mapper.BootstrapClassMapper
 import com.nexustools.genericui.style.mapper.BootstrapStyleSnapshot
+import com.nexustools.genericui.style.policy.StyleEngineMode
 import com.nexustools.genericui.style.transition.CssTransitionController
 import com.nexustools.genericui.threading.GenericUiThreading
 import com.nexustools.genericui.threading.PlatformReentrantLock
 import com.nexustools.genericui.threading.withLock
+import com.nexustools.genericui.window.WindowChromeRole
 import kotlin.concurrent.Volatile
 
 /**
@@ -45,6 +48,9 @@ abstract class AbstractComponent(
     private val initialHtmlTag: String = htmlTag.trim().ifEmpty { "genericui:component" }
     internal var lastAppliedStyleSheet: CssStyleSheet? = null
     internal var scopedStyleSheet: CssStyleSheet? = null
+    private var cachedScopedMergeBaseSheet: CssStyleSheet? = null
+    private var cachedScopedMergeLocalSheet: CssStyleSheet? = null
+    private var cachedScopedMergeResult: CssStyleSheet? = null
     internal var lastStyleSheetViewportWidthPx: Int = 1280
     private var lastStyleSheetMediaBucket: Int = Int.MIN_VALUE
     private var lastStyleSheetDarkTheme: Boolean? = null
@@ -295,10 +301,69 @@ abstract class AbstractComponent(
 
     open val supportsFocus: Boolean
         get() = false
+
+    open val isFocusLeaf: Boolean
+        get() = false
+
+    open fun performDefaultAction(): Boolean = false
+
+    private var surfaceThemeOverrideState: ThemeMode? = null
+    open var surfaceThemeOverride: ThemeMode?
+        get() = surfaceThemeOverrideState
+        set(value) {
+            if (surfaceThemeOverrideState == value) return
+            surfaceThemeOverrideState = value
+            when (value) {
+                ThemeMode.DARK -> setAttribute("data-surface-theme", "dark")
+                ThemeMode.LIGHT -> setAttribute("data-surface-theme", "light")
+                ThemeMode.AUTO -> setAttribute("data-surface-theme", "auto")
+                null -> removeAttribute("data-surface-theme")
+            }
+        }
+
+    private var styleEngineModeState: StyleEngineMode = StyleEngineMode.INHERIT
+    open var styleEngineMode: StyleEngineMode
+        get() = styleEngineModeState
+        set(value) {
+            if (styleEngineModeState == value) return
+            styleEngineModeState = value
+            when (value) {
+                StyleEngineMode.CUSTOM -> setAttribute("data-style-engine", "custom")
+                StyleEngineMode.NATIVE -> setAttribute("data-style-engine", "native")
+                StyleEngineMode.INHERIT -> removeAttribute("data-style-engine")
+            }
+        }
+
+    private var windowDragRegionState: Boolean = false
+    open var isWindowDragRegion: Boolean
+        get() = windowDragRegionState
+        set(value) {
+            if (windowDragRegionState == value) return
+            windowDragRegionState = value
+            if (value) {
+                setAttribute("data-window-drag-region", "true")
+            } else {
+                removeAttribute("data-window-drag-region")
+            }
+        }
+
+    private var windowChromeRoleState: WindowChromeRole? = null
+    open var windowChromeRole: WindowChromeRole?
+        get() = windowChromeRoleState
+        set(value) {
+            if (windowChromeRoleState == value) return
+            windowChromeRoleState = value
+            if (value != null) {
+                setAttribute("data-window-chrome-role", value.attributeValue)
+            } else {
+                removeAttribute("data-window-chrome-role")
+            }
+        }
     private var opacityState: Float = 1.0f
     private var tooltipTextState: String? = null
     private val customAttributesState: MutableMap<String, String> = linkedMapOf()
     private var computedStyleState: ComputedStyle? = null
+    private var steadyComputedStyleState: ComputedStyle? = null
     val transitionController: CssTransitionController = CssTransitionController(this)
     private val activeAnimationsLock = PlatformReentrantLock()
     private val activeAnimations = mutableSetOf<com.nexustools.genericui.animation.AnimationHandle>()
@@ -334,14 +399,15 @@ abstract class AbstractComponent(
         }
         var curr: AbstractComponent? = this
         while (curr != null) {
-            val prefix = curr.componentClassPrefix
-            if (prefix.contains("unalien", ignoreCase = true)) {
-                return false
-            }
-            if (curr.getAttribute("data-style-engine") == "custom" ||
-                prefix.contains("alien", ignoreCase = true)
-            ) {
-                return true
+            when (curr.styleEngineMode) {
+                StyleEngineMode.CUSTOM -> return true
+                StyleEngineMode.NATIVE -> return false
+                StyleEngineMode.INHERIT -> {
+                    when (curr.getAttribute("data-style-engine")?.trim()?.lowercase()) {
+                        "custom" -> return true
+                        "native" -> return false
+                    }
+                }
             }
             curr = curr.parent
         }
@@ -386,7 +452,7 @@ abstract class AbstractComponent(
             rawSheetBase
         }
         val effectiveStyle = effectiveComponentStyle(filterSystem)
-        val currentBase = computedStyleState ?: sheetBase ?: ComputedStyle.EMPTY
+        val currentBase = steadyComputedStyleState ?: computedStyleState ?: sheetBase ?: ComputedStyle.EMPTY
         val updatedRaw = effectiveStyle.applySinglePropertyToComputed(property, currentBase, sheetBase)
         val updated = if (filterSystem) {
             updatedRaw.copyFilteredForSystemComponent(
@@ -420,9 +486,9 @@ abstract class AbstractComponent(
         val activeFactory = resolveActiveFactory() ?: GenericUI.activeFactory
         val engineEnabled = activeFactory?.isStyleSheetEngineEnabled ?: true
         val rawBase = if (engineEnabled) {
-            resolveOrGetCachedSheetBaseStyle() ?: computedStyleState
+            resolveOrGetCachedSheetBaseStyle() ?: steadyComputedStyleState ?: computedStyleState
         } else {
-            computedStyleState
+            steadyComputedStyleState ?: computedStyleState
         }
         val filterSystem = shouldFilterAestheticStylesForSystemBackend(activeFactory)
         val base = if (filterSystem && rawBase != null) {
@@ -443,6 +509,10 @@ abstract class AbstractComponent(
     }
 
     internal open fun onAfterBootstrapChanged() {}
+
+    open fun onThemeChanged() {
+        runOnNativeUi { it.onThemeChanged() }
+    }
 
     internal open fun onComponentOpacityChanged() {}
 
@@ -971,11 +1041,12 @@ abstract class AbstractComponent(
         impl.setVisible(resolveInitialNativeVisibility())
         impl.setEnabled(enabledState)
         val effectiveFocusable = isFocusable
-        if (supportsFocus && this !is Composite) {
+        val allowsFocus = supportsFocus || focusableOverride != null
+        if ((allowsFocus || (this is AbstractContainer && !effectiveFocusable)) && this !is Composite) {
             impl.setFocusable(effectiveFocusable)
         }
         impl.setHoveredState(hoveredState)
-        impl.setFocusedState(if (supportsFocus && effectiveFocusable) focusedState else false)
+        impl.setFocusedState(if ((supportsFocus || focusableOverride == true) && effectiveFocusable) focusedState else false)
         impl.setActivePressedState(activePressedState)
         impl.setTooltipText(tooltipTextState)
         impl.setAttribute("data-genericui-tag", htmlTag)
@@ -1312,20 +1383,34 @@ abstract class AbstractComponent(
         }
     }
 
+    open var focusableOverride: Boolean? = null
+        set(value) {
+            if (field == value) return
+            val prevEffective = isFocusableStateInternal()
+            field = value
+            val nextEffective = isFocusableStateInternal()
+            if (prevEffective != nextEffective) {
+                onEffectiveFocusableChanged(nextEffective)
+            }
+        }
+
     @set:kotlin.jvm.JvmName("setFocusableProp")
     var isFocusable: Boolean
         get() = isFocusableStateInternal()
         set(value) = setFocusable(value)
 
-    internal open fun isFocusableStateInternal(): Boolean =
-        if (supportsFocus) focusableState && inheritedFocusableState else false
+    internal open fun isFocusableStateInternal(): Boolean {
+        if (!inheritedFocusableState) return false
+        focusableOverride?.let { return it }
+        return if (supportsFocus) focusableState else false
+    }
 
     open fun setFocusable(focusable: Boolean) {
         if (!supportsFocus) return
         if (focusableState == focusable) return
-        val prevEffective = focusableState && inheritedFocusableState
+        val prevEffective = isFocusableStateInternal()
         focusableState = focusable
-        val nextEffective = focusableState && inheritedFocusableState
+        val nextEffective = isFocusableStateInternal()
         if (prevEffective != nextEffective) {
             onEffectiveFocusableChanged(nextEffective)
         }
@@ -1350,13 +1435,13 @@ abstract class AbstractComponent(
     }
 
     internal open fun updateInheritedFocusable(ancestorAllowsFocus: Boolean) {
-        if (!supportsFocus) {
+        if (!supportsFocus && focusableOverride == null) {
             inheritedFocusableState = ancestorAllowsFocus
             return
         }
-        val prevEffective = focusableState && inheritedFocusableState
+        val prevEffective = isFocusableStateInternal()
         inheritedFocusableState = ancestorAllowsFocus
-        val nextEffective = focusableState && inheritedFocusableState
+        val nextEffective = isFocusableStateInternal()
         if (prevEffective != nextEffective) {
             onEffectiveFocusableChanged(nextEffective)
         }
@@ -1367,7 +1452,8 @@ abstract class AbstractComponent(
         updateInheritedFocusable(allow)
     }
 
-    internal open fun canAcceptFocusForIsFocused(): Boolean = supportsFocus && isFocusable
+    internal open fun canAcceptFocusForIsFocused(): Boolean =
+        (supportsFocus || focusableOverride == true) && isFocusable
 
     internal fun clearFocusedFromAncestorSuppression() {
         focusedState = false
@@ -1421,6 +1507,26 @@ abstract class AbstractComponent(
         }
 
     open fun setAttribute(name: String, value: String) {
+        when (name) {
+            "data-style-engine" -> {
+                styleEngineModeState = when (value.trim().lowercase()) {
+                    "custom" -> StyleEngineMode.CUSTOM
+                    "native" -> StyleEngineMode.NATIVE
+                    else -> StyleEngineMode.INHERIT
+                }
+            }
+            "data-surface-theme" -> {
+                surfaceThemeOverrideState = when (value.trim().lowercase()) {
+                    "dark" -> ThemeMode.DARK
+                    "light" -> ThemeMode.LIGHT
+                    "auto" -> ThemeMode.AUTO
+                    else -> null
+                }
+            }
+            "data-window-drag-region" -> {
+                windowDragRegionState = value.equals("true", ignoreCase = true)
+            }
+        }
         val changed = attributesLock.withLock {
             if (customAttributesState[name] == value) {
                 false
@@ -1438,6 +1544,12 @@ abstract class AbstractComponent(
     fun getAttributes(): Map<String, String> = attributesLock.withLock { customAttributesState.toMap() }
 
     fun removeAttribute(name: String) {
+        when (name) {
+            "data-style-engine" -> styleEngineModeState = StyleEngineMode.INHERIT
+            "data-surface-theme" -> surfaceThemeOverrideState = null
+            "data-window-drag-region" -> windowDragRegionState = false
+            "data-window-chrome-role" -> windowChromeRoleState = null
+        }
         attributesLock.withLock {
             customAttributesState.remove(name)
         }
@@ -1451,18 +1563,35 @@ abstract class AbstractComponent(
         get() = getBounds()
 
     open fun applyComputedStyle(style: ComputedStyle) {
-        val previous = computedStyleState
-        if ((previous === style || previous == style) && lastAppliedEnabledForComputedStyle == enabledState) {
-            computedStyleState = style
+        applyComputedStyleInternal(style, suppressTransitions = false)
+    }
+
+    internal fun applyResolvedSheetComputedStyle(style: ComputedStyle, isInitialStyleSheet: Boolean) {
+        applyComputedStyleInternal(style, suppressTransitions = isInitialStyleSheet)
+    }
+
+    private fun applyComputedStyleInternal(style: ComputedStyle, suppressTransitions: Boolean) {
+        val previousSteady = steadyComputedStyleState
+        val previousDisplay = computedStyleState
+        if (!suppressTransitions &&
+            (previousSteady === style || previousSteady == style) &&
+            lastAppliedEnabledForComputedStyle == enabledState
+        ) {
+            steadyComputedStyleState = style
             return
         }
         lastAppliedEnabledForComputedStyle = enabledState
+        steadyComputedStyleState = style
+        val transitionPreviousForController = if (suppressTransitions) null else previousSteady
+        val transitionPreviousForHook = if (suppressTransitions) null else previousDisplay
         val effectiveTransitions = style.resolveEffectiveTransitions()
-        if (effectiveTransitions.isNotEmpty() || previous?.resolveEffectiveTransitions()?.isNotEmpty() == true) {
+        if (effectiveTransitions.isNotEmpty() ||
+            transitionPreviousForController?.resolveEffectiveTransitions()?.isNotEmpty() == true
+        ) {
             transitionController.updateTransitionSpecs(effectiveTransitions)
         }
-        transitionController.onStyleChanged(previous, style)
-        val animatedStyle = systemCssAnimationHook?.invoke(this, previous, style, lastAppliedStyleSheet)
+        transitionController.onStyleChanged(transitionPreviousForController, style)
+        val animatedStyle = systemCssAnimationHook?.invoke(this, transitionPreviousForHook, style, lastAppliedStyleSheet)
         val resolvedStyle = animatedStyle ?: style
         computedStyleState = resolvedStyle
         val effectiveForState = if (!enabledState && resolvedStyle.disabledStyle != null) {
@@ -1481,7 +1610,7 @@ abstract class AbstractComponent(
             it.applyComputedStyle(nativeComputed)
         }
         if (!suppressVisualResyncOnComputedStyleChange) {
-            onComputedStyleChanged(previous, resolvedStyle)
+            onComputedStyleChanged(previousDisplay, resolvedStyle)
         }
     }
 
@@ -1520,15 +1649,27 @@ abstract class AbstractComponent(
 
     private fun resolveEffectiveStyleSheetForSelf(styleSheet: CssStyleSheet): CssStyleSheet {
         val localScoped = scopedStyleSheet
-        return if (localScoped != null && localScoped !== styleSheet) {
-            CssStyleSheet(
-                rules = styleSheet.rules + localScoped.rules,
-                keyframes = styleSheet.keyframes + localScoped.keyframes,
-                isPrecompiled = false
-            )
-        } else {
-            styleSheet
+        if (localScoped == null) {
+            cachedScopedMergeBaseSheet = null
+            cachedScopedMergeLocalSheet = null
+            cachedScopedMergeResult = null
+            return styleSheet
         }
+        if (localScoped === styleSheet) {
+            return styleSheet
+        }
+        val cached = cachedScopedMergeResult
+        if (cached != null &&
+            cachedScopedMergeBaseSheet === styleSheet &&
+            cachedScopedMergeLocalSheet === localScoped
+        ) {
+            return cached
+        }
+        val merged = CssStyleSheet.combineWithScopedOverride(styleSheet, localScoped)
+        cachedScopedMergeBaseSheet = styleSheet
+        cachedScopedMergeLocalSheet = localScoped
+        cachedScopedMergeResult = merged
+        return merged
     }
 
     private fun resolveActiveStyleBackendTarget(activeFactory: NativeFactory?): BackendTarget =
@@ -1544,6 +1685,7 @@ abstract class AbstractComponent(
         isDark: Boolean,
         activeFactory: NativeFactory?
     ) {
+        val isInitialStyleSheet = lastAppliedStyleSheet == null
         lastAppliedStyleSheet = effectiveSheet
         lastStyleSheetViewportWidthPx = viewportWidthPx
         lastStyleSheetMediaBucket = mediaBucket
@@ -1567,7 +1709,7 @@ abstract class AbstractComponent(
         } else {
             effectiveStyle.toComputedStyle(resolved)
         }
-        applyComputedStyle(effective)
+        applyResolvedSheetComputedStyle(effective, isInitialStyleSheet = isInitialStyleSheet)
     }
 
     private fun applyStyleSheetSelfOnly(styleSheet: CssStyleSheet, viewportWidthPx: Int = 1280): CssStyleSheet? {
@@ -1856,13 +1998,51 @@ abstract class AbstractComponent(
     // Element-Level Fullscreen API
     private var fullscreenElementState: Boolean = false
     private var fullscreenCutoutModeState: DisplayCutoutMode = DisplayCutoutMode.SHORT_EDGES
+    private val fullscreenListeners = mutableListOf<(Boolean) -> Unit>()
+    private var fullscreenDelegateSubscription: Disposable? = null
+
+    var fullscreenDelegate: AbstractComponent? = null
+        set(value) {
+            if (field === value) return
+            fullscreenDelegateSubscription?.dispose()
+            fullscreenDelegateSubscription = null
+            field = value
+            val delegate = value?.takeIf { it !== this }
+            if (delegate != null) {
+                fullscreenDelegateSubscription = delegate.addFullscreenListener { fs ->
+                    updateFullscreenElementState(fs, delegate.fullscreenCutoutModeState)
+                }
+                updateFullscreenElementState(delegate.isFullscreen(), delegate.fullscreenCutoutModeState)
+            }
+        }
 
     var onFullscreenChanged: ((Boolean) -> Unit)? = null
+
+    fun addFullscreenListener(listener: (Boolean) -> Unit): Disposable {
+        if (listener !in fullscreenListeners) {
+            fullscreenListeners.add(listener)
+        }
+        return object : Disposable {
+            override var isDisposed: Boolean = false
+                private set
+
+            override fun dispose() {
+                if (isDisposed) return
+                isDisposed = true
+                removeFullscreenListener(listener)
+            }
+        }
+    }
+
+    fun removeFullscreenListener(listener: (Boolean) -> Unit) {
+        fullscreenListeners.remove(listener)
+    }
 
     /**
      * Returns `true` when this component (or window/fragment) is currently displayed in fullscreen mode.
      */
     open fun isFullscreen(): Boolean {
+        fullscreenDelegate?.takeIf { it !== this }?.let { return it.isFullscreen() }
         val hostWin = resolveHostingWindow()
         if (hostWin != null && hostWin !== this) {
             return hostWin.fullscreenElement === this || fullscreenElementState
@@ -1871,10 +2051,14 @@ abstract class AbstractComponent(
     }
 
     /**
-     * Requests that this component (and all of its child components, such as a video player + overlay stack)
+     * Requests that this component (and all of its child components)
      * enter fullscreen mode across the hosting window/viewport.
      */
     open fun requestFullscreen(cutoutMode: DisplayCutoutMode = DisplayCutoutMode.SHORT_EDGES) {
+        fullscreenDelegate?.takeIf { it !== this }?.let {
+            it.requestFullscreen(cutoutMode)
+            return
+        }
         fullscreenCutoutModeState = cutoutMode
         val hostWin = resolveHostingWindow()
         if (hostWin != null && hostWin !== this) {
@@ -1888,6 +2072,10 @@ abstract class AbstractComponent(
      * Exits fullscreen mode if this component (or its hosting window) is currently fullscreen.
      */
     open fun exitFullscreen() {
+        fullscreenDelegate?.takeIf { it !== this }?.let {
+            it.exitFullscreen()
+            return
+        }
         val hostWin = resolveHostingWindow()
         if (hostWin != null && hostWin !== this) {
             if (hostWin.fullscreenElement === this || hostWin.isFullscreen()) {
@@ -1904,6 +2092,7 @@ abstract class AbstractComponent(
      * Toggles fullscreen state for this component and returns the new fullscreen state.
      */
     open fun toggleFullscreen(cutoutMode: DisplayCutoutMode = DisplayCutoutMode.SHORT_EDGES): Boolean {
+        fullscreenDelegate?.takeIf { it !== this }?.let { return it.toggleFullscreen(cutoutMode) }
         if (isFullscreen()) {
             exitFullscreen()
         } else {
@@ -1944,6 +2133,9 @@ abstract class AbstractComponent(
         }
         if (changed) {
             onFullscreenChanged?.invoke(fullscreen)
+            for (listener in fullscreenListeners.toList()) {
+                listener(fullscreen)
+            }
         }
     }
 
@@ -2007,6 +2199,9 @@ abstract class AbstractComponent(
     )
 
     override fun dispose() {
+        fullscreenDelegateSubscription?.dispose()
+        fullscreenDelegateSubscription = null
+        fullscreenListeners.clear()
         if (PointerDragManager.isDragging(this)) {
             PointerDragManager.cancelActiveDrag()
         }

@@ -83,6 +83,30 @@ open class GenericUiAppConfig : KNodeAppConfig() {
             super.generatedPackageName = value
         }
 
+    /**
+     * Fallback generated package computed by [GenericUiGradlePlugin] (e.g., from `project.group`
+     * or discovered `@MainAppFragment` package) when neither [packageName] nor
+     * [generatedPackageName] was explicitly set.
+     */
+    internal var defaultGeneratedPackageName: String = ""
+
+    override fun resolveGeneratedPackageName(): String {
+        val explicit = super.generatedPackageName.trim()
+        if (explicit.isNotEmpty()) {
+            return if (explicit.endsWith(".generated")) explicit else "$explicit.generated"
+        }
+        val pkg = packageName.trim()
+        if (pkg.isNotEmpty()) {
+            return if (pkg.endsWith(".generated")) pkg else "$pkg.generated"
+        }
+        val fallback = defaultGeneratedPackageName.trim()
+        if (fallback.isNotEmpty()) {
+            return if (fallback.endsWith(".generated")) fallback else "$fallback.generated"
+        }
+        val sanitizedAppId = appId.trim().ifEmpty { "com.nexustools.genericui.app" }
+        return if (sanitizedAppId.endsWith(".generated")) sanitizedAppId else "$sanitizedAppId.generated"
+    }
+
     /** Summary description of the application. */
     override var description: String = ""
 

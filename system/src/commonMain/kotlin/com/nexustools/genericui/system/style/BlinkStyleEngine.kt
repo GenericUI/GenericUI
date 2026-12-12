@@ -35,15 +35,29 @@ object BlinkStyleEngine {
     private val activeSheets = mutableListOf<BlinkStyleSheet>()
     private val ruleSetsBySheet = linkedMapOf<CssStyleSheet, BlinkRuleBucketMap>()
     private val composedRuleSetCache = linkedMapOf<Triple<CssStyleSheet, Boolean, BackendTarget?>, BlinkRuleBucketMap>()
+    private var lastComposedSheet: CssStyleSheet? = null
+    private var lastComposedDark: Boolean = false
+    private var lastComposedBackend: BackendTarget? = null
+    private var lastComposedRuleSet: BlinkRuleBucketMap? = null
+    private val knownNonRegistrySheets = HashSet<CssStyleSheet>()
     private var cachedCombinedActiveCssSheet: CssStyleSheet? = null
+    private var initializingPrecompiledRegistry: Boolean = false
     val matchedPropertiesCache: BlinkMatchedPropertiesCache = BlinkMatchedPropertiesCache
 
     init {
-        installHooks()
+        ensureInstalled()
     }
 
     fun ensureInstalled() {
         installHooks()
+        if (!initializingPrecompiledRegistry) {
+            initializingPrecompiledRegistry = true
+            try {
+                SystemPrecompiledStyleRegistry.ensureInitialized()
+            } finally {
+                initializingPrecompiledRegistry = false
+            }
+        }
     }
 
     private fun installHooks() {
@@ -80,11 +94,13 @@ object BlinkStyleEngine {
                     val normalizedTag = CssRule.normalizeSelectorTag(component.htmlTag.ifEmpty { "genericui:component" })
                     val baseClasses = collectElementClasses(component)
                     val needDark = normalizedTag == "genericui:app" && isDark && "bs-theme-dark" !in baseClasses
+                    val needLight = normalizedTag == "genericui:app" && !isDark && "bs-theme-light" !in baseClasses
                     val needHover = component.isHovered && "pseudo:hover" !in baseClasses
                     val needFocus = component.isFocused && "pseudo:focus" !in baseClasses
-                    val classes = if (needDark || needHover || needFocus) {
+                    val classes = if (needDark || needLight || needHover || needFocus) {
                         LinkedHashSet(baseClasses).apply {
                             if (needDark) add("bs-theme-dark")
+                            if (needLight) add("bs-theme-light")
                             if (needHover) add("pseudo:hover")
                             if (needFocus) add("pseudo:focus")
                         }
@@ -137,14 +153,18 @@ object BlinkStyleEngine {
     private fun resolveRuleSetForSheet(sheet: CssStyleSheet, isDarkTheme: Boolean): BlinkRuleBucketMap? {
         val activeBackend = resolveActiveBackendTarget()
         ruleSetsBySheet[sheet]?.let { return it.forBackend(activeBackend) }
-        val registryMatch = StyleSheetRegistry.all().firstOrNull { it.styleSheet === sheet }
-        if (registryMatch != null) {
-            onPrecompiledStyleSheetRegistered(registryMatch)
-            ruleSetsBySheet[sheet]?.let { return it.forBackend(activeBackend) }
-        }
         if (sheet.composedSheets.isNotEmpty()) {
+            if (lastComposedSheet === sheet && lastComposedDark == isDarkTheme && lastComposedBackend == activeBackend) {
+                lastComposedRuleSet?.let { return it }
+            }
             val cacheKey = Triple(sheet, isDarkTheme, activeBackend)
-            composedRuleSetCache[cacheKey]?.let { return it }
+            composedRuleSetCache[cacheKey]?.let { hit ->
+                lastComposedSheet = sheet
+                lastComposedDark = isDarkTheme
+                lastComposedBackend = activeBackend
+                lastComposedRuleSet = hit
+                return hit
+            }
             val mergedRules = ArrayList<BlinkCompiledRule>()
             var nextSourceOrder = 0
             for (child in sheet.composedSheets) {
@@ -162,7 +182,8 @@ object BlinkStyleEngine {
                                 mediaMinWidthPx = r.mediaMinWidthPx,
                                 mediaMaxWidthPx = r.mediaMaxWidthPx,
                                 themeFilter = r.themeFilter,
-                                backendMask = r.backendMask
+                                backendMask = r.backendMask,
+                                cascadeLayer = r.cascadeLayer
                             )
                         )
                     }
@@ -181,7 +202,20 @@ object BlinkStyleEngine {
             if (composedRuleSetCache.size < 64) {
                 composedRuleSetCache[cacheKey] = combined
             }
+            lastComposedSheet = sheet
+            lastComposedDark = isDarkTheme
+            lastComposedBackend = activeBackend
+            lastComposedRuleSet = combined
             return combined
+        }
+        if (sheet !in knownNonRegistrySheets) {
+            val registryMatch = StyleSheetRegistry.all().firstOrNull { it.styleSheet === sheet }
+            if (registryMatch != null) {
+                onPrecompiledStyleSheetRegistered(registryMatch)
+                ruleSetsBySheet[sheet]?.let { return it.forBackend(activeBackend) }
+            } else if (knownNonRegistrySheets.size < 256) {
+                knownNonRegistrySheets.add(sheet)
+            }
         }
         return null
     }
@@ -201,10 +235,19 @@ object BlinkStyleEngine {
             mediaMaxWidthPx = rule.mediaMaxWidthPx,
             backendMask = rule.backendMask
         )
-        return BlinkCompiledRule.fromCompiledStyleRule(compiled, sourceOrder)
+        return BlinkCompiledRule.fromCompiledStyleRule(compiled, sourceOrder, cascadeLayer = rule.cascadeLayer)
+    }
+
+    private fun invalidateSheetResolutionCaches() {
+        composedRuleSetCache.clear()
+        lastComposedSheet = null
+        lastComposedRuleSet = null
+        knownNonRegistrySheets.clear()
+        cachedCombinedActiveCssSheet = null
     }
 
     private fun onPrecompiledStyleSheetRegistered(precompiled: PrecompiledStyleSheet) {
+        invalidateSheetResolutionCaches()
         if (precompiled is BlinkStyleSheet) {
             registerStyleSheet(precompiled)
         } else if (precompiled.compiledRules.isNotEmpty()) {
@@ -219,24 +262,21 @@ object BlinkStyleEngine {
             activeSheets.add(sheet)
         }
         registerRuleSet(sheet.styleSheet, sheet.ruleSet)
-        composedRuleSetCache.clear()
-        cachedCombinedActiveCssSheet = null
+        invalidateSheetResolutionCaches()
         BlinkMatchedPropertiesCache.invalidateAll()
     }
 
     fun registerRuleSet(cssStyleSheet: CssStyleSheet, ruleSet: BlinkRuleBucketMap) {
         ensureInstalled()
         ruleSetsBySheet[cssStyleSheet] = ruleSet
-        composedRuleSetCache.clear()
-        cachedCombinedActiveCssSheet = null
+        invalidateSheetResolutionCaches()
         BlinkMatchedPropertiesCache.invalidateAll()
     }
 
     fun unregisterStyleSheet(sheet: BlinkStyleSheet) {
         activeSheets.remove(sheet)
         ruleSetsBySheet.remove(sheet.styleSheet)
-        composedRuleSetCache.clear()
-        cachedCombinedActiveCssSheet = null
+        invalidateSheetResolutionCaches()
         BlinkMatchedPropertiesCache.invalidateAll()
     }
 
@@ -245,8 +285,7 @@ object BlinkStyleEngine {
     fun clear() {
         activeSheets.clear()
         ruleSetsBySheet.clear()
-        composedRuleSetCache.clear()
-        cachedCombinedActiveCssSheet = null
+        invalidateSheetResolutionCaches()
         BlinkMatchedPropertiesCache.invalidateAll()
     }
 
@@ -272,6 +311,20 @@ object BlinkStyleEngine {
         return mask
     }
 
+    private fun withAppThemeClassIfNeeded(
+        normalizedTag: String,
+        baseClasses: LinkedHashSet<String>,
+        isDarkTheme: Boolean
+    ): Set<String> {
+        if (normalizedTag != "genericui:app") return baseClasses
+        val themeClass = if (isDarkTheme) "bs-theme-dark" else "bs-theme-light"
+        return if (themeClass in baseClasses) {
+            baseClasses
+        } else {
+            LinkedHashSet(baseClasses).apply { add(themeClass) }
+        }
+    }
+
     private fun buildAncestorSnapshots(
         component: AbstractComponent,
         isDarkTheme: Boolean
@@ -281,20 +334,16 @@ object BlinkStyleEngine {
         while (p != null) {
             val pTag = CssRule.normalizeSelectorTag(p.htmlTag.ifEmpty { "genericui:component" })
             val baseClasses = collectElementClasses(p)
-            val pClasses = if (pTag == "genericui:app" && isDarkTheme && "bs-theme-dark" !in baseClasses) {
-                LinkedHashSet(baseClasses).apply { add("bs-theme-dark") }
-            } else {
-                baseClasses
-            }
+            val pClasses = withAppThemeClassIfNeeded(pTag, baseClasses, isDarkTheme)
             list.add(BlinkAncestorSnapshot(pTag, p.id, pClasses, componentPseudoMask(p)))
             p = p.parent
         }
         val ordered = list.reversed().toMutableList()
         val selfTag = CssRule.normalizeSelectorTag(component.htmlTag.ifEmpty { "genericui:component" })
         val hasAppRoot = ordered.any { it.tag == "genericui:app" }
-        if (selfTag != "genericui:app" && !hasAppRoot && (component is Fragment || ordered.isNotEmpty())) {
-            val rootClasses = linkedSetOf<String>()
-            if (isDarkTheme) rootClasses.add("bs-theme-dark")
+        val isRootModalOrDialog = selfTag == "genericui:modal" || selfTag == "genericui:dialogwindow"
+        if (selfTag != "genericui:app" && !hasAppRoot && (component is Fragment || isRootModalOrDialog || ordered.isNotEmpty())) {
+            val rootClasses = linkedSetOf(if (isDarkTheme) "bs-theme-dark" else "bs-theme-light")
             ordered.add(0, BlinkAncestorSnapshot("genericui:app", null, rootClasses, BlinkSelectorAtom.PSEUDO_ENABLED))
         }
         return ordered
@@ -409,11 +458,7 @@ object BlinkStyleEngine {
     ): List<BlinkCompiledRule> {
         val normalizedTag = CssRule.normalizeSelectorTag(tagName)
         val baseClasses = collectElementClasses(component)
-        val classes = if (normalizedTag == "genericui:app" && isDarkTheme && "bs-theme-dark" !in baseClasses) {
-            LinkedHashSet(baseClasses).apply { add("bs-theme-dark") }
-        } else {
-            baseClasses
-        }
+        val classes = withAppThemeClassIfNeeded(normalizedTag, baseClasses, isDarkTheme)
         val id = component.id
         val ancestors = buildAncestorSnapshots(component, isDarkTheme)
         val effectiveDark = isDarkTheme || "bs-theme-dark" in classes || ancestors.any { "bs-theme-dark" in it.classes }
@@ -458,7 +503,7 @@ object BlinkStyleEngine {
                 matched.add(rule)
             }
         }
-        matched.sortWith(compareBy<BlinkCompiledRule> { it.specificity }.thenBy { it.sourceOrder })
+        matched.sortWith(compareBy<BlinkCompiledRule> { it.cascadeLayer }.thenBy { it.specificity }.thenBy { it.sourceOrder })
         return matched
     }
 
@@ -471,11 +516,7 @@ object BlinkStyleEngine {
         val isDarkTheme = Application.current?.getResolvedTheme() == ThemeMode.DARK
         val normalizedTag = CssRule.normalizeSelectorTag(tagName)
         val baseClasses = collectElementClasses(component)
-        val classes = if (normalizedTag == "genericui:app" && isDarkTheme && "bs-theme-dark" !in baseClasses) {
-            LinkedHashSet(baseClasses).apply { add("bs-theme-dark") }
-        } else {
-            baseClasses
-        }
+        val classes = withAppThemeClassIfNeeded(normalizedTag, baseClasses, isDarkTheme)
         val id = component.id
 
         var hasAnyCandidate = ruleSet.directUniversalBucket.isNotEmpty() || ruleSet.otherDescendantUniversalBucket.isNotEmpty()
@@ -541,8 +582,9 @@ object BlinkStyleEngine {
                 }
                 p = p.parent
             }
-            if (isDarkTheme && "bs-theme-dark" in ruleSet.universalAncestorClasses) {
-                ruleSet.descendantUniversalByAncestorClass["bs-theme-dark"]?.let { bucket ->
+            val rootThemeClass = if (isDarkTheme) "bs-theme-dark" else "bs-theme-light"
+            if (rootThemeClass in ruleSet.universalAncestorClasses) {
+                ruleSet.descendantUniversalByAncestorClass[rootThemeClass]?.let { bucket ->
                     val list = matchedUniversalAncBuckets ?: ArrayList<Array<BlinkCompiledRule>>(2).also { matchedUniversalAncBuckets = it }
                     list.add(bucket)
                     hasAnyCandidate = true
@@ -618,7 +660,7 @@ object BlinkStyleEngine {
                 matched.add(rule)
             }
         }
-        matched.sortWith(compareBy<BlinkCompiledRule> { it.specificity }.thenBy { it.sourceOrder })
+        matched.sortWith(compareBy<BlinkCompiledRule> { it.cascadeLayer }.thenBy { it.specificity }.thenBy { it.sourceOrder })
         val computed = BlinkStyleBuilder.buildComputedStyleFromRules(matched)
         BlinkMatchedPropertiesCache.put(cacheKey, computed)
         return computed
@@ -638,6 +680,7 @@ object BlinkStyleEngine {
         parentStyle: ComputedStyle? = null
     ) {
         SystemCssAnimationController.ensureInstalled()
+        val isInitialStyleSheet = root.lastAppliedStyleSheet == null
         resolveCombinedActiveCssStyleSheet()?.let { root.lastAppliedStyleSheet = it }
         val activeBackend = resolveActiveBackendTarget()
         var resolved = ComputedStyle.EMPTY
@@ -666,7 +709,7 @@ object BlinkStyleEngine {
         if (!root.style.isEmpty()) {
             resolved = root.style.toComputedStyle(resolved)
         }
-        root.applyComputedStyle(resolved)
+        root.applyResolvedSheetComputedStyle(resolved, isInitialStyleSheet = isInitialStyleSheet)
         if (root is com.nexustools.genericui.core.AbstractContainer) {
             for (child in root.children) {
                 resolveTree(child, viewportWidthPx, resolved)

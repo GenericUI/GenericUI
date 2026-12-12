@@ -74,7 +74,8 @@ open class StyledContainer(
         syncVisualsToNative()
     }
 
-    internal open fun onThemeChanged() {
+    override fun onThemeChanged() {
+        super.onThemeChanged()
         syncVisualsToNative()
     }
 

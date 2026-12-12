@@ -2,6 +2,7 @@ package com.nexustools.genericui.plugin
 
 import org.gradle.api.Action
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Specification for an Android `<intent-filter>` (or `<queries><intent>`) block.
@@ -46,4 +47,18 @@ open class GenericUiAndroidIntentFilterSpec : Serializable {
         copy.priority = priority
         copy.label = label
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is GenericUiAndroidIntentFilterSpec) return false
+        return actions == other.actions &&
+            categories == other.categories &&
+            dataSpecs == other.dataSpecs &&
+            autoVerify == other.autoVerify &&
+            priority == other.priority &&
+            label == other.label
+    }
+
+    override fun hashCode(): Int =
+        Objects.hash(actions, categories, dataSpecs, autoVerify, priority, label)
 }

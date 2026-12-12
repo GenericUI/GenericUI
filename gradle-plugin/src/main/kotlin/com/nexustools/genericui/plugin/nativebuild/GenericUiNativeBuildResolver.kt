@@ -2,6 +2,7 @@ package com.nexustools.genericui.plugin.nativebuild
 
 import com.nexustools.genericui.plugin.GenericUiExtension
 import com.nexustools.genericui.plugin.GenericUiVariantScope
+import com.nexustools.knode.jest.gradle.KJestExecTask
 import org.gradle.api.Action
 import org.gradle.api.NamedDomainObjectContainer
 import org.gradle.api.Project
@@ -9,14 +10,13 @@ import org.gradle.api.file.FileSystemLocation
 import org.gradle.api.plugins.ExtensionAware
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.JavaExec
-import org.gradle.api.tasks.testing.Test
 import java.io.File
 import java.nio.file.Path
 
 /**
  * Resolves merged consumer `jni`, `cinterops`, and `nativeLibraries` configurations across
  * `GenericUiExtension` and `GenericUiVariantConfig` scopes, and wires them onto Kotlin/Native
- * targets, Android/Swing packaging tasks, and JVM / Robolectric `Test` tasks.
+ * targets, Android/Swing packaging tasks, and JVM / Android `KJestExecTask` test tasks.
  */
 object GenericUiNativeBuildResolver {
 
@@ -317,26 +317,37 @@ object GenericUiNativeBuildResolver {
                 }
             }
 
-            project.tasks.withType(Test::class.java).configureEach {
+            val hostValidDirs = hostJniDirs.map { it.absolutePath }.distinct()
+            val mergedJavaLibPath = prependPathEntries(
+                hostValidDirs,
+                System.getProperty("java.library.path").orEmpty()
+            )
+            val hostOs = GenericUiJniToolchainResolver.normalizedHostOs()
+            val hostLibEnvVarName = when (hostOs) {
+                "windows" -> "PATH"
+                "macos" -> "DYLD_LIBRARY_PATH"
+                else -> "LD_LIBRARY_PATH"
+            }
+            val mergedHostLibEnv = prependPathEntries(
+                hostValidDirs,
+                System.getenv(hostLibEnvVarName).orEmpty()
+            )
+
+            project.tasks.withType(KJestExecTask::class.java).configureEach {
                 if (name in setOf(
-                        "testAndroidHostTest",
-                        "testDebugUnitTest",
-                        "testReleaseUnitTest",
-                        "jvmTest",
-                        "test"
-                    ) || name.endsWith("HostTest") || name.endsWith("UnitTest")
+                        "jestJvm",
+                        "jestAndroid",
+                        "jestElectricRunnerSwing",
+                        "jestElectricRunnerCursesJvm",
+                        "jestElectricRunnerAndroid"
+                    ) || executionMode.orNull == KJestExecTask.MODE_JVM
                 ) {
                     if (hasHostLibs) {
                         dependsOn(compileTaskName)
                     }
-                    doFirst {
-                        injectHostLibraryPaths(
-                            dirs = hostJniDirs,
-                            getSysProp = { systemProperties["java.library.path"]?.toString() },
-                            setSysProp = { systemProperty("java.library.path", it) },
-                            getEnv = { environment[it]?.toString() },
-                            setEnv = { k, v -> environment(k, v) }
-                        )
+                    if (hostValidDirs.isNotEmpty()) {
+                        extraJvmArgs.add("-Djava.library.path=$mergedJavaLibPath")
+                        environmentVariables.put(hostLibEnvVarName, mergedHostLibEnv)
                     }
                 }
             }

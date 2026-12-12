@@ -54,11 +54,13 @@ abstract class Composite(
         get() = focusDelegateChild != null
 
     internal override fun isFocusableStateInternal(): Boolean {
+        if (!inheritedFocusableState) return false
+        focusableOverride?.let { return it }
         val delegate = focusDelegateChild
         return if (delegate != null) {
-            compositeFocusableState && inheritedFocusableState && delegate.isFocusable
+            compositeFocusableState && delegate.isFocusable
         } else {
-            compositeFocusableState && inheritedFocusableState
+            compositeFocusableState
         }
     }
 
@@ -386,7 +388,8 @@ abstract class Composite(
         syncVisualsToNative()
     }
 
-    internal open fun onThemeChanged() {
+    override fun onThemeChanged() {
+        super.onThemeChanged()
         syncVisualsToNative()
     }
 

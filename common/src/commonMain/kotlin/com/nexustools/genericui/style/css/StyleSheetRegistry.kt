@@ -49,7 +49,6 @@ object StyleSheetRegistry {
         }
         if (resourceId != null) {
             byResourceId[resourceId.id] = sheet
-            byCanonicalUri[resourceId.toResourceUri().lowercase()] = sheet
             byCanonicalUri[resourceId.canonicalStem.lowercase()] = sheet
             byCanonicalUri[resourceId.canonicalRelativePath.lowercase()] = sheet
             byCanonicalUri[resourceId.flatName.lowercase()] = sheet
@@ -88,9 +87,11 @@ object StyleSheetRegistry {
 
     fun resolveByResourceId(resourceId: ResourceID): PrecompiledStyleSheet? {
         byResourceId[resourceId.id]?.let { return it }
-        byCanonicalUri[resourceId.toResourceUri().lowercase()]?.let { return it }
+        byCanonicalUri[resourceId.canonicalRelativePath.lowercase()]?.let { return it }
+        byCanonicalUri[resourceId.canonicalStem.lowercase()]?.let { return it }
         val registered = Resources.activeTable.findResourceId(resourceId.id)
-            ?: Resources.activeTable.findResourceId(resourceId.toResourceUri())
+            ?: Resources.activeTable.findResourceId(resourceId.canonicalRelativePath)
+            ?: Resources.activeTable.findResourceId(resourceId.canonicalStem)
             ?: resourceId
         if (registered !== resourceId) {
             byResourceId[registered.id]?.let { return it }

@@ -38,7 +38,7 @@ class CursesStyledComponentNativeImpl(
             val surfaceSpec = nativeWidget.runtimeAttributes["systemInteractiveSurfaceSpec"] as? SystemInteractiveSurfaceSpec
             val handled = if (surfaceSpec != null) {
                 CursesSurfaceRenderHooks.renderInteractiveSurface?.invoke(
-                    buffer, x, y, w, h, surfaceSpec, surfaceSpec.activeCaptionText()
+                    buffer, x, y, w, h, surfaceSpec, nativeWidget.onPostSurfaceRender
                 ) == true
             } else {
                 false

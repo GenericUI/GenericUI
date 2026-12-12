@@ -31,20 +31,18 @@ class Badge(
     }
 
     /**
-     * Returns `true` when this badge sits on a dark container, dark theme, or video overlay surface.
+     * Returns `true` when this badge sits on a dark container or dark theme surface.
      */
     fun isOnDarkSurface(): Boolean {
         var cur: AbstractComponent? = parent
         while (cur != null) {
-            if (cur.getAttribute("data-overlay-root") == "true" ||
-                cur.getAttribute("data-overlay-host-root") == "true" ||
-                cur.getAttribute("data-overlay-host") == "true" ||
-                cur.getAttribute("data-overlay-role") != null ||
-                cur.getAttribute("stagePlaying") != null ||
-                cur.htmlTag.contains("overlay", ignoreCase = true) ||
-                cur.htmlTag.contains("video", ignoreCase = true)
-            ) {
-                return true
+            cur.surfaceThemeOverride?.let { overrideTheme ->
+                if (overrideTheme == ThemeMode.DARK) return true
+                if (overrideTheme == ThemeMode.LIGHT) return false
+            }
+            when (cur.getAttribute("data-surface-theme")?.trim()?.lowercase()) {
+                "dark" -> return true
+                "light" -> return false
             }
             val bg = cur.style.backgroundColor ?: cur.computedStyle?.backgroundColor
             if (bg != null && bg.a >= 120) {
@@ -63,7 +61,7 @@ class Badge(
         darkTheme: Boolean = isOnDarkSurface()
     ): RgbaColor {
         val explicitBg = style.backgroundColor ?: computedStyle?.backgroundColor
-        if (explicitBg != null && explicitBg.a > 0) {
+        if (explicitBg != null) {
             return explicitBg
         }
         val activeType = bootstrap.backgroundType?.takeIf { it != BootstrapType.NONE }
@@ -129,7 +127,7 @@ class Badge(
             impl.setAttribute("data-badge-bg", effectiveBg.toCssRgbaString())
             impl.setAttribute("data-badge-fg", effectiveFg.toCssRgbaString())
             val effectiveStyle = ComponentStyle().apply { copyFrom(effectiveComponentStyle()) }
-            val currentFg = effectiveStyle.color
+            val currentFg = effectiveStyle.color ?: computedStyle?.textColor
             val compositedBg = ThemeConfig.compositeOver(
                 effectiveBg,
                 if (darkTheme) RgbaColor(14, 16, 22) else RgbaColor.WHITE
@@ -141,6 +139,11 @@ class Badge(
                 impl.applyComponentStyle(effectiveStyle)
             }
         }
+    }
+
+    override fun onThemeChanged() {
+        super.onThemeChanged()
+        syncContrastAttributes()
     }
 
     internal override fun onComputedStyleChanged(previous: ComputedStyle?, current: ComputedStyle) {

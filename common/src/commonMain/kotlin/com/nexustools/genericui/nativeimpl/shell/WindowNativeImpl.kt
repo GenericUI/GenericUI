@@ -6,6 +6,8 @@ import com.nexustools.genericui.enums.window.DisplayCutoutMode
 import com.nexustools.genericui.enums.window.WindowState
 import com.nexustools.genericui.geometry.Point
 import com.nexustools.genericui.geometry.Size
+import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.resources.ResourceResolver
 import com.nexustools.genericui.window.TitleBar
 import com.nexustools.genericui.window.TitleCapabilities
 import com.nexustools.genericui.window.WindowConfiguration
@@ -31,6 +33,9 @@ interface WindowNativeImpl<out W> : AbstractContainerNativeImpl<W> {
     fun setTitle(title: String)
     fun getTitle(): String
     fun setWindowIcon(iconPathOrSvg: String?) {}
+    fun setWindowIconResource(resId: ResourceID?) {
+        setWindowIcon(resId?.let { ResourceResolver.getUrl(it) })
+    }
 
     fun setWindowSize(size: Size)
     fun getWindowSize(): Size

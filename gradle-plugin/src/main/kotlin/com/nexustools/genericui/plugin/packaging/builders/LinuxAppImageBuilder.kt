@@ -6,9 +6,8 @@ import com.nexustools.genericui.plugin.packaging.model.ReleaseArchiveEntry
 import com.nexustools.genericui.plugin.packaging.model.ReleaseBuildRequest
 import com.nexustools.genericui.plugin.packaging.model.ReleaseCpuArch
 import com.nexustools.genericui.plugin.packaging.model.ReleasePackageFormat
+import org.gradle.api.GradleException
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /**
  * Packages a staged Linux application release into a Type 2 `.AppImage` bundle
@@ -102,10 +101,15 @@ class LinuxAppImageBuilder : ReleaseFormatBuilder {
             blockSize = appImgCfg.squashFsBlockSize
         )
 
-        val runtimeStub = resolveRuntimeStub(appImgCfg.runtimeStubPath, metadata.projectRootDir, request.arch)
-        val combined = ByteArray(runtimeStub.size + squashFsBytes.size)
-        System.arraycopy(runtimeStub, 0, combined, 0, runtimeStub.size)
-        System.arraycopy(squashFsBytes, 0, combined, runtimeStub.size, squashFsBytes.size)
+        val runtimeBinary = resolveRuntimeBinary(
+            customPath = appImgCfg.runtimeStubPath,
+            projectRootDir = metadata.projectRootDir,
+            arch = request.arch,
+            outFileName = outFile.name
+        )
+        val combined = ByteArray(runtimeBinary.size + squashFsBytes.size)
+        System.arraycopy(runtimeBinary, 0, combined, 0, runtimeBinary.size)
+        System.arraycopy(squashFsBytes, 0, combined, runtimeBinary.size, squashFsBytes.size)
 
         outFile.parentFile?.mkdirs()
         outFile.writeBytes(combined)
@@ -113,52 +117,57 @@ class LinuxAppImageBuilder : ReleaseFormatBuilder {
         return outFile
     }
 
-    private fun resolveRuntimeStub(
+    private fun resolveRuntimeBinary(
         customPath: String?,
         projectRootDir: File?,
-        arch: ReleaseCpuArch
+        arch: ReleaseCpuArch,
+        outFileName: String
     ): ByteArray {
         val trimmed = customPath?.trim()?.takeIf { it.isNotEmpty() }
         if (trimmed != null) {
             val direct = File(trimmed)
             val resolved = if (direct.isAbsolute || projectRootDir == null) direct else File(projectRootDir, trimmed)
-            if (resolved.isFile) return resolved.readBytes()
+            if (!resolved.isFile) {
+                throw GradleException(
+                    "Configured Linux AppImage Type 2 runtime binary at '${resolved.absolutePath}' " +
+                        "(from runtimeStubPath = '$trimmed') does not exist or is not a regular file."
+                )
+            }
+            return readAndValidateElfRuntime(resolved)
         }
-        return buildMinimalType2ElfHeader(arch)
+
+        val archKey = arch.appImageArch.uppercase()
+        val envCandidates = listOfNotNull(
+            System.getenv("GENERICUI_APPIMAGE_RUNTIME_$archKey")?.trim()?.takeIf { it.isNotEmpty() }?.let(::File),
+            System.getenv("GENERICUI_APPIMAGE_RUNTIME")?.trim()?.takeIf { it.isNotEmpty() }?.let(::File),
+            File("/usr/local/lib/appimage/runtime-${arch.appImageArch}"),
+            File("/usr/share/appimage/runtime-${arch.appImageArch}")
+        )
+        val found = envCandidates.firstOrNull { it.isFile }
+        if (found != null) {
+            return readAndValidateElfRuntime(found)
+        }
+
+        throw GradleException(
+            "Cannot build Linux Type 2 AppImage '$outFileName' for architecture '${arch.appImageArch}': " +
+                "real AppImage Type 2 ELF runtime binary is missing. " +
+                "Configure genericui { packaging { linux { appImage { runtimeStubPath = \"path/to/runtime-${arch.appImageArch}\" } } } } " +
+                "or set GENERICUI_APPIMAGE_RUNTIME to a valid AppImage Type 2 runtime binary."
+        )
     }
 
-    private fun buildMinimalType2ElfHeader(arch: ReleaseCpuArch): ByteArray {
-        val is64 = arch.is64Bit
-        val size = if (is64) 64 else 52
-        val buf = ByteArray(size)
-        val bb = ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN)
-        buf[0] = 0x7F
-        buf[1] = 'E'.code.toByte()
-        buf[2] = 'L'.code.toByte()
-        buf[3] = 'F'.code.toByte()
-        buf[4] = if (is64) 2 else 1 // EI_CLASS
-        buf[5] = 1 // EI_DATA = little-endian
-        buf[6] = 1 // EI_VERSION
-        buf[7] = 0 // EI_OSABI
-        // AppImage Type 2 magic in ELF e_ident[8..10]: 'A', 'I', 0x02
-        buf[8] = 'A'.code.toByte()
-        buf[9] = 'I'.code.toByte()
-        buf[10] = 0x02
-
-        val machine = when (arch) {
-            ReleaseCpuArch.X64 -> 0x003E // EM_X86_64
-            ReleaseCpuArch.ARM64 -> 0x00B7 // EM_AARCH64
-            ReleaseCpuArch.X32 -> 0x0003 // EM_386
-            ReleaseCpuArch.ARM32 -> 0x0028 // EM_ARM
+    private fun readAndValidateElfRuntime(file: File): ByteArray {
+        val bytes = file.readBytes()
+        val isElf = bytes.size >= 64 &&
+            bytes[0] == 0x7F.toByte() &&
+            bytes[1] == 'E'.code.toByte() &&
+            bytes[2] == 'L'.code.toByte() &&
+            bytes[3] == 'F'.code.toByte()
+        if (!isElf) {
+            throw GradleException(
+                "Invalid Linux AppImage runtime binary at '${file.absolutePath}': expected an ELF executable (>= 64 bytes with \\x7FELF header), got ${bytes.size} bytes."
+            )
         }
-        bb.putShort(16, 2) // ET_EXEC
-        bb.putShort(18, machine.toShort())
-        bb.putInt(20, 1) // EV_CURRENT
-        if (is64) {
-            bb.putShort(52, 64) // e_ehsize
-        } else {
-            bb.putShort(40, 52) // e_ehsize
-        }
-        return buf
+        return bytes
     }
 }

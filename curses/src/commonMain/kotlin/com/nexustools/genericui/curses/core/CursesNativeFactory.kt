@@ -2,14 +2,11 @@ package com.nexustools.genericui.curses.core
 
 import com.nexustools.genericui.component.layout.DefaultLayoutFactory
 import com.nexustools.genericui.component.layout.LayoutFactory
-import com.nexustools.genericui.component.system.Notification
-import com.nexustools.genericui.component.system.NotificationChannel
 import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.enums.system.BackendTarget
-import com.nexustools.genericui.enums.system.PermissionStatus
-import com.nexustools.genericui.enums.system.PermissionType
+import com.nexustools.genericui.exception.SystemTrayUnsupportedException
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.nativeimpl.action.ButtonNativeImpl
 import com.nexustools.genericui.nativeimpl.action.DropdownNativeImpl
@@ -51,13 +48,14 @@ import com.nexustools.genericui.nativeimpl.shell.MenuNativeImpl
 import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 import com.nexustools.genericui.nativeimpl.surface.StyledComponentNativeImpl
 import com.nexustools.genericui.nativeimpl.system.NetworkMonitorNativeImpl
-import com.nexustools.genericui.nativeimpl.system.NotificationManagerNativeImpl
 import com.nexustools.genericui.nativeimpl.system.PermissionManagerNativeImpl
+import com.nexustools.genericui.nativeimpl.system.SecureCredentialStoreNativeImpl
 import com.nexustools.genericui.nativeimpl.system.SystemTrayNativeImpl
 import com.nexustools.genericui.nativeimpl.tabs.TabContainerNativeImpl
 import com.nexustools.genericui.nativeimpl.tabs.TabNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.MarkdownViewNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.TextNativeImpl
+import com.nexustools.genericui.resources.ResourceResolverNativeImpl
 import com.nexustools.genericui.system.SystemKNodeBootstrap
 import com.nexustools.genericui.threading.DefaultUiThreadDispatcherNativeImpl
 import com.nexustools.genericui.threading.UiThreadDispatcherNativeImpl
@@ -88,6 +86,9 @@ class CursesNativeFactory(
 
     override val supportsSystemTray: Boolean = false
 
+    override val supportsSecureCredentialStore: Boolean
+        get() = isCursesHostSecureCredentialStoreSupported
+
     override val defaultTitleCapabilities: TitleCapabilities = TitleCapabilities(
         isSupported = true,
         isEmulated = true,
@@ -113,6 +114,7 @@ class CursesNativeFactory(
     override val layoutFactory: LayoutFactory = DefaultLayoutFactory
 
     override fun configureKNodeRuntime(eventLoop: KNodeEventLoop) {
+        installCursesHostKNodeRuntime(eventLoop)
         SystemKNodeBootstrap.ensureDefaultModulesRegistered()
     }
 
@@ -265,11 +267,14 @@ class CursesNativeFactory(
     override fun createSystemTray(): SystemTrayNativeImpl =
         CursesSystemTrayNativeImpl()
 
-    override fun createNotificationManager(): NotificationManagerNativeImpl =
-        CursesNotificationManagerNativeImpl()
-
     override fun createNetworkMonitor(): NetworkMonitorNativeImpl =
         CursesNetworkMonitorNativeImpl()
+
+    override fun createSecureCredentialStore(serviceName: String): SecureCredentialStoreNativeImpl =
+        createCursesHostSecureCredentialStore(serviceName, backendName)
+
+    override fun createResourceResolver(): ResourceResolverNativeImpl =
+        createCursesHostResourceResolver()
 
     override fun createExtensionNativeImpl(component: AbstractComponent): NativeImpl<*>? =
         CursesNativeImplHooks.createExtensionNativeImpl?.invoke(component, onTriggerRelayout)
@@ -282,82 +287,30 @@ class CursesNativeFactory(
         )
     }
 
-    private class CursesPermissionManagerNativeImpl : PermissionManagerNativeImpl {
-        override var isDisposed: Boolean = false
-            private set
-
-        override fun checkPermission(permission: PermissionType): PermissionStatus =
-            PermissionStatus.GRANTED
-
-        override fun requestPermission(permission: PermissionType, onResult: (PermissionStatus) -> Unit) {
-            onResult(PermissionStatus.GRANTED)
-        }
-
-        override fun dispose() {
-            isDisposed = true
-        }
-    }
-
     private class CursesSystemTrayNativeImpl : SystemTrayNativeImpl {
         override var isDisposed: Boolean = false
             private set
         override val isSupported: Boolean = false
-        override fun setIcon(iconPathOrUrl: String?) {}
-        override fun setTooltip(tooltip: String?) {}
-        override fun setBadgeText(badge: String?) {}
-        override fun setContextMenu(menuImpl: ContextMenuNativeImpl<*>?) {}
-        override fun setOnTrayIconClicked(listener: (() -> Unit)?) {}
+        override fun setIcon(iconPathOrUrl: String?) {
+            throw SystemTrayUnsupportedException("Curses")
+        }
+        override fun setMacosIcon(iconPathOrUrl: String?) {
+            throw SystemTrayUnsupportedException("Curses")
+        }
+        override fun setTooltip(tooltip: String?) {
+            throw SystemTrayUnsupportedException("Curses")
+        }
+        override fun setBadgeText(badge: String?) {
+            throw SystemTrayUnsupportedException("Curses")
+        }
+        override fun setContextMenu(menuImpl: ContextMenuNativeImpl<*>?) {
+            throw SystemTrayUnsupportedException("Curses")
+        }
+        override fun setOnTrayIconClicked(listener: (() -> Unit)?) {
+            throw SystemTrayUnsupportedException("Curses")
+        }
         override fun dispose() {
             isDisposed = true
-        }
-    }
-
-    private class CursesNotificationManagerNativeImpl : NotificationManagerNativeImpl {
-        override var isDisposed: Boolean = false
-            private set
-        private val channels = linkedMapOf<String, NotificationChannel>()
-        private val activeNotifications = linkedMapOf<String, Notification>()
-
-        override fun registerChannel(channel: NotificationChannel) {
-            channels[channel.id] = channel
-        }
-
-        override fun showNotification(notification: Notification, onActionClicked: ((String) -> Unit)?) {
-            activeNotifications[notification.id] = notification
-            CursesLauncher.lastNotificationText = buildString {
-                append(notification.title)
-                if (notification.body.isNotEmpty()) {
-                    append(": ").append(notification.body)
-                }
-            }
-            CursesLauncher.requestRepaint()
-        }
-
-        override fun cancelNotification(notificationId: String) {
-            activeNotifications.remove(notificationId)
-        }
-
-        override fun dispose() {
-            isDisposed = true
-            channels.clear()
-            activeNotifications.clear()
-        }
-    }
-
-    private class CursesNetworkMonitorNativeImpl : NetworkMonitorNativeImpl {
-        override var isDisposed: Boolean = false
-            private set
-        private var listener: ((Boolean) -> Unit)? = null
-
-        override fun isOnline(): Boolean = true
-
-        override fun setOnConnectivityChanged(listener: ((Boolean) -> Unit)?) {
-            this.listener = listener
-        }
-
-        override fun dispose() {
-            isDisposed = true
-            listener = null
         }
     }
 }

@@ -155,10 +155,6 @@ enum class GenericUiTargetBackend(
         fun desktopExceptSwingSet(): Set<GenericUiTargetBackend> =
             linkedSetOf(WINDOWS, MACOS, GTK, KDE)
 
-        /** Alias for [desktopExceptSwingSet] matching `allNativeDesktop()`. */
-        fun nativeDesktopSet(): Set<GenericUiTargetBackend> =
-            desktopExceptSwingSet()
-
         /** All 5 desktop backends including Swing (`windows`, `macos`, `gtk`, `kde`, `swing`). */
         fun desktopAllSet(): Set<GenericUiTargetBackend> =
             linkedSetOf(WINDOWS, MACOS, GTK, KDE, SWING)

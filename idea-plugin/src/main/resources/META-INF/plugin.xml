@@ -10,20 +10,17 @@
                 (<code>windows</code>, <code>macos</code>, <code>gtk</code>, <code>kde</code>, <code>swing</code>,
                 <code>android</code>, <code>ios</code>, <code>ipados</code>, <code>web</code>) with quick presets
                 (<i>All Except Swing</i>, <i>Desktop Only (No Swing)</i>, <i>Mobile Only</i>, <i>Apple Only</i>, <i>Select All</i>),
-                window defaults (<code>alwaysOnTop</code>, <code>aspectRatio</code>), Apple icon overrides, and
+                window defaults (<code>alwaysOnTop</code>, <code>aspectRatio</code>), Apple icon overrides,
+                environment-backed framework paths (<code>GENERICUI_HOME</code> / <code>KNODE_HOME</code>), and
                 <code>:tests</code> (<code>JestElectricRunner</code>) test scaffolding.</li>
-            <li><b>Categorized First-Party Extension Modules &amp; Embedded KNode</b>: Select Graphics (<code>gpu</code>,
-                <code>imageProcessing</code>, <code>svg</code>, <code>canvas2d</code>, <code>canvas3d</code>, <code>threeJs</code>),
-                Physics (<code>box2d</code>, <code>box3d</code>), Game &amp; Input (<code>gamepad</code>,
-                <code>engine</code>, <code>engine2d</code>, <code>engine3d</code>), Media (<code>media</code>,
-                <code>mediaControls</code>), Data (<code>schema</code>), System (<code>serviceWorker</code> + embedded
-                <code>knode</code> modules &amp; extensions),
-                and UI (<code>dsl</code>, <code>overlay</code>, <code>pip</code>, <code>alien</code>,
-                <code>webView</code>, <code>codeEditor</code>, <code>aiChat</code>) with companion <code>:dsl</code>
-                and <code>:alien</code> submodules (<code>svg:alien</code>, <code>canvas2d:alien</code>,
-                <code>canvas3d:alien</code>, <code>media:alien</code>) and automatic transitive dependency resolution.</li>
+            <li><b>Metadata-Driven Extension Catalog &amp; Embedded KNode</b>: Dynamically discovers GenericUI
+                extension descriptors from <code>META-INF/genericui/extensions/*.json</code> in the configured
+                workspace or classpath, supports arbitrary <code>custom(":...")</code> module paths, resolves
+                transitive extension and KNode requirements, gates GPU/Canvas3D options strictly on active
+                graphics extensions, and loads extension starter templates and companion files from descriptors.</li>
             <li><b>Manage GenericUI Targets &amp; Extensions</b>: Inspect and update an existing project's
-                <code>build.gradle.kts</code> target backends, extension modules, window defaults, and Apple icons in-place.</li>
+                <code>build.gradle.kts</code> target backends, extensions, custom paths, and unknown blocks
+                non-destructively in-place.</li>
         </ul>
     ]]></description>
 

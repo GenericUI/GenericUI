@@ -3,15 +3,24 @@ package com.nexustools.genericui.plugin
 import com.nexustools.genericui.plugin.nativebuild.GenericUiCompileJniTask
 import com.nexustools.genericui.plugin.nativebuild.GenericUiFetchNativeSourceArchiveTask
 import com.nexustools.genericui.plugin.nativebuild.GenericUiNativeBuildResolver
+import com.nexustools.genericui.plugin.spi.GenericUiExtensionContributor
 import com.nexustools.knode.gradle.KNodeExtension
 import com.nexustools.knode.gradle.KNodeGeneratedBootstrapTask
 import com.nexustools.knode.gradle.KNodeGradlePlugin
 import com.nexustools.knode.gradle.KNodeMultiplatformConfigurator
 import com.nexustools.knode.gradle.KNodeNativeSharedLibraryCatalog
+import com.nexustools.knode.gradle.KNodeTargetScope
+import com.nexustools.knode.gradle.spi.KNodeExtensionBuildContext
+import com.nexustools.knode.gradle.spi.KNodeExtensionContributorRegistry
+import com.nexustools.knode.jest.gradle.KJestExecTask
+import com.nexustools.knode.jest.gradle.KJestExtension
+import com.nexustools.knode.jest.gradle.KJestSourceVerificationTask
+import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.Task
 import org.gradle.api.tasks.TaskProvider
 import java.io.File
+import java.time.Duration
 import java.util.WeakHashMap
 
 /**
@@ -53,23 +62,96 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         }
     }
 
+    override fun resolveJestTaskPrefix(project: Project, extension: KNodeExtension): String {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+        val rawEnabled = guiExt?.testing?.enableRawJestTasks ?: !extension.testing.suppressRawJestTasks
+        return if (rawEnabled) "jest" else GENERICUI_JEST_TASK_PREFIX
+    }
+
+    override fun shouldRegisterRawJestTasks(project: Project, extension: KNodeExtension): Boolean {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+        return (guiExt?.testing?.enabled ?: extension.testing.enabled) &&
+            (guiExt?.testing?.enableRawJestTasks ?: !extension.testing.suppressRawJestTasks)
+    }
+
+    override fun configureJestExtension(
+        project: Project,
+        extension: KNodeExtension,
+        kjestExtension: KJestExtension
+    ) {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+        val testingCfg = guiExt?.testing ?: extension.testing
+        val rawEnabled = testingCfg.enabled &&
+            (guiExt?.testing?.enableRawJestTasks ?: !extension.testing.suppressRawJestTasks)
+        val prefix = if (guiExt?.testing?.enableRawJestTasks ?: !extension.testing.suppressRawJestTasks) {
+            "jest"
+        } else {
+            GENERICUI_JEST_TASK_PREFIX
+        }
+        val perTestMs = testingCfg.perTestTimeoutMs.coerceAtLeast(100L)
+        val totalSecs = testingCfg.testTimeoutSeconds.coerceAtLeast(10L)
+        val forbidLegacy = testingCfg.forbidLegacyJUnit
+        val allowLegacy = if (guiExt != null) {
+            GenericUiMultiplatformConfigurator.resolveAllowLegacyTestSourceSets(project, guiExt)
+        } else {
+            testingCfg.allowLegacyTestSourceSets
+        }
+        kjestExtension.enabled.set(rawEnabled)
+        kjestExtension.taskPrefix.set(prefix)
+        kjestExtension.sourceSetTreeName.convention("jest")
+        kjestExtension.allowLegacyTestSourceSets.convention(allowLegacy)
+        kjestExtension.enforceAntiCheat.convention(testingCfg.enforceAntiCheat)
+        kjestExtension.timeoutMs.convention(perTestMs)
+        kjestExtension.taskTimeoutSeconds.convention(totalSecs)
+        kjestExtension.forbidLegacyJUnit.convention(forbidLegacy)
+        kjestExtension.junitXmlEnabled.convention(true)
+    }
+
+    override fun registerLegacyJUnitCheckTask(project: Project): TaskProvider<Task> {
+        val verifyTask = ensureVerifyGenericUiJestOnlyTestsTask(project)
+        project.tasks.matching { it.name == TASK_CHECK_NO_JUNIT }.configureEach {
+            dependsOn(verifyTask)
+        }
+        return verifyTask
+    }
+
     override fun wireJestTestingIntegration(project: Project, extension: KNodeExtension) {
         super.wireJestTestingIntegration(project, extension)
         val guiExt = project.extensions.findByType(GenericUiExtension::class.java) ?: return
-        if (!guiExt.testing.enabled) return
-        val kjestExt = project.extensions.findByName("kjest") ?: return
-        try {
-            val perTestMethod = kjestExt.javaClass.methods.firstOrNull {
-                it.name == "setPerTestTimeoutMs" && it.parameterCount == 1
-            }
-            perTestMethod?.invoke(kjestExt, guiExt.testing.perTestTimeoutMs)
-            val totalSecsMethod = kjestExt.javaClass.methods.firstOrNull {
-                it.name == "setTestTimeoutSeconds" && it.parameterCount == 1
-            }
-            totalSecsMethod?.invoke(kjestExt, guiExt.testing.testTimeoutSeconds)
-        } catch (_: Throwable) {
-            // Best-effort synchronization with optional com.nexustools.knode.jest extension properties.
+        val kjestExt = project.extensions.findByType(KJestExtension::class.java)
+        if (kjestExt != null) {
+            configureJestExtension(project, extension, kjestExt)
         }
+        if (guiExt.testing.forbidLegacyJUnit) {
+            val verifyTask = registerLegacyJUnitCheckTask(project)
+            project.tasks.matching { it.name == "check" }.configureEach {
+                dependsOn(verifyTask)
+            }
+        }
+    }
+
+    override fun buildSpiContext(project: Project, extension: KNodeExtension): KNodeExtensionBuildContext {
+        val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+            ?: return super.buildSpiContext(project, extension)
+        return GenericUiMultiplatformConfigurator.buildGenericUiKNodeSpiContext(project, guiExt, extension)
+    }
+
+    override fun collectBootstrapProviderInstallerCalls(
+        scope: KNodeTargetScope,
+        extension: KNodeExtension,
+        spiContext: KNodeExtensionBuildContext
+    ): List<String> {
+        val extCalls = extension.extensions.providerInstallerCallsForBackend(
+            backendScope = scope,
+            baseName = extension.app.baseName,
+            generatedPackageName = extension.app.resolveGeneratedPackageName()
+        )
+        // GenericUI extension contributors rely on fragment/symbol scanning and are emitted
+        // by GenericUiGenerateLaunchersTask / GenericUiGenerateAndroidActivitiesTask.
+        val knodeSpiCalls = KNodeExtensionContributorRegistry.activeContributors(spiContext)
+            .filter { it !is GenericUiExtensionContributor }
+            .flatMap { it.providerInstallerCalls(scope, spiContext) }
+        return (extCalls + knodeSpiCalls).distinct()
     }
 
     override fun onAfterEvaluate(
@@ -81,9 +163,82 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
         if (guiExt != null) {
             val isConsumerApp = !isGenericUiLibraryModule(project) && guiExt.application.createExecutableBinaries
+            if (isConsumerApp) {
+                syncKNodeAppMetadata(project, guiExt)
+            }
             guiExt.syncKNodeConfiguration(isConsumerApp = isConsumerApp)
+            project.extensions.findByType(KJestExtension::class.java)?.let { kjestExt ->
+                val rawEnabled = guiExt.testing.enabled && guiExt.testing.enableRawJestTasks
+                kjestExt.enabled.set(rawEnabled)
+                kjestExt.taskPrefix.set(if (guiExt.testing.enableRawJestTasks) "jest" else GENERICUI_JEST_TASK_PREFIX)
+                kjestExt.sourceSetTreeName.set("jest")
+                kjestExt.allowLegacyTestSourceSets.set(
+                    GenericUiMultiplatformConfigurator.resolveAllowLegacyTestSourceSets(project, guiExt)
+                )
+                kjestExt.enforceAntiCheat.set(guiExt.testing.enforceAntiCheat)
+                kjestExt.timeoutMs.set(guiExt.testing.perTestTimeoutMs.coerceAtLeast(100L))
+                kjestExt.taskTimeoutSeconds.set(guiExt.testing.testTimeoutSeconds.coerceAtLeast(10L))
+                kjestExt.forbidLegacyJUnit.set(guiExt.testing.forbidLegacyJUnit)
+                kjestExt.junitXmlEnabled.set(true)
+            }
+            if (guiExt.testing.enabled && !isGenericUiLibraryModule(project)) {
+                val discovered = GenericUiFragmentScanner.scanProject(project.projectDir)
+                if (discovered.any { it.isMainFragment && !it.isApplicationClass }) {
+                    val generatedPkg = GenericUiGenerateLaunchersTask.resolveGeneratedLauncherPackage(
+                        extension = guiExt,
+                        projectGroup = project.group.toString(),
+                        discoveredFragments = discovered
+                    )
+                    if (guiExt.backends.swingConfig.enabled) {
+                        val swingDescriptorClass = "$generatedPkg.GeneratedSwingAppDescriptor"
+                        project.tasks.withType(KJestExecTask::class.java).configureEach {
+                            if (name.equals("jestElectricRunnerSwing", ignoreCase = true) ||
+                                name.equals("jestJvm", ignoreCase = true)
+                            ) {
+                                extraJvmArgs.add("-Dgenericui.appDescriptorClass=$swingDescriptorClass")
+                            }
+                        }
+                    }
+                    if (guiExt.backends.androidEnabled) {
+                        val androidDescriptorClass = "$generatedPkg.GeneratedAndroidAppDescriptor"
+                        project.tasks.withType(KJestExecTask::class.java).configureEach {
+                            if (name.equals("jestElectricRunnerAndroid", ignoreCase = true) ||
+                                name.equals("jestAndroid", ignoreCase = true)
+                            ) {
+                                extraJvmArgs.add("-Dgenericui.appDescriptorClass=$androidDescriptorClass")
+                            }
+                        }
+                    }
+                }
+            }
+            if (guiExt.testing.enabled && guiExt.resources.enabled) {
+                project.tasks.withType(KJestExecTask::class.java).configureEach {
+                    if (name.equals("jestElectricRunnerNodeJs", ignoreCase = true) ||
+                        name.equals("jestElectricRunnerNodeWasmJs", ignoreCase = true) ||
+                        name.equals("jestNodeJs", ignoreCase = true) ||
+                        name.equals("jestNodeWasmJs", ignoreCase = true)
+                    ) {
+                        if ("compileGenericUiResources" in project.tasks.names) {
+                            dependsOn("compileGenericUiResources")
+                        }
+                        environmentVariables.put(
+                            "GENERICUI_WEB_RESOURCE_ROOT",
+                            project.provider {
+                                project.layout.buildDirectory.dir("generated/genericui/resources/backends/web").get().asFile.absolutePath
+                            }
+                        )
+                    }
+                }
+            }
+            val secs = guiExt.testing.testTimeoutSeconds.coerceAtLeast(10L)
+            project.tasks.withType(KJestExecTask::class.java).configureEach {
+                timeout.convention(Duration.ofSeconds(secs))
+            }
+            project.tasks.withType(GenericUiSwingWebViewTestTask::class.java).configureEach {
+                timeout.convention(Duration.ofSeconds(maxOf(secs, 720L)))
+            }
         }
-        com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry.syncBuiltinsToKNodeRegistry()
+        com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry.syncToKNodeRegistry(project.projectDir)
         afterEvaluateCallbacks.remove(project)?.invoke()
         super.onAfterEvaluate(project, extension, generatedBootstrapRoot, bootstrapTaskProvider)
     }
@@ -91,6 +246,7 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
     override fun apply(project: Project) {
         super.apply(project)
         val extension = project.extensions.getByType(GenericUiExtension::class.java)
+        extension.extensions.projectRootDirHint = project.projectDir
         extension.onConfiguredCallback = {
             GenericUiMultiplatformConfigurator.configureMultiplatform(project, extension)
             GenericUiMultiplatformConfigurator.registerBuildTargetTasks(project, extension)
@@ -100,36 +256,47 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 packagingConfig = extension.packaging
             )
         }
-        project.tasks.withType(org.gradle.api.tasks.testing.AbstractTestTask::class.java).configureEach {
-            val secs = extension.testing.testTimeoutSeconds.coerceAtLeast(10L)
-            timeout.set(java.time.Duration.ofSeconds(secs))
-            if (this is org.gradle.api.tasks.testing.Test && maxHeapSize.isNullOrBlank()) {
-                maxHeapSize = "2560m"
-            }
-        }
 
-        val angleTask = project.tasks.register("bundleGenericUiAngle", AngleNativeBundleTask::class.java) {
+        val angleTask = project.tasks.register("bundleGenericUiAngle", GenericUiNativeBundleTask::class.java) {
             group = TASK_GROUP
             description = "Stages Google ANGLE (libEGL, libGLESv2, d3dcompiler_47) and optional SwiftShader runtime metadata for OpenGL ES targets."
-            bundleAngleOnWindows.set(project.provider { extension.graphics.bundleAngleOnWindows })
-            bundleAngleOnApple.set(project.provider { extension.graphics.bundleAngleOnApple })
-            bundleSoftwareFallback.set(project.provider { extension.graphics.bundleSoftwareFallback })
-            compileShaders.set(project.provider { extension.graphics.compileShaders })
-            angleBackendRenderer.set(project.provider { extension.graphics.angleBackendRenderer })
-            preferOpenGLES31.set(project.provider { extension.graphics.preferOpenGLES31 })
+            bundleId.set("angle")
+            bundleKind.set("angle")
+            bundleEnabled.set(project.provider {
+                extension.graphics.bundleAngleOnWindows || extension.graphics.bundleAngleOnApple
+            })
+            options.set(project.provider {
+                mapOf(
+                    GenericUiNativeBundleTask.OPT_ANGLE_WINDOWS to extension.graphics.bundleAngleOnWindows.toString(),
+                    GenericUiNativeBundleTask.OPT_ANGLE_APPLE to extension.graphics.bundleAngleOnApple.toString(),
+                    GenericUiNativeBundleTask.OPT_SOFTWARE_FALLBACK to extension.graphics.bundleSoftwareFallback.toString(),
+                    GenericUiNativeBundleTask.OPT_COMPILE_SHADERS to extension.graphics.compileShaders.toString(),
+                    GenericUiNativeBundleTask.OPT_ANGLE_RENDERER to extension.graphics.angleBackendRenderer,
+                    GenericUiNativeBundleTask.OPT_PREFER_OPENGLES31 to extension.graphics.preferOpenGLES31.toString()
+                )
+            })
             targetClassifiers.set(project.provider {
                 extension.backends.swingConfig.targetClassifiers.map { it.lwjglClassifier }
             })
             outputDirectory.set(project.layout.buildDirectory.dir("generated/genericui/angle"))
         }
 
-        val vulkanTask = project.tasks.register("bundleGenericUiVulkan", VulkanNativeBundleTask::class.java) {
+        val vulkanTask = project.tasks.register("bundleGenericUiVulkan", GenericUiNativeBundleTask::class.java) {
             group = TASK_GROUP
             description = "Stages Vulkan loader, MoltenVK ICD, and Shaderc configuration metadata for Canvas3D targets."
-            bundleMoltenVkOnApple.set(project.provider { extension.graphics.bundleMoltenVkOnApple })
-            bundleShaderc.set(project.provider { extension.graphics.bundleShaderc })
-            enableValidationLayersInDebug.set(project.provider { extension.graphics.enableVulkanValidationLayersInDebug })
-            lwjglVersion.set(project.provider { extension.backends.swingConfig.lwjglVersion })
+            bundleId.set("vulkan")
+            bundleKind.set("vulkan")
+            bundleEnabled.set(project.provider {
+                extension.graphics.bundleMoltenVkOnApple || extension.graphics.bundleShaderc
+            })
+            options.set(project.provider {
+                mapOf(
+                    GenericUiNativeBundleTask.OPT_MOLTENVK_APPLE to extension.graphics.bundleMoltenVkOnApple.toString(),
+                    GenericUiNativeBundleTask.OPT_SHADERC_ENABLED to extension.graphics.bundleShaderc.toString(),
+                    GenericUiNativeBundleTask.OPT_VULKAN_VALIDATION to extension.graphics.enableVulkanValidationLayersInDebug.toString(),
+                    GenericUiNativeBundleTask.OPT_LWJGL_VERSION to extension.backends.swingConfig.lwjglVersion
+                )
+            })
             targetClassifiers.set(project.provider {
                 extension.backends.swingConfig.targetClassifiers.map { it.lwjglClassifier }
             })
@@ -137,12 +304,23 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         }
 
         val vlcTask = if (project.tasks.findByName("bundleGenericUiVlc") != null) {
-            project.tasks.named("bundleGenericUiVlc", VlcNativeBundleTask::class.java)
+            project.tasks.named("bundleGenericUiVlc", GenericUiNativeBundleTask::class.java)
         } else {
-            project.tasks.register("bundleGenericUiVlc", VlcNativeBundleTask::class.java) {
+            project.tasks.register("bundleGenericUiVlc", GenericUiNativeBundleTask::class.java) {
                 group = TASK_GROUP
                 description = "Stages LibVLC native runtime libraries (libvlc, libvlccore, plugins/) for desktop media targets."
-                bundleVlcOnDesktop.set(project.provider { GenericUiMultiplatformConfigurator.isMediaExtensionEnabled(extension) })
+                bundleId.set("vlc")
+                bundleKind.set("vlc")
+                bundleEnabled.set(project.provider {
+                    extension.graphics.bundleVlcOnDesktop &&
+                        GenericUiMultiplatformConfigurator.isMediaExtensionEnabled(extension)
+                })
+                options.set(project.provider {
+                    mapOf(
+                        GenericUiNativeBundleTask.OPT_VLC_HDR_TONEMAPPING to extension.graphics.enableVlcHdrToneMapping.toString(),
+                        GenericUiNativeBundleTask.OPT_VLC_HARDWARE_DECODE to extension.graphics.enableVlcHardwareDecode.toString()
+                    )
+                })
                 outputDirectory.set(project.layout.buildDirectory.dir("generated/genericui/nativeBundle/vlc"))
             }
         }
@@ -285,11 +463,24 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 }
             })
             trayIconPath.set(project.provider {
-                extension.extensions.serviceWorkerConfig.trayIcon?.trim().orEmpty()
+                val desktopPaths = extension.extensions
+                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+                val keys = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectTrayIconOptionKeys(desktopPaths, project.projectDir)
+                extension.extensions.syncAllExtensionOptions()
+                keys.firstNotNullOfOrNull { key ->
+                    extension.extensions.extensionOptions[key]?.trim()?.takeIf { it.isNotEmpty() }
+                }.orEmpty()
             })
             macosTrayIconPath.set(project.provider {
-                extension.extensions.serviceWorkerConfig.macosTrayIcon?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: extension.application.desktop.macosTrayIcon.trim()
+                val desktopPaths = extension.extensions
+                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+                val keys = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectMacosTrayIconOptionKeys(desktopPaths, project.projectDir)
+                extension.extensions.syncAllExtensionOptions()
+                keys.firstNotNullOfOrNull { key ->
+                    extension.extensions.extensionOptions[key]?.trim()?.takeIf { it.isNotEmpty() }
+                } ?: extension.application.desktop.macosTrayIcon.trim()
             })
             macIconPath.set(project.provider {
                 val resolved = GenericUiVariantResolver.resolve(extension, GenericUiVariantScope.MACOS)
@@ -372,6 +563,12 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 all.toList()
             })
             extensionOptions.set(project.provider { buildPluginExtensionOptions(extension) })
+            appId.set(project.provider { resolveAndroidVariant(project, extension).appId })
+            appName.set(project.provider { resolveAndroidVariant(project, extension).appName })
+            appVersion.set(project.provider { resolveAndroidVariant(project, extension).appVersion })
+            baseName.set(project.provider {
+                extension.application.baseName.trim().ifEmpty { project.name }
+            })
             validationReportFile.set(project.layout.buildDirectory.file("generated/genericui/validation/app-validation.txt"))
         }
 
@@ -540,6 +737,14 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
             })
             binaryCodecsEnabled.set(project.provider { extension.includeCommon })
             extensionOptions.set(project.provider { buildPluginExtensionOptionsStatic(extension) })
+            knodeBootstrapCall.set(project.provider {
+                if (extension.knode.generateBootstrap) {
+                    "${extension.knode.app.resolveGeneratedPackageName()}.KNodeGeneratedBootstrap.install()"
+                } else {
+                    ""
+                }
+            })
+            httpCacheConfigureCall.set(project.provider { extension.httpCache.renderConfigureStatement() })
             outputDirectory.set(project.layout.buildDirectory.dir("generated/genericui/launchers"))
         }
 
@@ -568,11 +773,12 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
 
         val generateSchemaSourcesTask = project.tasks.register(
             "generateGenericUiSchemas",
-            GenericUiGenerateSchemaSourcesTask::class.java
+            GenericUiCodegenTask::class.java
         ) {
             group = TASK_GROUP
             description = "Scans @SchemaData data classes and generates KMP SchemaDescriptor implementations and GeneratedSchemaRegistrar."
-            schemaEnabled.set(project.provider {
+            codegenKind.set(GenericUiCodegenTask.KIND_SCHEMA)
+            codegenEnabled.set(project.provider {
                 extension.extensions.isAnySchemaEnabled(extension.backends)
             })
             sourceDirectories.set(project.provider {
@@ -587,20 +793,25 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 resolveGeneratedPackageForProject(project, extension)
             })
             configuredRegistrarPackage.set(project.provider {
-                extension.extensions.extensionOptions[
-                    com.nexustools.genericui.plugin.spi.SchemaExtensionContributor.OPTION_REGISTRAR_PACKAGE
-                ]?.trim().orEmpty()
+                val optKey = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .allDescriptors(project.projectDir)
+                    .flatMap { it.codegenContributions }
+                    .firstOrNull { it.kind == GenericUiCodegenTask.KIND_SCHEMA }
+                    ?.registrarPackageOptionKey
+                    ?: "schemaRegistrarPackage"
+                extension.extensions.extensionOptions[optKey]?.trim().orEmpty()
             })
             outputDirectory.set(project.layout.buildDirectory.dir("generated/genericui/schema/commonMain/kotlin"))
         }
 
         val generateServiceWorkerCodecsTask = project.tasks.register(
             "generateGenericUiServiceWorkerCodecs",
-            GenericUiGenerateServiceWorkerCodecsTask::class.java
+            GenericUiCodegenTask::class.java
         ) {
             group = TASK_GROUP
             description = "Validates @MainServiceWorker declarations and generates reflection-free @ServiceWorkerMessage codecs and registrar."
-            serviceWorkerEnabled.set(project.provider { extension.extensions.serviceWorkerEnabled })
+            codegenKind.set(GenericUiCodegenTask.KIND_SERVICE_WORKER_CODECS)
+            codegenEnabled.set(project.provider { extension.extensions.isCommonServiceWorkerEnabled() })
             projectRootPath.set(project.projectDir.absolutePath)
             projectNameValue.set(project.name)
             sourceDirectories.set(project.provider {
@@ -615,9 +826,13 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 resolveGeneratedPackageForProject(project, extension)
             })
             configuredRegistrarPackage.set(project.provider {
-                extension.extensions.extensionOptions[
-                    com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_REGISTRAR_PACKAGE
-                ]?.trim().orEmpty()
+                val optKey = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .allDescriptors(project.projectDir)
+                    .flatMap { it.codegenContributions }
+                    .firstOrNull { it.kind == GenericUiCodegenTask.KIND_SERVICE_WORKER_CODECS }
+                    ?.registrarPackageOptionKey
+                    ?: "serviceWorkerRegistrarPackage"
+                extension.extensions.extensionOptions[optKey]?.trim().orEmpty()
             })
             appId.set(project.provider { resolveVariantWithProjectFallbacks(project, extension, GenericUiVariantScope.COMMON).appId })
             appName.set(project.provider { resolveVariantWithProjectFallbacks(project, extension, GenericUiVariantScope.COMMON).appName })
@@ -719,6 +934,14 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 extension.extensions.enabledExtensionModulePathsForTarget(GenericUiVariantScope.ANDROID)
             })
             binaryCodecsEnabled.set(project.provider { extension.includeCommon })
+            knodeBootstrapCall.set(project.provider {
+                if (extension.knode.generateBootstrap) {
+                    "${extension.knode.app.resolveGeneratedPackageName()}.KNodeGeneratedBootstrap.install()"
+                } else {
+                    ""
+                }
+            })
+            httpCacheConfigureCall.set(project.provider { extension.httpCache.renderConfigureStatement() })
             extensionOptions.set(project.provider { buildPluginExtensionOptionsStatic(extension) })
             outputDirectory.set(project.layout.buildDirectory.dir("generated/genericui/android/kotlin"))
         }
@@ -948,19 +1171,62 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
             macHighResolutionCapable.set(project.provider { extension.application.desktop.macHighResolutionCapable })
             macMultipleInstancesProhibited.set(project.provider { extension.application.desktop.macMultipleInstancesProhibited })
             macLocalNetworkUsageDescription.set(project.provider {
-                extension.extensions.serviceWorkerConfig.macLocalNetworkUsageDescription?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: extension.application.desktop.macLocalNetworkUsageDescription.trim()
+                val desktopPaths = extension.extensions
+                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+                val keys = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectMacosLocalNetworkDescOptionKeys(desktopPaths, project.projectDir)
+                extension.extensions.syncAllExtensionOptions()
+                keys.firstNotNullOfOrNull { key ->
+                    extension.extensions.extensionOptions[key]?.trim()?.takeIf { it.isNotEmpty() }
+                } ?: extension.application.desktop.macLocalNetworkUsageDescription.trim()
             })
             macBonjourServices.set(project.provider {
-                (extension.extensions.serviceWorkerConfig.macBonjourServices +
-                    extension.application.desktop.macBonjourServices)
+                val desktopPaths = extension.extensions
+                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+                val keys = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectMacosBonjourServicesOptionKeys(desktopPaths, project.projectDir)
+                extension.extensions.syncAllExtensionOptions()
+                val fromExts = keys.flatMap { key ->
+                    extension.extensions.extensionOptions[key]?.split(',').orEmpty()
+                }
+                (fromExts + extension.application.desktop.macBonjourServices)
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
                     .distinct()
             })
             macosTrayIconPath.set(project.provider {
-                extension.extensions.serviceWorkerConfig.macosTrayIcon?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: extension.application.desktop.macosTrayIcon.trim()
+                val desktopPaths = extension.extensions
+                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+                val keys = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectMacosTrayIconOptionKeys(desktopPaths, project.projectDir)
+                extension.extensions.syncAllExtensionOptions()
+                keys.firstNotNullOfOrNull { key ->
+                    extension.extensions.extensionOptions[key]?.trim()?.takeIf { it.isNotEmpty() }
+                } ?: extension.application.desktop.macosTrayIcon.trim()
+            })
+            trayIconOptionKeys.set(project.provider {
+                val desktopPaths = extension.extensions
+                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+                com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectTrayIconOptionKeys(desktopPaths, project.projectDir)
+            })
+            macosTrayIconOptionKeys.set(project.provider {
+                val desktopPaths = extension.extensions
+                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+                com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectMacosTrayIconOptionKeys(desktopPaths, project.projectDir)
+            })
+            macosLocalNetworkDescOptionKeys.set(project.provider {
+                val desktopPaths = extension.extensions
+                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+                com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectMacosLocalNetworkDescOptionKeys(desktopPaths, project.projectDir)
+            })
+            macosBonjourServicesOptionKeys.set(project.provider {
+                val desktopPaths = extension.extensions
+                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+                com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectMacosBonjourServicesOptionKeys(desktopPaths, project.projectDir)
             })
             linuxCategories.set(project.provider { extension.application.desktop.linuxCategories })
             linuxStartupWmClass.set(project.provider { extension.application.desktop.linuxStartupWmClass })
@@ -1260,8 +1526,16 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
             task.enabledGenericUiModulePaths.set(project.provider {
                 resolveEnabledSwingGenericUiModulePaths(project, extension)
             })
-            task.requireNjsClasses.set(project.provider {
-                ":extensions:ui:webview" in resolveEnabledSwingGenericUiModulePaths(project, extension)
+            task.includedBuildJvmDependencySpecs.set(project.provider {
+                val swingPaths = resolveEnabledSwingGenericUiModulePaths(project, extension).toSet()
+                com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectIncludedBuildJvmDependencies(swingPaths, project.projectDir)
+                    .map { it.toJsonString() }
+            })
+            task.requiredSwingRuntimeClasses.set(project.provider {
+                val swingPaths = resolveEnabledSwingGenericUiModulePaths(project, extension).toSet()
+                com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectRequiredSwingRuntimeClasses(swingPaths, project.projectDir)
             })
             task.includedBuildRootPaths.set(project.provider {
                 val roots = LinkedHashSet<String>()
@@ -1314,20 +1588,6 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         )
 
         val projectPath = project.path
-        project.tasks.register("windowsVisualTest", GenericUiVisualTestTask::class.java) {
-            group = "verification"
-            description = "Runs GenericUI JestElectricRunner tests with a live visual Win32 window on Windows."
-            visualOnWindows.set(project.provider { extension.testing.visualOnWindows })
-            visualStepDelayMs.set(project.provider { extension.testing.visualStepDelayMs })
-        }
-
-        project.tasks.register("runJestElectricWindowsVisualTest", GenericUiVisualTestTask::class.java) {
-            group = TASK_GROUP
-            description = "Alias for windowsVisualTest: runs JestElectricRunner tests in a live Win32 window."
-            visualOnWindows.set(project.provider { extension.testing.visualOnWindows })
-            visualStepDelayMs.set(project.provider { extension.testing.visualStepDelayMs })
-        }
-
         project.tasks.register("printGenericUiConfig") {
             group = TASK_GROUP
             description = "Prints the resolved GenericUI target backends, extensions, and module coordinates."
@@ -1344,11 +1604,33 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         afterEvaluateCallbacks[project] = {
             GenericUiMultiplatformConfigurator.configureMultiplatform(project, extension)
             GenericUiMultiplatformConfigurator.registerBuildTargetTasks(project, extension)
+            val allJvmJarTasks = swingJarTaskProviders.toMutableList()
+            if (extension.backends.cursesEnabled && extension.backends.cursesConfig.enableJvm) {
+                val cursesDevJarTask = project.tasks.register(
+                    "packageGenericUiCursesJvmDevelopmentJar",
+                    GenericUiPackageSwingJarTask::class.java
+                ) {
+                    configureSwingJarTask(this, variant = "development", outputRelPath = "dist/curses/jvm/development")
+                    swingEnabled.set(true)
+                    requireGenericUiRuntime.set(false)
+                }
+                val cursesProdJarTask = project.tasks.register(
+                    "packageGenericUiCursesJvmProductionJar",
+                    GenericUiPackageSwingJarTask::class.java
+                ) {
+                    configureSwingJarTask(this, variant = "production", outputRelPath = "dist/curses/jvm/production")
+                    swingEnabled.set(true)
+                    requireGenericUiRuntime.set(false)
+                }
+                allJvmJarTasks += cursesDevJarTask
+                allJvmJarTasks += cursesProdJarTask
+            }
             com.nexustools.genericui.plugin.packaging.tasks.GenericUiReleasePackagingConfigurator.configure(
                 project = project,
                 extension = extension,
                 packagingConfig = extension.packaging
             )
+            GenericUiDaemonNativeCoBundleWiring.configure(project, extension, allJvmJarTasks)
             GenericUiMultiplatformConfigurator.applySourceSetDependencies(project, extension)
             GenericUiNativeBuildResolver.configureKotlinNativeInteropsAndLinks(project, extension)
             GenericUiNativeBuildResolver.configureJniTaskWiring(
@@ -1410,7 +1692,9 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 "packageGenericUiWebDistribution",
                 "packageGenericUiWebDevelopmentDistribution",
                 "packageGenericUiWebProductionDistribution",
-                "packageGenericUiWebTestDistribution"
+                "packageGenericUiWebTestDistribution",
+                "packageGenericUiWebJsTestDistribution",
+                "packageGenericUiWebWasmJsTestDistribution"
             )
             project.tasks.withType(GenericUiWebDistributionTask::class.java).configureEach {
                 mustRunAfter(
@@ -1467,6 +1751,11 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                                 }
                             }
                         }
+                        val excludedIncludeBuildNames = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                            .allContributors(project.projectDir)
+                            .flatMap { it.includedBuildJvmDependencies }
+                            .map { it.buildName.lowercase() }
+                            .toSet()
                         val androidModules = resolveEnabledAndroidGenericUiModulePaths(project, extension)
                         for (modPath in androidModules) {
                             project.rootProject.findProject(modPath)?.let { subProj ->
@@ -1476,7 +1765,9 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                             }
                             try {
                                 project.gradle.includedBuilds.forEach { ib ->
-                                    if (!ib.name.equals("knode", ignoreCase = true) && !ib.name.equals("NJS", ignoreCase = true)) {
+                                    if (!ib.name.equals("knode", ignoreCase = true) &&
+                                        ib.name.lowercase() !in excludedIncludeBuildNames
+                                    ) {
                                         val relModDir = File(ib.projectDir, modPath.removePrefix(":").replace(':', '/'))
                                         if (relModDir.isDirectory && File(relModDir, "build.gradle.kts").isFile) {
                                             dependsOn(ib.task("$modPath:bundleAndroidMainClassesToRuntimeJar"))
@@ -1506,9 +1797,10 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                     )
                 }
             }
-            for (swingJarTaskProvider in swingJarTaskProviders) {
+            for (swingJarTaskProvider in allJvmJarTasks) {
                 swingJarTaskProvider.configure {
-                    if (extension.backends.swingConfig.enabled) {
+                    val isCursesJvmJar = name.contains("CursesJvm")
+                    if (extension.backends.swingConfig.enabled || isCursesJvmJar) {
                         dependsOn(
                             sassTask,
                             resourcesTask,
@@ -1551,6 +1843,11 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                                 }
                             }
                         }
+                        val excludedSwingIncludeBuildNames = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                            .allContributors(project.projectDir)
+                            .flatMap { it.includedBuildJvmDependencies }
+                            .map { it.buildName.lowercase() }
+                            .toSet()
                         val swingModules = resolveEnabledSwingGenericUiModulePaths(project, extension)
                         for (modPath in swingModules) {
                             project.rootProject.findProject(modPath)?.let { subProj ->
@@ -1562,7 +1859,9 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                             }
                             try {
                                 project.gradle.includedBuilds.forEach { ib ->
-                                    if (!ib.name.equals("knode", ignoreCase = true) && !ib.name.equals("NJS", ignoreCase = true)) {
+                                    if (!ib.name.equals("knode", ignoreCase = true) &&
+                                        ib.name.lowercase() !in excludedSwingIncludeBuildNames
+                                    ) {
                                         val relModDir = File(ib.projectDir, modPath.removePrefix(":").replace(':', '/'))
                                         val buildScript = File(relModDir, "build.gradle.kts")
                                         if (relModDir.isDirectory && buildScript.isFile) {
@@ -1579,24 +1878,33 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                                 // Composite included build task lookup may be unavailable during configuration.
                             }
                         }
-                        if (":extensions:ui:webview" in swingModules) {
-                            project.rootProject.findProject(":NJS:common")?.tasks?.findByName("jvmJar")?.let { dependsOn(it) }
-                            project.rootProject.findProject(":NJS:jvm")?.tasks?.findByName("jvmJar")?.let { dependsOn(it) }
+                        val includedBuildDeps = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                            .collectIncludedBuildJvmDependencies(swingModules.toSet(), project.projectDir)
+                        for (dep in includedBuildDeps) {
+                            for (depMod in dep.modulePaths) {
+                                val cleanMod = depMod.trim().trim(':').ifEmpty { continue }
+                                project.rootProject.findProject(":${dep.buildName}:$cleanMod")
+                                    ?.tasks?.findByName("jvmJar")
+                                    ?.let { dependsOn(it) }
+                            }
                             try {
                                 project.gradle.includedBuilds.forEach { ib ->
-                                    val isNjsBuild = ib.name.equals("NJS", ignoreCase = true) ||
+                                    val matchesIncludedBuild = ib.name.equals(dep.buildName, ignoreCase = true) ||
                                         (!ib.name.equals("knode", ignoreCase = true) &&
                                             !ib.name.equals("GenericUI", ignoreCase = true) &&
-                                            File(ib.projectDir, "runtime").isDirectory &&
-                                            File(ib.projectDir, "common/build.gradle.kts").isFile &&
-                                            File(ib.projectDir, "jvm/build.gradle.kts").isFile)
-                                    if (isNjsBuild) {
-                                        dependsOn(ib.task(":common:jvmJar"))
-                                        dependsOn(ib.task(":jvm:jvmJar"))
+                                            dep.modulePaths.isNotEmpty() &&
+                                            dep.modulePaths.all { mod ->
+                                                File(ib.projectDir, "${mod.trim().trim(':').replace(':', '/')}/build.gradle.kts").isFile
+                                            })
+                                    if (matchesIncludedBuild) {
+                                        for (depMod in dep.modulePaths) {
+                                            val normalizedMod = ":" + depMod.trim().trim(':')
+                                            dependsOn(ib.task("$normalizedMod:jvmJar"))
+                                        }
                                     }
                                 }
                             } catch (_: Throwable) {
-                                // Ignore missing NJS composite build tasks.
+                                // Ignore missing included build JVM dependency tasks.
                             }
                         }
                     }
@@ -1823,7 +2131,7 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
     }
 
     private fun isGenericUiLibraryModule(project: Project): Boolean =
-        project.path in KNOWN_GENERICUI_MODULES
+        Companion.isGenericUiLibraryModule(project)
 
     private fun resolveGeneratedThemeStyleSheetObjectFqn(
         project: Project,
@@ -1903,7 +2211,7 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
     ) {
         wireGeneratedCommonKotlinSources(
             project = project,
-            enabled = extension.extensions.serviceWorkerEnabled,
+            enabled = extension.extensions.isCommonServiceWorkerEnabled(),
             generatedDirRelativePath = "generated/genericui/serviceworker/commonMain/kotlin",
             generatorTaskName = serviceWorkerCodecTaskName
         )
@@ -2016,6 +2324,23 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         return dirs.toList()
     }
 
+    private fun syncKNodeAppMetadata(
+        project: Project,
+        extension: GenericUiExtension
+    ) {
+        val resolvedGenPkg = resolveGeneratedPackageForProject(project, extension)
+        extension.app.defaultGeneratedPackageName = resolvedGenPkg
+        if (extension.app.id.isBlank() && extension.application.appId.isNotBlank()) {
+            extension.app.id = extension.application.appId
+        }
+        if (extension.app.name.isBlank() && extension.application.appName.isNotBlank()) {
+            extension.app.name = extension.application.appName
+        }
+        if (extension.app.baseName == "knodeApp" && extension.application.baseName.isNotBlank()) {
+            extension.app.baseName = extension.application.baseName
+        }
+    }
+
     private fun resolveGeneratedPackageForProject(
         project: Project,
         extension: GenericUiExtension
@@ -2036,9 +2361,15 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         project: Project,
         extension: GenericUiExtension
     ): String {
-        val explicit = extension.extensions.extensionOptions[
-            com.nexustools.genericui.plugin.spi.SchemaExtensionContributor.OPTION_REGISTRAR_PACKAGE
-        ]?.trim()?.takeIf { it.isNotEmpty() }
+        val optionKey = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            .allDescriptors(project.projectDir)
+            .flatMap { it.codegenContributions }
+            .firstOrNull { it.kind == GenericUiCodegenTask.KIND_SCHEMA }
+            ?.registrarPackageOptionKey
+            ?: "schemaRegistrarPackage"
+        val explicit = extension.extensions.extensionOptions[optionKey]
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
         if (explicit != null) return explicit
         return resolveGeneratedPackageForProject(project, extension)
     }
@@ -2101,7 +2432,11 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                     duplicatesStrategy = org.gradle.api.file.DuplicatesStrategy.EXCLUDE
                 }
             }
-            for (configName in listOf("androidHostTestImplementation", "androidUnitTestImplementation")) {
+            for (configName in listOf(
+                "androidHostTestImplementation",
+                "androidUnitTestImplementation",
+                "androidJestElectricRunnerImplementation"
+            )) {
                 if (project.configurations.findByName(configName) != null) {
                     project.dependencies.add(
                         configName,
@@ -2221,6 +2556,64 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
             }
         }
 
+        val allActiveExtPaths = buildSet {
+            addAll(commonPathSet)
+            if (hasDesktop) {
+                addAll(extension.extensions.enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON))
+            }
+            if (backends.androidEnabled) {
+                addAll(extension.extensions.enabledExtensionModulePathsForTarget(GenericUiVariantScope.ANDROID))
+            }
+            if (backends.iosEnabled) {
+                addAll(extension.extensions.enabledExtensionModulePathsForTarget(GenericUiVariantScope.IOS))
+            }
+            if (backends.ipadosEnabled) {
+                addAll(extension.extensions.enabledExtensionModulePathsForTarget(GenericUiVariantScope.IPADOS))
+            }
+            if (backends.webEnabled) {
+                addAll(extension.extensions.enabledExtensionModulePathsForTarget(GenericUiVariantScope.WEB))
+            }
+            if (backends.cursesEnabled) {
+                addAll(extension.extensions.enabledExtensionModulePathsForTarget(GenericUiVariantScope.CURSES))
+            }
+        }
+        val mavenCtx = com.nexustools.genericui.plugin.spi.ExtensionBuildContext(
+            projectRootDir = project.projectDir,
+            projectName = project.name,
+            appId = extension.app.id,
+            appName = extension.app.name,
+            appVersion = extension.app.version,
+            baseName = extension.application.baseName.trim().ifEmpty { project.name },
+            generatedPackageName = extension.app.packageName,
+            enabledExtensionModulePaths = allActiveExtPaths,
+            customExtensionModulePaths = extension.extensions.customModulePaths.toSet(),
+            extensionOptions = extension.extensions.extensionOptions
+        )
+        for (mavenSpec in com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            .collectMavenDependencies(mavenCtx)
+        ) {
+            val coord = if (!mavenSpec.classifier.isNullOrBlank()) {
+                "${mavenSpec.group}:${mavenSpec.artifact}:${mavenSpec.version}:${mavenSpec.classifier}"
+            } else {
+                "${mavenSpec.group}:${mavenSpec.artifact}:${mavenSpec.version}"
+            }
+            val explicitCfg = mavenSpec.configurationName?.trim()?.takeIf { it.isNotEmpty() }
+            if (explicitCfg != null && project.configurations.findByName(explicitCfg) != null) {
+                project.dependencies.add(explicitCfg, coord)
+            } else if (mavenSpec.scope == GenericUiVariantScope.COMMON) {
+                project.dependencies.add(commonConfigName, coord)
+                addDepToEnabledBackendConfigs(project, backends, coord, commonConfigName)
+            } else if (GenericUiVariantScope.DESKTOP_COMMON.matchesBackend(mavenSpec.scope) && hasDesktop) {
+                for (cfg in resolveDesktopOnlyConfigurations(project, backends, commonConfigName, isMultiplatform)) {
+                    project.dependencies.add(cfg, coord)
+                }
+            } else if (mavenSpec.scope == GenericUiVariantScope.ANDROID && backends.androidEnabled) {
+                for (cfg in resolveAndroidOnlyConfigurations(project, backends, commonConfigName, isMultiplatform)) {
+                    project.dependencies.add(cfg, coord)
+                }
+            }
+        }
+
         for (backendPath in backends.enabledBackendModulePaths()) {
             addBackendModuleDependency(project, backendPath, backendPath, version, commonConfigName)
         }
@@ -2323,93 +2716,196 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         if (!extension.testing.enabled) return
         val version = extension.version
         val backends = extension.backends
-        val commonTestConfig = listOf("commonTestImplementation", "testImplementation").firstOrNull {
-            project.configurations.findByName(it) != null
-        } ?: return
+        val allowLegacyBridge = GenericUiMultiplatformConfigurator.resolveAllowLegacyTestSourceSets(project, extension)
+
+        val primaryCommonConfigs = listOf(
+            "commonJestElectricRunnerImplementation",
+            "jestElectricRunnerImplementation"
+        ).filter { project.configurations.findByName(it) != null }
+        val legacyCommonConfigs = if (allowLegacyBridge) {
+            listOf("commonTestImplementation", "testImplementation")
+                .filter { project.configurations.findByName(it) != null }
+        } else {
+            emptyList()
+        }
+        val commonConfigsToWire = (primaryCommonConfigs + legacyCommonConfigs).distinct()
+        if (commonConfigsToWire.isEmpty()) return
 
         val jestCoreDep = "com.nexustools.knode.jest:core:${extension.knodeVersion}"
-        project.dependencies.add(commonTestConfig, jestCoreDep)
+        for (cfg in commonConfigsToWire) {
+            project.dependencies.add(cfg, jestCoreDep)
+        }
 
-        resolveModuleDependency(project, ":tests", version)?.let { dep ->
-            project.dependencies.add(commonTestConfig, dep)
+        if (project.path == ":tests") return
+
+        val testsDep = resolveModuleDependency(project, ":tests", version) ?: return
+        for (cfg in commonConfigsToWire) {
+            project.dependencies.add(cfg, testsDep)
         }
 
         fun addTestsToConfigs(vararg configNames: String) {
-            val dep = resolveModuleDependency(project, ":tests", version) ?: return
             for (cfg in configNames) {
                 if (project.configurations.findByName(cfg) != null) {
-                    project.dependencies.add(cfg, dep)
+                    project.dependencies.add(cfg, testsDep)
                 }
             }
         }
 
         if (backends.requiresSystemModule) {
-            addTestsToConfigs("systemTestImplementation")
+            addTestsToConfigs("systemJestElectricRunnerImplementation")
+            if (allowLegacyBridge) addTestsToConfigs("systemTestImplementation")
         }
         if (backends.requiresAppleModule) {
-            addTestsToConfigs("appleTestImplementation")
+            addTestsToConfigs("appleJestElectricRunnerImplementation")
+            if (allowLegacyBridge) addTestsToConfigs("appleTestImplementation")
         }
         if (backends.requiresJvmModule) {
-            addTestsToConfigs("jvmCommonTestImplementation")
+            addTestsToConfigs("jvmCommonJestElectricRunnerImplementation")
+            if (allowLegacyBridge) addTestsToConfigs("jvmCommonTestImplementation")
         }
         if (backends.requiresNativeDesktopCommonModule) {
             addTestsToConfigs(
-                "nativeDesktopTestImplementation",
-                "nativeDesktopCommonTestImplementation",
-                "desktopNativeTestImplementation",
-                "desktopNativeCommonTestImplementation",
-                "mingwX64TestImplementation",
-                "linuxX64TestImplementation",
-                "linuxArm64TestImplementation",
-                "macosArm64TestImplementation"
+                "nativeDesktopJestElectricRunnerImplementation",
+                "mingwX64JestElectricRunnerImplementation",
+                "linuxX64JestElectricRunnerImplementation",
+                "linuxArm64JestElectricRunnerImplementation",
+                "macosArm64JestElectricRunnerImplementation"
             )
+            if (allowLegacyBridge) {
+                addTestsToConfigs(
+                    "nativeDesktopTestImplementation",
+                    "nativeDesktopCommonTestImplementation",
+                    "desktopNativeTestImplementation",
+                    "desktopNativeCommonTestImplementation",
+                    "mingwX64TestImplementation",
+                    "linuxX64TestImplementation",
+                    "linuxArm64TestImplementation",
+                    "macosArm64TestImplementation"
+                )
+            }
         }
         if (backends.windowsEnabled) {
-            addTestsToConfigs("windowsTestImplementation", "mingwX64TestImplementation")
+            addTestsToConfigs("windowsJestElectricRunnerImplementation", "mingwX64JestElectricRunnerImplementation")
+            if (allowLegacyBridge) {
+                addTestsToConfigs("windowsTestImplementation", "mingwX64TestImplementation")
+            }
         }
         if (backends.macosEnabled) {
-            addTestsToConfigs("macTestImplementation", "macosTestImplementation", "macosArm64TestImplementation")
+            addTestsToConfigs(
+                "macJestElectricRunnerImplementation",
+                "macosJestElectricRunnerImplementation",
+                "macosArm64JestElectricRunnerImplementation"
+            )
+            if (allowLegacyBridge) {
+                addTestsToConfigs("macTestImplementation", "macosTestImplementation", "macosArm64TestImplementation")
+            }
         }
         if (backends.gtkEnabled || backends.kdeEnabled) {
             addTestsToConfigs(
-                "linuxTestImplementation",
-                "gtkTestImplementation",
-                "kdeTestImplementation",
-                "linuxX64TestImplementation",
-                "linuxArm64TestImplementation"
+                "linuxJestElectricRunnerImplementation",
+                "gtkJestElectricRunnerImplementation",
+                "kdeJestElectricRunnerImplementation",
+                "linuxX64JestElectricRunnerImplementation",
+                "linuxArm64JestElectricRunnerImplementation"
             )
+            if (allowLegacyBridge) {
+                addTestsToConfigs(
+                    "linuxTestImplementation",
+                    "gtkTestImplementation",
+                    "kdeTestImplementation",
+                    "linuxX64TestImplementation",
+                    "linuxArm64TestImplementation"
+                )
+            }
         }
         if (backends.swingConfig.enabled) {
-            addTestsToConfigs("desktopTestImplementation", "swingTestImplementation", "jvmTestImplementation", "testImplementation")
+            addTestsToConfigs(
+                "desktopJestElectricRunnerImplementation",
+                "swingJestElectricRunnerImplementation",
+                "jvmJestElectricRunnerImplementation",
+                "jestElectricRunnerImplementation"
+            )
+            if (allowLegacyBridge) {
+                addTestsToConfigs("desktopTestImplementation", "swingTestImplementation", "jvmTestImplementation", "testImplementation")
+            }
+        }
+        if (backends.cursesEnabled) {
+            addTestsToConfigs("cursesJestElectricRunnerImplementation")
+            if (allowLegacyBridge) addTestsToConfigs("cursesTestImplementation")
         }
         if (backends.requiresMobileModule) {
             addTestsToConfigs(
-                "mobileCommonTestImplementation",
-                "mobileTestImplementation",
-                "iosCommonTestImplementation",
-                "androidTestImplementation",
-                "androidUnitTestImplementation",
-                "androidHostTestImplementation",
-                "iosArm64TestImplementation",
-                "iosSimulatorArm64TestImplementation"
+                "mobileJestElectricRunnerImplementation",
+                "iosCommonJestElectricRunnerImplementation",
+                "androidJestElectricRunnerImplementation",
+                "iosArm64JestElectricRunnerImplementation",
+                "iosSimulatorArm64JestElectricRunnerImplementation"
             )
+            if (allowLegacyBridge) {
+                addTestsToConfigs(
+                    "mobileCommonTestImplementation",
+                    "mobileTestImplementation",
+                    "iosCommonTestImplementation",
+                    "androidTestImplementation",
+                    "androidUnitTestImplementation",
+                    "androidHostTestImplementation",
+                    "iosArm64TestImplementation",
+                    "iosSimulatorArm64TestImplementation"
+                )
+            }
         }
         if (backends.androidEnabled) {
-            addTestsToConfigs(
-                "androidTestImplementation",
-                "androidUnitTestImplementation",
-                "androidHostTestImplementation",
-                "androidInstrumentedTestImplementation"
-            )
+            addTestsToConfigs("androidJestElectricRunnerImplementation")
+            if (allowLegacyBridge) {
+                addTestsToConfigs(
+                    "androidTestImplementation",
+                    "androidUnitTestImplementation",
+                    "androidHostTestImplementation",
+                    "androidInstrumentedTestImplementation"
+                )
+            }
         }
         if (backends.iosEnabled) {
-            addTestsToConfigs("iosTestImplementation", "iosArm64TestImplementation", "iosSimulatorArm64TestImplementation")
+            addTestsToConfigs(
+                "iosJestElectricRunnerImplementation",
+                "iosArm64JestElectricRunnerImplementation",
+                "iosSimulatorArm64JestElectricRunnerImplementation"
+            )
+            if (allowLegacyBridge) {
+                addTestsToConfigs("iosTestImplementation", "iosArm64TestImplementation", "iosSimulatorArm64TestImplementation")
+            }
         }
         if (backends.ipadosEnabled) {
-            addTestsToConfigs("ipadosTestImplementation", "iosArm64TestImplementation", "iosSimulatorArm64TestImplementation")
+            addTestsToConfigs(
+                "ipadosJestElectricRunnerImplementation",
+                "iosArm64JestElectricRunnerImplementation",
+                "iosSimulatorArm64JestElectricRunnerImplementation"
+            )
+            if (allowLegacyBridge) {
+                addTestsToConfigs("ipadosTestImplementation", "iosArm64TestImplementation", "iosSimulatorArm64TestImplementation")
+            }
         }
         if (backends.webEnabled) {
-            addTestsToConfigs("webTestImplementation", "jsTestImplementation", "wasmJsTestImplementation")
+            addTestsToConfigs(
+                "webJestElectricRunnerImplementation",
+                "jsJestElectricRunnerImplementation",
+                "wasmJsJestElectricRunnerImplementation",
+                "jsWebJestElectricRunnerImplementation",
+                "wasmJsWebJestElectricRunnerImplementation"
+            )
+            if (allowLegacyBridge) {
+                addTestsToConfigs("webTestImplementation", "jsTestImplementation", "wasmJsTestImplementation")
+            }
+        }
+        if (backends.nodejsEnabled) {
+            addTestsToConfigs(
+                "nodeJestElectricRunnerImplementation",
+                "jsNodeJestElectricRunnerImplementation",
+                "wasmJsNodeJestElectricRunnerImplementation"
+            )
+            if (allowLegacyBridge) {
+                addTestsToConfigs("nodeTestImplementation", "jsNodeTestImplementation", "wasmJsNodeTestImplementation")
+            }
         }
     }
 
@@ -2458,14 +2954,20 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         if (localProject != null) {
             return if (localProject == project) null else localProject
         }
-        if (modulePath !in KNOWN_GENERICUI_MODULES) {
+        val descriptor = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            .descriptorFor(modulePath, project.projectDir)
+        if (descriptor != null && !descriptor.emitModuleDependency) {
             return null
         }
         if (modulePath != ":extensions:ui:dsl" && modulePath.endsWith(":dsl")) {
             val relPath = modulePath.trimStart(':').replace(':', '/')
-            val compositeCandidate = File(project.rootProject.projectDir, "lib/GenericUI/$relPath")
-            val localCandidate = File(project.rootProject.projectDir, relPath)
-            if (!compositeCandidate.isDirectory && !localCandidate.isDirectory) {
+            val compositeRoot = File(project.rootProject.projectDir, "lib/GenericUI")
+            val localRepoRoot = project.rootProject.projectDir
+            val hasRepoLayout = compositeRoot.isDirectory || File(localRepoRoot, "common/build.gradle.kts").isFile
+            if (hasRepoLayout &&
+                !File(compositeRoot, relPath).isDirectory &&
+                !File(localRepoRoot, relPath).isDirectory
+            ) {
                 return null
             }
         }
@@ -2551,17 +3053,73 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                     it.name == "getSourceSets" && it.parameterCount == 0
                 }
                 val sourceSetsContainer = getSourceSets?.invoke(kotlinExt) as? org.gradle.api.NamedDomainObjectContainer<*>
-                val targetSourceSet = sourceSetsContainer?.findByName("systemMain")
-                    ?: sourceSetsContainer?.findByName("systemCommon")
-                    ?: sourceSetsContainer?.findByName("systemCommonMain")
-                    ?: sourceSetsContainer?.findByName("commonMain")
-                    ?: sourceSetsContainer?.findByName("main")
-                if (targetSourceSet != null) {
-                    val getKotlin = targetSourceSet.javaClass.methods.firstOrNull {
-                        it.name == "getKotlin" && it.parameterCount == 0
+                if (sourceSetsContainer != null) {
+                    val webOrCommonExcluded = setOf("commonMain", "webMain", "jsMain", "wasmJsMain")
+                    val systemSourceSet = sourceSetsContainer.findByName("systemMain")
+                        ?: sourceSetsContainer.findByName("systemCommon")
+                        ?: sourceSetsContainer.findByName("systemCommonMain")
+                    val targetSourceSets: List<Any> = if (systemSourceSet != null) {
+                        listOf(systemSourceSet)
+                    } else {
+                        val nonWebCandidates = listOf(
+                            "jvmMain",
+                            "androidMain",
+                            "desktopMain",
+                            "cursesMain",
+                            "mingwMain",
+                            "mingwX64Main",
+                            "macosMain",
+                            "macosArm64Main",
+                            "macosX64Main",
+                            "linuxMain",
+                            "linuxX64Main",
+                            "linuxArm64Main",
+                            "iosMain",
+                            "iosArm64Main",
+                            "iosSimulatorArm64Main",
+                            "iosX64Main"
+                        )
+                        val matched = nonWebCandidates.mapNotNull { sourceSetsContainer.findByName(it) }.toMutableList()
+                        if (matched.isEmpty()) {
+                            val hasCommonOrWeb = webOrCommonExcluded.any { sourceSetsContainer.findByName(it) != null }
+                            if (!hasCommonOrWeb) {
+                                sourceSetsContainer.findByName("main")?.let { matched.add(it) }
+                            }
+                        }
+                        if (matched.size <= 1) {
+                            matched
+                        } else {
+                            val matchedSet = matched.toSet()
+                            fun dependsOnAnyMatched(ss: Any): Boolean {
+                                val visited = HashSet<Any>()
+                                val queue = ArrayDeque<Any>()
+                                queue.add(ss)
+                                while (queue.isNotEmpty()) {
+                                    val cur = queue.removeFirst()
+                                    if (!visited.add(cur)) continue
+                                    val getDependsOn = cur.javaClass.methods.firstOrNull {
+                                        it.name == "getDependsOn" && it.parameterCount == 0
+                                    }
+                                    val deps = getDependsOn?.invoke(cur) as? Iterable<*> ?: continue
+                                    for (dep in deps) {
+                                        if (dep != null) {
+                                            if (dep in matchedSet && dep !== ss) return true
+                                            queue.add(dep)
+                                        }
+                                    }
+                                }
+                                return false
+                            }
+                            matched.filterNot { dependsOnAnyMatched(it) }
+                        }
                     }
-                    val kotlinSourceDirSet = getKotlin?.invoke(targetSourceSet) as? org.gradle.api.file.SourceDirectorySet
-                    kotlinSourceDirSet?.srcDir(ktOutDir)
+                    for (targetSourceSet in targetSourceSets) {
+                        val getKotlin = targetSourceSet.javaClass.methods.firstOrNull {
+                            it.name == "getKotlin" && it.parameterCount == 0
+                        }
+                        val kotlinSourceDirSet = getKotlin?.invoke(targetSourceSet) as? org.gradle.api.file.SourceDirectorySet
+                        kotlinSourceDirSet?.srcDir(ktOutDir)
+                    }
                 }
             } catch (_: Throwable) {
                 // Ignore projects whose Kotlin DSL lacks sourceSets.
@@ -2570,7 +3128,12 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         project.tasks.matching {
             it.name.startsWith("compile") &&
                 !it.name.startsWith("compileGenericUi") &&
-                (it.name.contains("Kotlin") || it.name.contains("Android"))
+                (it.name.contains("Kotlin") || it.name.contains("Android")) &&
+                !it.name.contains("KotlinJs") &&
+                !it.name.contains("KotlinWasm") &&
+                !it.name.contains("KotlinWeb") &&
+                !it.name.contains("KotlinMetadata") &&
+                !it.name.contains("Test")
         }.configureEach {
             dependsOn(sassTaskName)
         }
@@ -2847,45 +3410,60 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         const val DEFAULT_VERSION: String = "0.1.0-SNAPSHOT"
 
         internal fun buildPluginExtensionOptionsStatic(extension: GenericUiExtension): Map<String, String> {
-            extension.extensions.syncServiceWorkerExtensionOptions()
-            extension.extensions.syncWebViewExtensionOptions()
+            val knodeExt = extension.knode
+            knodeExt.syncActiveKNodeExtensionsTo(extension.extensions)
+            extension.extensions.syncAllExtensionOptions()
             val merged = LinkedHashMap<String, String>(extension.extensions.extensionOptions)
+            merged.putAll(extension.httpCache.toOptionsMap())
             val enabledBackends = GenericUiGenerateLaunchersTask.enabledAllBackendScopes(extension.backends)
                 .joinToString(",") { it.id }
-            merged[com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_ENABLED_BACKENDS] = enabledBackends
-            merged[com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_RESOURCES_ENABLED] =
+            merged[com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_ENABLED_BACKENDS] = enabledBackends
+            merged[com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_RESOURCES_ENABLED] =
                 extension.resources.enabled.toString()
             val resPkg = extension.resources.packageName.trim()
             if (resPkg.isNotEmpty()) {
-                merged[com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_RESOURCE_PACKAGE] = resPkg
+                merged[com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_RESOURCE_PACKAGE] = resPkg
             }
             val schemaEnabled = extension.extensions.isAnySchemaEnabled(extension.backends)
-            merged[com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_SCHEMA_ENABLED] =
+            merged[com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_SCHEMA_ENABLED] =
                 schemaEnabled.toString()
-            merged[com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_BINARY_CODECS_ENABLED] =
+            if (schemaEnabled) {
+                merged[GenericUiKNodeConfig.OPTION_KNODE_EXTERNAL_SCHEMA_CODEGEN] = "true"
+            }
+            merged[com.nexustools.genericui.plugin.spi.ExtensionBuildContext.OPTION_BINARY_CODECS_ENABLED] =
                 extension.includeCommon.toString()
-            if (com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_MACOS_TRAY_ICON !in merged &&
-                extension.application.desktop.macosTrayIcon.isNotBlank()
-            ) {
-                merged[com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_MACOS_TRAY_ICON] =
-                    extension.application.desktop.macosTrayIcon.trim()
+            if (knodeExt.generateBootstrap) {
+                merged.putIfAbsent(
+                    GenericUiKNodeConfig.OPTION_KNODE_BOOTSTRAP_CALL,
+                    "${knodeExt.app.resolveGeneratedPackageName()}.KNodeGeneratedBootstrap.install()"
+                )
             }
-            if (com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_MAC_LOCAL_NETWORK_DESC !in merged &&
-                extension.application.desktop.macLocalNetworkUsageDescription.isNotBlank()
-            ) {
-                merged[com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_MAC_LOCAL_NETWORK_DESC] =
-                    extension.application.desktop.macLocalNetworkUsageDescription.trim()
+            val desktopModules = extension.extensions
+                .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+            val registry = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+            val rootHint = extension.extensions.projectRootDirHint
+            if (extension.application.desktop.macosTrayIcon.isNotBlank()) {
+                val trayValue = extension.application.desktop.macosTrayIcon.trim()
+                for (key in registry.collectMacosTrayIconOptionKeys(desktopModules, rootHint)) {
+                    merged.putIfAbsent(key, trayValue)
+                }
             }
-            if (com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_MAC_BONJOUR_SERVICES !in merged &&
-                extension.application.desktop.macBonjourServices.isNotEmpty()
-            ) {
+            if (extension.application.desktop.macLocalNetworkUsageDescription.isNotBlank()) {
+                val descValue = extension.application.desktop.macLocalNetworkUsageDescription.trim()
+                for (key in registry.collectMacosLocalNetworkDescOptionKeys(desktopModules, rootHint)) {
+                    merged.putIfAbsent(key, descValue)
+                }
+            }
+            if (extension.application.desktop.macBonjourServices.isNotEmpty()) {
                 val services = extension.application.desktop.macBonjourServices
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
                     .distinct()
                 if (services.isNotEmpty()) {
-                    merged[com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor.OPTION_MAC_BONJOUR_SERVICES] =
-                        services.joinToString(",")
+                    val joined = services.joinToString(",")
+                    for (key in registry.collectMacosBonjourServicesOptionKeys(desktopModules, rootHint)) {
+                        merged.putIfAbsent(key, joined)
+                    }
                 }
             }
             return merged
@@ -2895,7 +3473,7 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
             try {
                 for (ib in project.gradle.includedBuilds) {
                     val candidate = ib.projectDir
-                    if (File(candidate, "common/src/commonMain/kotlin").isDirectory) {
+                    if (File(candidate, "common/src/commonMain/kotlin/com/nexustools/genericui").isDirectory) {
                         return candidate
                     }
                 }
@@ -2908,7 +3486,7 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 project.rootProject.projectDir.parentFile?.let { File(it, "GenericUI") }
             )
             return candidates.firstOrNull {
-                it.isDirectory && File(it, "common/src/commonMain/kotlin").isDirectory
+                it.isDirectory && File(it, "common/src/commonMain/kotlin/com/nexustools/genericui").isDirectory
             }
         }
 
@@ -3118,7 +3696,7 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
             task.manifestIcons.set(project.provider { extension.application.desktop.webManifest.icons.toList() })
             task.manifestShortcuts.set(project.provider { extension.application.desktop.webManifest.shortcuts.toList() })
             val swContributorsProvider = project.provider {
-                extension.extensions.syncServiceWorkerExtensionOptions()
+                extension.extensions.syncAllExtensionOptions()
                 val enabledExtSet = extension.extensions.enabledExtensionModulePaths().toSet()
                 val discoveredFrags = GenericUiFragmentScanner.scanProject(project.projectDir)
                 val scanSpecs = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
@@ -3242,10 +3820,70 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
          */
         val PROJECT_OF_PROJECTS_EXTENSIONS: Set<String> = emptySet()
 
+        const val GENERICUI_JEST_TASK_PREFIX = "jestElectricRunner"
+        const val TASK_VERIFY_GENERICUI_JEST_ONLY_TESTS = "verifyGenericUiJestOnlyTests"
+
+        internal fun isGenericUiLibraryModule(project: Project): Boolean {
+            val path = project.path.trim()
+            if (path in CORE_MODULE_PATHS) return true
+            if (com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .descriptorFor(path, project.projectDir) != null
+            ) {
+                return true
+            }
+            val isGenericUiRoot = project.rootProject.name.equals("GenericUI", ignoreCase = true) ||
+                File(project.rootProject.projectDir, "desktop/build.gradle.kts").isFile
+            return isGenericUiRoot && path.startsWith(":extensions:")
+        }
+
+        internal fun ensureVerifyGenericUiJestOnlyTestsTask(project: Project): TaskProvider<Task> {
+            val existing = project.tasks.findByName(TASK_VERIFY_GENERICUI_JEST_ONLY_TESTS)
+            if (existing != null) {
+                return project.tasks.named(TASK_VERIFY_GENERICUI_JEST_ONLY_TESTS)
+            }
+            val guiExt = project.extensions.findByType(GenericUiExtension::class.java)
+            val forbiddenPatterns = buildList {
+                add("SwingJUnitRunner")
+                add("AndroidRobolectricRunnerNativeImpl")
+                if (project.path !in setOf(":tests", ":tests:android-host-harness")) {
+                    add("RoboElectricRunner")
+                    add("RobolectricJestSandbox")
+                    add("MobileRobolectricJestSandbox")
+                    add("org.robolectric.")
+                }
+            }
+            val srcDir = project.layout.projectDirectory.dir("src")
+            project.tasks.register(
+                TASK_VERIFY_GENERICUI_JEST_ONLY_TESTS,
+                KJestSourceVerificationTask::class.java
+            ) {
+                group = "verification"
+                description = "Verifies GenericUI test sources use knode:jest + JestElectricRunner exclusively (no JUnit, kotlin.test, SwingJUnitRunner, or AndroidRobolectricRunnerNativeImpl)."
+                srcRootDir.set(project.provider { if (srcDir.asFile.isDirectory) srcDir else null })
+                allowLegacyTestSourceSets.set(project.provider {
+                    if (guiExt != null) {
+                        GenericUiMultiplatformConfigurator.resolveAllowLegacyTestSourceSets(project, guiExt)
+                    } else {
+                        val prop = project.providers.gradleProperty("kjest.allowLegacyTestSourceSets").orNull?.trim()
+                        !prop.equals("false", ignoreCase = true)
+                    }
+                })
+                enforceAntiCheat.set(project.provider {
+                    guiExt?.testing?.enforceAntiCheat ?: true
+                })
+                skipAntiCheatForProject.set(false)
+                allowSkipModifierSelfTests.set(project.rootProject.name == "GenericUI" && project.path == ":tests")
+                extraForbiddenPatterns.set(forbiddenPatterns)
+                errorHeadline.set("Legacy JUnit / kotlin.test / removed runner / anti-cheat violation detected in GenericUI project:")
+            }
+            return project.tasks.named(TASK_VERIFY_GENERICUI_JEST_ONLY_TESTS)
+        }
+
         /**
-         * Canonical set of GenericUI library/test module paths present in `GenericUI/settings.gradle.kts`.
+         * Canonical set of GenericUI core & test module paths present in `GenericUI/settings.gradle.kts`.
+         * Extension modules are discovered dynamically via `META-INF/genericui/extensions/<id>.json`.
          */
-        val KNOWN_GENERICUI_MODULES: Set<String> = setOf(
+        val CORE_MODULE_PATHS: Set<String> = setOf(
             ":common",
             ":system",
             ":jvm",
@@ -3254,60 +3892,8 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
             ":curses",
             ":mobile",
             ":web",
-            ":extensions:graphics:gpu",
-            ":extensions:graphics:gpuprocess",
-            ":extensions:graphics:imageprocessing",
-            ":extensions:graphics:svg",
-            ":extensions:graphics:svg:dsl",
-            ":extensions:graphics:svg:alien",
-            ":extensions:graphics:svg:remote",
-            ":extensions:graphics:canvas2d",
-            ":extensions:graphics:canvas2d:dsl",
-            ":extensions:graphics:canvas2d:alien",
-            ":extensions:graphics:canvas2d:remote",
-            ":extensions:graphics:canvas3d",
-            ":extensions:graphics:canvas3d:dsl",
-            ":extensions:graphics:canvas3d:alien",
-            ":extensions:graphics:canvas3d:remote",
-            ":extensions:graphics:threejs",
-            ":extensions:graphics:threejs:dsl",
-            ":extensions:physics:box2d",
-            ":extensions:physics:box2d:dsl",
-            ":extensions:physics:box3d",
-            ":extensions:physics:box3d:dsl",
-            ":extensions:game:gamepad",
-            ":extensions:game:engine",
-            ":extensions:game:engine:dsl",
-            ":extensions:game:engine2d",
-            ":extensions:game:engine2d:dsl",
-            ":extensions:game:engine3d",
-            ":extensions:game:engine3d:dsl",
-            ":extensions:media:media",
-            ":extensions:media:media:dsl",
-            ":extensions:media:media:remote",
-            ":extensions:media:media:alien",
-            ":extensions:media:mediacontrols",
-            ":extensions:data:schema",
-            ":extensions:data:schema:dsl",
-            ":extensions:system:serviceworker",
-            ":extensions:system:daemongui",
-            ":extensions:ui:dsl",
-            ":extensions:ui:overlay",
-            ":extensions:ui:overlay:dsl",
-            ":extensions:ui:alien",
-            ":extensions:ui:alien:dsl",
-            ":extensions:ui:webview",
-            ":extensions:ui:webview:dsl",
-            ":extensions:ui:webviewdevtools",
-            ":extensions:ui:wysiwyg",
-            ":extensions:ui:wysiwyg:dsl",
-            ":extensions:ui:codeeditor",
-            ":extensions:ui:codeeditor:dsl",
-            ":extensions:ui:aichat",
-            ":extensions:ui:aichat:dsl",
-            ":extensions:ui:pip",
-            ":extensions:ui:remote",
             ":tests"
         )
     }
 }
+

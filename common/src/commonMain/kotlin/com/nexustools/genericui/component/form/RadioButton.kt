@@ -12,4 +12,13 @@ class RadioButton(
     checked = checked,
     switchStyle = false,
     radioStyle = true
-)
+) {
+    override fun performDefaultAction(): Boolean {
+        if (!isEnabled) return false
+        if (!isChecked) {
+            isChecked = true
+            onCheckedChanged?.invoke(true)
+        }
+        return true
+    }
+}

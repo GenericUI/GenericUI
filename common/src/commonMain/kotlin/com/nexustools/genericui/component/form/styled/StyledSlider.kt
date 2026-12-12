@@ -55,11 +55,20 @@ open class StyledSlider(
         addClass(KNOB_CLASS)
     }
 
+    override val isFocusLeaf: Boolean
+        get() = true
+
     override val focusDelegateChild: AbstractComponent
         get() = knobButton
 
     override val labelTargetComponent: AbstractComponent
         get() = knobButton
+
+    override fun performDefaultAction(): Boolean {
+        if (!isEnabled) return false
+        focusFromLabel()
+        return true
+    }
 
     override fun focusFromLabel() {
         if (isEnabled && isFocusable) {

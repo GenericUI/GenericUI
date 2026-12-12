@@ -144,12 +144,12 @@ class FragmentTransitionController(
         if (!hasAnimatedTransition) {
             incoming.removeClass("created")
             incoming.removeClass("destroyed")
-            incoming.style.pointerEvents = CssPointerEvents.AUTO
             mountIncoming(incoming)
             stageLayout.setLayerConstraint(
                 incoming,
                 LayerConstraint.fill(zIndex = 5, passThroughPointerEvents = false)
             )
+            incoming.style.pointerEvents = CssPointerEvents.AUTO
             applyStylesTo(incoming)
             onIncomingActivated(incoming)
         } else {

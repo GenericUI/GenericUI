@@ -1,21 +1,24 @@
 package com.nexustools.genericui.ide.generator
 
-import com.nexustools.genericui.ide.model.GenericUiExtensionModule
+import com.nexustools.genericui.ide.model.ExtensionSelection
+import com.nexustools.genericui.ide.model.GenericUiExtensionCatalog
+import com.nexustools.genericui.ide.model.GenericUiExtensionDescriptor
 import com.nexustools.genericui.ide.model.GenericUiProjectConfig
 import com.nexustools.genericui.ide.model.GenericUiTargetBackend
 import com.nexustools.knode.idea.generator.KNodeBuildFileInspector
 import com.nexustools.knode.idea.generator.KNodeBuildInspectionResult
 import com.nexustools.knode.idea.model.KNodeExtensionModule
+import java.nio.file.Paths
 
 /**
  * Parses an existing `build.gradle.kts` file to inspect which [GenericUiTargetBackend]s,
- * [GenericUiExtensionModule]s, and embedded `knode` modules/extensions are currently enabled
- * (extending [KNodeBuildFileInspector] so `knode { modules { ... }; extensions { ... } }` parsing
- * delegates directly to KNode without duplicate parser logic), and updates `build.gradle.kts`
- * in-place when the user changes selections in IntelliJ IDEA.
+ * metadata-driven [ExtensionSelection]s, `custom(":...")` module paths, preserved unknown/third-party
+ * `extensions { ... }` statements/blocks, and embedded `knode` modules/extensions are enabled,
+ * and updates `build.gradle.kts` in-place non-destructively when the user saves changes.
  */
 open class GenericUiBuildFileInspector(
-    private val genericUiScriptGenerator: GenericUiGradleScriptGenerator = GenericUiGradleScriptGenerator()
+    private val genericUiScriptGenerator: GenericUiGradleScriptGenerator = GenericUiGradleScriptGenerator(),
+    private val defaultCatalog: GenericUiExtensionCatalog = GenericUiExtensionCatalog.discover()
 ) : KNodeBuildFileInspector(genericUiScriptGenerator) {
 
     /**
@@ -82,20 +85,24 @@ open class GenericUiBuildFileInspector(
     }
 
     /**
-     * Parses the `extensions { ... }` section inside `genericui { ... }` of [buildGradleKtsContent]
-     * and returns the transitively resolved set of enabled [GenericUiExtensionModule]s.
-     *
-     * Accurately handles `svg()`, `pip()`, `mediaControls()`, `gamepad()`, `serviceWorker { ... }`,
-     * `webView { ... }` configuration blocks, boolean flags (`ext(true)` / `ext(false)` / `ext(enabled = false)`),
-     * and comments.
+     * Parses all `extensions { ... }` sections inside `genericui { ... }` of [buildGradleKtsContent]
+     * using [catalog], returning catalog-resolved selections, `customPaths`, configured extension
+     * blocks, and verbatim preserved unknown statements/blocks.
      */
-    fun parseSelectedExtensions(buildGradleKtsContent: String): Set<GenericUiExtensionModule> {
+    fun parseExtensionsBlock(
+        buildGradleKtsContent: String,
+        catalog: GenericUiExtensionCatalog = defaultCatalog
+    ): ParsedExtensionsBlock {
         val backends = parseSelectedBackends(buildGradleKtsContent)
         val genericUiBody = extractGenericUiBody(buildGradleKtsContent)
         val extensionBlocks = extractAllDirectChildBlockContents(genericUiBody, "extensions")
-        if (extensionBlocks.isEmpty()) return emptySet()
+        if (extensionBlocks.isEmpty()) return ParsedExtensionsBlock()
 
-        val direct = linkedSetOf<GenericUiExtensionModule>()
+        val directCatalogSelections = linkedSetOf<ExtensionSelection>()
+        val customSelections = linkedMapOf<String, ExtensionSelection>()
+        val customPaths = linkedSetOf<String>()
+        val configuredBlocks = linkedMapOf<String, String>()
+        val preservedStatements = mutableListOf<String>()
         var enableAllRequested = false
 
         for (extensionsBlock in extensionBlocks) {
@@ -141,18 +148,19 @@ open class GenericUiBuildFileInspector(
                         inString = true
                         i++
                     }
+                    c == ';' || c.isWhitespace() -> {
+                        i++
+                    }
                     c.isLetter() || c == '_' -> {
-                        val prevChar = if (i > 0) extensionsBlock[i - 1] else ' '
-                        if (prevChar.isLetterOrDigit() || prevChar == '_') {
-                            while (i < n && (extensionsBlock[i].isLetterOrDigit() || extensionsBlock[i] == '_')) i++
-                            continue
-                        }
                         val identStart = i
                         while (i < n && (extensionsBlock[i].isLetterOrDigit() || extensionsBlock[i] == '_')) i++
                         val ident = extensionsBlock.substring(identStart, i)
-
                         val afterIdent = skipWhitespaceAndComments(extensionsBlock, i)
                         if (afterIdent >= n) {
+                            val rawToken = normalizeExtractedStatement(extensionsBlock, identStart, i)
+                            if (rawToken.isNotEmpty()) {
+                                preservedStatements.add(rawToken)
+                            }
                             i = afterIdent
                             continue
                         }
@@ -166,12 +174,11 @@ open class GenericUiBuildFileInspector(
                                 }
                                 val args = extensionsBlock.substring(afterIdent + 1, closeParen)
                                 val afterParen = skipWhitespaceAndComments(extensionsBlock, closeParen + 1)
-                                var blockDisabled = false
-                                val nextIndex = if (afterParen < n && extensionsBlock[afterParen] == '{') {
+                                var blockBody: String? = null
+                                val statementEnd = if (afterParen < n && extensionsBlock[afterParen] == '{') {
                                     val closeBrace = findMatchingCloseBrace(extensionsBlock, afterParen)
                                     if (closeBrace != null) {
-                                        val body = extensionsBlock.substring(afterParen + 1, closeBrace)
-                                        blockDisabled = hasTopLevelEnabledFalse(body)
+                                        blockBody = extensionsBlock.substring(afterParen + 1, closeBrace)
                                         closeBrace + 1
                                     } else {
                                         closeParen + 1
@@ -180,23 +187,46 @@ open class GenericUiBuildFileInspector(
                                     closeParen + 1
                                 }
 
+                                val blockDisabled = blockBody != null && hasTopLevelEnabledFalse(blockBody)
+                                val callDisabled = isFalseCallArg(args) || blockDisabled
+
                                 if (ident.equals("enableAll", ignoreCase = true)) {
-                                    if (!isFalseCallArg(args) && !blockDisabled) {
+                                    if (!callDisabled) {
                                         enableAllRequested = true
-                                        direct.addAll(GenericUiExtensionModule.entries)
+                                        for (desc in catalog.all()) {
+                                            directCatalogSelections.add(desc.toSelection())
+                                        }
                                     }
                                 } else if (ident.equals("custom", ignoreCase = true)) {
-                                    handleCustomExtensionCall(args, direct)
+                                    handleCustomExtensionCall(
+                                        args = args,
+                                        catalog = catalog,
+                                        directCatalogSelections = directCatalogSelections,
+                                        customSelections = customSelections,
+                                        customPaths = customPaths
+                                    )
                                 } else {
-                                    findExtensionByCallName(ident)?.let { ext ->
-                                        if (isFalseCallArg(args) || blockDisabled) {
-                                            direct.remove(ext)
+                                    val matchedDesc = catalog.findByCallName(ident)
+                                    if (matchedDesc != null) {
+                                        if (callDisabled) {
+                                            directCatalogSelections.removeAll { matchedDesc.matchesIdentifier(it.modulePath.ifBlank { it.extensionId }) }
+                                            configuredBlocks.remove(matchedDesc.id)
                                         } else {
-                                            direct.add(ext)
+                                            directCatalogSelections.add(matchedDesc.toSelection())
+                                            val hasConfigBody = blockBody != null || hasNonBooleanCallArgs(args)
+                                            if (hasConfigBody) {
+                                                configuredBlocks[matchedDesc.id] =
+                                                    normalizeExtractedStatement(extensionsBlock, identStart, statementEnd)
+                                            }
+                                        }
+                                    } else {
+                                        val preserved = normalizeExtractedStatement(extensionsBlock, identStart, statementEnd)
+                                        if (preserved.isNotEmpty()) {
+                                            preservedStatements.add(preserved)
                                         }
                                     }
                                 }
-                                i = nextIndex
+                                i = statementEnd
                             }
                             '{' -> {
                                 val closeBrace = findMatchingCloseBrace(extensionsBlock, afterIdent)
@@ -204,29 +234,52 @@ open class GenericUiBuildFileInspector(
                                     i = afterIdent + 1
                                     continue
                                 }
+                                val statementEnd = closeBrace + 1
                                 val body = extensionsBlock.substring(afterIdent + 1, closeBrace)
-                                findExtensionByCallName(ident)?.let { ext ->
+                                val matchedDesc = catalog.findByCallName(ident)
+                                if (matchedDesc != null) {
                                     if (hasTopLevelEnabledFalse(body)) {
-                                        direct.remove(ext)
+                                        directCatalogSelections.removeAll { matchedDesc.matchesIdentifier(it.modulePath.ifBlank { it.extensionId }) }
+                                        configuredBlocks.remove(matchedDesc.id)
                                     } else {
-                                        direct.add(ext)
+                                        directCatalogSelections.add(matchedDesc.toSelection())
+                                        configuredBlocks[matchedDesc.id] =
+                                            normalizeExtractedStatement(extensionsBlock, identStart, statementEnd)
+                                    }
+                                } else {
+                                    val preserved = normalizeExtractedStatement(extensionsBlock, identStart, statementEnd)
+                                    if (preserved.isNotEmpty()) {
+                                        preservedStatements.add(preserved)
                                     }
                                 }
-                                i = closeBrace + 1
+                                i = statementEnd
                             }
                             '=' -> {
-                                val (rhs, endIndex) = readAssignmentValue(extensionsBlock, afterIdent + 1)
-                                findExtensionByPropertyName(ident)?.let { ext ->
-                                    if (rhs.equals("false", ignoreCase = true)) {
-                                        direct.remove(ext)
-                                    } else if (rhs.equals("true", ignoreCase = true)) {
-                                        direct.add(ext)
+                                val (rawRhs, statementEnd) = readStatementAssignmentEnd(extensionsBlock, afterIdent + 1)
+                                val cleanedRhs = stripCommentsAndStrings(rawRhs, stripNestedBraces = false).trim()
+                                val matchedDesc = catalog.findByPropertyName(ident)
+                                if (matchedDesc != null && (cleanedRhs.equals("true", ignoreCase = true) || cleanedRhs.equals("false", ignoreCase = true))) {
+                                    if (cleanedRhs.equals("false", ignoreCase = true)) {
+                                        directCatalogSelections.removeAll { matchedDesc.matchesIdentifier(it.modulePath.ifBlank { it.extensionId }) }
+                                        configuredBlocks.remove(matchedDesc.id)
+                                    } else {
+                                        directCatalogSelections.add(matchedDesc.toSelection())
+                                    }
+                                } else {
+                                    val preserved = normalizeExtractedStatement(extensionsBlock, identStart, statementEnd)
+                                    if (preserved.isNotEmpty()) {
+                                        preservedStatements.add(preserved)
                                     }
                                 }
-                                i = endIndex
+                                i = statementEnd
                             }
                             else -> {
-                                i = afterIdent
+                                val statementEnd = findTopLevelStatementEnd(extensionsBlock, identStart)
+                                val preserved = normalizeExtractedStatement(extensionsBlock, identStart, statementEnd)
+                                if (preserved.isNotEmpty()) {
+                                    preservedStatements.add(preserved)
+                                }
+                                i = statementEnd
                             }
                         }
                     }
@@ -243,21 +296,49 @@ open class GenericUiBuildFileInspector(
             }
         }
 
-        if (enableAllRequested && backends.isEmpty()) {
-            return GenericUiExtensionModule.entries.toCollection(LinkedHashSet())
+        val resolvedCatalogSelections = if (enableAllRequested && backends.isEmpty()) {
+            catalog.all().mapTo(LinkedHashSet()) { it.toSelection() }
+        } else {
+            catalog.resolveTransitive(directCatalogSelections, backends)
         }
-        return GenericUiExtensionModule.resolveTransitive(direct, backends)
+
+        val combinedSelections = linkedSetOf<ExtensionSelection>()
+        combinedSelections.addAll(resolvedCatalogSelections)
+        val existingKeys = combinedSelections.mapTo(HashSet()) { it.canonicalKey }
+        for ((key, customSel) in customSelections) {
+            if (key !in existingKeys) {
+                combinedSelections.add(customSel)
+            }
+        }
+
+        return ParsedExtensionsBlock(
+            selectedExtensions = combinedSelections,
+            customPaths = customPaths,
+            configuredBlocks = configuredBlocks,
+            preservedStatements = preservedStatements
+        )
     }
 
     /**
-     * Inspects a complete `build.gradle.kts` file (and optional `projectName`/`projectRootPath`)
-     * and reconstructs a [GenericUiProjectConfig].
+     * Parses `extensions { ... }` inside `genericui { ... }` and returns the resolved set of
+     * enabled [ExtensionSelection] entries.
+     */
+    fun parseSelectedExtensions(
+        buildGradleKtsContent: String,
+        catalog: GenericUiExtensionCatalog = defaultCatalog
+    ): Set<ExtensionSelection> = parseExtensionsBlock(buildGradleKtsContent, catalog).selectedExtensions
+
+    /**
+     * Inspects a complete `build.gradle.kts` file and reconstructs a [GenericUiProjectConfig],
+     * discovering workspace/project descriptors when [catalog] is not explicitly supplied.
      */
     fun inspectBuildGradleKts(
         buildGradleKtsContent: String,
         projectName: String = "GenericUiApp",
-        projectRootPath: String = "."
+        projectRootPath: String = ".",
+        catalog: GenericUiExtensionCatalog? = null
     ): GenericUiProjectConfig {
+        val effectiveCatalog = resolveCatalogForProject(projectRootPath, catalog)
         val genericUiBody = extractGenericUiBody(buildGradleKtsContent)
         val appMetadataBlock = extractDirectChildBlockContent(genericUiBody, "app")
         val appId = appMetadataBlock?.let {
@@ -276,16 +357,37 @@ open class GenericUiBuildFileInspector(
         } ?: projectName
 
         val backends = parseSelectedBackends(buildGradleKtsContent)
-        val extensions = parseSelectedExtensions(buildGradleKtsContent)
+        val parsedExtensions = parseExtensionsBlock(buildGradleKtsContent, effectiveCatalog)
 
         val backendsBlock = extractDirectChildBlockContent(genericUiBody, "backends")
         val swingBlock = backendsBlock?.let { extractDirectChildBlockContent(it, "swing") }
-        val swingUseLwjglGL = swingBlock?.let {
-            !Regex("""useLwjglGL\s*=\s*false""").containsMatchIn(it)
-        } ?: true
-        val swingUseVulkan = swingBlock?.let {
-            !Regex("""useVulkan\s*=\s*false""").containsMatchIn(it)
-        } ?: true
+        val swingUseLwjglGL = if (swingBlock != null) {
+            !Regex("""\buseLwjglGL\s*=\s*false\b""").containsMatchIn(swingBlock)
+        } else {
+            false
+        }
+        val swingUseVulkan = if (swingBlock != null) {
+            !Regex("""\buseVulkan\s*=\s*false\b""").containsMatchIn(swingBlock)
+        } else {
+            false
+        }
+
+        val graphicsBlock = extractDirectChildBlockContent(genericUiBody, "graphics")
+        val bundleAngleOnWindows = if (graphicsBlock != null) {
+            !Regex("""\bbundleAngleOnWindows\s*=\s*false\b""").containsMatchIn(graphicsBlock)
+        } else {
+            false
+        }
+        val bundleMoltenVkOnApple = if (graphicsBlock != null) {
+            !Regex("""\bbundleMoltenVkOnApple\s*=\s*false\b""").containsMatchIn(graphicsBlock)
+        } else {
+            false
+        }
+        val bundleShaderc = if (graphicsBlock != null) {
+            !Regex("""\bbundleShaderc\s*=\s*false\b""").containsMatchIn(graphicsBlock)
+        } else {
+            false
+        }
 
         val themeBlock = extractDirectChildBlockContent(genericUiBody, "theme")
         val themeMode = themeBlock?.let {
@@ -348,18 +450,12 @@ open class GenericUiBuildFileInspector(
         val knodeInspection: KNodeBuildInspectionResult? = knodeBlockBody?.let {
             super.inspect("knode {\n$it\n}")
         }
-        val autoRequiredKNode = GenericUiExtensionModule.resolveTransitive(extensions, backends)
+        val autoRequiredKNode = effectiveCatalog.resolveDescriptors(parsedExtensions.selectedExtensions, backends)
             .flatMapTo(linkedSetOf()) { it.autoRequiredKNodeExtensions() } +
             KNodeExtensionModule.BINARY_CODECS
-        val extensionBlocksText = extractAllDirectChildBlockContents(genericUiBody, "extensions")
-            .joinToString("\n")
-        val legacyIpcRequested = Regex("""\bipc\s*\(\s*\)""").containsMatchIn(extensionBlocksText)
-        val extraKNodeExtensions = buildSet {
-            knodeInspection?.extensions?.filterTo(this) { it !in autoRequiredKNode }
-            if (legacyIpcRequested && KNodeExtensionModule.IPC !in autoRequiredKNode) {
-                add(KNodeExtensionModule.IPC)
-            }
-        }.toCollection(LinkedHashSet())
+        val extraKNodeExtensions = knodeInspection?.extensions
+            ?.filterTo(LinkedHashSet()) { it !in autoRequiredKNode }
+            ?: linkedSetOf()
         val extraKNodeModules = knodeInspection?.modules
             ?.filterTo(LinkedHashSet()) { it !in GenericUiProjectConfig.CORE_KNODE_MODULES }
             ?: linkedSetOf()
@@ -369,12 +465,18 @@ open class GenericUiBuildFileInspector(
             packageName = packageName,
             projectRootPath = projectRootPath,
             selectedBackends = backends,
-            selectedExtensions = extensions,
+            selectedExtensions = parsedExtensions.selectedExtensions,
+            customExtensionPaths = parsedExtensions.customPaths,
+            configuredExtensionBlocks = parsedExtensions.configuredBlocks,
+            preservedExtensionStatements = parsedExtensions.preservedStatements,
             selectedExtraKNodeExtensions = extraKNodeExtensions,
             selectedExtraKNodeModules = extraKNodeModules,
             compileSass = compileSass,
             swingUseLwjglGL = swingUseLwjglGL,
             swingUseVulkan = swingUseVulkan,
+            bundleAngleOnWindows = bundleAngleOnWindows,
+            bundleMoltenVkOnApple = bundleMoltenVkOnApple,
+            bundleShaderc = bundleShaderc,
             themeMode = themeMode,
             globalStyleSheet = globalStyleSheet,
             enableTesting = enableTesting,
@@ -394,10 +496,35 @@ open class GenericUiBuildFileInspector(
      */
     fun updateBuildGradleKts(
         existingBuildGradleKts: String,
-        updatedConfig: GenericUiProjectConfig
+        updatedConfig: GenericUiProjectConfig,
+        catalog: GenericUiExtensionCatalog? = null
     ): String {
-        val newGenericUiBlock = genericUiScriptGenerator.generateGenericUiDslBlock(updatedConfig)
+        val resolvedCatalog = catalog ?: resolveCatalogForConfig(updatedConfig)
+        val newGenericUiBlock = genericUiScriptGenerator.generateGenericUiDslBlock(updatedConfig, resolvedCatalog)
         return replaceTopLevelBlock(existingBuildGradleKts, "genericui", newGenericUiBlock)
+    }
+
+    private fun resolveCatalogForConfig(config: GenericUiProjectConfig): GenericUiExtensionCatalog {
+        if (config.genericUiLibPath.isNotBlank() || config.projectRootPath.isNotBlank()) {
+            val discovered = config.discoverCatalog()
+            if (!discovered.isEmpty()) return discovered
+        }
+        return defaultCatalog
+    }
+
+    private fun resolveCatalogForProject(
+        projectRootPath: String,
+        explicitCatalog: GenericUiExtensionCatalog?
+    ): GenericUiExtensionCatalog {
+        if (explicitCatalog != null) return explicitCatalog
+        val trimmed = projectRootPath.trim()
+        if (trimmed.isNotEmpty() && trimmed != ".") {
+            val discovered = GenericUiExtensionCatalog.discover(
+                projectRootDir = Paths.get(trimmed)
+            )
+            if (!discovered.isEmpty()) return discovered
+        }
+        return defaultCatalog
     }
 
     private fun parseWindowAlwaysOnTop(windowBlock: String?): Boolean {
@@ -648,48 +775,169 @@ open class GenericUiBuildFileInspector(
             Regex("""^enabled\s*=\s*false$""", RegexOption.IGNORE_CASE).matches(cleaned)
     }
 
+    private fun hasNonBooleanCallArgs(args: String): Boolean {
+        val trimmed = args.trim()
+        if (trimmed.isEmpty()) return false
+        return !trimmed.equals("true", ignoreCase = true) &&
+            !trimmed.equals("false", ignoreCase = true)
+    }
+
     private fun hasTopLevelEnabledFalse(blockBody: String): Boolean {
         val topLevel = stripCommentsAndStrings(blockBody, stripNestedBraces = true)
         return Regex("""\benabled\s*=\s*false\b""", RegexOption.IGNORE_CASE).containsMatchIn(topLevel)
     }
 
-    private fun readAssignmentValue(source: String, startIndex: Int): Pair<String, Int> {
-        var i = skipWhitespaceAndComments(source, startIndex)
-        val start = i
+    private fun readStatementAssignmentEnd(source: String, rhsStart: Int): Pair<String, Int> {
+        val start = skipWhitespaceAndComments(source, rhsStart)
+        val end = findTopLevelStatementEnd(source, start)
+        return source.substring(start, end) to end
+    }
+
+    private fun findTopLevelStatementEnd(source: String, startIndex: Int): Int {
+        var i = startIndex
         val n = source.length
-        while (i < n && (source[i].isLetterOrDigit() || source[i] == '_')) i++
-        return source.substring(start, i) to i
+        var parenDepth = 0
+        var braceDepth = 0
+        var inString = false
+        var inLineComment = false
+        var inBlockComment = false
+        while (i < n) {
+            val c = source[i]
+            val next = if (i + 1 < n) source[i + 1] else '\u0000'
+            when {
+                inLineComment -> {
+                    if (c == '\n') {
+                        inLineComment = false
+                        if (parenDepth == 0 && braceDepth == 0) return i
+                    }
+                    i++
+                }
+                inBlockComment -> {
+                    if (c == '*' && next == '/') {
+                        inBlockComment = false
+                        i += 2
+                    } else {
+                        i++
+                    }
+                }
+                inString -> {
+                    if (c == '\\') {
+                        i += 2
+                    } else {
+                        if (c == '"') inString = false
+                        i++
+                    }
+                }
+                c == '/' && next == '/' -> {
+                    inLineComment = true
+                    i += 2
+                }
+                c == '/' && next == '*' -> {
+                    inBlockComment = true
+                    i += 2
+                }
+                c == '"' -> {
+                    inString = true
+                    i++
+                }
+                c == '(' -> {
+                    parenDepth++
+                    i++
+                }
+                c == ')' -> {
+                    if (parenDepth > 0) parenDepth--
+                    i++
+                }
+                c == '{' -> {
+                    braceDepth++
+                    i++
+                }
+                c == '}' -> {
+                    if (braceDepth > 0) braceDepth--
+                    i++
+                }
+                (c == '\n' || c == ';') && parenDepth == 0 && braceDepth == 0 -> {
+                    return i
+                }
+                else -> i++
+            }
+        }
+        return n
     }
 
-    private fun findExtensionByCallName(name: String): GenericUiExtensionModule? =
-        GenericUiExtensionModule.entries.firstOrNull {
-            it.dslMethodName.equals(name, ignoreCase = true) ||
-                it.id.equals(name, ignoreCase = true)
+    private fun normalizeExtractedStatement(source: String, startIndex: Int, endIndex: Int): String {
+        val raw = source.substring(startIndex, endIndex.coerceAtLeast(startIndex)).trimEnd()
+        if (raw.isEmpty()) return ""
+        val lines = raw.lines()
+        if (lines.size == 1) return lines[0].trim()
+
+        var lineStart = startIndex
+        while (lineStart > 0 && source[lineStart - 1] != '\n') {
+            lineStart--
+        }
+        val basePrefix = source.substring(lineStart, startIndex).takeWhile { it == ' ' || it == '\t' }
+        val nonFirstIndents = lines.drop(1).filter { it.isNotBlank() }.map { line ->
+            line.takeWhile { it == ' ' || it == '\t' }.length
+        }
+        val stripCount = if (basePrefix.isNotEmpty() && nonFirstIndents.all { it >= basePrefix.length }) {
+            basePrefix.length
+        } else {
+            nonFirstIndents.minOrNull() ?: 0
         }
 
-    private fun findExtensionByPropertyName(name: String): GenericUiExtensionModule? {
-        if (name.equals("useCodeEditor", ignoreCase = true)) {
-            return GenericUiExtensionModule.CODE_EDITOR
+        return buildString {
+            append(lines[0].trim())
+            for (idx in 1 until lines.size) {
+                append('\n')
+                val line = lines[idx]
+                if (line.isBlank()) {
+                    append("")
+                } else {
+                    append(line.drop(stripCount.coerceAtMost(line.length)))
+                }
+            }
         }
-        if (name.endsWith("Enabled")) {
-            return findExtensionByCallName(name.removeSuffix("Enabled"))
-        }
-        return null
     }
 
-    private fun handleCustomExtensionCall(args: String, target: MutableSet<GenericUiExtensionModule>) {
-        val path = Regex(""""([^"]+)"""").find(args)?.groupValues?.get(1)?.trim() ?: return
-        val matched = GenericUiExtensionModule.fromDslMethod(path) ?: return
-        target.add(matched)
+    private fun handleCustomExtensionCall(
+        args: String,
+        catalog: GenericUiExtensionCatalog,
+        directCatalogSelections: MutableSet<ExtensionSelection>,
+        customSelections: MutableMap<String, ExtensionSelection>,
+        customPaths: MutableSet<String>
+    ) {
+        val rawPath = Regex(""""([^"]+)"""").find(args)?.groupValues?.get(1) ?: return
+        val path = ExtensionSelection.normalizeCustomModulePath(rawPath)
+        if (path.isEmpty()) return
         val afterPath = stripCommentsAndStrings(args, stripNestedBraces = false)
-        if (Regex("""\btrue\b""", RegexOption.IGNORE_CASE).containsMatchIn(afterPath)) {
-            target.add(GenericUiExtensionModule.DSL)
+        val enableDsl = Regex("""\btrue\b""", RegexOption.IGNORE_CASE).containsMatchIn(afterPath)
+
+        val matched = catalog.find(path)
+        if (matched != null) {
+            directCatalogSelections.add(matched.toSelection())
+            if (enableDsl) {
+                val dslDesc = catalog.all().firstOrNull {
+                    it.activatesCompanionRole.equals("dsl", ignoreCase = true) ||
+                        it.id.equals("dsl", ignoreCase = true)
+                }
+                if (dslDesc != null) {
+                    directCatalogSelections.add(dslDesc.toSelection())
+                } else {
+                    customPaths.add(path)
+                    val customSel = ExtensionSelection.custom(path, enableDslCompanion = true)
+                    customSelections[customSel.canonicalKey] = customSel
+                }
+            }
+        } else {
+            customPaths.add(path)
+            val customSel = ExtensionSelection.custom(path, enableDslCompanion = enableDsl)
+            customSelections[customSel.canonicalKey] = customSel
         }
     }
 
     private fun replaceTopLevelBlock(source: String, blockName: String, replacementBlock: String): String {
         val headerRegex = Regex("""(?m)^[ \t]*$blockName\s*\{""")
-        val match = headerRegex.find(source) ?: return "$source\n\n$replacementBlock\n"
+        val match = headerRegex.find(source) ?: return "${source.trimEnd()}\n\n$replacementBlock\n"
         val blockStart = match.range.first
         val openBraceIndex = source.indexOf('{', blockStart)
         if (openBraceIndex < 0) return source

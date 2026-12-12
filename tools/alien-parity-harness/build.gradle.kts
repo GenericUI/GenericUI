@@ -22,7 +22,10 @@ kotlin {
             }
         }
 
-        val jvmTest by getting {
+        val commonJest = maybeCreate("commonJest")
+
+        val jvmJest = maybeCreate("jvmJest").apply {
+            dependsOn(commonJest)
             dependencies {
                 implementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
             }

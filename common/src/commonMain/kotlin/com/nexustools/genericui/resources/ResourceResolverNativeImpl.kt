@@ -26,6 +26,10 @@ interface ResourceResolverNativeImpl : Disposable {
     /**
      * Asynchronously opens a [KNodeReadable] stream for [resId] without blocking the UI thread.
      */
-    suspend fun openReadable(resId: ResourceID): KNodeReadable? =
-        openResourceStream(resId)
+    suspend fun openReadable(resId: ResourceID): KNodeReadable? {
+        require(resId.type.isReadable) {
+            "Resource type ${resId.type} is not Readable-compatible: $resId"
+        }
+        return openResourceStream(resId)
+    }
 }

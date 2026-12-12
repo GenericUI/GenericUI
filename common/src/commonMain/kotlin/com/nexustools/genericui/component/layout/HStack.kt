@@ -14,7 +14,9 @@ import kotlin.math.abs
 /**
  * Horizontal flex stack container (`flex-direction: row`) with per-child [StackConstraint] support.
  */
-open class HStack(gap: SpacingScale? = null) : Container("genericui:hstack", "d-flex") {
+open class HStack(gap: SpacingScale? = null) :
+    Container("genericui:hstack", "d-flex"),
+    ConstraintPreservingContainer {
 
     constructor(gapPx: Int) : this(null) {
         this.gapPx = gapPx
@@ -99,6 +101,17 @@ open class HStack(gap: SpacingScale? = null) : Container("genericui:hstack", "d-
     }
 
     fun getChildConstraint(child: AbstractComponent): StackConstraint? = childConstraints[child]
+
+    override fun captureChildConstraint(child: AbstractComponent): Any? =
+        getChildConstraint(child)
+
+    override fun insertChildWithConstraint(child: AbstractComponent, index: Int, constraint: Any?) {
+        if (constraint is StackConstraint) {
+            addChild(child, constraint, index)
+        } else {
+            addChild(child, index)
+        }
+    }
 
     fun getChildWeight(child: AbstractComponent): Float? = childConstraints[child]?.weight
 

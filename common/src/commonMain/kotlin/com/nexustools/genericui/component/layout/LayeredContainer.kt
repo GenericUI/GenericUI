@@ -9,7 +9,8 @@ open class LayeredContainer(
     tagName: String = "genericui:layered-container",
     classPrefix: String = "gui-layered-container",
     breakpointSpec: HybridBreakpointSpec = HybridBreakpointSpec.DEFAULT
-) : LayoutContainer<LayeredLayoutImpl, LayeredLayout>(tagName, classPrefix) {
+) : LayoutContainer<LayeredLayoutImpl, LayeredLayout>(tagName, classPrefix),
+    ConstraintPreservingContainer {
 
     override val layout: LayeredLayout = LayeredLayout(
         host = this,
@@ -25,6 +26,7 @@ open class LayeredContainer(
     init {
         htmlTag = tagName
         addClass("gui-layered-container")
+        stackingMode = ContainerStackingMode.LAYERED
         setAttribute("isLayeredHost", "true")
         initializeLayout()
     }
@@ -81,6 +83,17 @@ open class LayeredContainer(
 
     fun getLayerConstraint(component: AbstractComponent): LayerConstraint? =
         layout.getLayerConstraint(component)
+
+    override fun captureChildConstraint(child: AbstractComponent): Any? =
+        getLayerConstraint(child)
+
+    override fun insertChildWithConstraint(child: AbstractComponent, index: Int, constraint: Any?) {
+        if (constraint is LayerConstraint) {
+            layout.insertLayerAt(child, index, constraint)
+        } else {
+            addChild(child, index)
+        }
+    }
 
     fun removeLayer(component: AbstractComponent) {
         layout.removeLayer(component)

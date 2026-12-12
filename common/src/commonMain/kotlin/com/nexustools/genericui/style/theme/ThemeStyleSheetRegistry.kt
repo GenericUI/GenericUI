@@ -26,6 +26,7 @@ object ThemeStyleSheetRegistry {
         private set
 
     internal var onThemeStyleSheetsChanged: (() -> Unit)? = null
+    internal var onBackendThemeStyleSheetsChanged: (() -> Unit)? = null
 
     /**
      * Registers or replaces the compiled theme [styleSheet] for [moduleId].
@@ -46,6 +47,7 @@ object ThemeStyleSheetRegistry {
         )
         registryVersion++
         onThemeStyleSheetsChanged?.invoke()
+        onBackendThemeStyleSheetsChanged?.invoke()
     }
 
     /**
@@ -57,6 +59,7 @@ object ThemeStyleSheetRegistry {
         if (removed) {
             registryVersion++
             onThemeStyleSheetsChanged?.invoke()
+            onBackendThemeStyleSheetsChanged?.invoke()
         }
         return removed
     }

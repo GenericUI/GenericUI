@@ -2,6 +2,7 @@ package com.nexustools.genericui.plugin
 
 import org.gradle.api.Action
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Specification for a custom Android `<receiver>` (`BroadcastReceiver`) component.
@@ -52,4 +53,27 @@ open class GenericUiAndroidReceiverSpec(val className: String) : Serializable {
         intentFilters.mapTo(copy.intentFilters) { it.copySpec() }
         metaDataList.mapTo(copy.metaDataList) { it.copy() }
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+        other as GenericUiAndroidReceiverSpec
+        return className == other.className &&
+            exported == other.exported &&
+            enabled == other.enabled &&
+            permission == other.permission &&
+            process == other.process &&
+            intentFilters == other.intentFilters &&
+            metaDataList == other.metaDataList
+    }
+
+    override fun hashCode(): Int = Objects.hash(
+        className,
+        exported,
+        enabled,
+        permission,
+        process,
+        intentFilters,
+        metaDataList
+    )
 }

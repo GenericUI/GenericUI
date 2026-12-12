@@ -1,6 +1,7 @@
 package com.nexustools.genericui.plugin
 
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Android TV / Leanback manifest configuration (`genericui { android { manifest { androidTv { ... } } } }`).
@@ -42,4 +43,15 @@ open class GenericUiAndroidTvConfig : Serializable {
         copy.explicitFields.clear()
         copy.explicitFields.addAll(explicitFields)
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+        other as GenericUiAndroidTvConfig
+        return enabled == other.enabled &&
+            required == other.required &&
+            banner == other.banner
+    }
+
+    override fun hashCode(): Int = Objects.hash(enabled, required, banner)
 }

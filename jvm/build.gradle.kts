@@ -18,7 +18,12 @@ kotlin {
         compileSdk = libs.versions.android.compileSdk.get().toInt()
         minSdk = libs.versions.android.minSdk.get().toInt()
 
-        withHostTest {}
+        withHostTestBuilder {
+            sourceSetTreeName = "jest"
+        }.configure {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
 
         compilerOptions {
             jvmTarget = JvmTarget.JVM_11
@@ -31,20 +36,25 @@ kotlin {
             api("com.nexustools.knode:jvm:0.1.0-SNAPSHOT")
             implementation(libs.kotlinx.coroutines.core)
         }
-        commonTest.dependencies {
-            implementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
-        }
         getByName("jvmMain") {
             kotlin.srcDir("src/jvmSharedMain/kotlin")
         }
         getByName("androidMain") {
             kotlin.srcDir("src/jvmSharedMain/kotlin")
         }
-        getByName("jvmTest") {
-            kotlin.srcDir("src/jvmSharedTest/kotlin")
+        val commonJest = maybeCreate("commonJest").apply {
+            dependencies {
+                implementation("com.nexustools.knode.jest:core:0.1.0-SNAPSHOT")
+            }
         }
-        getByName("androidHostTest") {
-            kotlin.srcDir("src/jvmSharedTest/kotlin")
+        val jvmSharedJest = maybeCreate("jvmSharedJest").apply {
+            dependsOn(commonJest)
+        }
+        val jvmJest = maybeCreate("jvmJest").apply {
+            dependsOn(jvmSharedJest)
+        }
+        val androidJest = maybeCreate("androidJest").apply {
+            dependsOn(jvmSharedJest)
         }
     }
 }

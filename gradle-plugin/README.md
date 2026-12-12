@@ -1,7 +1,7 @@
 # `:gradle-plugin` — GenericUI Gradle Plugin (`com.nexustools.genericui`)
 
 ## Overview
-`:gradle-plugin` implements the `com.nexustools.genericui` Gradle plugin, which powers GenericUI's **Single-`commonMain` Consumer Architecture**, **Build-Time `.scss` Precompilation (`SassKotlinPrecompiler`)**, **Windows `.cur` Custom Cursor Generation (`WindowsCurResourceGenerator`)**, **Extension Contributor SPI (`GenericUiExtensionContributor`)**, **Consumer Native / JNI / CInterop Builds (`nativebuild/`)**, and **9-Backend Launcher, Shared Library, & Three-Tier Resource Compilation Pipeline**.
+`:gradle-plugin` implements the `com.nexustools.genericui` Gradle plugin, which powers GenericUI's **Single-`commonMain` Consumer Architecture**, **Build-Time `.scss` Precompilation (`SassKotlinPrecompiler`)**, **Windows `.cur` Custom Cursor Generation (`WindowsCurResourceGenerator`)**, **Extension Contributor SPI (`GenericUiExtensionContributor`)**, **Consumer Native / JNI / CInterop Builds (`nativebuild/`)**, **Unified `jestElectricRunner(Platform)(Arch)?` Test Matrix (`GenericUiJestRunnerConfigurator`)**, and **10-Backend Launcher, Shared Library, & Three-Tier Resource Compilation Pipeline**.
 
 ---
 
@@ -9,13 +9,14 @@
 
 | Class / Package | Package | Responsibility |
 |-------|---------|----------------|
-| `GenericUiGradlePlugin` | `com.nexustools.genericui.plugin` | Registers the `genericui { ... }` DSL extension (tracking 49 core/extension/test modules in `KNOWN_GENERICUI_MODULES` of 51 root subprojects) and wires code, schema, serviceworker, stylesheet, cursor, JNI/CInterop, shared-lib, and resource tasks into KMP compilations |
-| `GenericUiExtension` & `GenericUiVariantConfig` | `com.nexustools.genericui.plugin` | Type-safe DSL configuring `app`, `window` (`alwaysOnTop`, `aspectRatio`), `theme`, `styles`, `backends` (all 9 targets), `extensions` (all 22 extensions + `custom`/`option`), `android { manifest; services }`, `jni`, `cinterops`, `nativeLibraries`, and per-variant scopes (`0 -> 6`) |
+| `GenericUiGradlePlugin` | `com.nexustools.genericui.plugin` | Registers the `genericui { ... }` DSL extension (extending `KNodeGradlePlugin` across the 95-project repository) and wires code, schema, serviceworker, stylesheet, cursor, JNI/CInterop, shared-lib, testing, and resource tasks into KMP compilations |
+| `GenericUiExtension` & `GenericUiVariantConfig` | `com.nexustools.genericui.plugin` | Type-safe DSL configuring `app`, `window` (`alwaysOnTop`, `aspectRatio`), `theme`, `styles`, `backends` (all 10 targets), `extensions`, `android { manifest; services }`, `testing`, `jni`, `cinterops`, `nativeLibraries`, and per-variant scopes (`0 -> 6`) |
 | `GenericUiGenerateSchemaSourcesTask` & `GenericUiGenerateServiceWorkerCodecsTask` | `com.nexustools.genericui.plugin` | Scans consumer Kotlin sources for `@SchemaData` (`<ClassName>SchemaDescriptor.kt` + `GeneratedSchemaRegistrar.kt`) and validates `@MainServiceWorker` + emits `<Msg>ServiceWorkerCodec.kt` + `GeneratedServiceWorkerCodecRegistrar.kt` (`@ServiceWorkerMessage`) |
 | `GenericUiExtensionContributor` & `GenericUiExtensionContributorRegistry` | `com.nexustools.genericui.plugin.spi` | Extensible SPI (built-in `PipExtensionContributor`, `SchemaExtensionContributor`, `ServiceWorkerExtensionContributor`, `ServiceLoader`, `META-INF/genericui/extensions/*.json`) contributing Android manifest/service/receiver hooks, Desktop secondary executables (`serviceworker` + `-gtk`/`-kde` variants), Apple mobile `Info.plist`, and Web `./serviceworker.js` hooks |
 | `GenericUiSassCompileTask` & `SassKotlinPrecompiler` | `com.nexustools.genericui.plugin` | Compiles consumer `.scss` / `.sass` / `.css` files and extracts raw upstream `theme.scss` templates packaged in prebuilt `:common` / extension artifacts (`META-INF/genericui/themes/<scopeId>.scss` & `META-INF/genericui/module-resources/<scopeId>.json`, never compiled/integrated into library artifacts themselves), emitting typed `PrecompiledStyleSheet` (`CompiledStyleRule`) / `GenericUiGeneratedThemeStyleSheet` `.kt` objects for non-web targets and `.css` / `gui/genericui-theme.css` bundles integrated solely into the consumer app for `:web`, registering each stylesheet as `ResourceType.STYLE` (`R.style.<name>` / `Resource.style.<name>`) |
 | `WindowsCurResourceGenerator` | `com.nexustools.genericui.plugin` | Converts `.png` and `.svg` cursor assets at build time into valid Windows `.cur` binary files (`ICONDIR` `idType = 2`, `ICONDIRENTRY` `wXHotSpot` & `wYHotSpot`, 32-bit BGRA DIB + 1-bpp AND mask) |
-| `GenericUiGenerateLaunchersTask` & `GenericUiGenerateAndroidActivitiesTask` | `com.nexustools.genericui.plugin` | Scans `src/commonMain/kotlin` for `@MainAppFragment` and `@AppFragment` annotations and generates platform launchers (`WindowsLauncher`, `MacosLauncher`, `GtkLauncher`, `KdeLauncher`, `SwingLauncher`, `GeneratedAndroidApplication` + 1:1 `AppCompatActivity` subclasses + `AndroidManifest.xml`, `IosLauncher`, `IpadosLauncher`, `WebLauncher`, and `GeneratedWindowsVisualTestLauncher`), wiring `ThemeConfig`, `addStyleSheet(...)`, SPI installers, and `SecondaryDesktopExecutableContribution` binaries |
+| `GenericUiGenerateLaunchersTask` & `GenericUiGenerateAndroidActivitiesTask` | `com.nexustools.genericui.plugin` | Scans `src/commonMain/kotlin` for `@MainAppFragment` and `@AppFragment` annotations and generates platform launchers (`WindowsLauncher`, `MacosLauncher`, `GtkLauncher`, `KdeLauncher`, `SwingLauncher`, `CursesLauncher`, `GeneratedAndroidApplication` + 1:1 `AppCompatActivity` subclasses + `AndroidManifest.xml`, `IosLauncher`, `IpadosLauncher`, `WebLauncher`), wiring `ThemeConfig`, `addStyleSheet(...)`, SPI installers, and `SecondaryDesktopExecutableContribution` binaries |
+| `GenericUiJestRunnerConfigurator` & `GenericUiSwingWebViewTestTask` | `com.nexustools.genericui.plugin` | Registers unified `jestElectricRunner(Platform)(Arch)?` tasks from `src/commonJestElectricRunner/kotlin` & `src/<target>JestElectricRunner/kotlin` (including `jestElectricRunnerSwing`, `jestElectricRunnerWindowsX64` with `-PvisualOnWindows=true\|false`, `jestElectricRunnerAndroid` via internal `RoboElectricBootstrapMain` on Robolectric `4.18.1` + SDK `37`, `jestElectricRunnerWebJs` & `jestElectricRunnerWebWasmJs` via `:tests:web-runner` `SwingWebViewTestRunnerMain`, `jestElectricRunnerCoverageReport` / `jestElectricRunnerCoverageReportMerged -PkjestCoverage=true` with JaCoCo `0.8.16` + V8/CDP LCOV, D4 dual-tree `enableRawJestTasks`, and `verifyGenericUiJestOnlyTests`), while disabling legacy `test*` / `allTests` targets |
 | `GenericUiResourceCompilerTask` & `GenericUiNativeResourceEmbedder` | `com.nexustools.genericui.plugin` | Compiles `src/commonMain/resources/` into isolated consumer `R.kt`/`RC.kt`/`Resource.kt`/`GeneratedResourceRegistry.kt` (`0x7f`), Android flat `res/` (`gui_*`/`gui_ext_*`/`app_*`), Swing/Web/Apple hierarchical trees (`gui/`/`gui/ext/<cat>/<ext>/`/`app/` + web-root `./serviceworker.js`), and prefix-free native binary/shared-lib resource tables (`RT_RCDATA`, Mach-O `__TEXT,__const`, ELF `.rodata`) |
 | `GenericUiBuildNativeSharedLibsTask`, `GenericUiKonanCompilerShim`, & `WindowsCoffObjectPartitioner` | `com.nexustools.genericui.plugin` | Compiles core, native desktop backend, `njs`, enabled extension/DSL, and test shared libraries (partitioning MinGW COFF objects when exports exceed 65,535 symbols) |
 | `GenericUiFetchNativeSourceArchiveTask`, `GenericUiCompileJniTask`, & `GenericUiJniToolchainResolver` | `com.nexustools.genericui.plugin.nativebuild` | Fetches verified source archives and compiles consumer C/C++/CMake JNI libraries (`-Wl,-z,max-page-size=16384` Android NDK or zero-NDK Konan LLVM + `target-sysroot-1-android_ndk` + JVM host `.so`/`.dylib`/`.dll` + Swing `META-INF/native/<os>-<arch>/`), paired with `cinterops` and `nativeLibraries` linking |
@@ -116,8 +117,8 @@ genericui {
 
     android {
         minSdk = 24
-        compileSdk = 34
-        targetSdk = 34
+        compileSdk = 37
+        targetSdk = 37
         manifest {
             usesPermissions("android.permission.INTERNET")
             usesFeatures("android.hardware.touchscreen" to false)
@@ -133,7 +134,10 @@ genericui {
     }
 
     testing {
+        enabled = true
         visualOnWindows = false
+        visualWebTests = false
+        enableRawJestTasks = false
     }
 }
 ```

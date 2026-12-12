@@ -58,6 +58,7 @@ open class CursesWidgetHandle(
     var scrollHeight: Int = 0
 
     var isVisible: Boolean = true
+    var clipToBoundsOnPaint: Boolean = true
     var isEnabled: Boolean = true
     var isFocusable: Boolean = false
     var isFocused: Boolean = false
@@ -94,6 +95,7 @@ open class CursesWidgetHandle(
     var onKeyUp: ((com.nexustools.genericui.event.KeyEvent) -> Unit)? = null
     var onScroll: ((scrollX: Int, scrollY: Int) -> Unit)? = null
     var onBeforeTargetFramePresent: ((frameSwapCount: Long, timestampMs: Double?) -> Unit)? = null
+    var onPostSurfaceRender: ((buffer: CursesScreenBuffer, bounds: Rect) -> Unit)? = null
 
     fun addChild(child: CursesWidgetHandle, index: Int = -1) {
         if (child === this) return
@@ -156,7 +158,10 @@ open class CursesWidgetHandle(
             spec.dispatchBeforePresentFrame(swap, null)
         }
 
-        buffer.pushClip(cellX, cellY, cellW, cellH)
+        val pushedClip = clipToBoundsOnPaint
+        if (pushedClip) {
+            buffer.pushClip(cellX, cellY, cellW, cellH)
+        }
         try {
             if (spec != null) {
                 val renderer = CursesSurfaceRenderHooks.renderInteractiveSurface
@@ -167,7 +172,7 @@ open class CursesWidgetHandle(
                     cellW,
                     cellH,
                     spec,
-                    spec.activeCaptionText()
+                    onPostSurfaceRender
                 ) == true
                 if (!handled) {
                     paintSelfOrDefault(buffer)
@@ -183,7 +188,9 @@ open class CursesWidgetHandle(
                 }
             }
         } finally {
-            buffer.popClip()
+            if (pushedClip) {
+                buffer.popClip()
+            }
         }
     }
 

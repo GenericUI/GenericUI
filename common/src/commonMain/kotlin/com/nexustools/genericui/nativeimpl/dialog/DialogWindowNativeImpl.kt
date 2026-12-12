@@ -11,6 +11,8 @@ interface DialogWindowNativeImpl<out W> : AbstractContainerNativeImpl<W> {
     fun getPresentationStyle(): DialogPresentationStyle
     fun setModal(modal: Boolean)
     fun setFullscreen(fullscreen: Boolean)
+    fun setClosable(closable: Boolean) {}
+    fun setDismissOnBackdropClick(dismissOnBackdropClick: Boolean) {}
     fun setBounds(x: Int, y: Int, width: Int, height: Int) {}
     fun showDialog(ownerWindow: WindowNativeImpl<*>?)
     fun closeDialog()

@@ -4,6 +4,7 @@ import com.nexustools.genericui.component.layout.Container
 import com.nexustools.genericui.component.shell.Window
 import com.nexustools.genericui.enums.fragment.FragmentState
 import com.nexustools.genericui.window.IWindow
+import com.nexustools.genericui.window.WindowChromePreference
 import com.nexustools.genericui.window.WindowConfiguration
 
 /**
@@ -23,7 +24,7 @@ open class FragmentContainer(
 
     private val backStack = mutableListOf<StackEntry>()
     private val forwardStack = mutableListOf<StackEntry>()
-    private var lastFragmentForcedUndecorated: Boolean = false
+    private var lastFragmentAppliedCustomChrome: Boolean = false
 
     @Suppress("USELESS_CAST")
     var hostingIWindow: IWindow? = hostWindow as? IWindow
@@ -164,7 +165,7 @@ open class FragmentContainer(
             }
         }
         currentFragment = null
-        lastFragmentForcedUndecorated = false
+        lastFragmentAppliedCustomChrome = false
     }
 
     private fun clearAndDestroyStack(stack: MutableList<StackEntry>) {
@@ -242,22 +243,22 @@ open class FragmentContainer(
         fragment.attachedWindow = resolvedWindow
         fragment.attachedIWindow = resolvedIWindow
         val effectiveWindow: IWindow? = resolvedWindow ?: resolvedIWindow
-        val shouldForceUndecorated = fragment.prefersUndecoratedWindow &&
+        val pref = fragment.windowChromePreference
+        val shouldApplyCustomChrome = pref != WindowChromePreference.SYSTEM_DEFAULT &&
             effectiveWindow != null &&
-            fragment.canUseCustomUndecoratedChromeFor(effectiveWindow)
-        if (!shouldForceUndecorated && lastFragmentForcedUndecorated) {
-            resolvedWindow?.setUndecorated(false)
+            effectiveWindow.canApplyChromePreference(pref)
+        if (!shouldApplyCustomChrome && lastFragmentAppliedCustomChrome) {
+            resolvedWindow?.applyChromePreference(WindowChromePreference.SYSTEM_DEFAULT)
             if (resolvedIWindow !== resolvedWindow) {
-                resolvedIWindow?.setUndecorated(false)
+                resolvedIWindow?.applyChromePreference(WindowChromePreference.SYSTEM_DEFAULT)
             }
         }
         fragment.syncChromeToAttachedWindow()
-        lastFragmentForcedUndecorated = shouldForceUndecorated
+        lastFragmentAppliedCustomChrome = shouldApplyCustomChrome
         if (resolvedWindow == null && resolvedIWindow != null) {
             resolvedIWindow.setFullscreen(fragment.isFullscreen(), fragment.getDisplayCutoutMode())
-            if (shouldForceUndecorated) {
-                resolvedIWindow.setTitleBar(null)
-                resolvedIWindow.setUndecorated(true)
+            if (shouldApplyCustomChrome) {
+                resolvedIWindow.applyChromePreference(pref)
             } else {
                 fragment.getTitleBar()?.let { resolvedIWindow.setTitleBar(it) }
             }
@@ -265,6 +266,14 @@ open class FragmentContainer(
                 resolvedIWindow.setTitle(fragment.pageTitle)
             }
         }
+    }
+
+    fun startActiveFragment() {
+        currentFragment?.performStart()
+    }
+
+    fun pauseActiveFragment() {
+        currentFragment?.performPause()
     }
 
     fun ensureActiveFragmentStartedAndResumed() {

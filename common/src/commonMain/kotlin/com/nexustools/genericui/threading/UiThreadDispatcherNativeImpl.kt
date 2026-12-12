@@ -64,6 +64,14 @@ interface UiThreadDispatcherNativeImpl {
     fun dispatchToLogic(block: () -> Unit)
 
     /**
+     * Posts [block] asynchronously onto the Logic thread without blocking the calling thread.
+     * Backends with a dedicated Logic worker thread should override this to enqueue and return immediately.
+     */
+    fun postToLogic(block: () -> Unit) {
+        dispatchToLogic(block)
+    }
+
+    /**
      * Launches an asynchronous coroutine [block] on [logicScope] ([logicDispatcher]).
      */
     fun dispatchToLogicAsync(block: suspend CoroutineScope.() -> Unit)

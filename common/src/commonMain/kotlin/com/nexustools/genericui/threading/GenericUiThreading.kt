@@ -109,6 +109,13 @@ object GenericUiThreading {
     }
 
     /**
+     * Posts [block] asynchronously onto the Logic thread without blocking the calling thread.
+     */
+    fun postToLogic(block: () -> Unit) {
+        activeDispatcher.postToLogic(block)
+    }
+
+    /**
      * Launches an asynchronous coroutine [block] on [logicScope] ([logicDispatcher]).
      */
     fun runOnLogicAsync(block: suspend CoroutineScope.() -> Unit) {
@@ -120,5 +127,12 @@ object GenericUiThreading {
      */
     fun flushAllQueues() {
         activeDispatcher.flushAllQueues()
+    }
+
+    internal fun resetForTests() {
+        customDispatcherOverride = null
+        cachedFactory = null
+        cachedFactoryDispatcher = null
+        fallbackDispatcher.resetQueuesForTests()
     }
 }

@@ -134,9 +134,7 @@ open class JvmResourceResolverBase(
         if (rawBytes != null) {
             return KNodeStream.readableFromBytes(rawBytes)
         }
-        val rawText = Resources.activeTable.getRawText(resId)
-            ?: Resources.activeTable.getStringOrNull(resId)
-            ?: Resources.activeTable.getDrawable(resId)?.svgSource
+        val rawText = Resources.activeTable.getStringOrNull(resId)
         if (rawText != null) {
             return KNodeStream.readableFromBuffer(KNodeBuffer.from(rawText))
         }

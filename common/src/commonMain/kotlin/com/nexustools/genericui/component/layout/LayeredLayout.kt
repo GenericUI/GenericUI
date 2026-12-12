@@ -94,6 +94,21 @@ open class LayeredLayout(
         return component
     }
 
+    internal fun insertLayerAt(
+        component: AbstractComponent,
+        index: Int,
+        constraint: LayerConstraint
+    ): AbstractComponent {
+        constraintsByChild[component] = constraint
+        applyConstraintToComponent(component, constraint)
+        if (!host.children.contains(component)) {
+            host.addChild(component, index)
+        } else {
+            impl.syncLayers()
+        }
+        return component
+    }
+
     fun addFillLayer(
         component: AbstractComponent,
         zIndex: Int = 0,

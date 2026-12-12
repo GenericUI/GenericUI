@@ -7,6 +7,7 @@ import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.event.KeyShortcut
 import com.nexustools.genericui.nativeimpl.shell.MenuNativeImpl
 import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.resources.ResourceResolver
 
 class Menu(
     label: String = "",
@@ -18,7 +19,18 @@ class Menu(
     }
 
     private var labelState: String = label
-    private var iconState: String? = icon ?: iconRes?.toResourceUri()
+    private var iconState: String? = icon
+    private var isSyncingIcon: Boolean = false
+    var iconRes: ResourceID? = iconRes
+        set(value) {
+            field = value
+            if (isSyncingIcon) return
+            if (value != null) {
+                iconState = null
+            }
+            typedNative<MenuNativeImpl<*>>()?.setIcon(iconState ?: value?.let { ResourceResolver.getUrl(it) })
+            notifyMenuMutated()
+        }
     internal var onMenuMutated: (() -> Unit)? = null
 
     internal fun notifyMenuMutated() {
@@ -33,7 +45,7 @@ class Menu(
         super.onAttachNative(impl)
         val menuImpl = impl as? MenuNativeImpl<*> ?: return
         menuImpl.setLabel(labelState)
-        menuImpl.setIcon(iconState)
+        menuImpl.setIcon(iconState ?: iconRes?.let { ResourceResolver.getUrl(it) })
     }
 
     fun setLabel(label: String) {
@@ -45,16 +57,27 @@ class Menu(
     fun getLabel(): String = typedNative<MenuNativeImpl<*>>()?.getLabel() ?: labelState
 
     fun setIcon(icon: String?) {
+        if (iconRes != null) {
+            isSyncingIcon = true
+            try {
+                iconRes = null
+            } finally {
+                isSyncingIcon = false
+            }
+        }
         iconState = icon
         typedNative<MenuNativeImpl<*>>()?.setIcon(icon)
         notifyMenuMutated()
     }
 
     fun setIconResource(resId: ResourceID) {
-        setIcon(resId.toResourceUri())
+        iconRes = resId
     }
 
-    fun getIcon(): String? = typedNative<MenuNativeImpl<*>>()?.getIcon() ?: iconState
+    fun getIcon(): String? =
+        typedNative<MenuNativeImpl<*>>()?.getIcon()
+            ?: iconState
+            ?: iconRes?.let { ResourceResolver.getUrl(it) }
 
     override var isVisible: Boolean
         get() = super.isVisible

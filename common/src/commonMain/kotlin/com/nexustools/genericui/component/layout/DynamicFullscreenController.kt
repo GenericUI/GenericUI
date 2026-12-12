@@ -24,16 +24,11 @@ class DynamicFullscreenController(
     var breakpointSpec: HybridBreakpointSpec = HybridBreakpointSpec.DEFAULT,
     var targetWindow: IWindow? = null,
     var onFullscreenChanged: ((Boolean) -> Unit)? = null,
-    var onPictureInPictureChanged: ((Boolean) -> Unit)? = null,
     var onRequestedOrientationChanged: ((String) -> Unit)? = null
 ) {
 
     @set:JvmName("setFullscreenInternal")
     var isFullscreen: Boolean = false
-        private set
-
-    @set:JvmName("setPictureInPictureInternal")
-    var isInPictureInPictureMode: Boolean = false
         private set
 
     var isTablet: Boolean = true
@@ -86,18 +81,6 @@ class DynamicFullscreenController(
     fun toggleFullscreen(): Boolean {
         setFullscreen(!isFullscreen, userInitiated = true)
         return isFullscreen
-    }
-
-    /**
-     * Updates Picture-in-Picture state and notifies [onPictureInPictureChanged].
-     */
-    fun setPictureInPictureMode(inPip: Boolean) {
-        if (policy == HybridFullscreenPolicy.DISABLED && !inPip && !isInPictureInPictureMode) return
-        val changed = isInPictureInPictureMode != inPip
-        isInPictureInPictureMode = inPip
-        if (changed) {
-            onPictureInPictureChanged?.invoke(inPip)
-        }
     }
 
     /**

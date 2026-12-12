@@ -23,6 +23,8 @@ import java.io.File
 object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
 
     const val SERVICE_WORKER_MODULE_PATH: String = ":extensions:system:serviceworker"
+    const val DEFAULT_COMPOSITE_WORKER_FQN: String =
+        "com.nexustools.genericui.ext.serviceworker.DefaultCompositeServiceWorker"
     const val OPTION_AUTOSTART: String = "serviceWorker.autostart"
     const val OPTION_TRAY_ICON: String = "serviceWorker.trayIcon"
     const val OPTION_MACOS_TRAY_ICON: String = "serviceWorker.macosTrayIcon"
@@ -31,11 +33,11 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
     const val OPTION_OPEN_WINDOW_ON_LAUNCH: String = "serviceWorker.openWindowOnLaunch"
     const val OPTION_ANDROID_FGS_TYPE: String = "serviceWorker.androidForegroundServiceType"
     const val OPTION_ANDROID_SPECIAL_USE_SUBTYPE: String = "serviceWorker.androidSpecialUseFgsSubtype"
-    const val OPTION_ENABLED_BACKENDS: String = "genericui.enabledBackends"
-    const val OPTION_RESOURCES_ENABLED: String = "genericui.resourcesEnabled"
-    const val OPTION_RESOURCE_PACKAGE: String = "genericui.resourcePackageName"
-    const val OPTION_SCHEMA_ENABLED: String = "genericui.schemaEnabled"
-    const val OPTION_BINARY_CODECS_ENABLED: String = "genericui.binaryCodecsEnabled"
+    const val OPTION_ENABLED_BACKENDS: String = ExtensionBuildContext.OPTION_ENABLED_BACKENDS
+    const val OPTION_RESOURCES_ENABLED: String = ExtensionBuildContext.OPTION_RESOURCES_ENABLED
+    const val OPTION_RESOURCE_PACKAGE: String = ExtensionBuildContext.OPTION_RESOURCE_PACKAGE
+    const val OPTION_SCHEMA_ENABLED: String = ExtensionBuildContext.OPTION_SCHEMA_ENABLED
+    const val OPTION_BINARY_CODECS_ENABLED: String = ExtensionBuildContext.OPTION_BINARY_CODECS_ENABLED
     const val OPTION_REGISTRAR_PACKAGE: String = "serviceWorkerRegistrarPackage"
     const val DEFAULT_REGISTRAR_PACKAGE: String = "com.nexustools.genericui.generated"
 
@@ -49,14 +51,84 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
 
     override val extensionModulePath: String = SERVICE_WORKER_MODULE_PATH
 
+    override val dslAlias: String = "serviceWorker"
+
     override val dslModulePath: String? = null
+
+    override val companionModules: Map<String, String> = mapOf(
+        ":extensions:ui:webview" to ":extensions:system:serviceworker:webview"
+    )
+
+    override val requiredKNodeExtensions: List<String> = listOf("ipc")
+
+    override val requiredKNodeBuiltins: List<String> = listOf("fs", "path", "os")
+
+    override val trayIconOptionKeys: List<String> = listOf(OPTION_TRAY_ICON)
+
+    override val macosTrayIconOptionKeys: List<String> = listOf(OPTION_MACOS_TRAY_ICON)
+
+    override val macosLocalNetworkDescOptionKeys: List<String> = listOf(OPTION_MAC_LOCAL_NETWORK_DESC)
+
+    override val macosBonjourServicesOptionKeys: List<String> = listOf(OPTION_MAC_BONJOUR_SERVICES)
+
+    override val secondaryExecutableNames: List<String> = listOf("serviceworker")
+
+    override val secondaryExecutableSuffixes: List<String> = listOf("-sw")
 
     override fun requiredBuiltinModules(context: KNodeExtensionBuildContext): List<String> =
         if (isEnabled(context)) {
-            listOf("fs", "path", "http", "https", "net", "tls", "crypto", "zlib", "url")
+            requiredKNodeBuiltins
         } else {
             emptyList()
         }
+
+    override fun contributeCodegen(context: ExtensionBuildContext): List<ExtensionCodegenContribution> =
+        listOf(
+            ExtensionCodegenContribution(
+                id = "serviceWorkerCodecs",
+                taskName = "generateGenericUiServiceWorkerCodecs",
+                kind = com.nexustools.genericui.plugin.GenericUiCodegenTask.KIND_SERVICE_WORKER_CODECS,
+                outputRelativeDir = "generated/genericui/serviceworker/commonMain/kotlin",
+                description = "Validates @MainServiceWorker declarations and generates reflection-free @ServiceWorkerMessage codecs and registrar.",
+                targetSourceSets = listOf("commonMain"),
+                registrarPackageOptionKey = OPTION_REGISTRAR_PACKAGE,
+                annotationNames = listOf("MainServiceWorker", "ServiceWorkerMessage")
+            )
+        )
+
+    override fun contributeMainLaunchHooks(
+        backendScope: GenericUiVariantScope,
+        context: ExtensionBuildContext
+    ): List<ExtensionMainLaunchHook> {
+        val hooks = mutableListOf<ExtensionMainLaunchHook>()
+        if (backendScope in DESKTOP_SCOPES && hasResolvedWorkerForBackend(context, backendScope)) {
+            val workerOptionsExpr = buildOptionsExpressionForBackend(context, backendScope)
+            hooks.add(
+                ExtensionMainLaunchHook(
+                    scope = backendScope,
+                    requiresDescriptorInPreLaunch = true,
+                    preLaunchStatements = listOf(
+                        "com.nexustools.genericui.ext.serviceworker.ServiceWorkerExtension.configure($workerOptionsExpr)",
+                        "if (!com.nexustools.genericui.ext.serviceworker.ServiceWorkerExtension.prepareDesktopMainLaunch(args)) {\n    return\n}"
+                    )
+                )
+            )
+        } else if (backendScope == GenericUiVariantScope.WEB &&
+            hasResolvedWorkerForBackend(context, GenericUiVariantScope.WEB)
+        ) {
+            hooks.add(
+                ExtensionMainLaunchHook(
+                    scope = GenericUiVariantScope.WEB,
+                    workerBranchCondition = "com.nexustools.genericui.web.WebWorkerGlobalBridge.isWorkerGlobalScope",
+                    includeDescriptorAndFragmentSetupInWorkerBranch = true,
+                    workerBranchStatements = listOf(
+                        "com.nexustools.genericui.ext.serviceworker.ServiceWorkerExtension.ensureStarted()"
+                    )
+                )
+            )
+        }
+        return hooks
+    }
 
     override val annotationScanSpecs: List<ExtensionAnnotationScanSpec> = listOf(
         ExtensionAnnotationScanSpec(
@@ -137,7 +209,7 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
         context: ExtensionBuildContext
     ): List<String> {
         val workers = collectMainServiceWorkers(context.discoveredSymbols, emptyList())
-        val worker = resolveMainServiceWorkerForBackend(workers, backendScope) ?: return emptyList()
+        val workerFqn = resolveEffectiveWorkerQualifiedName(workers, backendScope, context) ?: return emptyList()
         val registrarPkg = resolveRegistrarPackage(context)
         val genPkg = context.generatedPackageName.trim().ifEmpty { registrarPkg }
         val optionsExpr = buildServiceWorkerOptionsExpr(
@@ -156,7 +228,7 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
                 return@buildList
             }
             add("com.nexustools.genericui.ext.serviceworker.ServiceWorkerExtension.install($optionsExpr)")
-            add("com.nexustools.genericui.ext.serviceworker.ServiceWorkerExtension.registerWorkerFactory { ${worker.qualifiedName}() }")
+            add("com.nexustools.genericui.ext.serviceworker.ServiceWorkerExtension.registerWorkerFactory { $workerFqn() }")
         }
     }
 
@@ -172,7 +244,7 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
         if (fragment != null) return null
         val workers = collectMainServiceWorkers(context.discoveredSymbols, emptyList())
         validateWorkerListSingle(workers, GenericUiVariantScope.ANDROID, context.projectRootDir)
-        val worker = resolveMainServiceWorkerForBackend(workers, GenericUiVariantScope.ANDROID) ?: return null
+        val workerFqn = resolveEffectiveWorkerQualifiedName(workers, GenericUiVariantScope.ANDROID, context) ?: return null
 
         val autostart = context.extensionOptions[OPTION_AUTOSTART]?.toBooleanStrictOrNull() ?: false
         val fgsType = context.extensionOptions[OPTION_ANDROID_FGS_TYPE]?.trim()?.takeIf { it.isNotEmpty() }
@@ -236,14 +308,25 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
             hasWorker = true,
             swingWorkerMainClass = ""
         )
+        val knodeBootstrapRaw = context.extensionOptions[com.nexustools.genericui.plugin.GenericUiKNodeConfig.OPTION_KNODE_BOOTSTRAP_CALL]
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        val androidKnodeBootstrap = knodeBootstrapRaw?.let { call ->
+            if (call.endsWith("()")) "${call.removeSuffix("()")} (applicationContext)".replace(" (", "(") else call
+        }
         val binaryCodecsEnabled = context.extensionOptions[OPTION_BINARY_CODECS_ENABLED]?.toBooleanStrictOrNull() ?: true
         val androidInitStmts = buildList {
+            if (androidKnodeBootstrap != null) {
+                add(androidKnodeBootstrap)
+            }
             if (binaryCodecsEnabled) {
                 val genPkg = context.generatedPackageName.trim().ifEmpty { registrarPkg }
                 add("$genPkg.GeneratedBinaryCodecRegistrar.registerAll()")
             }
             addAll(resolveFragmentMetadataStatements(context, GenericUiVariantScope.ANDROID))
-        }
+            addAll(resolveNotificationWorkerInitStatements(context, GenericUiVariantScope.ANDROID))
+            addAll(resolveWorkerExtensionInitStatements(context, GenericUiVariantScope.ANDROID))
+        }.distinct()
         val generatedFiles = mutableListOf<ExtensionGeneratedSource>()
         generatedFiles.add(
             ExtensionGeneratedSource(
@@ -251,7 +334,7 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
                 sourceCode = buildAndroidServiceSource(
                     manifestPkg = manifestPkg,
                     registrarPkg = registrarPkg,
-                    workerQualifiedName = worker.qualifiedName,
+                    workerQualifiedName = workerFqn,
                     optionsExpr = optionsExpr,
                     initStatements = androidInitStmts
                 )
@@ -282,11 +365,12 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
 
     override fun contributeDesktop(context: ExtensionBuildContext): DesktopExtensionContribution? {
         val workers = collectMainServiceWorkers(context.discoveredSymbols, emptyList())
-        if (workers.isEmpty()) return null
+        val fallbackComposite = workers.isEmpty() && shouldFallbackToCompositeWorker(context)
+        if (workers.isEmpty() && !fallbackComposite) return null
 
         val enabledDesktop = resolveEnabledBackends(context).filter { it in DESKTOP_SCOPES }
         val scopesToCheck = enabledDesktop.ifEmpty { DESKTOP_SCOPES }
-        val resolvedByScope = LinkedHashMap<GenericUiVariantScope, GenericUiDiscoveredSymbol>()
+        val resolvedFqnsByScope = LinkedHashMap<GenericUiVariantScope, String>()
         for (scope in scopesToCheck) {
             val w = resolveMainServiceWorkerForBackend(workers, scope)
             if (w != null) {
@@ -296,10 +380,12 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
                         "@MainServiceWorker class '${w.qualifiedName}' must declare a zero-arg constructor."
                     )
                 }
-                resolvedByScope[scope] = w
+                resolvedFqnsByScope[scope] = w.qualifiedName
+            } else if (fallbackComposite) {
+                resolvedFqnsByScope[scope] = DEFAULT_COMPOSITE_WORKER_FQN
             }
         }
-        if (resolvedByScope.isEmpty()) return null
+        if (resolvedFqnsByScope.isEmpty()) return null
 
         val genPkg = context.generatedPackageName.trim().ifEmpty { resolveRegistrarPackage(context) }
         val registrarPkg = resolveRegistrarPackage(context)
@@ -317,7 +403,7 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
         )
         val workerBaseName = resolveWorkerBinaryBaseName(context.baseName)
         val desktopInitStmts = resolveDesktopInitStatements(context)
-        val hasAnyNativeDesktopWorker = nativeDesktopScopes.any { it in resolvedByScope }
+        val hasAnyNativeDesktopWorker = nativeDesktopScopes.any { it in resolvedFqnsByScope }
         if (hasAnyNativeDesktopWorker) {
             secondaryExes.add(
                 SecondaryDesktopExecutableContribution(
@@ -332,8 +418,11 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
                 )
             )
             for (scope in nativeDesktopScopes) {
-                val worker = resolvedByScope[scope] ?: continue
-                val scopeInitStmts = desktopInitStmts + resolveFragmentMetadataStatements(context, scope)
+                val workerFqn = resolvedFqnsByScope[scope] ?: continue
+                val scopeInitStmts = (desktopInitStmts +
+                    resolveFragmentMetadataStatements(context, scope) +
+                    resolveNotificationWorkerInitStatements(context, scope) +
+                    resolveWorkerExtensionInitStatements(context, scope)).distinct()
                 generatedSources.add(
                     ExtensionGeneratedSource(
                         relativeFilePath = "$pkgDir/Generated${scope.id.replaceFirstChar { it.uppercaseChar() }}ServiceWorkerMain.kt",
@@ -341,7 +430,7 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
                             genPkg = genPkg,
                             registrarPkg = registrarPkg,
                             scope = scope,
-                            workerQualifiedName = worker.qualifiedName,
+                            workerQualifiedName = workerFqn,
                             optionsExpr = buildServiceWorkerOptionsExpr(context, hasWorker = true, swingWorkerMainClass = ""),
                             mainBaseName = context.baseName,
                             initStatements = scopeInitStmts
@@ -352,16 +441,19 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
             }
         }
 
-        val swingWorker = resolvedByScope[GenericUiVariantScope.SWING]
-        if (swingWorker != null) {
-            val swingInitStmts = desktopInitStmts + resolveFragmentMetadataStatements(context, GenericUiVariantScope.SWING)
+        val swingWorkerFqn = resolvedFqnsByScope[GenericUiVariantScope.SWING]
+        if (swingWorkerFqn != null) {
+            val swingInitStmts = (desktopInitStmts +
+                resolveFragmentMetadataStatements(context, GenericUiVariantScope.SWING) +
+                resolveNotificationWorkerInitStatements(context, GenericUiVariantScope.SWING) +
+                resolveWorkerExtensionInitStatements(context, GenericUiVariantScope.SWING)).distinct()
             generatedSources.add(
                 ExtensionGeneratedSource(
                     relativeFilePath = "$pkgDir/GeneratedSwingServiceWorkerMain.kt",
                     sourceCode = buildSwingServiceWorkerMainSource(
                         genPkg = genPkg,
                         registrarPkg = registrarPkg,
-                        workerQualifiedName = swingWorker.qualifiedName,
+                        workerQualifiedName = swingWorkerFqn,
                         optionsExpr = buildServiceWorkerOptionsExpr(
                             context = context,
                             hasWorker = true,
@@ -418,12 +510,16 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
 
     override fun contributeWebServiceWorker(context: ExtensionBuildContext): WebServiceWorkerContribution? {
         val workers = collectMainServiceWorkers(context.discoveredSymbols, emptyList())
-        val webWorker = resolveMainServiceWorkerForBackend(workers, GenericUiVariantScope.WEB) ?: return null
-        verifyExtendsServiceWorker(webWorker, buildInheritanceIndex(context.projectRootDir, listOf(webWorker)))
-        if (!webWorker.hasNoArgConstructor) {
-            throw GradleException(
-                "@MainServiceWorker class '${webWorker.qualifiedName}' must declare a zero-arg constructor."
-            )
+        val webWorker = resolveMainServiceWorkerForBackend(workers, GenericUiVariantScope.WEB)
+        if (webWorker != null) {
+            verifyExtendsServiceWorker(webWorker, buildInheritanceIndex(context.projectRootDir, listOf(webWorker)))
+            if (!webWorker.hasNoArgConstructor) {
+                throw GradleException(
+                    "@MainServiceWorker class '${webWorker.qualifiedName}' must declare a zero-arg constructor."
+                )
+            }
+        } else if (!(workers.isEmpty() && shouldFallbackToCompositeWorker(context))) {
+            return null
         }
         val genPkg = context.generatedPackageName.trim().ifEmpty { resolveRegistrarPackage(context) }
         val base = context.baseName.trim().ifEmpty { "app" }
@@ -449,7 +545,29 @@ object ServiceWorkerExtensionContributor : GenericUiExtensionContributor {
         backendScope: GenericUiVariantScope
     ): String? {
         val workers = collectMainServiceWorkers(context.discoveredSymbols, emptyList())
-        return resolveMainServiceWorkerForBackend(workers, backendScope)?.qualifiedName
+        return resolveEffectiveWorkerQualifiedName(workers, backendScope, context)
+    }
+
+    private fun shouldFallbackToCompositeWorker(context: ExtensionBuildContext): Boolean {
+        val active = context.enabledExtensionModulePaths + context.customExtensionModulePaths
+        return ServiceNotificationsExtensionContributor.SERVICE_NOTIFICATIONS_MODULE_PATH in active
+    }
+
+    private fun resolveEffectiveWorkerQualifiedName(
+        workers: List<GenericUiDiscoveredSymbol>,
+        backendScope: GenericUiVariantScope,
+        context: ExtensionBuildContext
+    ): String? {
+        resolveMainServiceWorkerForBackend(workers, backendScope)?.let { return it.qualifiedName }
+        if (workers.isEmpty() &&
+            shouldFallbackToCompositeWorker(context) &&
+            backendScope != GenericUiVariantScope.IOS &&
+            backendScope != GenericUiVariantScope.IPADOS &&
+            backendScope != GenericUiVariantScope.IOS_COMMON
+        ) {
+            return DEFAULT_COMPOSITE_WORKER_FQN
+        }
+        return null
     }
 
     fun buildOptionsExpressionForBackend(
@@ -746,6 +864,12 @@ open class GeneratedAndroidServiceWorkerBootReceiver : BroadcastReceiver() {
 """
 
     private fun resolveDesktopInitStatements(context: ExtensionBuildContext): List<String> = buildList {
+        val knodeBootstrap = context.extensionOptions[com.nexustools.genericui.plugin.GenericUiKNodeConfig.OPTION_KNODE_BOOTSTRAP_CALL]
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        if (knodeBootstrap != null) {
+            add(knodeBootstrap)
+        }
         val resourcesEnabled = context.extensionOptions[OPTION_RESOURCES_ENABLED]?.toBooleanStrictOrNull() ?: false
         val resPkg = context.extensionOptions[OPTION_RESOURCE_PACKAGE]?.trim().orEmpty()
         if (resourcesEnabled && resPkg.isNotEmpty()) {
@@ -755,6 +879,7 @@ open class GeneratedAndroidServiceWorkerBootReceiver : BroadcastReceiver() {
             (context.extensionOptions[OPTION_SCHEMA_ENABLED]?.toBooleanStrictOrNull() == true)
         if (schemaEnabled) {
             val schemaPkg = SchemaExtensionContributor.resolveRegistrarPackage(context)
+            add("com.nexustools.genericui.ext.schema.SchemaExtension.install()")
             add("$schemaPkg.GeneratedSchemaRegistrar.ensureRegistered()")
         }
         val binaryCodecsEnabled = context.extensionOptions[OPTION_BINARY_CODECS_ENABLED]?.toBooleanStrictOrNull() ?: true
@@ -762,6 +887,30 @@ open class GeneratedAndroidServiceWorkerBootReceiver : BroadcastReceiver() {
             val genPkg = context.generatedPackageName.trim().ifEmpty { resolveRegistrarPackage(context) }
             add("$genPkg.GeneratedBinaryCodecRegistrar.registerAll()")
         }
+        val activeExtPaths = context.enabledExtensionModulePaths + context.customExtensionModulePaths
+        if (DaemonGuiExtensionContributor.DAEMON_GUI_MODULE_PATH in activeExtPaths) {
+            add(DaemonGuiExtensionContributor.buildDaemonGuiInstallerCall(context))
+        }
+        addAll(RemoteExtensionContributor.providerInstallerCalls(GenericUiVariantScope.DESKTOP_COMMON, context))
+    }
+
+    private fun resolveWorkerExtensionInitStatements(
+        context: ExtensionBuildContext,
+        scope: GenericUiVariantScope
+    ): List<String> = buildList {
+        val activeExtPaths = context.enabledExtensionModulePaths + context.customExtensionModulePaths
+        if (DaemonGuiExtensionContributor.DAEMON_GUI_MODULE_PATH in activeExtPaths) {
+            add(DaemonGuiExtensionContributor.buildDaemonGuiInstallerCall(context))
+        }
+        addAll(RemoteExtensionContributor.providerInstallerCalls(scope, context))
+    }
+
+    private fun resolveNotificationWorkerInitStatements(
+        context: ExtensionBuildContext,
+        scope: GenericUiVariantScope
+    ): List<String> = buildList {
+        addAll(NotificationsExtensionContributor.providerInstallerCalls(scope, context))
+        addAll(ServiceNotificationsExtensionContributor.providerInstallerCalls(scope, context))
     }
 
     private fun resolveFragmentMetadataStatements(
@@ -822,7 +971,8 @@ open class GeneratedAndroidServiceWorkerBootReceiver : BroadcastReceiver() {
             GenericUiVariantScope.WINDOWS -> Triple(
                 """            com.nexustools.genericui.windows.WindowsApplicationNativeImpl.installWindowsThemeDetector()
             com.nexustools.genericui.windows.WindowsApplicationNativeImpl.interactiveWin32GuiEnabled = true
-            com.nexustools.genericui.core.GenericUI.initialize(com.nexustools.genericui.windows.WindowsNativeFactory())""",
+            com.nexustools.genericui.core.GenericUI.initialize(com.nexustools.genericui.windows.WindowsNativeFactory())
+            com.nexustools.genericui.core.GenericUI.defaultThemeConfig = $genPkg.GeneratedWindowsAppDescriptor.create().themeConfig""",
                 "            com.nexustools.genericui.windows.Win32NativeWindowHost.runMessageLoop()",
                 "            com.nexustools.genericui.windows.WindowsHeadlessTrayLoop.requestQuit()"
             )
@@ -830,6 +980,7 @@ open class GeneratedAndroidServiceWorkerBootReceiver : BroadcastReceiver() {
                 """            com.nexustools.genericui.macos.MacosApplicationNativeImpl.installMacosThemeDetector()
             com.nexustools.genericui.macos.MacosApplicationNativeImpl.interactiveMacosGuiEnabled = true
             com.nexustools.genericui.core.GenericUI.initialize(com.nexustools.genericui.macos.MacosNativeFactory())
+            com.nexustools.genericui.core.GenericUI.defaultThemeConfig = $genPkg.GeneratedMacosAppDescriptor.create().themeConfig
             com.nexustools.genericui.macos.MacosNativeWindowHost.prepareEventLoop()""",
                 "            com.nexustools.genericui.macos.MacosNativeWindowHost.runEventLoop()",
                 "            com.nexustools.genericui.macos.MacosNativeWindowHost.terminateEventLoop()"
@@ -838,6 +989,7 @@ open class GeneratedAndroidServiceWorkerBootReceiver : BroadcastReceiver() {
                 """            com.nexustools.genericui.gtk.GtkApplicationNativeImpl.installGtkThemeDetector()
             com.nexustools.genericui.gtk.GtkApplicationNativeImpl.interactiveGtkGuiEnabled = true
             com.nexustools.genericui.core.GenericUI.initialize(com.nexustools.genericui.gtk.GtkNativeFactory())
+            com.nexustools.genericui.core.GenericUI.defaultThemeConfig = $genPkg.GeneratedGtkAppDescriptor.create().themeConfig
             com.nexustools.genericui.gtk.GtkNativeWindowHost.prepareEventLoop()""",
                 "            com.nexustools.genericui.gtk.GtkNativeWindowHost.runEventLoop()",
                 "            com.nexustools.genericui.gtk.GtkNativeWindowHost.terminateEventLoop()"
@@ -846,6 +998,7 @@ open class GeneratedAndroidServiceWorkerBootReceiver : BroadcastReceiver() {
                 """            com.nexustools.genericui.kde.KdeApplicationNativeImpl.installKdeThemeDetector()
             com.nexustools.genericui.kde.KdeApplicationNativeImpl.interactiveKdeGuiEnabled = true
             com.nexustools.genericui.core.GenericUI.initialize(com.nexustools.genericui.kde.KdeNativeFactory())
+            com.nexustools.genericui.core.GenericUI.defaultThemeConfig = $genPkg.GeneratedKdeAppDescriptor.create().themeConfig
             com.nexustools.genericui.kde.KdeNativeWindowHost.prepareEventLoop()""",
                 "            com.nexustools.genericui.kde.KdeNativeWindowHost.runEventLoop()",
                 "            com.nexustools.genericui.kde.KdeNativeWindowHost.terminateEventLoop()"
@@ -909,6 +1062,7 @@ ${initBlock}    $registrarPkg.GeneratedServiceWorkerCodecRegistrar.registerAll()
             com.nexustools.genericui.swing.SwingApplicationImpl.installSwingThemeDetector()
             val factory = com.nexustools.genericui.swing.SwingNativeFactory()
             com.nexustools.genericui.core.GenericUI.initialize(factory)
+            com.nexustools.genericui.core.GenericUI.defaultThemeConfig = $genPkg.GeneratedSwingAppDescriptor.create().themeConfig
             swingApp = factory.createApplication()
         },
         eventLoopRunner = {

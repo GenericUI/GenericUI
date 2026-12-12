@@ -1,5 +1,6 @@
 package com.nexustools.genericui.ide.ui
 
+import com.nexustools.genericui.ide.model.GenericUiExtensionCatalog
 import com.nexustools.genericui.ide.model.GenericUiProjectConfig
 import com.nexustools.genericui.ide.service.GenericUiProjectManagerService
 import java.awt.BorderLayout
@@ -9,27 +10,40 @@ import javax.swing.BorderFactory
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JTextField
+import javax.swing.event.DocumentEvent
+import javax.swing.event.DocumentListener
 
 /**
  * New Project Wizard component & controller for creating a new `GenericUI` multiplatform project
  * in IntelliJ IDEA.
  *
- * Collects project name, package name, project root directory, and `GenericUI` library path,
- * embeds [GenericUiTargetCheckboxPanel] for selecting target backends and extensions via checkboxes,
- * validates user inputs, and invokes [GenericUiProjectManagerService.createProject].
+ * Collects project name, package name, project root directory, and environment-backed framework paths
+ * (`GENERICUI_HOME`, `KNODE_HOME`, or blank `""`), dynamically reloads extension descriptors from
+ * [genericUiLibPathField], validates inputs, and invokes [GenericUiProjectManagerService.createProject].
  */
 class GenericUiNewProjectWizardDialog(
     private val projectManagerService: GenericUiProjectManagerService = GenericUiProjectManagerService(),
-    initialConfig: GenericUiProjectConfig? = null
+    initialConfig: GenericUiProjectConfig? = null,
+    initialCatalog: GenericUiExtensionCatalog? = null
 ) : JPanel(BorderLayout(10, 10)) {
 
     val projectNameField: JTextField = JTextField(initialConfig?.projectName ?: "MyGenericUiApp", 28)
     val packageNameField: JTextField = JTextField(initialConfig?.packageName ?: "com.example.mygenericuiapp", 28)
     val projectRootPathField: JTextField = JTextField(initialConfig?.projectRootPath ?: "", 36)
-    val genericUiLibPathField: JTextField = JTextField(initialConfig?.genericUiLibPath ?: "D:/IdeaProjects/GenericUI", 36)
-    val knodeLibPathField: JTextField = JTextField(initialConfig?.knodeLibPath ?: "D:/IdeaProjects/knode", 36)
+    val genericUiLibPathField: JTextField = JTextField(
+        initialConfig?.genericUiLibPath ?: GenericUiExtensionCatalog.defaultGenericUiLibPath(),
+        36
+    )
+    val knodeLibPathField: JTextField = JTextField(
+        initialConfig?.knodeLibPath ?: GenericUiExtensionCatalog.defaultKNodeLibPath(),
+        36
+    )
 
-    val checkboxPanel: GenericUiTargetCheckboxPanel = GenericUiTargetCheckboxPanel()
+    val checkboxPanel: GenericUiTargetCheckboxPanel = GenericUiTargetCheckboxPanel(
+        scriptGenerator = projectManagerService.scriptGenerator,
+        initialCatalog = initialCatalog
+            ?: projectManagerService.resolveCatalog(genericUiLibPath = genericUiLibPathField.text.trim())
+    )
 
     init {
         val metadataPanel = JPanel(GridLayout(5, 2, 8, 6)).apply {
@@ -40,9 +54,9 @@ class GenericUiNewProjectWizardDialog(
             add(packageNameField)
             add(JLabel("Project Location:"))
             add(projectRootPathField)
-            add(JLabel("GenericUI Framework Path:"))
+            add(JLabel("GenericUI Framework Path (or GENERICUI_HOME):"))
             add(genericUiLibPathField)
-            add(JLabel("KNode Runtime Path:"))
+            add(JLabel("KNode Runtime Path (or KNODE_HOME):"))
             add(knodeLibPathField)
         }
 
@@ -52,6 +66,25 @@ class GenericUiNewProjectWizardDialog(
         if (initialConfig != null) {
             checkboxPanel.applyProjectConfig(initialConfig)
         }
+
+        if (initialCatalog == null) {
+            genericUiLibPathField.document.addDocumentListener(object : DocumentListener {
+                override fun insertUpdate(e: DocumentEvent?) = reloadCatalogFromLibPath()
+                override fun removeUpdate(e: DocumentEvent?) = reloadCatalogFromLibPath()
+                override fun changedUpdate(e: DocumentEvent?) = reloadCatalogFromLibPath()
+            })
+        }
+    }
+
+    /**
+     * Reloads [checkboxPanel]'s [GenericUiExtensionCatalog] based on the current
+     * [genericUiLibPathField] value.
+     */
+    fun reloadCatalogFromLibPath() {
+        val resolved = projectManagerService.resolveCatalog(
+            genericUiLibPath = genericUiLibPathField.text.trim()
+        )
+        checkboxPanel.setExtensionCatalog(resolved)
     }
 
     /**
@@ -94,6 +127,6 @@ class GenericUiNewProjectWizardDialog(
         require(errors.isEmpty()) {
             "Invalid GenericUI New Project Wizard configuration: ${errors.joinToString("; ")}"
         }
-        return projectManagerService.createProject(buildProjectConfig())
+        return projectManagerService.createProject(buildProjectConfig(), checkboxPanel.catalog)
     }
 }

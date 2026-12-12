@@ -2,8 +2,8 @@ package com.nexustools.genericui.component.media
 
 import com.nexustools.genericui.component.content.ImageView
 import com.nexustools.genericui.enums.ui.ObjectFit
+import com.nexustools.genericui.image.ImageLoader
 import com.nexustools.genericui.resources.ResourceID
-import com.nexustools.genericui.resources.ResourceResolver
 
 /**
  * Cross-platform image component (`<img>`) accepting a URL/path string or a compiled [ResourceID]
@@ -13,15 +13,18 @@ open class Image(
     src: String = "",
     alt: String = "",
     objectFit: ObjectFit = ObjectFit.CONTAIN,
-    placeholder: String = "res://drawable/loading"
+    placeholder: String = ""
 ) : ImageView(
     sourceUrl = src.ifEmpty { null },
     objectFit = objectFit,
-    placeholderUrl = placeholder.ifEmpty { "res://drawable/loading" }
+    placeholderUrl = placeholder.ifEmpty { null }
 ) {
     init {
         if (alt.isNotEmpty()) {
             fallbackText = alt
+        }
+        if (placeholder.isNotEmpty() && placeholder != ImageLoader.DEFAULT_PLACEHOLDER_URI) {
+            placeholderResourceId = null
         }
     }
 
@@ -30,9 +33,9 @@ open class Image(
         alt: String = resId.name,
         placeholderResId: ResourceID? = com.nexustools.genericui.res.Resources.LOADING_IMAGE
     ) : this(
-        src = ResourceResolver.getUrl(resId),
+        src = "",
         alt = alt,
-        placeholder = placeholderResId?.let { ResourceResolver.getUrl(it) } ?: "res://drawable/loading"
+        placeholder = ""
     ) {
         this.resourceId = resId
         this.placeholderResourceId = placeholderResId

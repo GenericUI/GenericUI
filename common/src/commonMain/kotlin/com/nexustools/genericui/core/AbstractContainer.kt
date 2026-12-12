@@ -1,5 +1,6 @@
 package com.nexustools.genericui.core
 
+import com.nexustools.genericui.component.layout.ContainerStackingMode
 import com.nexustools.genericui.component.typography.Text
 import com.nexustools.genericui.enums.bootstrap.OverflowBehavior
 import com.nexustools.genericui.image.ImageBuffer
@@ -35,8 +36,20 @@ abstract class AbstractContainer(
     private var attachedContainerNativeImpl: AbstractContainerNativeImpl<*>? = null
     @Volatile
     private var childrenReconcileDirty: Boolean = true
+    internal var deferChildrenNativeRealization: Boolean = false
     private var containerChildrenFocusableState: Boolean = true
     private var onScrollListener: ((scrollX: Int, scrollY: Int) -> Unit)? = null
+
+    open var stackingMode: ContainerStackingMode = ContainerStackingMode.FLOW
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value == ContainerStackingMode.LAYERED) {
+                setAttribute("data-stacking-mode", "layered")
+            } else {
+                removeAttribute("data-stacking-mode")
+            }
+        }
 
     protected open val defaultOverflowBehavior: OverflowBehavior
         get() = OverflowBehavior.HIDDEN
@@ -105,8 +118,11 @@ abstract class AbstractContainer(
         target.syncOverflowPolicy(ox, oy)
     }
 
-    internal override fun isFocusableStateInternal(): Boolean =
-        containerChildrenFocusableState && inheritedFocusableState
+    internal override fun isFocusableStateInternal(): Boolean {
+        if (!inheritedFocusableState) return false
+        focusableOverride?.let { return it }
+        return containerChildrenFocusableState
+    }
 
     override fun setFocusable(focusable: Boolean) {
         if (containerChildrenFocusableState == focusable) return
@@ -114,9 +130,7 @@ abstract class AbstractContainer(
         containerChildrenFocusableState = focusable
         val nextEffective = containerChildrenFocusableState && inheritedFocusableState
         if (prevEffective != nextEffective) {
-            if (supportsFocus) {
-                onEffectiveFocusableChanged(nextEffective)
-            }
+            onEffectiveFocusableChanged(nextEffective)
             propagateInheritedFocusableToChildren(nextEffective)
         }
     }
@@ -129,9 +143,7 @@ abstract class AbstractContainer(
         inheritedFocusableState = ancestorAllowsFocus
         val nextEffective = containerChildrenFocusableState && inheritedFocusableState
         if (prevEffective != nextEffective) {
-            if (supportsFocus) {
-                onEffectiveFocusableChanged(nextEffective)
-            }
+            onEffectiveFocusableChanged(nextEffective)
             propagateInheritedFocusableToChildren(nextEffective)
         }
     }
@@ -206,8 +218,14 @@ abstract class AbstractContainer(
         markChildrenReconcileDirty()
         markRenderCacheDirty()
         child.dispatchAncestorHierarchyChanged()
+        if ((resolveActiveFactory() ?: GenericUI.activeFactory)?.isStyleSheetEngineEnabled != false) {
+            val ancestorSheet = resolveEffectiveAncestorStyleSheet()
+            if (ancestorSheet != null && (child.lastAppliedStyleSheet !== ancestorSheet || !child.isStyledForCurrentTheme())) {
+                child.applyStyleSheet(ancestorSheet, lastStyleSheetViewportWidthPx.takeIf { it > 0 } ?: 1280)
+            }
+        }
         val parentImpl = typedNative<AbstractContainerNativeImpl<*>>()
-        if (parentImpl != null) {
+        if (parentImpl != null && !deferChildrenNativeRealization) {
             if (child.isVisible) {
                 val childImpl = child.ensureNativeImpl()
                 if (childImpl != null) {
@@ -313,6 +331,10 @@ abstract class AbstractContainer(
     private fun AbstractComponent.visibleStateOrIsVisible(): Boolean = isVisible
 
     internal fun reconcileVisibleChildrenNative(containerImpl: AbstractContainerNativeImpl<*>) {
+        if (deferChildrenNativeRealization) {
+            childrenReconcileDirty = true
+            return
+        }
         childrenReconcileDirty = false
         val snapshot = containerChildrenLock.withLock { _children }
         val realizedVisible = ArrayList<Pair<AbstractComponent, NativeImpl<*>>>(snapshot.size)

@@ -169,6 +169,9 @@ open class GenericUiExtension {
     val packaging: com.nexustools.genericui.plugin.packaging.config.GenericUiPackagingConfig =
         com.nexustools.genericui.plugin.packaging.config.GenericUiPackagingConfig()
 
+    /** Default HTTP client response cache configuration (`genericui { httpCache { ... } }`). */
+    val httpCache: GenericUiHttpCacheConfig = GenericUiHttpCacheConfig()
+
     /** Optional first-party extension modules (`dsl`, `aiChat`, `threeJs`, `box2d`, `box3d`, etc.). */
     @get:JvmName("getExtensionsConfig")
     val extensions: GenericUiExtensionsConfig = GenericUiExtensionsConfig()
@@ -340,9 +343,15 @@ open class GenericUiExtension {
             onConfiguredCallback?.invoke()
         }
 
-    /** Configures target platform backends and immediately registers matching KMP targets & GenericUI sourceSets. */
+    /** Configures target platform backends and registers matching KMP targets & GenericUI sourceSets atomically. */
     fun backends(action: Action<in GenericUiBackendsConfig>) {
-        action.execute(backends)
+        val prevOnChanged = backends.onChanged
+        backends.onChanged = null
+        try {
+            action.execute(backends)
+        } finally {
+            backends.onChanged = prevOnChanged
+        }
         onConfiguredCallback?.invoke()
     }
 
@@ -599,6 +608,12 @@ open class GenericUiExtension {
         action.execute(graphics)
     }
 
+    /** Configures application-wide default HTTP response caching (`genericui { httpCache { ... } }`). */
+    fun httpCache(action: Action<in GenericUiHttpCacheConfig>) {
+        action.execute(httpCache)
+        onConfiguredCallback?.invoke()
+    }
+
     /** Configures first-party extension modules (`:extensions:aichat`, `:extensions:threejs`, `:extensions:box2d`, `:extensions:box3d`, etc.). */
     fun extensions(action: Action<in GenericUiExtensionsConfig>) {
         action.execute(extensions)
@@ -628,9 +643,13 @@ open class GenericUiExtension {
         onConfiguredCallback?.invoke()
     }
 
-    /** Synchronizes GenericUI's mandatory KNode modules, extensions, and `lazyLoadModules` policy. */
+    /** Synchronizes GenericUI's mandatory KNode modules, extensions, testing flags, and `lazyLoadModules` policy. */
     internal fun syncKNodeConfiguration(isConsumerApp: Boolean) {
         knode.isLibrary = !isConsumerApp
+        knode.testing.allowLegacyTestSourceSets = testing.allowLegacyTestSourceSets
+        knode.testing.enforceAntiCheat = testing.enforceAntiCheat
+        knode.testing.suppressRawJestTasks = !testing.enableRawJestTasks
+        knode.testing.forbidLegacyJUnit = testing.forbidLegacyJUnit
         knode.syncGenericUiRequirements(
             includeCore = includeCommon,
             isConsumerApp = isConsumerApp,

@@ -1,6 +1,7 @@
 package com.nexustools.genericui.plugin
 
 import java.io.Serializable
+import java.util.Objects
 
 /**
  * Configuration for Android Auto Backup (`res/xml/backup_rules.xml`) and Android 12+
@@ -64,4 +65,14 @@ open class GenericUiAndroidBackupRulesConfig : Serializable {
         cloudRules.mapTo(copy.cloudRules) { it.copy() }
         deviceTransferRules.mapTo(copy.deviceTransferRules) { it.copy() }
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+        other as GenericUiAndroidBackupRulesConfig
+        return cloudRules == other.cloudRules &&
+            deviceTransferRules == other.deviceTransferRules
+    }
+
+    override fun hashCode(): Int = Objects.hash(cloudRules, deviceTransferRules)
 }

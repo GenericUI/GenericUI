@@ -13,7 +13,7 @@ Every layout helper works with both:
 
 ## 1. Shared Breakpoint & Layout Mode Architecture (`HybridBreakpointSpec` & `HybridLayoutMode`)
 
-All 7 hybrid layout helpers share [`HybridBreakpointSpec`](../common/src/commonMain/kotlin/com/nexustools/genericui/component/layout/HybridBreakpointSpec.kt) and [`HybridLayoutMode`](../common/src/commonMain/kotlin/com/nexustools/genericui/component/layout/HybridLayoutMode.kt) so device posture (`smallestScreenWidthDp` on Android/iOS/iPadOS) and live window/viewport dimensions (`viewportWidthDp` / `viewportHeightDp` on Desktop, Stage Manager iPadOS, and Web) evaluate identically across all 9 backends.
+All 7 hybrid layout helpers share [`HybridBreakpointSpec`](../common/src/commonMain/kotlin/com/nexustools/genericui/component/layout/HybridBreakpointSpec.kt) and [`HybridLayoutMode`](../common/src/commonMain/kotlin/com/nexustools/genericui/component/layout/HybridLayoutMode.kt) so device posture (`smallestScreenWidthDp` on Android/iOS/iPadOS) and live window/viewport dimensions (`viewportWidthDp` / `viewportHeightDp` on Desktop, Stage Manager iPadOS, and Web) evaluate identically across all 10 backends.
 
 ### 1.1 `HybridBreakpointSpec` Thresholds
 
@@ -345,7 +345,7 @@ val rootView = buildDiv {
 
 ## 11. Core Container & Data Layout Enhancements (`FlexWrap.WRAP`, `MdiContainer.tileWindows`, `Table.setColumnWeights`, & `LazyGrid.minColumnWidthPx`)
 
-In addition to the 7 hybrid layout helpers, GenericUI provides four layout enhancements across all 9 backends to prevent horizontal overflow, MDI window overlap, and column truncation:
+In addition to the 7 hybrid layout helpers, GenericUI provides four layout enhancements across all 10 backends to prevent horizontal overflow, MDI window overlap, and column truncation:
 
 1. **Multi-Line Flex Wrapping (`FlexWrap.WRAP` in `HStack` & `FlexBox`)**:
    - When `flexBox.wrap == FlexWrap.WRAP` or `hstack.getBootstrap().flexWrap == FlexWrap.WRAP` (or `hstack.getStyle().flexWrap == FlexWrap.WRAP`), `HStack` and `FlexBox` automatically wrap child controls onto multiple horizontal lines whenever their cumulative width plus `gapPx` exceeds `availableWidth`, and compute total wrapped height during container measurement.

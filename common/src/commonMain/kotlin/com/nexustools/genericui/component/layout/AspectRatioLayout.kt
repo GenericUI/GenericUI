@@ -41,7 +41,11 @@ open class AspectRatioLayout(
     ) : this(
         host = Container("genericui:aspectratiocontainer", "ratio"),
         ratio = resolveMatchingBootstrapRatio(widthRatio, heightRatio),
-        customAspectRatio = if (heightRatio > 0f) widthRatio / heightRatio else 16f / 9f,
+        customAspectRatio = if (resolveMatchingBootstrapRatio(widthRatio, heightRatio) == null) {
+            if (heightRatio > 0f) widthRatio / heightRatio else 16f / 9f
+        } else {
+            null
+        },
         breakpointSpec = breakpointSpec
     )
 
@@ -54,7 +58,7 @@ open class AspectRatioLayout(
             impl.syncAspectRatio()
         }
 
-    private var customAspectRatioField: Float? = customAspectRatio?.takeIf { it > 0f }
+    private var customAspectRatioField: Float? = if (ratio != null) null else customAspectRatio?.takeIf { it > 0f }
 
     var customAspectRatio: Float?
         get() = customAspectRatioField

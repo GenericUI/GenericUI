@@ -4,6 +4,7 @@ import com.nexustools.genericui.component.action.Button
 import com.nexustools.genericui.component.action.IButton
 import com.nexustools.genericui.component.media.Image
 import com.nexustools.genericui.component.shell.Application
+import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.enums.bootstrap.BootstrapSize
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
@@ -69,7 +70,7 @@ open class StyledButton(
         classPrefix: String = "styled-btn"
     ) : this(
         text = text,
-        icon = image.resourceId?.toResourceUri() ?: image.sourceUrl,
+        icon = image.sourceUrl,
         type = type,
         size = size,
         outline = outline,
@@ -84,7 +85,7 @@ open class StyledButton(
         iconResId: ResourceID? = null
     ) : this(
         text = if (textResId.type == ResourceType.DRAWABLE && iconResId == null) "" else ResourceResolver.getString(textResId),
-        icon = if (textResId.type == ResourceType.DRAWABLE && iconResId == null) textResId.toResourceUri() else iconResId?.toResourceUri()
+        icon = null
     ) {
         if (textResId.type == ResourceType.DRAWABLE && iconResId == null) {
             this.iconRes = textResId
@@ -102,7 +103,7 @@ open class StyledButton(
         outline: Boolean = false
     ) : this(
         text = "",
-        icon = iconRes.toResourceUri(),
+        icon = null,
         type = type,
         size = size,
         outline = outline
@@ -119,7 +120,7 @@ open class StyledButton(
         outline: Boolean = false
     ) : this(
         text = ResourceResolver.getString(textRes),
-        icon = iconRes?.toResourceUri(),
+        icon = null,
         type = type,
         size = size,
         outline = outline
@@ -128,9 +129,32 @@ open class StyledButton(
         this.iconRes = iconRes
     }
 
-    fun resolveBaseVisualSpec(): StyledVisualSpec {
+    private fun resolveEffectiveDarkTheme(): Boolean {
+        var cur: AbstractComponent? = this
+        while (cur != null) {
+            when (cur.getAttribute("data-bs-theme")?.trim()?.lowercase()) {
+                "dark" -> return true
+                "light" -> return false
+            }
+            when (cur.surfaceThemeOverride) {
+                ThemeMode.DARK -> return true
+                ThemeMode.LIGHT -> return false
+                else -> {}
+            }
+            when (cur.getAttribute("data-surface-theme")?.trim()?.lowercase()) {
+                "dark" -> return true
+                "light" -> return false
+            }
+            if (cur.hasClass("bs-theme-dark")) return true
+            if (cur.hasClass("bs-theme-light")) return false
+            cur = cur.parent
+        }
         val effectiveTheme = Application.current?.getResolvedTheme() ?: SystemThemeDetector.detectSystemTheme()
-        val isDark = effectiveTheme != ThemeMode.LIGHT
+        return effectiveTheme != ThemeMode.LIGHT
+    }
+
+    fun resolveBaseVisualSpec(): StyledVisualSpec {
+        val isDark = resolveEffectiveDarkTheme()
         val snapshot = bootstrap.applyToSnapshot(BootstrapStyleSnapshot(componentPrefix = componentClassPrefix))
         val baseSpec = StyledVisualSpec.fromComponentAndComputed(
             componentStyle = style,
@@ -251,7 +275,7 @@ open class StyledButton(
         syncVisualsToNative()
     }
 
-    internal override fun onThemeChanged() {
+    override fun onThemeChanged() {
         super.onThemeChanged()
         syncVisualsToNative()
     }

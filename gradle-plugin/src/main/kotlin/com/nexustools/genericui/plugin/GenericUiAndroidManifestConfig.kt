@@ -28,13 +28,13 @@ open class GenericUiAndroidManifestConfig : Serializable {
             explicitFields.add("minSdk")
         }
 
-    var compileSdk: Int = 35
+    var compileSdk: Int = 37
         set(value) {
             field = value
             explicitFields.add("compileSdk")
         }
 
-    var targetSdk: Int = 35
+    var targetSdk: Int = 37
         set(value) {
             field = value
             explicitFields.add("targetSdk")
@@ -51,12 +51,6 @@ open class GenericUiAndroidManifestConfig : Serializable {
         set(value) {
             field = value
             explicitFields.add("configChanges")
-        }
-
-    var supportsPictureInPicture: Boolean = false
-        set(value) {
-            field = value
-            explicitFields.add("supportsPictureInPicture")
         }
 
     var applicationClass: String = ""
@@ -525,7 +519,6 @@ open class GenericUiAndroidManifestConfig : Serializable {
         copy.targetSdk = targetSdk
         copy.screenOrientation = screenOrientation
         copy.configChanges = configChanges
-        copy.supportsPictureInPicture = supportsPictureInPicture
         copy.applicationClass = applicationClass
         copy.theme = theme
         copy.usesCleartextTraffic = usesCleartextTraffic
@@ -596,8 +589,8 @@ open class GenericUiAndroidManifestConfig : Serializable {
         val copiedAuto = androidAuto.copySpec()
         copy.androidAuto.enabled = copiedAuto.enabled
         copy.androidAuto.mediaBrowserService = copiedAuto.mediaBrowserService
-        copy.androidAuto.usesMedia = copiedAuto.usesMedia
-        copy.androidAuto.usesNotification = copiedAuto.usesNotification
+        copy.androidAuto.usesCapabilities.clear()
+        copy.androidAuto.usesCapabilities.addAll(copiedAuto.usesCapabilities)
         copy.androidAuto.explicitFields.clear()
         copy.androidAuto.explicitFields.addAll(copiedAuto.explicitFields)
 

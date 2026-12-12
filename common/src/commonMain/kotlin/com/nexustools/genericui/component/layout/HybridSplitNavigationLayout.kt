@@ -5,6 +5,7 @@ import com.nexustools.genericui.component.tabs.BadgeTab
 import com.nexustools.genericui.component.tabs.ButtonTab
 import com.nexustools.genericui.component.tabs.Tab
 import com.nexustools.genericui.component.tabs.TabContainer
+import com.nexustools.genericui.component.tabs.TabIconPlacement
 import com.nexustools.genericui.component.tabs.TabPosition
 import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.core.AbstractContainer
@@ -182,6 +183,17 @@ open class HybridSplitNavigationLayout(
 
     var onSectionSelected: ((String) -> Unit)? = null
 
+    var topTabIconPlacement: TabIconPlacement = TabIconPlacement.START
+        set(value) {
+            if (field == value) return
+            field = value
+            for (entry in sections.values) {
+                if (entry.tab.iconPlacement != value) {
+                    entry.tab.iconPlacement = value
+                }
+            }
+        }
+
     var inColumnMode: Boolean
         get() = inColumnModeState
         set(value) {
@@ -285,15 +297,16 @@ open class HybridSplitNavigationLayout(
         title: String,
         icon: String? = null,
         badge: String? = null,
-        content: AbstractComponent
+        content: AbstractComponent,
+        iconPlacement: TabIconPlacement = topTabIconPlacement
     ): HybridSplitNavigationLayout = apply {
         if (sections.containsKey(id)) {
             removeSection(id)
         }
         val tab: Tab = if (badge != null) {
-            BadgeTab(tabId = id, title = title, badgeText = badge, icon = icon)
+            BadgeTab(tabId = id, title = title, badgeText = badge, icon = icon, iconPlacement = iconPlacement)
         } else {
-            Tab(tabId = id, title = title, icon = icon)
+            Tab(tabId = id, title = title, icon = icon, iconPlacement = iconPlacement)
         }
         val entry = SectionEntry(
             id = id,
@@ -333,12 +346,14 @@ open class HybridSplitNavigationLayout(
         id: String,
         title: String,
         icon: String? = null,
+        iconPlacement: TabIconPlacement = topTabIconPlacement,
         onClick: () -> Unit = {}
     ): ButtonTab {
         val buttonTab = ButtonTab(
             title = title,
             id = id,
             icon = icon,
+            iconPlacement = iconPlacement,
             onClick = onClick
         )
         return addButtonSection(buttonTab)

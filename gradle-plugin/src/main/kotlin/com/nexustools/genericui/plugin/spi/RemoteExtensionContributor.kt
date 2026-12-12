@@ -5,8 +5,8 @@ import com.nexustools.genericui.plugin.GenericUiVariantScope
 import com.nexustools.knode.gradle.spi.KNodeExtensionBuildContext
 
 /**
- * Built-in SPI contributor for `:extensions:ui:remote` and its 4 companion `:remote`
- * extension modules (`canvas2d:remote`, `canvas3d:remote`, `svg:remote`, `media:remote`).
+ * Built-in SPI contributor for `:extensions:ui:remote` and its 5 companion `:remote`
+ * extension modules (`canvas2d:remote`, `canvas3d:remote`, `svg:remote`, `media:remote`, `text2speech:remote`).
  */
 object RemoteExtensionContributor : GenericUiExtensionContributor {
 
@@ -19,6 +19,8 @@ object RemoteExtensionContributor : GenericUiExtensionContributor {
     const val SVG_REMOTE_MODULE_PATH: String = ":extensions:graphics:svg:remote"
     const val MEDIA_MODULE_PATH: String = ":extensions:media:media"
     const val MEDIA_REMOTE_MODULE_PATH: String = ":extensions:media:media:remote"
+    const val TEXT2SPEECH_MODULE_PATH: String = ":extensions:media:text2speech"
+    const val TEXT2SPEECH_REMOTE_MODULE_PATH: String = ":extensions:media:text2speech:remote"
 
     override val extensionModulePath: String = REMOTE_MODULE_PATH
 
@@ -46,6 +48,9 @@ object RemoteExtensionContributor : GenericUiExtensionContributor {
         if (MEDIA_MODULE_PATH in enabledModulePaths || MEDIA_REMOTE_MODULE_PATH in enabledModulePaths) {
             companions.add(MEDIA_REMOTE_MODULE_PATH)
         }
+        if (TEXT2SPEECH_MODULE_PATH in enabledModulePaths || TEXT2SPEECH_REMOTE_MODULE_PATH in enabledModulePaths) {
+            companions.add(TEXT2SPEECH_REMOTE_MODULE_PATH)
+        }
         return companions
     }
 
@@ -68,6 +73,9 @@ object RemoteExtensionContributor : GenericUiExtensionContributor {
         }
         if (MEDIA_MODULE_PATH in active || MEDIA_REMOTE_MODULE_PATH in active) {
             calls.add("com.nexustools.genericui.ext.media.remote.MediaRemoteExtension.install()")
+        }
+        if (TEXT2SPEECH_MODULE_PATH in active || TEXT2SPEECH_REMOTE_MODULE_PATH in active) {
+            calls.add("com.nexustools.genericui.ext.text2speech.remote.Text2SpeechRemoteExtension.install()")
         }
         return calls
     }

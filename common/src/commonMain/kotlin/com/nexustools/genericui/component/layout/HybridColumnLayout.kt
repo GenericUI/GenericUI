@@ -61,7 +61,6 @@ open class HybridColumnLayout(
     private var structureDirty: Boolean = true
     private var lastAppliedMode: HybridLayoutMode? = null
     private var internalFullscreenState: Boolean = false
-    private var internalPipState: Boolean = false
     private var lastWindowConfiguration: WindowConfiguration? = null
     private var lastObservedConfigFullscreen: Boolean? = null
 
@@ -150,13 +149,18 @@ open class HybridColumnLayout(
 
     val isWideColumnMode: Boolean
         get() {
-            if (isFullscreen || isInPictureInPictureMode) return false
-            return breakpointSpec.shouldUseWideColumns(
-                viewportWidthDp = viewportWidthDp,
-                viewportHeightDp = viewportHeightDp,
-                smallestScreenWidthDp = smallestScreenWidthDp,
-                backendTarget = host.resolveActiveFactory()?.backendTarget
-            )
+            if (isFullscreen || forcedLayoutMode == HybridLayoutMode.ISOLATED) return false
+            return when (forcedLayoutMode) {
+                HybridLayoutMode.COLUMNS -> true
+                HybridLayoutMode.SINGLE -> false
+                HybridLayoutMode.FULLSCREEN, HybridLayoutMode.ISOLATED -> false
+                null -> breakpointSpec.shouldUseWideColumns(
+                    viewportWidthDp = viewportWidthDp,
+                    viewportHeightDp = viewportHeightDp,
+                    smallestScreenWidthDp = smallestScreenWidthDp,
+                    backendTarget = host.resolveActiveFactory()?.backendTarget
+                )
+            }
         }
 
     var layoutMode: HybridLayoutMode = HybridLayoutMode.COLUMNS
@@ -184,17 +188,10 @@ open class HybridColumnLayout(
             }
         }
 
-    var isInPictureInPictureMode: Boolean
-        get() = fullscreenController?.isInPictureInPictureMode ?: internalPipState
+    var forcedLayoutMode: HybridLayoutMode? = null
         set(value) {
-            val controller = fullscreenController
-            if (internalPipState == value && (controller == null || controller.isInPictureInPictureMode == value)) {
-                return
-            }
-            internalPipState = value
-            if (controller != null) {
-                controller.setPictureInPictureMode(value)
-            }
+            if (field == value) return
+            field = value
             rebuildLayout()
         }
 
@@ -277,10 +274,6 @@ open class HybridColumnLayout(
         controller.breakpointSpec = breakpointSpec
         controller.onFullscreenChanged = { enabled ->
             internalFullscreenState = enabled
-            rebuildLayout()
-        }
-        controller.onPictureInPictureChanged = { inPip ->
-            internalPipState = inPip
             rebuildLayout()
         }
     }
@@ -476,6 +469,8 @@ open class HybridColumnLayout(
         rebuildLayout()
     }
 
+    private var lastEffectiveMobileTarget: Boolean? = null
+
     /**
      * Updates viewport dimensions in `dp`, notifies [fullscreenController] if enabled, and rebuilds the layout.
      */
@@ -488,26 +483,28 @@ open class HybridColumnLayout(
         val nextW = viewportWidthDp.coerceAtLeast(1)
         val nextH = viewportHeightDp.coerceAtLeast(1)
         val nextS = smallestScreenWidthDp.coerceAtLeast(1)
+        val resolvedMobileTarget = isMobileTarget ?: (host.resolveActiveFactory()?.backendTarget?.isMobile ?: true)
         if (!structureDirty &&
             lastAppliedMode != null &&
             this.viewportWidthDp == nextW &&
             this.viewportHeightDp == nextH &&
-            this.smallestScreenWidthDp == nextS
+            this.smallestScreenWidthDp == nextS &&
+            this.lastEffectiveMobileTarget == resolvedMobileTarget
         ) {
             return
         }
         this.viewportWidthDp = nextW
         this.viewportHeightDp = nextH
         this.smallestScreenWidthDp = nextS
+        this.lastEffectiveMobileTarget = resolvedMobileTarget
 
         val controller = fullscreenController
         if (controller != null && controller.isEnabled) {
-            val mobileFlag = isMobileTarget ?: (host.resolveActiveFactory()?.backendTarget?.isMobile ?: true)
             controller.onViewportOrOrientationChanged(
                 viewportWidthDp = this.viewportWidthDp,
                 viewportHeightDp = this.viewportHeightDp,
                 smallestScreenWidthDp = this.smallestScreenWidthDp,
-                isMobileTarget = mobileFlag
+                isMobileTarget = resolvedMobileTarget
             )
         }
 
@@ -620,7 +617,7 @@ open class HybridColumnLayout(
                 reg.component.isVisible = false
             }
 
-            if (nextMode == HybridLayoutMode.FULLSCREEN || nextMode == HybridLayoutMode.PIP) {
+            if (nextMode == HybridLayoutMode.FULLSCREEN || nextMode == HybridLayoutMode.ISOLATED) {
                 headerSlot.isVisible = false
                 columnsRow.isVisible = false
                 singleStack.isVisible = false

@@ -165,11 +165,21 @@ abstract class GenericUiGenerateAndroidActivitiesTask : DefaultTask() {
     @get:Optional
     abstract val binaryCodecsEnabled: Property<Boolean>
 
+    @get:Input
+    @get:Optional
+    abstract val knodeBootstrapCall: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val httpCacheConfigureCall: Property<String>
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
     init {
         binaryCodecsEnabled.convention(true)
+        knodeBootstrapCall.convention("")
+        httpCacheConfigureCall.convention("")
     }
 
     @TaskAction
@@ -233,7 +243,9 @@ abstract class GenericUiGenerateAndroidActivitiesTask : DefaultTask() {
             extraSourceDirs = customDirs,
             extensionOptions = extensionOptions.orNull.orEmpty(),
             generatedRegistrarPackageName = generatedRegistrarPackageName.orNull.orEmpty(),
-            binaryCodecsEnabled = binaryCodecsEnabled.getOrElse(true)
+            binaryCodecsEnabled = binaryCodecsEnabled.getOrElse(true),
+            knodeBootstrapCall = knodeBootstrapCall.orNull.orEmpty(),
+            httpCacheConfigureCall = httpCacheConfigureCall.orNull.orEmpty()
         )
     }
 
@@ -318,7 +330,9 @@ abstract class GenericUiGenerateAndroidActivitiesTask : DefaultTask() {
             extraSourceDirs: List<File> = emptyList(),
             extensionOptions: Map<String, String> = emptyMap(),
             generatedRegistrarPackageName: String = "",
-            binaryCodecsEnabled: Boolean = true
+            binaryCodecsEnabled: Boolean = true,
+            knodeBootstrapCall: String = "",
+            httpCacheConfigureCall: String = ""
         ): List<File> {
             if (outputDir.exists()) {
                 outputDir.deleteRecursively()
@@ -403,6 +417,19 @@ abstract class GenericUiGenerateAndroidActivitiesTask : DefaultTask() {
                 }
             }
 
+            val cleanKNodeBootstrap = knodeBootstrapCall.trim()
+                .ifEmpty {
+                    extensionOptions[GenericUiKNodeConfig.OPTION_KNODE_BOOTSTRAP_CALL]?.trim().orEmpty()
+                }
+                .let { raw ->
+                    if (raw.isEmpty()) {
+                        ""
+                    } else if (raw.endsWith("()")) {
+                        "${raw.removeSuffix("()")}((try { applicationContext } catch (_: Throwable) { null }) ?: this)"
+                    } else {
+                        raw
+                    }
+                }
             val binaryCodecCall = if (binaryCodecsEnabled) {
                 listOf("$effectiveGeneratedPackage.GeneratedBinaryCodecRegistrar.registerAll()")
             } else {
@@ -417,8 +444,16 @@ abstract class GenericUiGenerateAndroidActivitiesTask : DefaultTask() {
                 .map { it.trim().removePrefix("import ").trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
+            val cleanHttpCacheCall = httpCacheConfigureCall.trim()
+                .ifEmpty {
+                    extensionOptions[GenericUiHttpCacheConfig.OPTION_CONFIGURE_STATEMENT]?.trim().orEmpty()
+                }
+            val preSuperOnCreateStatements = listOfNotNull(
+                cleanKNodeBootstrap.takeIf { it.isNotEmpty() }
+            )
             val extraOnCreateStatements = (
-                binaryCodecCall +
+                listOfNotNull(cleanHttpCacheCall.takeIf { it.isNotEmpty() }) +
+                    binaryCodecCall +
                     globalSpiContributions.flatMap { it.applicationOnCreateStatements }
                 ).map { it.trim() }
                 .filter { it.isNotEmpty() }
@@ -439,6 +474,7 @@ abstract class GenericUiGenerateAndroidActivitiesTask : DefaultTask() {
                     precompiledStyleSheetObjectFqn = precompiledStyleSheetObjectFqn,
                     themeStyleSheetObjectFqn = themeStyleSheetObjectFqn,
                     extraApplicationImports = extraAppImports,
+                    preSuperApplicationOnCreateStatements = preSuperOnCreateStatements,
                     extraApplicationOnCreateStatements = extraOnCreateStatements
                 )
             )
@@ -459,33 +495,38 @@ abstract class GenericUiGenerateAndroidActivitiesTask : DefaultTask() {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .toSet()
-            val contributions = AndroidActivityExtensionRegistry.resolveContributions(fragment, enabledExtensionsSet)
+            val resolvedContributions = if (spiContributions.isNotEmpty() || enabledExtensionsSet.isEmpty()) {
+                spiContributions
+            } else {
+                com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                    .collectAndroidContributions(
+                        context = com.nexustools.genericui.plugin.spi.ExtensionBuildContext(
+                            projectRootDir = File("."),
+                            projectName = "",
+                            appId = "",
+                            appName = "",
+                            appVersion = "",
+                            baseName = "",
+                            generatedPackageName = "",
+                            enabledExtensionModulePaths = enabledExtensionsSet
+                        ),
+                        fragment = fragment
+                    )
+            }
 
-            val properties = (
-                contributions.flatMap { it.properties } +
-                    spiContributions.flatMap { it.activityProperties }
-                )
+            val properties = resolvedContributions.flatMap { it.activityProperties }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
-            val onCreateStatements = (
-                contributions.flatMap { it.onCreateAfterSuperStatements } +
-                    spiContributions.flatMap { it.activityOnCreateAfterSuperStatements }
-                )
+            val onCreateStatements = resolvedContributions.flatMap { it.activityOnCreateAfterSuperStatements }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
-            val onDestroyStatements = (
-                contributions.flatMap { it.onDestroyBeforeSuperStatements } +
-                    spiContributions.flatMap { it.activityOnDestroyBeforeSuperStatements }
-                )
+            val onDestroyStatements = resolvedContributions.flatMap { it.activityOnDestroyBeforeSuperStatements }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
-            val methods = (
-                contributions.flatMap { it.methods } +
-                    spiContributions.flatMap { it.activityMethods }
-                )
+            val methods = resolvedContributions.flatMap { it.activityMethods }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
@@ -497,15 +538,7 @@ abstract class GenericUiGenerateAndroidActivitiesTask : DefaultTask() {
             if (onCreateStatements.isNotEmpty()) {
                 imports.add("android.os.Bundle")
             }
-            for (contribution in contributions) {
-                for (imp in contribution.imports) {
-                    val normalized = imp.trim().removePrefix("import ").trim()
-                    if (normalized.isNotEmpty()) {
-                        imports.add(normalized)
-                    }
-                }
-            }
-            for (contribution in spiContributions) {
+            for (contribution in resolvedContributions) {
                 for (imp in contribution.activityImports) {
                     val normalized = imp.trim().removePrefix("import ").trim()
                     if (normalized.isNotEmpty()) {
@@ -579,6 +612,7 @@ abstract class GenericUiGenerateAndroidActivitiesTask : DefaultTask() {
             precompiledStyleSheetObjectFqn: String? = null,
             themeStyleSheetObjectFqn: String? = null,
             extraApplicationImports: List<String> = emptyList(),
+            preSuperApplicationOnCreateStatements: List<String> = emptyList(),
             extraApplicationOnCreateStatements: List<String> = emptyList()
         ): String = buildString {
             val lightMap = GenericUiThemeConfig.defaultLightColors(resolvedConfig.themeColor).toMutableMap().apply {
@@ -634,7 +668,7 @@ abstract class GenericUiGenerateAndroidActivitiesTask : DefaultTask() {
             appendLine("        background = RgbaColor.fromHex(background),")
             appendLine("        onBackground = RgbaColor.fromHex(textPrimary),")
             appendLine("        surface = RgbaColor.fromHex(surface),")
-            appendLine("        onSurface = RgbaColor.fromHex(textSecondary)")
+            appendLine("        onSurface = RgbaColor.fromHex(textPrimary)")
             appendLine("    )")
             appendLine()
             appendLine("    @Suppress(\"FunctionName\", \"UnusedPrivateMember\")")
@@ -851,9 +885,12 @@ abstract class GenericUiGenerateAndroidActivitiesTask : DefaultTask() {
                 )
             }
             appendLine("    }")
-            if (extraApplicationOnCreateStatements.isNotEmpty()) {
+            if (preSuperApplicationOnCreateStatements.isNotEmpty() || extraApplicationOnCreateStatements.isNotEmpty()) {
                 appendLine()
                 appendLine("    override fun onCreate() {")
+                for (stmt in preSuperApplicationOnCreateStatements) {
+                    appendIndentedBlock(this, stmt, "        ")
+                }
                 appendLine("        super.onCreate()")
                 for (stmt in extraApplicationOnCreateStatements) {
                     appendIndentedBlock(this, stmt, "        ")

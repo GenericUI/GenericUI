@@ -2,11 +2,14 @@
 
 package com.nexustools.genericui.image
 
+import com.nexustools.genericui.exception.GenericUiException
 import com.nexustools.genericui.image.cache.ImageCacheManager
 import com.nexustools.genericui.image.codec.LibJpegCodec
 import com.nexustools.genericui.image.codec.LibPngCodec
 import com.nexustools.genericui.image.codec.LibWebpCodec
 import com.nexustools.genericui.nativeimpl.image.ImageCodecNativeImpl
+import com.nexustools.genericui.net.HttpCacheMode
+import com.nexustools.genericui.net.RemoteImageRequiresAsyncLoadException
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceResolver
@@ -55,12 +58,6 @@ object ImageLoader {
      * Built-in default `loading.svg` resource URI used across all backends while target images are loading asynchronously.
      */
     const val DEFAULT_PLACEHOLDER_URI: String = "res://drawable/loading"
-
-    /**
-     * Built-in default `loading.svg` data-URI placeholder image used while target images are loading asynchronously.
-     */
-    val DEFAULT_PLACEHOLDER_DATA_URL: String
-        get() = com.nexustools.genericui.res.Resources.DEFAULT_LOADING_SVG_DATA_URL
 
     /**
      * Optional platform-native [ImageCodecNativeImpl] registered by the active backend (`:swing`, `:android`, `:web`, `:desktop`, `:mobile`).
@@ -323,6 +320,9 @@ object ImageLoader {
         options: ImageDecodeOptions = ImageDecodeOptions()
     ): ImageBuffer = load(ImageSource.fromResource(resId), options)
 
+    private fun isRemoteHttpUrl(url: String?): Boolean =
+        url != null && (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true))
+
     /**
      * Loads and decodes an [ImageSource] into an in-memory [ImageBuffer].
      */
@@ -338,6 +338,10 @@ object ImageLoader {
         }
 
         val uri = source.uriOrPath?.trim()
+        val isRemoteHttpSource = source.encodedBytes == null && isRemoteHttpUrl(uri)
+        val bypassMemoryCache = source.httpCacheMode == HttpCacheMode.RELOAD ||
+            source.httpCacheMode == HttpCacheMode.NO_CACHE ||
+            source.httpCacheMode == HttpCacheMode.NO_STORE
         val hasCustomSize = options.targetWidth != null || options.targetHeight != null
         val weakCacheKey = if (!uri.isNullOrEmpty()) {
             if (hasCustomSize) {
@@ -347,7 +351,7 @@ object ImageLoader {
             }
         } else null
 
-        if (!isWebBrowserManaged && weakCacheKey != null && source.encodedBytes == null) {
+        if (!isWebBrowserManaged && !bypassMemoryCache && weakCacheKey != null && source.encodedBytes == null) {
             getWeakImageReference(weakCacheKey)?.let { return it }
             if (!hasCustomSize && !uri.isNullOrEmpty()) {
                 ImageCacheManager.getMemoryCached(uri)?.let { memCached ->
@@ -358,7 +362,18 @@ object ImageLoader {
             }
         }
 
-        activeNativeCodec?.decode(source, options)?.let { nativeDecoded ->
+        val effectiveSource = if (!isWebBrowserManaged && isRemoteHttpSource && uri != null) {
+            if (bypassMemoryCache) {
+                throw RemoteImageRequiresAsyncLoadException(uri)
+            }
+            val freshBytes = ImageCacheManager.fetchAndCacheBytes(uri)
+                ?: throw RemoteImageRequiresAsyncLoadException(uri)
+            ImageSource.fromBytes(freshBytes)
+        } else {
+            source
+        }
+
+        activeNativeCodec?.decode(effectiveSource, options)?.let { nativeDecoded ->
             val result = applyPostDecodeOptions(nativeDecoded, options)
             if (!isWebBrowserManaged) {
                 if (weakCacheKey != null) trackWeakImageReference(weakCacheKey, result)
@@ -369,7 +384,7 @@ object ImageLoader {
             return result
         }
 
-        platformDecoderHook?.invoke(source, options)?.let { hookDecoded ->
+        platformDecoderHook?.invoke(effectiveSource, options)?.let { hookDecoded ->
             val result = applyPostDecodeOptions(hookDecoded, options)
             if (!isWebBrowserManaged) {
                 if (weakCacheKey != null) trackWeakImageReference(weakCacheKey, result)
@@ -380,7 +395,7 @@ object ImageLoader {
             return result
         }
 
-        val resourceBytes = resolveResourceBytes(source, uri)
+        val resourceBytes = resolveResourceBytes(effectiveSource, uri)
         if (resourceBytes != null && resourceBytes.isNotEmpty()) {
             val decoded = decodeBytesInternal(resourceBytes, options)
             if (!isWebBrowserManaged) {
@@ -392,10 +407,10 @@ object ImageLoader {
             return decoded
         }
 
-        if (isWebBrowserManaged && source.encodedBytes == null) {
+        if (isWebBrowserManaged && effectiveSource.encodedBytes == null) {
             var syncWebBuffer: ImageBuffer? = null
             activeNativeCodec?.decodeAsync(
-                source = source,
+                source = effectiveSource,
                 options = options,
                 onLoaded = { buf -> syncWebBuffer = applyPostDecodeOptions(buf, options) },
                 onError = {}
@@ -406,7 +421,7 @@ object ImageLoader {
             return ImageBuffer(fallbackW, fallbackH, options.preferredPixelFormat)
         }
 
-        val bytes = source.encodedBytes
+        val bytes = effectiveSource.encodedBytes
             ?: uri?.let { ImageCacheManager.fetchAndCacheBytes(it) }
         if (bytes != null && bytes.isNotEmpty()) {
             val decoded = decodeBytesInternal(bytes, options)
@@ -437,6 +452,44 @@ object ImageLoader {
      * - On `:web`: an invisible `HTMLImageElement` with `src` and `onload` / `complete` check.
      * - On system backends: non-blocking Kotlin coroutines on [Dispatchers.Default] with bounded concurrency.
      */
+    private fun buildMemoryCacheKey(uri: String, options: ImageDecodeOptions): String {
+        val hasCustomSize = options.targetWidth != null || options.targetHeight != null
+        return if (hasCustomSize) {
+            "$uri@${options.targetWidth ?: -1}x${options.targetHeight ?: -1}:${options.preserveAspectRatio}:${options.antialiasing}"
+        } else {
+            uri
+        }
+    }
+
+    /**
+     * Returns an already-decoded [ImageBuffer] for [source] & [options] synchronously if present in
+     * memory caches (`memory://`, weak reference cache, or bounded strong LRU), or `null` otherwise.
+     */
+    fun getCachedInMemory(
+        source: ImageSource,
+        options: ImageDecodeOptions = ImageDecodeOptions()
+    ): ImageBuffer? {
+        source.memoryBuffer?.let { return applyPostDecodeOptions(it.copy(), options) }
+        resolveMemoryBuffer(source.uriOrPath)?.let { return applyPostDecodeOptions(it, options) }
+        if (isWebBrowserManaged || source.encodedBytes != null) return null
+        val uri = source.uriOrPath?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val hasCustomSize = options.targetWidth != null || options.targetHeight != null
+        val cacheKey = buildMemoryCacheKey(uri, options)
+        getWeakImageReference(cacheKey)?.let { return it }
+        ImageCacheManager.getMemoryCached(cacheKey)?.let { cached ->
+            trackWeakImageReference(cacheKey, cached)
+            return cached
+        }
+        if (!hasCustomSize) {
+            ImageCacheManager.getMemoryCached(uri)?.let { memCached ->
+                val res = applyPostDecodeOptions(memCached, options)
+                trackWeakImageReference(cacheKey, res)
+                return res
+            }
+        }
+        return null
+    }
+
     suspend fun loadAsync(
         source: ImageSource,
         options: ImageDecodeOptions = ImageDecodeOptions()
@@ -449,17 +502,17 @@ object ImageLoader {
         }
 
         val uri = source.uriOrPath?.trim()
+        val bypassMemoryCache = source.httpCacheMode == HttpCacheMode.RELOAD ||
+            source.httpCacheMode == HttpCacheMode.NO_CACHE
         val hasCustomSize = options.targetWidth != null || options.targetHeight != null
-        val weakCacheKey = if (!uri.isNullOrEmpty()) {
-            if (hasCustomSize) {
-                "$uri@${options.targetWidth ?: -1}x${options.targetHeight ?: -1}:${options.preserveAspectRatio}:${options.antialiasing}"
-            } else {
-                uri
-            }
-        } else null
+        val weakCacheKey = if (!uri.isNullOrEmpty()) buildMemoryCacheKey(uri, options) else null
 
-        if (!isWebBrowserManaged && weakCacheKey != null && source.encodedBytes == null) {
+        if (!isWebBrowserManaged && !bypassMemoryCache && weakCacheKey != null && source.encodedBytes == null) {
             getWeakImageReference(weakCacheKey)?.let { return it }
+            ImageCacheManager.getMemoryCached(weakCacheKey)?.let { sizedCached ->
+                trackWeakImageReference(weakCacheKey, sizedCached)
+                return sizedCached
+            }
             if (!hasCustomSize && !uri.isNullOrEmpty()) {
                 ImageCacheManager.getMemoryCached(uri)?.let { memCached ->
                     val res = applyPostDecodeOptions(memCached, options)
@@ -496,8 +549,12 @@ object ImageLoader {
 
         return withContext(Dispatchers.Default) {
             loadSemaphore.withPermit {
-                if (!isWebBrowserManaged && weakCacheKey != null && source.encodedBytes == null) {
+                if (!isWebBrowserManaged && !bypassMemoryCache && weakCacheKey != null && source.encodedBytes == null) {
                     getWeakImageReference(weakCacheKey)?.let { return@withPermit it }
+                    ImageCacheManager.getMemoryCached(weakCacheKey)?.let { sizedCached ->
+                        trackWeakImageReference(weakCacheKey, sizedCached)
+                        return@withPermit sizedCached
+                    }
                     if (!hasCustomSize && !uri.isNullOrEmpty()) {
                         ImageCacheManager.getMemoryCached(uri)?.let { memCached ->
                             val res = applyPostDecodeOptions(memCached, options)
@@ -509,17 +566,17 @@ object ImageLoader {
 
                 val isRemoteHttpSource = source.encodedBytes == null &&
                     !uri.isNullOrEmpty() &&
-                    (uri.startsWith("http://", ignoreCase = true) || uri.startsWith("https://", ignoreCase = true))
+                    isRemoteHttpUrl(uri)
                 val prefetchedRemoteBytes = if (isRemoteHttpSource && uri != null) {
-                    ImageCacheManager.fetchAndCacheBuffer(uri)?.toByteArray()
-                        ?: ImageCacheManager.fetchAndCacheBytes(uri)
+                    ImageCacheManager.fetchAndCacheBuffer(
+                        url = uri,
+                        cacheMode = source.httpCacheMode ?: HttpCacheMode.DEFAULT
+                    )?.toByteArray()
                 } else {
                     null
                 }
                 if (isRemoteHttpSource && (prefetchedRemoteBytes == null || prefetchedRemoteBytes.isEmpty())) {
-                    val fallbackW = options.targetWidth ?: 64
-                    val fallbackH = options.targetHeight ?: 64
-                    return@withPermit ImageBuffer(fallbackW, fallbackH, options.preferredPixelFormat)
+                    throw GenericUiException("Failed to load remote image from $uri: empty response")
                 }
                 val decodeSource = if (prefetchedRemoteBytes != null) {
                     ImageSource.fromBytes(prefetchedRemoteBytes)
@@ -530,7 +587,12 @@ object ImageLoader {
                 activeNativeCodec?.decode(decodeSource, options)?.let { nativeDecoded ->
                     val result = applyPostDecodeOptions(nativeDecoded, options)
                     if (!isWebBrowserManaged) {
-                        if (weakCacheKey != null) trackWeakImageReference(weakCacheKey, result)
+                        if (weakCacheKey != null) {
+                            trackWeakImageReference(weakCacheKey, result)
+                            if (hasCustomSize) {
+                                ImageCacheManager.putInCache(weakCacheKey, result)
+                            }
+                        }
                         if (!uri.isNullOrEmpty() && !hasCustomSize) {
                             if (prefetchedRemoteBytes != null) {
                                 ImageCacheManager.putInCache(uri, prefetchedRemoteBytes, result)
@@ -545,7 +607,12 @@ object ImageLoader {
                 platformDecoderHook?.invoke(decodeSource, options)?.let { hookDecoded ->
                     val result = applyPostDecodeOptions(hookDecoded, options)
                     if (!isWebBrowserManaged) {
-                        if (weakCacheKey != null) trackWeakImageReference(weakCacheKey, result)
+                        if (weakCacheKey != null) {
+                            trackWeakImageReference(weakCacheKey, result)
+                            if (hasCustomSize) {
+                                ImageCacheManager.putInCache(weakCacheKey, result)
+                            }
+                        }
                         if (!uri.isNullOrEmpty() && !hasCustomSize) {
                             if (prefetchedRemoteBytes != null) {
                                 ImageCacheManager.putInCache(uri, prefetchedRemoteBytes, result)
@@ -572,7 +639,12 @@ object ImageLoader {
                 if (bytes != null && bytes.isNotEmpty()) {
                     val decoded = decodeBytesInternal(bytes, options)
                     if (!isWebBrowserManaged) {
-                        if (weakCacheKey != null) trackWeakImageReference(weakCacheKey, decoded)
+                        if (weakCacheKey != null) {
+                            trackWeakImageReference(weakCacheKey, decoded)
+                            if (hasCustomSize) {
+                                ImageCacheManager.putInCache(weakCacheKey, decoded)
+                            }
+                        }
                         if (!uri.isNullOrEmpty() && !hasCustomSize) {
                             ImageCacheManager.putInCache(uri, bytes, decoded)
                         }
@@ -686,18 +758,23 @@ object ImageLoader {
         }
 
         val uri = source.uriOrPath?.trim()
+        val bypassMemoryCache = source.httpCacheMode == HttpCacheMode.RELOAD ||
+            source.httpCacheMode == HttpCacheMode.NO_CACHE
         val hasCustomSize = options.targetWidth != null || options.targetHeight != null
-        val weakCacheKey = if (!uri.isNullOrEmpty()) {
-            if (hasCustomSize) {
-                "$uri@${options.targetWidth ?: -1}x${options.targetHeight ?: -1}:${options.preserveAspectRatio}:${options.antialiasing}"
-            } else {
-                uri
-            }
-        } else null
-        if (!isWebBrowserManaged && weakCacheKey != null && source.encodedBytes == null) {
+        val weakCacheKey = if (!uri.isNullOrEmpty()) buildMemoryCacheKey(uri, options) else null
+        if (!isWebBrowserManaged && !bypassMemoryCache && weakCacheKey != null && source.encodedBytes == null) {
             getWeakImageReference(weakCacheKey)?.let { weakHit ->
                 try {
                     onLoaded(weakHit)
+                } catch (t: Throwable) {
+                    onError(t)
+                }
+                return null
+            }
+            ImageCacheManager.getMemoryCached(weakCacheKey)?.let { sizedHit ->
+                try {
+                    trackWeakImageReference(weakCacheKey, sizedHit)
+                    onLoaded(sizedHit)
                 } catch (t: Throwable) {
                     onError(t)
                 }
@@ -720,22 +797,6 @@ object ImageLoader {
         return loaderScope.launch {
             try {
                 val decoded = loadAsync(source, options)
-                val isExternalFetch = !isWebBrowserManaged &&
-                    source.encodedBytes == null &&
-                    source.resId == null &&
-                    source.memoryBuffer == null &&
-                    !uri.isNullOrEmpty() &&
-                    (uri.startsWith("http://", ignoreCase = true) ||
-                        uri.startsWith("https://", ignoreCase = true) ||
-                        uri.startsWith("file://", ignoreCase = true))
-                if (isExternalFetch &&
-                    weakCacheKey != null &&
-                    getWeakImageReference(weakCacheKey) == null &&
-                    !ImageCacheManager.isCached(uri!!)
-                ) {
-                    onError(IllegalStateException("Failed to load image from $uri"))
-                    return@launch
-                }
                 onLoaded(decoded)
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
@@ -881,7 +942,6 @@ object ImageLoader {
     private fun resolveResourceBytes(source: ImageSource, uri: String?): ByteArray? {
         source.resId?.let { id ->
             ResourceResolver.getBytes(id)?.takeIf { it.isNotEmpty() }?.let { return it }
-            Resources.activeTable.getRawBytes(id)?.takeIf { it.isNotEmpty() }?.let { return it }
         }
         val clean = uri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         if (clean.startsWith("http://", ignoreCase = true) ||
@@ -897,7 +957,6 @@ object ImageLoader {
         }
         Resources.activeTable.findResourceId(ResourceType.DRAWABLE, clean)?.let { id ->
             ResourceResolver.getBytes(id)?.takeIf { it.isNotEmpty() }?.let { return it }
-            Resources.activeTable.getRawBytes(id)?.takeIf { it.isNotEmpty() }?.let { return it }
         }
         val normalizedRel = clean
             .removePrefix("res://")
@@ -913,7 +972,6 @@ object ImageLoader {
             }
             if (matchedDrawable != null) {
                 ResourceResolver.getBytes(matchedDrawable.resId)?.takeIf { it.isNotEmpty() }?.let { return it }
-                Resources.activeTable.getRawBytes(matchedDrawable.resId)?.takeIf { it.isNotEmpty() }?.let { return it }
             }
         }
         return null

@@ -336,6 +336,14 @@ class StyledWidgetVisualController(
     ): BootstrapStyleSnapshot? {
         if (snapshot == null) return null
         if (allowsEffectiveBootstrapTypeTint(backendTarget)) return snapshot
+        if (snapshot.type == BootstrapType.NONE &&
+            !snapshot.outline &&
+            snapshot.backgroundType == null &&
+            snapshot.textColorType == null &&
+            snapshot.borderType == null
+        ) {
+            return snapshot
+        }
         return snapshot.copy(
             type = BootstrapType.NONE,
             outline = false,
