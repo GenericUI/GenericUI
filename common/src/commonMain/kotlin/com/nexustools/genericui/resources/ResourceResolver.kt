@@ -1,12 +1,15 @@
 package com.nexustools.genericui.resources
 
 import com.nexustools.genericui.core.GenericUI
+import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.image.ImageDecodeOptions
 import com.nexustools.genericui.image.ImageLoader
 import com.nexustools.genericui.res.DrawableResource
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.style.color.RgbaColor
+import com.nexustools.genericui.threading.PlatformReentrantLock
+import com.nexustools.genericui.threading.withLock
 import com.nexustools.knode.buffer.KNodeBuffer
 import com.nexustools.knode.io.KNodeReadable
 import com.nexustools.knode.modules.stream.KNodeStream
@@ -19,6 +22,9 @@ object ResourceResolver {
     private val fallbackResolver: ResourceResolverNativeImpl = DefaultResourceResolverNativeImpl()
     private val moduleInitializers: LinkedHashSet<() -> Unit> = linkedSetOf()
     private val initializedModules: HashSet<() -> Unit> = hashSetOf()
+    private val resolverLock = PlatformReentrantLock()
+    private var cachedFactory: NativeFactory? = null
+    private var cachedFactoryResolver: ResourceResolverNativeImpl? = null
 
     /** Optional explicit override resolver for tests or custom host environments. */
     internal var customResolver: ResourceResolverNativeImpl? = null
@@ -38,8 +44,21 @@ object ResourceResolver {
         }
     }
 
-    private fun currentResolver(): ResourceResolverNativeImpl =
-        customResolver ?: GenericUI.activeFactory?.createResourceResolver() ?: fallbackResolver
+    private fun currentResolver(): ResourceResolverNativeImpl {
+        customResolver?.let { return it }
+        val factory = GenericUI.activeFactory ?: return fallbackResolver
+        return resolverLock.withLock {
+            val existing = cachedFactoryResolver
+            if (cachedFactory === factory && existing != null && !existing.isDisposed) {
+                existing
+            } else {
+                factory.createResourceResolver().also { created ->
+                    cachedFactory = factory
+                    cachedFactoryResolver = created
+                }
+            }
+        }
+    }
 
     fun getString(resId: ResourceID, vararg formatArgs: Any): String {
         val raw = currentResolver().resolveString(resId) ?: Resources.activeTable.getString(resId)
@@ -103,7 +122,12 @@ object ResourceResolver {
             if (loaded.width > 0 && loaded.height > 0) {
                 return loaded
             }
-        } catch (_: Throwable) {
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (err: Error) {
+            throw err
+        } catch (_: Exception) {
+            // Fall through to raw resource bytes decode
         }
         val bytes = getBytes(resId) ?: return null
         if (bytes.isEmpty()) return null

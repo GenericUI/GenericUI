@@ -162,6 +162,18 @@ interface IFragment : Disposable {
     fun onStop()
     fun onDestroy()
 
+    /**
+     * Registers an observer invoked whenever [state] transitions or the fragment is disposed.
+     * Returns a [Disposable] handle that removes the observer.
+     */
+    fun addLifecycleListener(listener: (FragmentState) -> Unit): Disposable = object : Disposable {
+        override var isDisposed: Boolean = false
+            private set
+        override fun dispose() {
+            isDisposed = true
+        }
+    }
+
     // State Persistence & System Events
     fun onSaveInstanceState(outState: FragmentBundle)
     fun onRestoreInstanceState(savedState: FragmentBundle)

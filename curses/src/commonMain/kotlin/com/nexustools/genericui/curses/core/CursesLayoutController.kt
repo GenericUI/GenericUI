@@ -49,11 +49,12 @@ class CursesLayoutController(
             } else {
                 node.padding
             }
-            return LayoutStyleSnapshot.fromAttributesAndStyles(
+            return LayoutStyleSnapshot.fromTypedStyle(
                 tagName = node.tag,
                 classes = node.classes,
                 attributes = node.attributes,
-                styleProps = node.inlineStyleProps,
+                computedStyle = node.computedStyle,
+                componentStyle = node.componentStyle,
                 explicitBounds = Rect(0, 0, expW, expH),
                 padding = effectivePadding,
                 margin = node.margin,

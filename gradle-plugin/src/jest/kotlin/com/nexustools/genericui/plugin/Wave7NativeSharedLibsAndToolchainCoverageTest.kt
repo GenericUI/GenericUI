@@ -752,6 +752,9 @@ val wave7NativeSharedLibsAndToolchainSuite: JestSuiteNode = jestSuite("Wave7 Nat
             expect(winTc.osName).toBe("windows")
             expect(winTc.targetTriple).toBe("x86_64-pc-windows-gnu")
 
+            System.setProperty("os.name", origOsName)
+            System.setProperty("os.arch", origOsArch)
+
             // 3. findInstalledAndroidNdk via local.properties ndk.dir & sdk.dir
             val isWinNow = GenericUiJniToolchainResolver.normalizedHostOs() == "windows"
             val hostTagField = resolverCls.getDeclaredMethod("resolveNdkHostPrebuiltTag").apply { isAccessible = true }

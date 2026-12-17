@@ -10,7 +10,7 @@ import com.nexustools.genericui.nativeimpl.overlay.PopoverNativeImpl
 /**
  * Pure-text floating anchored [PopoverNativeImpl] rendered in a single-line box with optional title.
  */
-class CursesPopoverNativeImpl(
+internal class CursesPopoverNativeImpl(
     val component: Popover = Popover(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

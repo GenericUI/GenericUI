@@ -13,6 +13,8 @@ import com.nexustools.knode.buffer.KNodeBuffer
 import com.nexustools.knode.buffer.KNodeBufferEncoding
 import com.nexustools.knode.io.KNodeReadable
 import com.nexustools.knode.io.KNodeWritable
+import com.nexustools.knode.nulllogger.NullLogger
+import kotlinx.coroutines.CancellationException
 
 /**
  * Cross-platform 100% asynchronous, non-blocking structured & key-value [Database].
@@ -182,11 +184,21 @@ class Database internal constructor(
         } finally {
             try {
                 readable.close().await()
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
+            } catch (t: Throwable) {
+                logger.warn("Failed closing database readable stream: ${t.message}")
             }
             try {
                 writable.close().await()
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
+            } catch (t: Throwable) {
+                logger.warn("Failed closing database writable stream: ${t.message}")
             }
         }
         return true
@@ -243,6 +255,7 @@ class Database internal constructor(
 
     companion object {
         const val DEFAULT_TABLE: String = "records"
+        private val logger: NullLogger = NullLogger("genericui:database")
 
         private fun buildDefaultDbFileName(rawName: String): String {
             val sanitized = UserDirectory.sanitizeFileName(rawName.ifBlank { "database" })

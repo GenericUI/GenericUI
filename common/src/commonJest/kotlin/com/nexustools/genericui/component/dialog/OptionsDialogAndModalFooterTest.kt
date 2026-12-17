@@ -81,6 +81,8 @@ import com.nexustools.genericui.nativeimpl.tabs.TabNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.MarkdownViewNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.TextNativeImpl
 import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.threading.DefaultUiThreadDispatcherNativeImpl
+import com.nexustools.genericui.threading.GenericUiThreading
 import com.nexustools.genericui.window.TitleBar
 import com.nexustools.genericui.window.WindowConfiguration
 import com.nexustools.knode.jest.dsl.JestSuite
@@ -551,6 +553,74 @@ val optionsDialogAndModalFooterSuite: JestSuiteNode = jestSuite("OptionsDialogAn
             dialog.close()
         } finally {
             GenericUI.resetForTests()
+            GenericUI.activeFactory = prevFactory
+        }
+
+    }
+
+    it("dialogWindowOpenMarshalsPresentationOntoUiThreadAndBatchesSyncState") {
+
+        val prevFactory = GenericUI.activeFactory
+        val prevDispatcher = GenericUiThreading.customDispatcherOverride
+        var batchBeginCalls = 0
+        var batchEndCalls = 0
+        var showOnUiThread: Boolean? = null
+        val workerDispatcher = object : DefaultUiThreadDispatcherNativeImpl(isSplitThreadingEnabled = true) {
+            var simulatingLogicThread = false
+            override fun isOnUiThread(): Boolean = !simulatingLogicThread && super.isOnUiThread()
+            override fun isOnLogicThread(): Boolean = simulatingLogicThread || super.isOnLogicThread()
+            override fun dispatchToUi(block: () -> Unit) {
+                enqueueUiTask(block)
+                if (!simulatingLogicThread && logicExecutionDepth == 0) {
+                    drainUiQueue()
+                }
+            }
+        }
+        GenericUiThreading.customDispatcherOverride = workerDispatcher
+        try {
+            val baseFactory = FakeDialogTestFactory()
+            val trackingFactory = object : NativeFactory by baseFactory {
+                override fun createDialogWindow(): DialogWindowNativeImpl<*> {
+                    val delegate = FakeDialogWindowNativeImpl()
+                    return object : DialogWindowNativeImpl<Any> by delegate {
+                        override fun beginBatchAttach() {
+                            batchBeginCalls++
+                        }
+
+                        override fun endBatchAttach() {
+                            batchEndCalls++
+                        }
+
+                        override fun showDialog(ownerWindow: WindowNativeImpl<*>?) {
+                            showOnUiThread = GenericUiThreading.isOnUiThread()
+                            delegate.showDialog(ownerWindow)
+                        }
+                    }
+                }
+            }
+            GenericUI.initialize(trackingFactory)
+
+            val dialog = DialogWindow(title = "Threaded Dialog")
+            workerDispatcher.simulatingLogicThread = true
+            dialog.open()
+            // Native realization and showDialog must NOT execute on the logic thread
+            expect(dialog.isWindowShown).toBe(true)
+            expect(dialog.nativeImpl).toBeNull()
+            expect(showOnUiThread).toBeNull()
+
+            // Flushing UI queue realizes and presents on the UI thread with batched sync
+            workerDispatcher.simulatingLogicThread = false
+            GenericUiThreading.flushAllQueues()
+            expect(dialog.nativeImpl).toBeNotNull()
+            expect(showOnUiThread).toBe(true)
+            expect(batchBeginCalls >= 1).toBe(true)
+            expect(batchBeginCalls).toEqual(batchEndCalls)
+
+            dialog.close()
+        } finally {
+            workerDispatcher.simulatingLogicThread = false
+            GenericUI.resetForTests()
+            GenericUiThreading.customDispatcherOverride = prevDispatcher
             GenericUI.activeFactory = prevFactory
         }
 

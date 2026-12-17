@@ -20,6 +20,7 @@ open class GenericUiVariantConfig(val scope: GenericUiVariantScope) {
     val cinterops: GenericUiCInteropConfig = GenericUiCInteropConfig()
     val nativeLibraries: GenericUiNativeLibraryLinkConfig = GenericUiNativeLibraryLinkConfig()
     var icon: String? = null
+    var silhouetteIcon: String? = null
     var title: String? = null
     var themeColor: String? = null
     var styleSheet: String? = null
@@ -58,6 +59,11 @@ open class GenericUiVariantConfig(val scope: GenericUiVariantScope) {
     /** Sets the icon path for this scope (`String`, `File`, etc.). */
     fun icon(path: Any?) {
         this.icon = GenericUiAppleIconConfig.normalizeIconValue(path).takeIf { it.isNotEmpty() }
+    }
+
+    /** Sets the monochrome silhouette icon path for this scope (`String`, `File`, etc.). */
+    fun silhouetteIcon(path: Any?) {
+        this.silhouetteIcon = GenericUiAppleIconConfig.normalizeIconValue(path).takeIf { it.isNotEmpty() }
     }
 
     /** Sets the primary theme color for this scope. */

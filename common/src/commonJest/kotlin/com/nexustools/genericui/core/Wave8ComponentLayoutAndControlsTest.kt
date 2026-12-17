@@ -641,7 +641,7 @@ val wave8ComponentLayoutAndControlsSuite: JestSuiteNode = jestSuite("Wave8Compon
             .toEqual(com.nexustools.genericui.style.color.RgbaColor(0, 0, 0, 0))
         expect(badge.resolveEffectivePillForegroundColor(darkTheme = true))
             .toEqual(com.nexustools.genericui.style.color.RgbaColor.WHITE)
-        expect(badge.getAttribute("data-badge-bg")).toEqual("rgba(0, 0, 0, 0.0)")
+        expect(badge.getAttribute("data-badge-bg")).toEqual("rgba(0, 0, 0, ${0f.toString()})")
         expect(badge.getAttribute("data-badge-fg")).toEqual("rgb(255, 255, 255)")
     }
 }

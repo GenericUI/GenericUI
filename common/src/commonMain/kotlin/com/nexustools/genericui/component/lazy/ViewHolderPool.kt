@@ -38,4 +38,12 @@ class ViewHolderPool(
         }
         scrapByType.clear()
     }
+
+    internal fun detachAllNativePeers() {
+        for (queue in scrapByType.values) {
+            for (holder in queue) {
+                holder.itemView.detachNativePeer()
+            }
+        }
+    }
 }

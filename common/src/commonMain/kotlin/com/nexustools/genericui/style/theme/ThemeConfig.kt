@@ -360,11 +360,22 @@ data class ThemeConfig(
             return (brighter + 0.05) / (darker + 0.05)
         }
 
-        fun wcagContrastForeground(bg: RgbaColor, darkBackdrop: Boolean = false): RgbaColor {
+        private fun selectContrastForeground(
+            bg: RgbaColor,
+            darkBackdrop: Boolean,
+            darkCandidate: RgbaColor
+        ): RgbaColor {
             val backdrop = if (darkBackdrop) RgbaColor(18, 20, 26) else RgbaColor(255, 255, 255)
             val effectiveBg = if (bg.a < 255) compositeOver(bg, backdrop) else bg
-            return if (srgbRelativeLuminance(effectiveBg) > 0.30) RgbaColor(18, 18, 18) else RgbaColor(255, 255, 255)
+            return if (contrastRatio(darkCandidate, effectiveBg) > contrastRatio(RgbaColor.WHITE, effectiveBg)) {
+                darkCandidate
+            } else {
+                RgbaColor.WHITE
+            }
         }
+
+        fun wcagContrastForeground(bg: RgbaColor, darkBackdrop: Boolean = false): RgbaColor =
+            selectContrastForeground(bg, darkBackdrop, RgbaColor(18, 18, 18))
 
         internal fun deriveElevatedDarkSurface(surface: RgbaColor): RgbaColor =
             RgbaColor(
@@ -374,12 +385,8 @@ data class ThemeConfig(
                 a = surface.a
             )
 
-        fun autoContrastForeground(bg: RgbaColor, darkBackdrop: Boolean = false): RgbaColor {
-            val backdrop = if (darkBackdrop) RgbaColor(18, 20, 26) else RgbaColor(255, 255, 255)
-            val effectiveBg = if (bg.a < 255) compositeOver(bg, backdrop) else bg
-            val luma = relativeLuminance(effectiveBg)
-            return if (luma >= 150) RgbaColor(33, 37, 41) else RgbaColor(255, 255, 255)
-        }
+        fun autoContrastForeground(bg: RgbaColor, darkBackdrop: Boolean = false): RgbaColor =
+            selectContrastForeground(bg, darkBackdrop, RgbaColor(33, 37, 41))
 
         internal fun shiftLuminance(color: RgbaColor, delta: Float): RgbaColor {
             val factor = 1f + delta

@@ -13,4 +13,12 @@ data class WheelEvent(
     val ctrlKey: Boolean = false,
     val altKey: Boolean = false,
     val metaKey: Boolean = false
-)
+) {
+    private var propagationStopped: Boolean = false
+    val isPropagationStopped: Boolean
+        get() = propagationStopped
+
+    fun stopPropagation() {
+        propagationStopped = true
+    }
+}

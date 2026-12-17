@@ -41,7 +41,12 @@ object GenericUiModuleStylePrecompiler {
     }
 
     @JvmStatic
-    fun precompileModuleStyleSheets(specs: List<Map<String, Any?>>, outputRootDir: File) {
+    @JvmOverloads
+    fun precompileModuleStyleSheets(
+        specs: List<Map<String, Any?>>,
+        outputRootDir: File,
+        allowedBackendMask: Int = GenericUiBackendStyleMask.SYSTEM
+    ) {
         outputRootDir.deleteRecursively()
         val pkgName = "com.nexustools.genericui.system.style"
         val pkgDir = File(outputRootDir, pkgName.replace('.', '/')).apply { mkdirs() }
@@ -59,6 +64,7 @@ object GenericUiModuleStylePrecompiler {
             val resourceId = (spec["resourceId"] as? Number)?.toInt() ?: continue
             val moduleGroupId = (spec["moduleGroupId"] as? String)?.trim().orEmpty()
             val genericUiResourceId = (spec["genericUiResourceId"] as? Number)?.toInt()
+            val effectiveMask = (spec["allowedBackendMask"] as? Number)?.toInt() ?: allowedBackendMask
 
             val rawScss = GenericUiSassCompileTask.resolveSassImportsStatic(
                 scssFile,
@@ -68,11 +74,11 @@ object GenericUiModuleStylePrecompiler {
                 source = rawScss,
                 minifyOutput = false,
                 initialVariables = sassVars,
-                targetBackendMask = GenericUiBackendStyleMask.SYSTEM
+                targetBackendMask = effectiveMask
             )
             val (rules, keyframes) = parseFlatCss(compiledCss)
             val sortedRules = rules
-                .filter { (it.backendMask and GenericUiBackendStyleMask.SYSTEM) != 0 }
+                .filter { (it.backendMask and effectiveMask) != 0 }
                 .sortedBy { it.specificity }
 
             val ktSource = emitBlinkStyleSheetKotlin(
@@ -121,6 +127,67 @@ object GenericUiModuleStylePrecompiler {
         File(pkgDir, "SystemPrecompiledStyleRegistry.kt").writeText(registrySource, Charsets.UTF_8)
     }
 
+    @JvmStatic
+    fun precompileAlienBootstrapStyleSheet(
+        scssFile: File,
+        outputRootDir: File
+    ) {
+        outputRootDir.deleteRecursively()
+        val pkgName = "com.nexustools.genericui.ext.alien"
+        val pkgDir = File(outputRootDir, pkgName.replace('.', '/')).apply { mkdirs() }
+        val sassVars = buildNeutralSassVariables()
+        val rawScss = GenericUiSassCompileTask.resolveSassImportsStatic(
+            scssFile,
+            mutableSetOf(scssFile.canonicalPath)
+        )
+        val compiledCss = GenericUiSassCompileTask.transformSassSourceToCssStatic(
+            source = rawScss,
+            minifyOutput = false,
+            initialVariables = sassVars,
+            targetBackendMask = GenericUiBackendStyleMask.ALL
+        )
+        val (rules, keyframes) = parseFlatCss(compiledCss)
+        val sortedRules = rules.sortedBy { it.specificity }.map {
+            GenericUiStyleKotlinCodegen.ParsedStyleRuleSpec(
+                selector = it.selector,
+                declarations = it.declarations,
+                specificity = it.specificity,
+                mediaMinWidthPx = it.mediaMinWidthPx,
+                mediaMaxWidthPx = it.mediaMaxWidthPx,
+                backendMask = it.backendMask
+            )
+        }
+        val ktSource = buildString {
+            appendLine("package $pkgName")
+            appendLine()
+            appendLine("import com.nexustools.genericui.enums.bootstrap.*")
+            appendLine("import com.nexustools.genericui.enums.css.*")
+            appendLine("import com.nexustools.genericui.enums.ui.ObjectFit")
+            appendLine("import com.nexustools.genericui.style.color.RgbaColor")
+            appendLine("import com.nexustools.genericui.style.css.*")
+            appendLine("import com.nexustools.genericui.style.gradient.Gradient.GradientStop")
+            appendLine("import com.nexustools.genericui.style.gradient.Gradient.LinearGradient")
+            appendLine("import com.nexustools.genericui.style.gradient.Gradient.RadialGradient")
+            appendLine("import com.nexustools.genericui.style.gradient.Gradient.RadialGradientShape")
+            appendLine("import com.nexustools.genericui.style.transition.CssTimingFunction")
+            appendLine("import com.nexustools.genericui.style.transition.CssTransitionSpec")
+            appendLine()
+            appendLine("/**")
+            appendLine(" * Auto-generated build-time precompiled Bootstrap rule table for `:extensions:ui:alien`.")
+            appendLine(" */")
+            appendLine("internal object AlienGeneratedBootstrapRules {")
+            GenericUiStyleKotlinCodegen.emitBlinkStyleSheetRulesAndKeyframes(
+                sb = this,
+                sortedRules = sortedRules,
+                keyframes = keyframes,
+                chunkSize = 25,
+                useOverrideModifier = false
+            )
+            appendLine("}")
+        }
+        File(pkgDir, "AlienGeneratedBootstrapRules.kt").writeText(ktSource, Charsets.UTF_8)
+    }
+
     private fun emitBlinkStyleSheetKotlin(
         pkgName: String,
         objectName: String,
@@ -135,15 +202,20 @@ object GenericUiModuleStylePrecompiler {
     ): String = buildString {
         appendLine("package $pkgName")
         appendLine()
+        appendLine("import com.nexustools.genericui.enums.bootstrap.*")
+        appendLine("import com.nexustools.genericui.enums.css.*")
+        appendLine("import com.nexustools.genericui.enums.ui.ObjectFit")
         appendLine("import com.nexustools.genericui.res.Resources")
         appendLine("import com.nexustools.genericui.resources.ResourceTable")
         appendLine("import com.nexustools.genericui.resources.StyleResourceID")
-        appendLine("import com.nexustools.genericui.style.css.BackendStyleMask")
-        appendLine("import com.nexustools.genericui.style.css.CompiledSelectorSegment")
-        appendLine("import com.nexustools.genericui.style.css.CompiledStyleRule")
-        appendLine("import com.nexustools.genericui.style.css.CssStyleSheet")
-        appendLine("import com.nexustools.genericui.style.css.StyleSheetRegistry")
-        appendLine("import com.nexustools.genericui.style.sass.CssDeclarationApplyUtil")
+        appendLine("import com.nexustools.genericui.style.color.RgbaColor")
+        appendLine("import com.nexustools.genericui.style.css.*")
+        appendLine("import com.nexustools.genericui.style.gradient.Gradient.GradientStop")
+        appendLine("import com.nexustools.genericui.style.gradient.Gradient.LinearGradient")
+        appendLine("import com.nexustools.genericui.style.gradient.Gradient.RadialGradient")
+        appendLine("import com.nexustools.genericui.style.gradient.Gradient.RadialGradientShape")
+        appendLine("import com.nexustools.genericui.style.transition.CssTimingFunction")
+        appendLine("import com.nexustools.genericui.style.transition.CssTransitionSpec")
         appendLine()
         appendLine("/**")
         appendLine(" * Auto-generated `:system`-only precompiled [BlinkStyleSheet] for `${escapeKt(canonicalRelPath).trim('\"')}`.")
@@ -160,87 +232,24 @@ object GenericUiModuleStylePrecompiler {
                 "${escapeKt(stylesheetName)}, ${escapeKt(canonicalRelPath)}, ${escapeKt(moduleGroupId)})"
         )
         appendLine()
-        if (rules.isEmpty()) {
-            appendLine("    override val compiledRules: List<CompiledStyleRule> = emptyList()")
-        } else {
-            val chunks = rules.withIndex().toList().chunked(25)
-            appendLine("    override val compiledRules: List<CompiledStyleRule> = buildCompiledRules()")
-            appendLine()
-            appendLine("    private fun buildCompiledRules(): List<CompiledStyleRule> {")
-            appendLine("        val result = ArrayList<CompiledStyleRule>(${rules.size})")
-            for (idx in chunks.indices) {
-                appendLine("        result.addAll(buildCompiledRulesChunk$idx())")
-            }
-            appendLine("        return result")
-            appendLine("    }")
-            for ((chunkIdx, chunk) in chunks.withIndex()) {
-                appendLine()
-                appendLine("    private fun buildCompiledRulesChunk$chunkIdx(): List<CompiledStyleRule> = listOf(")
-                for ((localIdx, indexed) in chunk.withIndex()) {
-                    val ruleIdx = indexed.index
-                    val rule = indexed.value
-                    val comma = if (localIdx < chunk.lastIndex) "," else ""
-                    val declPairs = rule.declarations.entries.joinToString(", ") { (k, v) ->
-                        "${escapeKt(k)} to ${escapeKt(v)}"
-                    }
-                    val declMapExpr = if (declPairs.isEmpty()) "emptyMap()" else "mapOf($declPairs)"
-                    appendLine("        run {")
-                    appendLine("            val decls = $declMapExpr")
-                    appendLine("            CompiledStyleRule(")
-                    appendLine("                selector = ${escapeKt(rule.selector)},")
-                    appendLine("                segments = CompiledSelectorSegment.parseChain(${escapeKt(rule.selector)}),")
-                    appendLine("                style = CssDeclarationApplyUtil.fromDeclarations(decls),")
-                    appendLine("                declarations = decls,")
-                    appendLine("                specificity = ${rule.specificity},")
-                    appendLine("                sourceOrder = $ruleIdx,")
-                    appendLine("                mediaMinWidthPx = ${rule.mediaMinWidthPx ?: "null"},")
-                    appendLine("                mediaMaxWidthPx = ${rule.mediaMaxWidthPx ?: "null"},")
-                    if (rule.backendMask != GenericUiBackendStyleMask.ALL) {
-                        appendLine("                backendMask = ${GenericUiBackendStyleMask.formatKotlinExpr(rule.backendMask)},")
-                    }
-                    appendLine("                pseudoClass = null")
-                    appendLine("            )")
-                    appendLine("        }$comma")
-                }
-                appendLine("    )")
-            }
+        val codegenRules = rules.map {
+            GenericUiStyleKotlinCodegen.ParsedStyleRuleSpec(
+                selector = it.selector,
+                declarations = it.declarations,
+                specificity = it.specificity,
+                mediaMinWidthPx = it.mediaMinWidthPx,
+                mediaMaxWidthPx = it.mediaMaxWidthPx,
+                backendMask = it.backendMask
+            )
         }
+        GenericUiStyleKotlinCodegen.emitBlinkStyleSheetRulesAndKeyframes(
+            sb = this,
+            sortedRules = codegenRules,
+            keyframes = keyframes,
+            chunkSize = 25
+        )
         appendLine()
-        if (keyframes.isEmpty()) {
-            appendLine("    override val keyframes: Map<String, Map<String, Map<String, String>>> = emptyMap()")
-        } else {
-            val kfChunks = keyframes.entries.toList().chunked(16)
-            appendLine("    override val keyframes: Map<String, Map<String, Map<String, String>>> = buildKeyframes()")
-            appendLine()
-            appendLine("    private fun buildKeyframes(): Map<String, Map<String, Map<String, String>>> {")
-            appendLine("        val result = linkedMapOf<String, Map<String, Map<String, String>>>()")
-            for (idx in kfChunks.indices) {
-                appendLine("        result.putAll(buildKeyframesChunk$idx())")
-            }
-            appendLine("        return result")
-            appendLine("    }")
-            for ((chunkIdx, kfEntries) in kfChunks.withIndex()) {
-                appendLine()
-                appendLine("    private fun buildKeyframesChunk$chunkIdx(): Map<String, Map<String, Map<String, String>>> = mapOf(")
-                for ((kfIdx, kfEntry) in kfEntries.withIndex()) {
-                    val kfComma = if (kfIdx < kfEntries.lastIndex) "," else ""
-                    appendLine("        ${escapeKt(kfEntry.key)} to mapOf(")
-                    val steps = kfEntry.value.entries.toList()
-                    for ((stepIdx, stepEntry) in steps.withIndex()) {
-                        val stepComma = if (stepIdx < steps.lastIndex) "," else ""
-                        val declPairs = stepEntry.value.entries.joinToString(", ") {
-                            "${escapeKt(it.key)} to ${escapeKt(it.value)}"
-                        }
-                        val declMapExpr = if (declPairs.isEmpty()) "emptyMap()" else "mapOf($declPairs)"
-                        appendLine("            ${escapeKt(stepEntry.key)} to $declMapExpr$stepComma")
-                    }
-                    appendLine("        )$kfComma")
-                }
-                appendLine("    )")
-            }
-        }
-        appendLine()
-        appendLine("    override val ruleSet: BlinkRuleBucketMap = BlinkRuleBucketMap.fromCompiledStyleRules(compiledRules)")
+        appendLine("    override val ruleSet: BlinkRuleBucketMap by lazy { BlinkRuleBucketMap.fromCompiledStyleRules(compiledRules) }")
         appendLine()
         appendLine("    override val styleSheet: CssStyleSheet by lazy {")
         appendLine("        CssStyleSheet(")

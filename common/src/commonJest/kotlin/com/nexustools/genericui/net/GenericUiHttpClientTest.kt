@@ -12,6 +12,8 @@ import com.nexustools.knode.api.KNodeFetchHeaders
 import com.nexustools.knode.api.KNodeFetchModule
 import com.nexustools.knode.api.KNodeFetchResponse
 import com.nexustools.knode.buffer.KNodeBuffer
+import com.nexustools.knode.fetchcache.FetchCacheResponseInfo
+import com.nexustools.knode.fetchcache.FetchCacheStatus
 import com.nexustools.knode.io.KNodeReadable
 import com.nexustools.knode.jest.dsl.JestSuite
 import com.nexustools.knode.jest.dsl.JestSuiteNode
@@ -113,9 +115,21 @@ val genericUiHttpClientSuite: JestSuiteNode = jestSuite("GenericUiHttpClientTest
         }
 
         val url = "https://http-test.example.org/data.txt"
-        val first = GenericUiHttpClient.fetchBytes(url)
+        val firstResp = GenericUiHttpClient.fetch(url)
+        val first = firstResp.bytes().await().toByteArray()
         expect(first.decodeToString()).toEqual("payload-v1")
         expect(networkHits).toEqual(1)
+
+        if ((firstResp as? FetchCacheResponseInfo)?.cacheStatus == FetchCacheStatus.BYPASS) {
+            // On browser targets, FetchCache delegates HTTP caching directly to the browser
+            expect(GenericUiHttpClient.peekFreshBytes(url)).toBeNull()
+            val second = GenericUiHttpClient.fetchBytes(url)
+            expect(second.decodeToString()).toEqual("payload-v1")
+            expect(networkHits).toEqual(2)
+            GenericUiHttpClient.clearCache()
+            expect(GenericUiHttpClient.peekFreshBytes(url)).toBeNull()
+            return@it
+        }
 
         // Fresh disk peek succeeds synchronously without touching network
         val peeked = GenericUiHttpClient.peekFreshBytes(url)
@@ -172,14 +186,21 @@ val genericUiHttpClientSuite: JestSuiteNode = jestSuite("GenericUiHttpClientTest
         expect(noStoreBytes.decodeToString()).toEqual("hit-3")
         expect(GenericUiHttpClient.peekFreshBytes(url)).toBeNull()
 
-        // ONLY_IF_CACHED throws KNodeException("ERR_FETCH_ONLY_IF_CACHED") when uncached
-        var gotOnlyIfCachedMiss = false
+        // ONLY_IF_CACHED throws ERR_FETCH_ONLY_IF_CACHED when uncached, or delegates with BYPASS on browser targets
+        var outcomeVerified = false
         try {
-            GenericUiHttpClient.fetchBytes(url, cacheMode = HttpCacheMode.ONLY_IF_CACHED)
+            val onlyCachedResp = GenericUiHttpClient.fetch(
+                url,
+                KNodeFetchRequestInit(method = "GET", cache = HttpCacheMode.ONLY_IF_CACHED.whatwgValue)
+            )
+            if ((onlyCachedResp as? FetchCacheResponseInfo)?.cacheStatus == FetchCacheStatus.BYPASS) {
+                expect(onlyCachedResp.bytes().await().toByteArray().decodeToString()).toEqual("hit-4")
+                outcomeVerified = true
+            }
         } catch (err: com.nexustools.knode.exception.KNodeException) {
-            gotOnlyIfCachedMiss = (err.code == "ERR_FETCH_ONLY_IF_CACHED")
+            outcomeVerified = (err.code == "ERR_FETCH_ONLY_IF_CACHED")
         }
-        expect(gotOnlyIfCachedMiss).toBe(true)
+        expect(outcomeVerified).toBe(true)
     }
 
     it("ImageLoader synchronous load throws RemoteImageRequiresAsyncLoadException unless fresh on disk, and honors HttpCacheMode.RELOAD") {
@@ -235,5 +256,79 @@ val genericUiHttpClientSuite: JestSuiteNode = jestSuite("GenericUiHttpClientTest
         val asyncReloaded = ImageLoader.loadAsync(ImageSource.fromUrl(url, HttpCacheMode.RELOAD))
         expect(asyncReloaded.getPixel(1, 1).g).toEqual(200)
         expect(hits).toEqual(2)
+    }
+
+    it("CacheDirectoryFetchCacheStore indexes metadata across commit, updateMeta, delete, clear, and cold reload") {
+        val dir = com.nexustools.genericui.util.CacheDirectory(
+            appName = "HttpCacheStoreIndexTestApp",
+            subdirectory = "http-index"
+        )
+        val store = CacheDirectoryFetchCacheStore(dir)
+        store.clear()
+        try {
+            val primary1 = "GET https://index-test.example.org/a.png"
+            val variant1 = "v1"
+            val entry1 = com.nexustools.knode.fetchcache.FetchCacheEntry(
+                primaryKey = primary1,
+                variantKey = variant1,
+                method = "GET",
+                url = "https://index-test.example.org/a.png",
+                finalUrl = "https://index-test.example.org/a.png",
+                redirected = false,
+                status = 200,
+                statusText = "OK",
+                headers = mapOf("content-type" to "image/png"),
+                varyHeaders = emptyMap(),
+                requestSentAtMs = 1000L,
+                responseReceivedAtMs = 1010L,
+                storedAtMs = 1010L,
+                lastAccessedAtMs = 1010L,
+                bodySizeBytes = 0L
+            )
+            val tx1 = store.beginWrite(primary1, variant1)
+            tx1.writeBody(KNodeBuffer.from("alpha"))
+            tx1.commit(entry1)
+
+            val primary2 = "GET https://index-test.example.org/b.png"
+            val variant2 = "v1"
+            val entry2 = entry1.copy(
+                primaryKey = primary2,
+                variantKey = variant2,
+                url = "https://index-test.example.org/b.png",
+                finalUrl = "https://index-test.example.org/b.png"
+            )
+            val tx2 = store.beginWrite(primary2, variant2)
+            tx2.writeBody(KNodeBuffer.from("bravo-2"))
+            tx2.commit(entry2)
+
+            val allMeta = store.listMeta(null)
+            expect(allMeta.size).toEqual(2)
+            expect(store.listMeta(primary1).single().bodySizeBytes).toEqual(5L)
+            expect(store.readMeta(primary2, variant2)?.bodySizeBytes).toEqual(7L)
+
+            val updated1 = entry1.copy(statusText = "Revalidated", lastAccessedAtMs = 2000L, bodySizeBytes = 5L)
+            store.updateMeta(updated1)
+            expect(store.readMeta(primary1, variant1)?.statusText).toEqual("Revalidated")
+            expect(store.listMeta(null).first { it.primaryKey == primary1 }.lastAccessedAtMs).toEqual(2000L)
+
+            store.delete(primary2, variant2)
+            expect(store.listMeta(null).size).toEqual(1)
+            expect(store.listMeta(primary2).isEmpty()).toBe(true)
+            expect(store.readMeta(primary2, variant2)).toBeNull()
+
+            if (dir.nativeImpl.usesFileSystemBasePath) {
+                expect(store.listMetaSync(primary1).single().statusText).toEqual("Revalidated")
+                expect(store.readMetaSync(primary1, variant1)?.lastAccessedAtMs).toEqual(2000L)
+
+                // Cold second store must load persisted entry from disk via listMeta(null)
+                val coldStore = CacheDirectoryFetchCacheStore(dir)
+                val coldAll = coldStore.listMeta(null)
+                expect(coldAll.size).toEqual(1)
+                expect(coldAll.single().primaryKey).toEqual(primary1)
+                expect(coldAll.single().statusText).toEqual("Revalidated")
+            }
+        } finally {
+            store.clear()
+        }
     }
 }

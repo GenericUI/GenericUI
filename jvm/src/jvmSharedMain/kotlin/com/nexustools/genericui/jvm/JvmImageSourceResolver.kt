@@ -5,6 +5,7 @@ import com.nexustools.genericui.image.cache.ImageCacheManager
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.resources.ResourceResolver
 import java.io.File
+import java.io.IOException
 import java.net.URI
 
 /**
@@ -97,7 +98,8 @@ object JvmImageSourceResolver {
         }
         try {
             return File(URI.create(normalizedForUri))
-        } catch (_: Throwable) {
+        } catch (_: IllegalArgumentException) {
+            // Fall through to manual file: path parsing for non-RFC characters such as raw spaces.
         }
         val afterScheme = trimmed.substring(5)
         val pathPart = when {
@@ -141,11 +143,8 @@ object JvmImageSourceResolver {
         val isFileScheme = clean.startsWith("file:", ignoreCase = true)
         if (isFileScheme) {
             val uriFile = resolveFileUri(clean)
-            if (uriFile != null && uriFile.isFile && uriFile.exists()) {
-                try {
-                    return uriFile.readBytes()
-                } catch (_: Throwable) {
-                }
+            if (uriFile != null) {
+                readFileBytesOrNull(uriFile)?.let { return it }
             }
         }
 
@@ -158,12 +157,7 @@ object JvmImageSourceResolver {
                 File("../src/commonMain/resources/$clean")
             )
             for (f in candidates) {
-                if (f.isFile && f.exists()) {
-                    try {
-                        return f.readBytes()
-                    } catch (_: Throwable) {
-                    }
-                }
+                readFileBytesOrNull(f)?.let { return it }
             }
         }
 
@@ -179,7 +173,8 @@ object JvmImageSourceResolver {
                 if (stream != null) {
                     val bytes = try {
                         stream.use { it.readBytes() }
-                    } catch (_: Throwable) {
+                    } catch (ex: IOException) {
+                        System.err.println("[GenericUI] Failed to read classpath image resource '$resPath': ${ex.message}")
                         null
                     }
                     if (bytes != null && bytes.isNotEmpty()) return bytes
@@ -187,6 +182,19 @@ object JvmImageSourceResolver {
             }
         }
         return null
+    }
+
+    private fun readFileBytesOrNull(file: File): ByteArray? {
+        if (!file.isFile || !file.exists()) return null
+        return try {
+            file.readBytes()
+        } catch (ex: IOException) {
+            System.err.println("[GenericUI] Failed to read image file '${file.path}': ${ex.message}")
+            null
+        } catch (ex: SecurityException) {
+            System.err.println("[GenericUI] Denied reading image file '${file.path}': ${ex.message}")
+            null
+        }
     }
 
     private fun buildClasspathCandidates(clean: String): List<String> {

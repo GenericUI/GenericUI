@@ -302,9 +302,7 @@ open class ColumnLayout(
 
     override fun onConfigurationChanged(config: WindowConfiguration) {
         super.onConfigurationChanged(config)
-        val widthDp = breakpointSpec.toDp(config.widthPx, config.densityScale).toFloat()
-        val heightDp = breakpointSpec.toDp(config.heightPx, config.densityScale).toFloat()
-        updateViewport(widthDp, heightDp)
+        updateViewport(config.widthDp.toFloat(), config.heightDp.toFloat())
     }
 
     override fun onResize(viewportWidth: Int, viewportHeight: Int) {

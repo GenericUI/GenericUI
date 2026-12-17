@@ -3,6 +3,7 @@
 package com.nexustools.genericui.apple
 
 import com.nexustools.genericui.nativeimpl.system.UiTimerNativeImpl
+import platform.Foundation.NSCondition
 import platform.Foundation.NSDate
 import platform.Foundation.NSDefaultRunLoopMode
 import platform.Foundation.NSRunLoop
@@ -21,7 +22,6 @@ import platform.darwin.dispatch_source_set_event_handler
 import platform.darwin.dispatch_source_set_timer
 import platform.darwin.dispatch_source_t
 import platform.darwin.dispatch_time
-import platform.posix.usleep
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -29,6 +29,7 @@ class AppleUiTimerNativeImpl(
     private val targetQueue: dispatch_queue_t = dispatch_get_main_queue()
 ) : UiTimerNativeImpl {
     private val lock = AppleReentrantLock()
+    private val stateCondition = NSCondition()
     private val entries = LinkedHashMap<Int, TimerEntry>()
     private var nextTimerId = 1
     private var totalFirings = 0
@@ -72,23 +73,31 @@ class AppleUiTimerNativeImpl(
         val beforeCount = lock.withLock { totalFirings }
         val deadline = TimeSource.Monotonic.markNow() + deltaMs.milliseconds
         val isMain = NSThread.isMainThread
-        while (TimeSource.Monotonic.markNow() < deadline && !isDisposed) {
-            val remainingMs = (deadline - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(1L)
-            val sliceSec = minOf(remainingMs, 10L).toDouble() / 1000.0
-            if (isMain) {
+        if (isMain) {
+            while (TimeSource.Monotonic.markNow() < deadline && !isDisposed) {
+                val remainingMs = (deadline - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(1L)
+                val sliceSec = minOf(remainingMs, 10L).toDouble() / 1000.0
                 NSRunLoop.currentRunLoop.runMode(
                     NSDefaultRunLoopMode,
                     beforeDate = NSDate.dateWithTimeIntervalSinceNow(sliceSec)
                 )
-            } else {
-                usleep((minOf(remainingMs, 10L) * 1000L).toUInt())
             }
-        }
-        if (isMain) {
             NSRunLoop.currentRunLoop.runMode(
                 NSDefaultRunLoopMode,
                 beforeDate = NSDate.dateWithTimeIntervalSinceNow(0.0)
             )
+        } else {
+            stateCondition.lock()
+            try {
+                while (!isDisposed) {
+                    val remainingMs = (deadline - TimeSource.Monotonic.markNow()).inWholeMilliseconds
+                    if (remainingMs <= 0L) break
+                    val targetDate = NSDate.dateWithTimeIntervalSinceNow(remainingMs.toDouble() / 1000.0)
+                    stateCondition.waitUntilDate(targetDate)
+                }
+            } finally {
+                stateCondition.unlock()
+            }
         }
         return lock.withLock { (totalFirings - beforeCount).coerceAtLeast(0) }
     }
@@ -120,6 +129,12 @@ class AppleUiTimerNativeImpl(
             }
         }
         if (!alreadyDisposed) {
+            stateCondition.lock()
+            try {
+                stateCondition.broadcast()
+            } finally {
+                stateCondition.unlock()
+            }
             clearAllTimers()
         }
     }

@@ -1,10 +1,12 @@
 package com.nexustools.genericui.jvm
 
 import com.nexustools.genericui.threading.DefaultUiThreadDispatcherNativeImpl
-import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Shared JVM and Android (`minSdk >= 24`) implementation of
@@ -27,19 +29,32 @@ abstract class JvmUiThreadDispatcherBase(
     @Volatile
     private var pumpingUiThread: Thread? = null
 
-    private val blockingUiRequests = ConcurrentLinkedQueue<() -> Unit>()
+    private val blockingUiRequests = LinkedBlockingQueue<() -> Unit>()
+    private val logicDoneWakeup: () -> Unit = {}
 
     private val logicExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread({
             try {
                 onLogicThreadStarted()
-            } catch (_: Throwable) {
+            } catch (err: Error) {
+                throw err
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
+                System.err.println("[GenericUI] onLogicThreadStarted hook failed: ${ex.message}")
             }
             runnable.run()
         }, logicThreadName).apply {
             isDaemon = true
             logicWorkerThread = this
         }
+    }
+
+    /**
+     * Shuts down the dedicated logic worker executor.
+     */
+    fun shutdown() {
+        logicExecutor.shutdownNow()
     }
 
     /**
@@ -75,6 +90,7 @@ abstract class JvmUiThreadDispatcherBase(
         if (uiBlockingOverrideDepth > 0) return true
         if (isOnLogicThread()) return false
         if (canPostToToolkitUiThread()) return isOnToolkitMainThread()
+        if (logicWorkerThread != null) return true
         return isOnToolkitMainThread() || super.isOnUiThread()
     }
 
@@ -107,21 +123,21 @@ abstract class JvmUiThreadDispatcherBase(
                 @Suppress("UNCHECKED_CAST")
                 return result as T
             }
-            if (canPostToToolkitUiThread() && !isOnToolkitMainThread()) {
-                var result: Any? = null
-                var failure: Throwable? = null
-                val handled = runOnToolkitUiThreadSync {
-                    try {
-                        result = super.runOnUiBlocking(block)
-                    } catch (t: Throwable) {
-                        failure = t
-                    }
+        }
+        if (canPostToToolkitUiThread() && !isOnToolkitMainThread()) {
+            var result: Any? = null
+            var failure: Throwable? = null
+            val handled = runOnToolkitUiThreadSync {
+                try {
+                    result = super.runOnUiBlocking(block)
+                } catch (t: Throwable) {
+                    failure = t
                 }
-                if (handled) {
-                    failure?.let { throw it }
-                    @Suppress("UNCHECKED_CAST")
-                    return result as T
-                }
+            }
+            if (handled) {
+                failure?.let { throw it }
+                @Suppress("UNCHECKED_CAST")
+                return result as T
             }
         }
         return super.runOnUiBlocking(block)
@@ -136,7 +152,12 @@ abstract class JvmUiThreadDispatcherBase(
         logicExecutor.execute {
             try {
                 drainLogicQueue()
-            } catch (_: Throwable) {
+            } catch (err: Error) {
+                throw err
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
+                System.err.println("[GenericUI] Uncaught exception in postToLogic: ${ex.message}")
             }
             if (uiBlockingOverrideDepth == 0 && hasPendingUiTasks()) {
                 if (canPostToToolkitUiThread()) {
@@ -154,9 +175,10 @@ abstract class JvmUiThreadDispatcherBase(
             return
         }
         enqueueLogicTask(block)
-        val latch = CountDownLatch(1)
-        var logicFailure: Throwable? = null
         val isToolkitMain = isOnToolkitMainThread()
+        val done = AtomicBoolean(false)
+        val latch = if (isToolkitMain) null else CountDownLatch(1)
+        var logicFailure: Throwable? = null
         val previousPumper = pumpingUiThread
         if (isToolkitMain) {
             pumpingUiThread = Thread.currentThread()
@@ -168,22 +190,24 @@ abstract class JvmUiThreadDispatcherBase(
                 } catch (t: Throwable) {
                     logicFailure = t
                 } finally {
-                    latch.countDown()
+                    done.set(true)
+                    latch?.countDown()
+                    if (isToolkitMain) {
+                        blockingUiRequests.put(logicDoneWakeup)
+                    }
                 }
             }
             if (isToolkitMain) {
-                while (!latch.await(1, TimeUnit.MILLISECONDS)) {
-                    while (true) {
-                        val req = blockingUiRequests.poll() ?: break
-                        req()
-                    }
+                while (!done.get()) {
+                    val req = blockingUiRequests.take()
+                    req()
                 }
                 while (true) {
                     val req = blockingUiRequests.poll() ?: break
                     req()
                 }
             } else {
-                latch.await()
+                latch!!.await()
             }
         } finally {
             if (isToolkitMain) {
@@ -202,5 +226,50 @@ abstract class JvmUiThreadDispatcherBase(
             }
         }
         logicFailure?.let { throw it }
+    }
+
+    private fun awaitLogicExecutorQuiescence() {
+        val worker = logicWorkerThread
+        if (Thread.currentThread() === worker || isOnToolkitMainThread() || logicExecutor.isShutdown) {
+            return
+        }
+        try {
+            logicExecutor.submit {}.get()
+        } catch (_: RejectedExecutionException) {
+            // Executor already shut down.
+        }
+    }
+
+    override fun flushAllQueues() {
+        awaitLogicExecutorQuiescence()
+        var pass = 0
+        while (pass < 64 && (hasPendingLogicTasks() || hasPendingUiTasks())) {
+            pass++
+            if (hasPendingLogicTasks()) {
+                val savedUiBlockingDepth = uiBlockingOverrideDepth
+                uiBlockingOverrideDepth = 0
+                try {
+                    drainLogicQueue()
+                } finally {
+                    uiBlockingOverrideDepth = savedUiBlockingDepth
+                }
+            }
+            if (hasPendingUiTasks()) {
+                val savedLogicDepth = logicExecutionDepth
+                logicExecutionDepth = 0
+                try {
+                    if (canPostToToolkitUiThread() && !isOnToolkitMainThread()) {
+                        runOnUiBlocking { drainUiQueue() }
+                    } else {
+                        drainUiQueue()
+                    }
+                } finally {
+                    logicExecutionDepth = savedLogicDepth
+                }
+            }
+            if (!hasPendingLogicTasks() && !hasPendingUiTasks()) {
+                awaitLogicExecutorQuiescence()
+            }
+        }
     }
 }

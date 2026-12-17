@@ -191,9 +191,11 @@ open class AspectRatioLayout(
 
     override fun onConfigurationChanged(config: WindowConfiguration) {
         super.onConfigurationChanged(config)
-        val widthDp = breakpointSpec.toDp(config.widthPx, config.densityScale).toFloat()
-        val heightDp = breakpointSpec.toDp(config.heightPx, config.densityScale).toFloat()
-        updateViewport(widthDp, heightDp, config.smallestScreenWidthDp)
+        updateViewport(
+            viewportWidthDp = config.widthDp.toFloat(),
+            viewportHeightDp = config.heightDp.toFloat(),
+            smallestScreenWidthDp = config.smallestScreenWidthDp
+        )
     }
 
     companion object {

@@ -2,6 +2,7 @@ package com.nexustools.genericui.curses.core
 
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.curses.terminal.CursesColorQuantizer
+import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.enums.bootstrap.FontWeight
 import com.nexustools.genericui.enums.css.CssFontStyle
 import com.nexustools.genericui.enums.css.CssTextDecoration
@@ -9,10 +10,16 @@ import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.event.PointerEvent
 import com.nexustools.genericui.event.WheelEvent
 import com.nexustools.genericui.geometry.Rect
+import com.nexustools.genericui.nativeimpl.action.ButtonNativeImpl
+import com.nexustools.genericui.nativeimpl.typography.MarkdownViewNativeImpl
+import com.nexustools.genericui.nativeimpl.typography.TextNativeImpl
 import com.nexustools.genericui.style.bootstrap.ComponentBootstrap
 import com.nexustools.genericui.style.css.ComponentStyle
 import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.style.policy.AestheticStylePolicy
 import com.nexustools.genericui.style.transition.CssTransitionSpec
+import com.nexustools.genericui.system.style.SemanticSurfacePaintSpec
+import com.nexustools.genericui.system.style.SemanticSurfaceStyleResolver
 
 /**
  * Shared base [NativeImpl] implementation for all terminal/curses leaf and container widgets.
@@ -100,33 +107,113 @@ open class CursesBaseNativeImpl<out W : CursesWidgetHandle>(
             "id" -> nativeWidget.id = value
             "tabindex" -> nativeWidget.tabIndex = value?.toIntOrNull() ?: 0
             "focusable" -> nativeWidget.isFocusable = value?.toBooleanStrictOrNull() ?: nativeWidget.isFocusable
+            "data-style-engine" -> nativeWidget.computedStyle?.let { applyComputedStyle(it) }
         }
         requestRelayoutIfNeeded()
+    }
+
+    open fun isHostedInCustomStyleEngine(): Boolean {
+        var cur: CursesWidgetHandle? = nativeWidget
+        while (cur != null) {
+            when (cur.attributes["data-style-engine"]?.trim()?.lowercase()) {
+                "custom" -> return true
+                "native" -> return false
+            }
+            cur = cur.parent
+        }
+        return false
+    }
+
+    open fun allowsAestheticStyleSkinning(): Boolean {
+        if (isHostedInCustomStyleEngine()) return true
+        val tagName = nativeWidget.attributes["tagName"] ?: nativeWidget.tag
+        return AestheticStylePolicy.isExplicitlyStyledTagOrPrefix(tagName, componentClassPrefix)
+    }
+
+    open fun allowsBootstrapSemanticColors(): Boolean {
+        if (isHostedInCustomStyleEngine()) return true
+        if (this is ButtonNativeImpl<*>) return true
+        val tagName = nativeWidget.attributes["tagName"] ?: nativeWidget.tag
+        return AestheticStylePolicy.isStandardButtonTagOrPrefix(tagName, componentClassPrefix) ||
+            AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix(tagName, componentClassPrefix)
+    }
+
+    open fun allowsTypographyStyleOverrides(): Boolean {
+        if (allowsAestheticStyleSkinning()) return true
+        val tagName = (nativeWidget.attributes["tagName"] ?: nativeWidget.tag)
+            .trim()
+            .lowercase()
+            .removePrefix("genericui:")
+        val prefixTokens = componentClassPrefix
+            .trim()
+            .lowercase()
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+        val role = nativeWidget.attributes["componentRole"]?.trim()?.lowercase()
+        if (role == "badge" || tagName == "badge" || "badge" in prefixTokens || "badge" in nativeWidget.classes) {
+            return false
+        }
+        return this is TextNativeImpl<*> ||
+            this is MarkdownViewNativeImpl<*> ||
+            tagName in TYPOGRAPHY_TAGS ||
+            prefixTokens.any { it in TYPOGRAPHY_TAGS }
+    }
+
+    internal fun effectiveSemanticBootstrapType(): BootstrapType? {
+        if (!allowsBootstrapSemanticColors()) return null
+        val bootstrap = nativeWidget.componentBootstrap ?: return null
+        return bootstrap.backgroundType?.takeIf { it.isSemantic }
+            ?: bootstrap.type?.takeIf { it.isSemantic }
+    }
+
+    internal fun resolveSemanticSurface(darkMode: Boolean = true): SemanticSurfacePaintSpec? {
+        if (!allowsBootstrapSemanticColors()) return null
+        val tagName = nativeWidget.attributes["tagName"] ?: nativeWidget.tag
+        val classTokens = buildSet {
+            addAll(nativeWidget.classes)
+            componentClassPrefix.split(Regex("\\s+")).filter { it.isNotEmpty() }.forEach(::add)
+        }
+        val snapshot = nativeWidget.componentBootstrap?.toStyleSnapshot(componentClassPrefix)
+        return SemanticSurfaceStyleResolver.resolveForTagAndClasses(
+            tagName = tagName,
+            classTokens = classTokens,
+            snapshot = snapshot,
+            darkTheme = darkMode
+        )
     }
 
     override fun getBounds(): Rect = nativeWidget.boundsPx
 
     override fun applyComputedStyle(style: ComputedStyle) {
         nativeWidget.computedStyle = style
-        style.textColor?.takeIf { it.a > 0 }?.let { c ->
-            nativeWidget.fgColorRgb = CursesColorQuantizer.rgb(c.r, c.g, c.b)
+        if (allowsTypographyStyleOverrides()) {
+            val fg = style.textColor?.takeIf { it.a > 0 }
+            nativeWidget.fgColorRgb = if (fg != null) CursesColorQuantizer.rgb(fg.r, fg.g, fg.b) else -1
+            nativeWidget.fontBold = style.fontWeight == FontWeight.BOLD ||
+                (style.fontWeightNumeric != null && style.fontWeightNumeric!! >= 600)
+            nativeWidget.fontItalic = style.fontStyle == CssFontStyle.ITALIC || style.fontStyle == CssFontStyle.OBLIQUE
+            nativeWidget.textUnderline = style.textDecoration == CssTextDecoration.UNDERLINE
+        } else {
+            nativeWidget.fgColorRgb = -1
+            nativeWidget.fontBold = false
+            nativeWidget.fontItalic = false
+            nativeWidget.textUnderline = false
         }
-        style.backgroundColor?.takeIf { it.a > 0 }?.let { c ->
-            nativeWidget.bgColorRgb = CursesColorQuantizer.rgb(c.r, c.g, c.b)
+        if (allowsAestheticStyleSkinning()) {
+            val bg = style.backgroundColor?.takeIf { it.a > 0 }
+            val border = style.borderColor?.takeIf { it.a > 0 }
+            val accent = style.accentColor?.takeIf { it.a > 0 }
+            val focus = style.focusRingColor?.takeIf { it.a > 0 }
+            nativeWidget.bgColorRgb = if (bg != null) CursesColorQuantizer.rgb(bg.r, bg.g, bg.b) else -1
+            nativeWidget.borderColorRgb = if (border != null) CursesColorQuantizer.rgb(border.r, border.g, border.b) else -1
+            nativeWidget.accentColorRgb = if (accent != null) CursesColorQuantizer.rgb(accent.r, accent.g, accent.b) else -1
+            nativeWidget.focusRingColorRgb = if (focus != null) CursesColorQuantizer.rgb(focus.r, focus.g, focus.b) else -1
+        } else {
+            nativeWidget.bgColorRgb = -1
+            nativeWidget.borderColorRgb = -1
+            nativeWidget.accentColorRgb = -1
+            nativeWidget.focusRingColorRgb = -1
         }
-        style.borderColor?.takeIf { it.a > 0 }?.let { c ->
-            nativeWidget.borderColorRgb = CursesColorQuantizer.rgb(c.r, c.g, c.b)
-        }
-        style.accentColor?.takeIf { it.a > 0 }?.let { c ->
-            nativeWidget.accentColorRgb = CursesColorQuantizer.rgb(c.r, c.g, c.b)
-        }
-        style.focusRingColor?.takeIf { it.a > 0 }?.let { c ->
-            nativeWidget.focusRingColorRgb = CursesColorQuantizer.rgb(c.r, c.g, c.b)
-        }
-        nativeWidget.fontBold = style.fontWeight == FontWeight.BOLD ||
-            (style.fontWeightNumeric != null && style.fontWeightNumeric!! >= 600)
-        nativeWidget.fontItalic = style.fontStyle == CssFontStyle.ITALIC || style.fontStyle == CssFontStyle.OBLIQUE
-        nativeWidget.textUnderline = style.textDecoration == CssTextDecoration.UNDERLINE
         style.zIndex?.let { nativeWidget.zIndex = it }
         requestRelayoutIfNeeded()
     }
@@ -254,5 +341,33 @@ open class CursesBaseNativeImpl<out W : CursesWidgetHandle>(
         disposed = true
         nativeWidget.clearChildren()
         nativeWidget.parent?.removeChild(nativeWidget)
+    }
+
+    private companion object {
+        private val TYPOGRAPHY_TAGS = setOf(
+            "p",
+            "span",
+            "label",
+            "text",
+            "heading",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "strong",
+            "b",
+            "em",
+            "i",
+            "small",
+            "code",
+            "pre",
+            "codeblock",
+            "blockquote",
+            "a",
+            "markdown",
+            "markdownview"
+        )
     }
 }

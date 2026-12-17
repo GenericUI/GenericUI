@@ -1,5 +1,6 @@
 package com.nexustools.genericui.core
 
+import com.nexustools.genericui.enums.ui.GlassSurfaceStyle
 import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.event.PointerEvent
 import com.nexustools.genericui.event.WheelEvent
@@ -48,6 +49,11 @@ interface NativeImpl<out W> : Disposable {
     fun applyComputedStyle(style: ComputedStyle)
     fun applyComponentStyle(style: ComponentStyle) {}
     fun applyComponentBootstrap(bootstrap: ComponentBootstrap) {}
+    fun setGlassSurfaceAppearance(
+        style: GlassSurfaceStyle,
+        cornerRadiusPx: Float? = null,
+        isFloatingChrome: Boolean = false
+    ) {}
     fun onThemeChanged() {}
     fun beginBatchAttach() {}
     fun endBatchAttach() {}

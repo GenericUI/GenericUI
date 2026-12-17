@@ -10,6 +10,7 @@ import com.nexustools.genericui.image.ImageSource
 import com.nexustools.genericui.image.PixelFormat
 import com.nexustools.genericui.image.cache.ImageCacheManager
 import com.nexustools.genericui.image.codec.LibPngCodec
+import com.nexustools.genericui.net.RemoteImageRequiresAsyncLoadException
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceType
 import com.nexustools.genericui.style.color.RgbaColor
@@ -416,7 +417,9 @@ val jvmRuntimeDispatchIoAndErrorPropagationSuite: JestSuiteNode = jestSuite("Jvm
         expect(JvmImageSourceResolver.resolveFileUri("file://")).toBeNull()
         expect(JvmImageSourceResolver.resolveFileUri("file://localhost/tmp/test.png")).toBeNotNull()
         expect(JvmImageSourceResolver.fetchUrlOrLocalBytes("   ")).toBeNull()
-        expect(JvmImageSourceResolver.fetchUrlOrLocalBytes("http://127.0.0.1:1/unreachable.png")).toBeNull()
+        expect {
+            JvmImageSourceResolver.fetchUrlOrLocalBytes("http://127.0.0.1:1/unreachable.png")
+        }.toThrow(RemoteImageRequiresAsyncLoadException::class)
 
         // JvmImageCodecBase platform failure falls back to built-in LibPngCodec & RAW_RGBA encoding
         val fallbackCodec = object : JvmImageCodecBase(installResolverHooks = false) {

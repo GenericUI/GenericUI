@@ -19,6 +19,8 @@ import com.nexustools.knode.runtime.KNodeModuleId
 import com.nexustools.knode.runtime.KNodeModuleRegistry
 import com.nexustools.knode.runtime.KNodePlatformLock
 import kotlin.concurrent.atomics.AtomicLong
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * [SynchronousFetchCacheStore] backed by a GenericUI [CacheDirectory], providing
@@ -32,7 +34,87 @@ class CacheDirectoryFetchCacheStore(
 ) : SynchronousFetchCacheStore {
 
     private val lock = KNodePlatformLock()
+    private val indexLoadMutex = Mutex()
     private val txSeq = AtomicLong(0L)
+    private var indexLoaded: Boolean = false
+    private var indexLoading: Boolean = false
+    private val indexedEntries = LinkedHashMap<Pair<String, String>, FetchCacheEntry>()
+    private val indexedByPrimary = HashMap<String, LinkedHashMap<String, FetchCacheEntry>>()
+    private val deletedWhileLoading = HashSet<Pair<String, String>>()
+
+    private fun putIndexedLocked(entry: FetchCacheEntry) {
+        val key = entry.primaryKey to entry.variantKey
+        indexedEntries[key] = entry
+        val byVariant = indexedByPrimary.getOrPut(entry.primaryKey) { LinkedHashMap() }
+        byVariant[entry.variantKey] = entry
+    }
+
+    private fun removeIndexedLocked(primaryKey: String, variantKey: String) {
+        indexedEntries.remove(primaryKey to variantKey)
+        val byVariant = indexedByPrimary[primaryKey]
+        if (byVariant != null) {
+            byVariant.remove(variantKey)
+            if (byVariant.isEmpty()) {
+                indexedByPrimary.remove(primaryKey)
+            }
+        }
+    }
+
+    private suspend fun ensureIndexLoadedAsync() {
+        if (lock.withLock { indexLoaded }) return
+        indexLoadMutex.withLock {
+            val alreadyLoaded = lock.withLock {
+                if (indexLoaded) {
+                    true
+                } else {
+                    indexLoading = true
+                    deletedWhileLoading.clear()
+                    false
+                }
+            }
+            if (alreadyLoaded) return@withLock
+            try {
+                val names = lock.withLock { cacheDirectory.listFiles() }
+                val bodyNames = HashSet<String>(names.size)
+                for (name in names) {
+                    if (name.endsWith(BODY_SUFFIX)) {
+                        bodyNames.add(name)
+                    }
+                }
+                val loaded = ArrayList<FetchCacheEntry>()
+                for (name in names) {
+                    if (!name.startsWith(ENTRY_PREFIX) || !name.endsWith(META_SUFFIX)) continue
+                    val bName = bodyFileNameFromMetaName(name)
+                    if (bName !in bodyNames) {
+                        logger.warn("Cache body missing for '$name'; removing orphaned metadata")
+                        cacheDirectory.delete(name)
+                        continue
+                    }
+                    val entry = readMetaByNamesAsync(name, bName, verifyExists = false)
+                    if (entry != null) {
+                        loaded.add(entry)
+                    }
+                }
+                lock.withLock {
+                    if (!indexLoaded) {
+                        for (entry in loaded) {
+                            val key = entry.primaryKey to entry.variantKey
+                            if (key !in indexedEntries && key !in deletedWhileLoading) {
+                                putIndexedLocked(entry)
+                            }
+                        }
+                        deletedWhileLoading.clear()
+                        indexLoaded = true
+                    }
+                }
+            } finally {
+                lock.withLock {
+                    indexLoading = false
+                    deletedWhileLoading.clear()
+                }
+            }
+        }
+    }
 
     private fun canUseKNodeFs(): Boolean =
         cacheDirectory.nativeImpl.usesFileSystemBasePath && KNodeModuleRegistry.isRegistered(KNodeModuleId.FS)
@@ -54,6 +136,8 @@ class CacheDirectoryFetchCacheStore(
         metaName.removeSuffix(META_SUFFIX) + BODY_SUFFIX
 
     override suspend fun readMeta(primaryKey: String, variantKey: String): FetchCacheEntry? {
+        val (loaded, cached) = lock.withLock { indexLoaded to indexedEntries[primaryKey to variantKey] }
+        if (cached != null || loaded) return cached
         val pHash = sha256Hex(primaryKey)
         val vHash = sha256Hex(variantKey)
         return readMetaByNamesAsync(metaFileName(pHash, vHash), bodyFileName(pHash, vHash))
@@ -63,7 +147,10 @@ class CacheDirectoryFetchCacheStore(
         val pHash = sha256Hex(primaryKey)
         val vHash = sha256Hex(variantKey)
         val bName = bodyFileName(pHash, vHash)
-        if (!cacheDirectory.exists(bName)) return null
+        if (!cacheDirectory.exists(bName)) {
+            lock.withLock { removeIndexedLocked(primaryKey, variantKey) }
+            return null
+        }
         if (canUseKNodeFs() || !cacheDirectory.nativeImpl.usesFileSystemBasePath) {
             return cacheDirectory.openReadable(bName)
         }
@@ -151,6 +238,10 @@ class CacheDirectoryFetchCacheStore(
                             }
                         }
                     }
+                    lock.withLock {
+                        putIndexedLocked(committed)
+                        deletedWhileLoading.remove(committed.primaryKey to committed.variantKey)
+                    }
                 } catch (err: Throwable) {
                     cleanupTempFiles()
                     throw err
@@ -185,7 +276,10 @@ class CacheDirectoryFetchCacheStore(
         val vHash = sha256Hex(entry.variantKey)
         val mName = metaFileName(pHash, vHash)
         val bName = bodyFileName(pHash, vHash)
-        if (!cacheDirectory.exists(mName) || !cacheDirectory.exists(bName)) return
+        if (!cacheDirectory.exists(mName) || !cacheDirectory.exists(bName)) {
+            lock.withLock { removeIndexedLocked(entry.primaryKey, entry.variantKey) }
+            return
+        }
         val encoded = EntryMetaJsonCodec.encode(entry)
         if (canUseKNodeFs()) {
             val nonce = txSeq.fetchAndAdd(1L) + 1L
@@ -204,6 +298,10 @@ class CacheDirectoryFetchCacheStore(
                 cacheDirectory.writeText(mName, encoded)
             }
         }
+        lock.withLock {
+            putIndexedLocked(entry)
+            deletedWhileLoading.remove(entry.primaryKey to entry.variantKey)
+        }
     }
 
     override suspend fun delete(primaryKey: String, variantKey: String) {
@@ -212,11 +310,23 @@ class CacheDirectoryFetchCacheStore(
         lock.withLock {
             cacheDirectory.delete(metaFileName(pHash, vHash))
             cacheDirectory.delete(bodyFileName(pHash, vHash))
+            removeIndexedLocked(primaryKey, variantKey)
+            if (indexLoading) {
+                deletedWhileLoading.add(primaryKey to variantKey)
+            }
         }
     }
 
     override suspend fun listMeta(primaryKey: String?): List<FetchCacheEntry> {
-        val prefix = if (primaryKey != null) primaryPrefix(sha256Hex(primaryKey)) else ENTRY_PREFIX
+        if (primaryKey == null) {
+            ensureIndexLoadedAsync()
+            return lock.withLock { indexedEntries.values.toList() }
+        }
+        val indexed = lock.withLock {
+            if (indexLoaded) indexedByPrimary[primaryKey]?.values?.toList().orEmpty() else null
+        }
+        if (indexed != null) return indexed
+        val prefix = primaryPrefix(sha256Hex(primaryKey))
         val names = lock.withLock { cacheDirectory.listFiles() }
         val out = ArrayList<FetchCacheEntry>()
         for (name in names) {
@@ -230,12 +340,21 @@ class CacheDirectoryFetchCacheStore(
     }
 
     override suspend fun clear() {
-        lock.withLock {
-            cacheDirectory.clear()
+        indexLoadMutex.withLock {
+            lock.withLock {
+                cacheDirectory.clear()
+                indexedEntries.clear()
+                indexedByPrimary.clear()
+                deletedWhileLoading.clear()
+                indexLoaded = true
+            }
         }
     }
 
     override fun listMetaSync(primaryKey: String): List<FetchCacheEntry> = lock.withLock {
+        if (indexLoaded) {
+            return@withLock indexedByPrimary[primaryKey]?.values?.toList().orEmpty()
+        }
         val prefix = primaryPrefix(sha256Hex(primaryKey))
         val out = ArrayList<FetchCacheEntry>()
         for (name in cacheDirectory.listFiles()) {
@@ -249,6 +368,8 @@ class CacheDirectoryFetchCacheStore(
     }
 
     override fun readMetaSync(primaryKey: String, variantKey: String): FetchCacheEntry? = lock.withLock {
+        val cached = indexedEntries[primaryKey to variantKey]
+        if (cached != null || indexLoaded) return@withLock cached
         val pHash = sha256Hex(primaryKey)
         val vHash = sha256Hex(variantKey)
         readMetaByNamesSync(metaFileName(pHash, vHash), bodyFileName(pHash, vHash))
@@ -258,19 +379,22 @@ class CacheDirectoryFetchCacheStore(
         val pHash = sha256Hex(primaryKey)
         val vHash = sha256Hex(variantKey)
         val bName = bodyFileName(pHash, vHash)
-        if (!cacheDirectory.exists(bName)) return@withLock null
+        if (!cacheDirectory.exists(bName)) {
+            removeIndexedLocked(primaryKey, variantKey)
+            return@withLock null
+        }
         cacheDirectory.readBytes(bName)
     }
 
-    private suspend fun readMetaByNamesAsync(mName: String, bName: String): FetchCacheEntry? {
-        if (!cacheDirectory.exists(mName)) return null
+    private suspend fun readMetaByNamesAsync(mName: String, bName: String, verifyExists: Boolean = true): FetchCacheEntry? {
+        if (verifyExists && !cacheDirectory.exists(mName)) return null
         val text = if (canUseKNodeFs() || !cacheDirectory.nativeImpl.usesFileSystemBasePath) {
             cacheDirectory.readTextAsync(mName)
         } else {
             lock.withLock { cacheDirectory.readText(mName) }
         } ?: return null
 
-        if (!cacheDirectory.exists(bName)) {
+        if (verifyExists && !cacheDirectory.exists(bName)) {
             logger.warn("Cache body missing for '$mName'; removing orphaned metadata")
             cacheDirectory.delete(mName)
             return null

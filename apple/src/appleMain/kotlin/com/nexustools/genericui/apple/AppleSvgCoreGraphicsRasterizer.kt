@@ -92,61 +92,61 @@ object AppleSvgCoreGraphicsRasterizer {
         val rgbaBytes = ByteArray(dstWidth * dstHeight * 4)
         val colorSpace = CGColorSpaceCreateDeviceRGB() ?: return null
         val bitmapInfo = kCGBitmapByteOrder32Big or CGImageAlphaInfo.kCGImageAlphaPremultipliedLast.value
-        val ctx: CGContextRef? = rgbaBytes.usePinned { pinned ->
-            CGBitmapContextCreate(
-                data = pinned.addressOf(0),
-                width = dstWidth.toULong(),
-                height = dstHeight.toULong(),
-                bitsPerComponent = 8uL,
-                bytesPerRow = (dstWidth * 4).toULong(),
-                space = colorSpace,
-                bitmapInfo = bitmapInfo
-            )
-        }
-        if (ctx == null) {
-            CGColorSpaceRelease(colorSpace)
-            return null
-        }
+        val rasterized = rgbaBytes.usePinned { pinned ->
+            var ctx: CGContextRef? = null
+            try {
+                ctx = CGBitmapContextCreate(
+                    data = pinned.addressOf(0),
+                    width = dstWidth.toULong(),
+                    height = dstHeight.toULong(),
+                    bitsPerComponent = 8uL,
+                    bytesPerRow = (dstWidth * 4).toULong(),
+                    space = colorSpace,
+                    bitmapInfo = bitmapInfo
+                )
+                if (ctx == null) return@usePinned false
 
-        try {
-            CGContextSaveGState(ctx)
-            CGContextSetAllowsAntialiasing(ctx, options.antialiasing)
-            CGContextSetShouldAntialias(ctx, options.antialiasing)
-            // Flip CGBitmapContext user-space to SVG top-left coordinates.
-            CGContextTranslateCTM(ctx, 0.0, dstHeight.toDouble())
-            CGContextScaleCTM(ctx, 1.0, -1.0)
+                CGContextSaveGState(ctx)
+                CGContextSetAllowsAntialiasing(ctx, options.antialiasing)
+                CGContextSetShouldAntialias(ctx, options.antialiasing)
+                // Flip CGBitmapContext user-space to SVG top-left coordinates.
+                CGContextTranslateCTM(ctx, 0.0, dstHeight.toDouble())
+                CGContextScaleCTM(ctx, 1.0, -1.0)
 
-            val scaleX = dstWidth.toDouble() / header.viewBoxWidth
-            val scaleY = dstHeight.toDouble() / header.viewBoxHeight
-            if (options.preserveAspectRatio && header.preserveAspect) {
-                val scale = min(scaleX, scaleY)
-                val offsetX = (dstWidth.toDouble() - header.viewBoxWidth * scale) / 2.0
-                val offsetY = (dstHeight.toDouble() - header.viewBoxHeight * scale) / 2.0
-                CGContextTranslateCTM(ctx, offsetX, offsetY)
-                CGContextScaleCTM(ctx, scale, scale)
-            } else {
-                CGContextScaleCTM(ctx, scaleX, scaleY)
+                val scaleX = dstWidth.toDouble() / header.viewBoxWidth
+                val scaleY = dstHeight.toDouble() / header.viewBoxHeight
+                if (options.preserveAspectRatio && header.preserveAspect) {
+                    val scale = min(scaleX, scaleY)
+                    val offsetX = (dstWidth.toDouble() - header.viewBoxWidth * scale) / 2.0
+                    val offsetY = (dstHeight.toDouble() - header.viewBoxHeight * scale) / 2.0
+                    CGContextTranslateCTM(ctx, offsetX, offsetY)
+                    CGContextScaleCTM(ctx, scale, scale)
+                } else {
+                    CGContextScaleCTM(ctx, scaleX, scaleY)
+                }
+                CGContextTranslateCTM(ctx, -header.viewBoxMinX, -header.viewBoxMinY)
+
+                val initialStyle = RenderStyle(
+                    fillColor = SvgColor(0.0, 0.0, 0.0, 1.0),
+                    fillSet = true,
+                    strokeColor = null,
+                    strokeWidth = 1.0,
+                    opacity = 1.0,
+                    fillOpacity = 1.0,
+                    strokeOpacity = 1.0,
+                    evenOddFill = false,
+                    lineCap = CGLineCap.kCGLineCapButt,
+                    lineJoin = CGLineJoin.kCGLineJoinMiter
+                )
+                renderElements(ctx, svgText, initialStyle)
+                CGContextRestoreGState(ctx)
+                true
+            } finally {
+                if (ctx != null) CGContextRelease(ctx)
+                CGColorSpaceRelease(colorSpace)
             }
-            CGContextTranslateCTM(ctx, -header.viewBoxMinX, -header.viewBoxMinY)
-
-            val initialStyle = RenderStyle(
-                fillColor = SvgColor(0.0, 0.0, 0.0, 1.0),
-                fillSet = true,
-                strokeColor = null,
-                strokeWidth = 1.0,
-                opacity = 1.0,
-                fillOpacity = 1.0,
-                strokeOpacity = 1.0,
-                evenOddFill = false,
-                lineCap = CGLineCap.kCGLineCapButt,
-                lineJoin = CGLineJoin.kCGLineJoinMiter
-            )
-            renderElements(ctx, svgText, initialStyle)
-            CGContextRestoreGState(ctx)
-        } finally {
-            CGContextRelease(ctx)
-            CGColorSpaceRelease(colorSpace)
         }
+        if (!rasterized) return null
 
         val finalRgba = if (options.premultiplyAlpha) {
             rgbaBytes
@@ -754,8 +754,18 @@ object AppleSvgCoreGraphicsRasterizer {
         }
 
         val currentColor = mergedAttrs["color"]?.let { parseSvgColor(it, parent.currentColor) } ?: parent.currentColor
-        val fillColor = mergedAttrs["fill"]?.let { parseSvgColor(it, currentColor) } ?: parent.fillColor
-        val strokeColor = mergedAttrs["stroke"]?.let { parseSvgColor(it, currentColor) } ?: parent.strokeColor
+        val fillRaw = mergedAttrs["fill"]?.trim()?.lowercase()
+        val fillColor = when {
+            fillRaw == null || fillRaw.isEmpty() -> parent.fillColor
+            fillRaw == "none" || fillRaw == "transparent" -> null
+            else -> parseSvgColor(fillRaw, currentColor) ?: parent.fillColor
+        }
+        val strokeRaw = mergedAttrs["stroke"]?.trim()?.lowercase()
+        val strokeColor = when {
+            strokeRaw == null || strokeRaw.isEmpty() -> parent.strokeColor
+            strokeRaw == "none" || strokeRaw == "transparent" -> null
+            else -> parseSvgColor(strokeRaw, currentColor) ?: parent.strokeColor
+        }
         val strokeWidth = mergedAttrs["stroke-width"]?.let(::parseLength) ?: parent.strokeWidth
         val opacity = mergedAttrs["opacity"]?.toDoubleOrNull()?.coerceIn(0.0, 1.0) ?: 1.0
         val fillOpacity = mergedAttrs["fill-opacity"]?.toDoubleOrNull()?.coerceIn(0.0, 1.0) ?: parent.fillOpacity

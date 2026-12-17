@@ -15,7 +15,7 @@ import com.nexustools.genericui.nativeimpl.shell.MenuItemNativeImpl
  * Pure-text [MenuItemNativeImpl] supporting `[✓]` / `(•)` indicators, right-aligned shortcut labels,
  * and keyboard/mouse activation.
  */
-class CursesMenuItemNativeImpl(
+internal class CursesMenuItemNativeImpl(
     val component: MenuItem = MenuItem(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

@@ -116,9 +116,19 @@ open class VStack(gap: SpacingScale? = null) :
         return super.removeChild(child)
     }
 
+    override fun removeChildPreservingNativePeer(child: AbstractComponent): Boolean {
+        childConstraints.remove(child)
+        return super.removeChildPreservingNativePeer(child)
+    }
+
     override fun clearChildren() {
         childConstraints.clear()
         super.clearChildren()
+    }
+
+    override fun clearChildrenPreservingNativePeers() {
+        childConstraints.clear()
+        super.clearChildrenPreservingNativePeers()
     }
 
     private fun applyConstraintToChild(child: AbstractComponent, constraint: StackConstraint) {

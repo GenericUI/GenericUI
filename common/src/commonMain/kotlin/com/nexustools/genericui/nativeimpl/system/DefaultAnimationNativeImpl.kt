@@ -5,7 +5,9 @@ import com.nexustools.genericui.animation.AnimationSpec
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.threading.PlatformReentrantLock
 import com.nexustools.genericui.threading.withLock
+import com.nexustools.knode.nulllogger.NullLogger
 import kotlin.math.min
+import kotlinx.coroutines.CancellationException
 
 /**
  * Pure Kotlin Multiplatform implementation of [AnimationNativeImpl] providing:
@@ -26,7 +28,8 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
         var nativeDriven: Boolean = false,
         var nativeCancel: (() -> Unit)? = null,
         var elapsedMs: Double = 0.0,
-        var settled: Boolean = false
+        @kotlin.concurrent.Volatile var settled: Boolean = false,
+        var awaitingFirstNativeTick: Boolean = true
     ) {
         val totalDurationMs: Double
             get() = (spec.delayMs.coerceAtLeast(0) + spec.durationMs.coerceAtLeast(0)).toDouble()
@@ -44,11 +47,18 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
         fun isFinished(): Boolean = elapsedMs >= totalDurationMs
     }
 
+    private class WatcherEntry(
+        val callback: (Double, Double, Long) -> Unit,
+        var awaitingFirstNativeTick: Boolean = true
+    )
+
+    private val logger: NullLogger = NullLogger("genericui:animator")
     private val lock = PlatformReentrantLock()
+    private val stepLock = PlatformReentrantLock()
     private var nextId: Int = 1
     private val timedEntries = linkedMapOf<Int, TimedEntry>()
     private val rafCallbacks = linkedMapOf<Int, (Double) -> Unit>()
-    private val vblankWatchers = linkedMapOf<Int, (Double, Double, Long) -> Unit>()
+    private val vblankWatchers = linkedMapOf<Int, WatcherEntry>()
 
     private var currentTimeMs: Double = 0.0
     private var lastNativeTimestampMs: Double? = null
@@ -103,10 +113,19 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
                 timedEntries.values.any { !it.nativeDriven && !it.settled }
             )
 
+    protected fun resetNativeVBlankTimestamp() {
+        lock.withLock {
+            lastNativeTimestampMs = null
+        }
+    }
+
     private fun checkAndNotifyVBlankState() {
         val notifyTarget: Boolean? = lock.withLock {
             val active = computeActiveVBlankWorkLocked()
             if (active != lastNotifiedVBlankActive) {
+                if (!active) {
+                    lastNativeTimestampMs = null
+                }
                 lastNotifiedVBlankActive = active
                 active
             } else {
@@ -118,14 +137,14 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
         }
     }
 
-    private fun settleTimedEntry(id: Int, cancelled: Boolean, emitFinalValue: Boolean): TimedEntry? {
+    private fun settleTimedEntry(id: Int, cancelled: Boolean, emitFinalValue: Boolean): TimedEntry? = stepLock.withLock {
         val settledEntry = lock.withLock {
             val entry = timedEntries[id] ?: return@withLock null
             if (entry.settled) return@withLock null
             entry.settled = true
             timedEntries.remove(id)
             entry
-        } ?: return null
+        } ?: return@withLock null
 
         val nativeCancel = settledEntry.nativeCancel
         settledEntry.nativeCancel = null
@@ -134,15 +153,25 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
         } else if (emitFinalValue) {
             try {
                 settledEntry.onUpdate(1f)
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
+            } catch (t: Throwable) {
+                logger.warn("Animation update callback threw on settle: ${t.message}")
             }
         }
         try {
             settledEntry.onComplete?.invoke(cancelled)
-        } catch (_: Throwable) {
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Error) {
+            throw err
+        } catch (t: Throwable) {
+            logger.warn("Animation completion callback threw on settle: ${t.message}")
         }
         checkAndNotifyVBlankState()
-        return settledEntry
+        settledEntry
     }
 
     override fun startAnimation(
@@ -245,7 +274,7 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
         if (isDisposed) return -1
         val id = lock.withLock {
             val assigned = nextId++
-            vblankWatchers[assigned] = listener
+            vblankWatchers[assigned] = WatcherEntry(callback = listener)
             assigned
         }
         checkAndNotifyVBlankState()
@@ -270,8 +299,8 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
         val deltaMs: Double,
         val currentFrameNumber: Long,
         val pendingRafs: List<(Double) -> Unit>,
-        val activeTimersSnapshot: List<TimedEntry>,
-        val watchersSnapshot: List<(Double, Double, Long) -> Unit>
+        val activeTimersSnapshot: List<Pair<TimedEntry, Double>>,
+        val watchersSnapshot: List<Pair<(Double, Double, Long) -> Unit, Double>>
     )
 
     override fun cancelAllAnimations() {
@@ -295,7 +324,12 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
             entry.nativeCancel = null
             try {
                 entry.onComplete?.invoke(true)
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
+            } catch (t: Throwable) {
+                logger.warn("Animation completion callback threw on cancelAll: ${t.message}")
             }
         }
         checkAndNotifyVBlankState()
@@ -306,16 +340,32 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
      * DwmFlush, GdkFrameClock, QUnifiedTimer, Swing nano pacer).
      */
     protected fun onNativeVBlankTick(timestampMs: Double): Int =
-        stepInternal(explicitTimestampMs = timestampMs, explicitDeltaMs = null, stepNativeDriven = false)
+        onNativeVBlankTick(
+            timestampMs = timestampMs,
+            fallbackStepMs = getRefreshRateHz().takeIf { it > 0.0 }?.let { 1000.0 / it } ?: DEFAULT_FALLBACK_STEP_MS
+        )
+
+    protected fun onNativeVBlankTick(timestampMs: Double, fallbackStepMs: Double): Int =
+        stepInternal(
+            explicitTimestampMs = timestampMs,
+            explicitDeltaMs = null,
+            explicitFallbackStepMs = fallbackStepMs,
+            stepNativeDriven = false
+        )
 
     override fun stepFrame(deltaMs: Double): Int =
-        stepInternal(explicitTimestampMs = null, explicitDeltaMs = deltaMs.coerceAtLeast(0.0), stepNativeDriven = true)
+        stepInternal(
+            explicitTimestampMs = null,
+            explicitDeltaMs = deltaMs.coerceAtLeast(0.0),
+            explicitFallbackStepMs = null,
+            stepNativeDriven = true
+        )
 
-    override fun advanceTimeBy(deltaMs: Double): Int {
-        if (isDisposed) return 0
+    override fun advanceTimeBy(deltaMs: Double): Int = stepLock.withLock {
+        if (isDisposed) return@withLock 0
         var remaining = deltaMs.coerceAtLeast(0.0)
         if (remaining == 0.0) {
-            return stepFrame(0.0)
+            return@withLock stepFrame(0.0)
         }
         var totalDispatched = 0
         var safety = 0
@@ -332,11 +382,11 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
             remaining -= slice
             safety++
         }
-        return totalDispatched
+        totalDispatched
     }
 
-    override fun flushAll(): Int {
-        if (isDisposed) return 0
+    override fun flushAll(): Int = stepLock.withLock {
+        if (isDisposed) return@withLock 0
         var totalDispatched = 0
         var pass = 0
         var vblankOnlyPasses = 0
@@ -360,28 +410,34 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
             totalDispatched += stepFrame(stepMs)
             pass++
         }
-        return totalDispatched
+        totalDispatched
     }
 
     private fun stepInternal(
         explicitTimestampMs: Double?,
         explicitDeltaMs: Double?,
+        explicitFallbackStepMs: Double? = null,
         stepNativeDriven: Boolean
-    ): Int {
-        if (isDisposed) return 0
+    ): Int = stepLock.withLock {
+        if (isDisposed) return@withLock 0
 
         val snapshot = lock.withLock {
+            val isNativeTick = explicitTimestampMs != null
             val timestampMs: Double
             val deltaMs: Double
+            val fallbackStep: Double
             if (explicitTimestampMs != null) {
                 timestampMs = explicitTimestampMs
-                val fallbackStep = getRefreshRateHz().takeIf { it > 0.0 }?.let { 1000.0 / it } ?: 16.667
+                fallbackStep = explicitFallbackStepMs
+                    ?.takeIf { it.isFinite() && it > 0.0 }
+                    ?: (getRefreshRateHz().takeIf { it > 0.0 }?.let { 1000.0 / it } ?: DEFAULT_FALLBACK_STEP_MS)
                 deltaMs = lastNativeTimestampMs?.let { (timestampMs - it).coerceIn(0.0, MAX_DELTA_MS) }
                     ?: fallbackStep
                 lastNativeTimestampMs = timestampMs
                 currentTimeMs = timestampMs
             } else {
-                deltaMs = explicitDeltaMs ?: 16.667
+                fallbackStep = explicitDeltaMs ?: DEFAULT_FALLBACK_STEP_MS
+                deltaMs = fallbackStep
                 currentTimeMs += deltaMs
                 timestampMs = currentTimeMs
             }
@@ -391,8 +447,30 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
             val pendingRafs = if (rafCallbacks.isEmpty()) emptyList() else rafCallbacks.values.toList()
             rafCallbacks.clear()
 
-            val activeTimersSnapshot = timedEntries.values.filter { !it.settled && (stepNativeDriven || !it.nativeDriven) }
-            val watchersSnapshot = if (vblankWatchers.isEmpty()) emptyList() else vblankWatchers.values.toList()
+            val activeTimersSnapshot = timedEntries.values
+                .filter { !it.settled && (stepNativeDriven || !it.nativeDriven) }
+                .map { entry ->
+                    val entryDelta = if (isNativeTick && entry.awaitingFirstNativeTick) {
+                        entry.awaitingFirstNativeTick = false
+                        min(deltaMs, fallbackStep)
+                    } else {
+                        deltaMs
+                    }
+                    entry to entryDelta
+                }
+            val watchersSnapshot = if (vblankWatchers.isEmpty()) {
+                emptyList()
+            } else {
+                vblankWatchers.values.map { watcher ->
+                    val watcherDelta = if (isNativeTick && watcher.awaitingFirstNativeTick) {
+                        watcher.awaitingFirstNativeTick = false
+                        min(deltaMs, fallbackStep)
+                    } else {
+                        deltaMs
+                    }
+                    watcher.callback to watcherDelta
+                }
+            }
             FrameStepSnapshot(
                 timestampMs = timestampMs,
                 deltaMs = deltaMs,
@@ -411,9 +489,9 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
         }
 
         val completedIds = ArrayList<Int>()
-        for (entry in snapshot.activeTimersSnapshot) {
+        for ((entry, entryDeltaMs) in snapshot.activeTimersSnapshot) {
             if (entry.settled) continue
-            entry.elapsedMs += snapshot.deltaMs
+            entry.elapsedMs += entryDeltaMs
             if (entry.isFinished()) {
                 completedIds.add(entry.id)
             } else {
@@ -430,13 +508,13 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
             }
         }
 
-        for (watcher in snapshot.watchersSnapshot) {
+        for ((watcher, watcherDeltaMs) in snapshot.watchersSnapshot) {
             dispatched++
-            watcher(snapshot.deltaMs, snapshot.timestampMs, snapshot.currentFrameNumber)
+            watcher(watcherDeltaMs, snapshot.timestampMs, snapshot.currentFrameNumber)
         }
 
         checkAndNotifyVBlankState()
-        return dispatched
+        dispatched
     }
 
     override fun dispose() {
@@ -450,6 +528,7 @@ open class DefaultAnimationNativeImpl : AnimationNativeImpl {
     }
 
     companion object {
+        private const val DEFAULT_FALLBACK_STEP_MS: Double = 16.667
         private const val MAX_DELTA_MS: Double = 250.0
         private const val MAX_TEST_STEP_SLICES: Int = 4_000
         private const val MAX_FLUSH_SLICES: Int = 4_000

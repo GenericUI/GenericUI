@@ -1203,6 +1203,9 @@ abstract class GenericUiGenerateLaunchersTask : DefaultTask() {
 
             fun appendAppleMobileMain(createControllerFqn: String, launchFqn: String) {
                 appendLine("fun MainViewController() = $descriptorObjectName.create().let { descriptor ->")
+                if (cleanKNodeBootstrap != null) {
+                    appendLine("    $cleanKNodeBootstrap")
+                }
                 appendLine("    GenericUI.defaultThemeConfig = descriptor.themeConfig")
                 if (cleanHttpCacheConfigure != null) {
                     appendLine("    $cleanHttpCacheConfigure")

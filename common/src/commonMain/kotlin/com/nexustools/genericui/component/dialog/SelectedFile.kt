@@ -8,6 +8,7 @@ import com.nexustools.knode.loop.KNodeEventLoop
 import com.nexustools.knode.model.KNodeFsWriteStreamOptions
 import com.nexustools.knode.modules.stream.KNodeStream
 import com.nexustools.knode.promise.KNodePromise
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -44,7 +45,11 @@ class SelectedFile(
         return try {
             KNode.fs.access(pathOrUri).await()
             KNode.fs.createReadStream(pathOrUri)
-        } catch (_: Throwable) {
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Error) {
+            throw err
+        } catch (_: Exception) {
             null
         }
     }
@@ -81,7 +86,11 @@ class SelectedFile(
         bytesReader?.invoke()
             ?: try {
                 KNode.fs.readFile(pathOrUri).await().toByteArray()
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
+            } catch (_: Exception) {
                 ByteArray(0)
             }
 

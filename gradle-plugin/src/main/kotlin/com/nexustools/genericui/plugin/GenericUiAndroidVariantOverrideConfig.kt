@@ -15,10 +15,16 @@ open class GenericUiAndroidVariantOverrideConfig(
     var versionNameSuffix: String = ""
     var debuggable: Boolean? = null
     val manifestConfig: GenericUiAndroidManifestConfig = GenericUiAndroidManifestConfig()
+    val optimizationConfig: GenericUiAndroidOptimizationConfig = GenericUiAndroidOptimizationConfig()
 
     /** Configures variant-specific Android manifest overrides. */
     fun manifest(action: Action<in GenericUiAndroidManifestConfig>) {
         action.execute(manifestConfig)
+    }
+
+    /** Configures variant-specific Android size optimization overrides. */
+    fun optimization(action: Action<in GenericUiAndroidOptimizationConfig>) {
+        action.execute(optimizationConfig)
     }
 
     /**

@@ -8,10 +8,12 @@ import com.nexustools.genericui.resources.ResourceResolverNativeImpl
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.system.SystemKNodeBootstrap
 import com.nexustools.knode.KNode
+import com.nexustools.knode.exception.KNodeException
 import com.nexustools.knode.io.KNodeReadable
 import com.nexustools.knode.modules.stream.KNodeStream
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CFunction
+import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.alloc
@@ -32,6 +34,7 @@ import platform.posix.R_OK
 import platform.posix.S_IFDIR
 import platform.posix.S_IFMT
 import platform.posix.access
+import platform.posix.dlclose
 import platform.posix.dlopen
 import platform.posix.dlsym
 import platform.posix.getenv
@@ -45,6 +48,7 @@ internal actual fun createCursesHostResourceResolver(): ResourceResolverNativeIm
 
 private class LinuxCursesResourceResolverImpl : ResourceResolverNativeImpl {
     private val lookupCache = HashMap<String, CPointer<CursesLinuxResLookupFn>?>()
+    private val openedHandles = mutableListOf<COpaquePointer>()
     private var disposedState = false
 
     override val isDisposed: Boolean
@@ -68,13 +72,7 @@ private class LinuxCursesResourceResolverImpl : ResourceResolverNativeImpl {
             loadEmbeddedBytes(resId, key)?.let { return it }
         }
         findDiskPath(resId)?.let { path ->
-            SystemKNodeBootstrap.ensureDefaultModulesRegistered()
-            try {
-                if (KNode.fs.existsSync(path)) {
-                    return KNode.fs.readFileSync(path).toByteArray()
-                }
-            } catch (_: Throwable) {
-            }
+            readDiskResourceBytes(path)?.let { return it }
         }
         return Resources.activeTable.getStringOrNull(resId)?.encodeToByteArray()
     }
@@ -87,15 +85,23 @@ private class LinuxCursesResourceResolverImpl : ResourceResolverNativeImpl {
             loadEmbeddedBytes(resId, key)?.let { return it.decodeToString() }
         }
         findDiskPath(resId)?.let { path ->
-            SystemKNodeBootstrap.ensureDefaultModulesRegistered()
-            try {
-                if (KNode.fs.existsSync(path)) {
-                    return KNode.fs.readFileSync(path).toByteArray().decodeToString()
-                }
-            } catch (_: Throwable) {
-            }
+            readDiskResourceBytes(path)?.let { return it.decodeToString() }
         }
         return null
+    }
+
+    private fun readDiskResourceBytes(path: String): ByteArray? {
+        SystemKNodeBootstrap.ensureDefaultModulesRegistered()
+        return try {
+            if (KNode.fs.existsSync(path)) {
+                KNode.fs.readFileSync(path).toByteArray()
+            } else {
+                null
+            }
+        } catch (_: KNodeException) {
+            // Fall through to registered resource table fallback if disk resource cannot be read.
+            null
+        }
     }
 
     override fun resolveColor(resId: ResourceID): RgbaColor? =
@@ -128,6 +134,10 @@ private class LinuxCursesResourceResolverImpl : ResourceResolverNativeImpl {
     override fun dispose() {
         disposedState = true
         lookupCache.clear()
+        for (handle in openedHandles) {
+            dlclose(handle)
+        }
+        openedHandles.clear()
     }
 
     private fun resolveLookupSymbol(resId: ResourceID): CPointer<CursesLinuxResLookupFn>? {
@@ -146,7 +156,11 @@ private class LinuxCursesResourceResolverImpl : ResourceResolverNativeImpl {
     ): CPointer<CursesLinuxResLookupFn>? {
         val mainHandle = dlopen(null, RTLD_LAZY)
         if (mainHandle != null) {
-            dlsym(mainHandle, symName)?.let { return it.reinterpret() }
+            val fnPtr = dlsym(mainHandle, symName)
+            dlclose(mainHandle)
+            if (fnPtr != null) {
+                return fnPtr.reinterpret()
+            }
         }
         if (groupId.isNotEmpty()) {
             val soName = "lib$groupId.so"
@@ -163,8 +177,10 @@ private class LinuxCursesResourceResolverImpl : ResourceResolverNativeImpl {
                 if (handle != null) {
                     val fnPtr = dlsym(handle, symName)
                     if (fnPtr != null) {
+                        openedHandles.add(handle)
                         return fnPtr.reinterpret()
                     }
+                    dlclose(handle)
                 }
             }
         }
@@ -218,8 +234,6 @@ private class LinuxCursesResourceResolverImpl : ResourceResolverNativeImpl {
         }
         roots.add("src/commonMain/resources")
         roots.add("resources")
-        roots.add("../src/commonMain/resources")
-        roots.add("../../src/commonMain/resources")
         getenv("XDG_DATA_HOME")?.toKString()?.trim()?.takeIf { it.isNotEmpty() }?.let { dataHome ->
             roots.add("${dataHome.trimEnd('/')}/genericui")
         }

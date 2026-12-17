@@ -12,7 +12,7 @@ import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
  * Pure-text Curses [FileBrowserDialogNativeImpl] providing an interactive TUI file-path modal
  * state that can be painted onto [CursesScreenBuffer] and submitted or cancelled cleanly.
  */
-class CursesFileBrowserDialogNativeImpl(
+internal class CursesFileBrowserDialogNativeImpl(
     val component: FileBrowserDialog = FileBrowserDialog(),
     val onTriggerRelayout: () -> Unit = {}
 ) : FileBrowserDialogNativeImpl {

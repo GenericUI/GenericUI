@@ -13,7 +13,7 @@ import com.nexustools.genericui.nativeimpl.lazy.LazyListNativeImpl
  * Pure-text virtualized [LazyListNativeImpl] that materializes and paints ONLY the visible
  * viewport item slice (`[firstVisible..lastVisible]`), with `▲█░▼` scrollbar and keyboard/wheel scrolling.
  */
-class CursesLazyListNativeImpl(
+internal class CursesLazyListNativeImpl(
     val component: LazyList = LazyList(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

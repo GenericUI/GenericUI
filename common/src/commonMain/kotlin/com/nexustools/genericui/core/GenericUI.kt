@@ -1,5 +1,6 @@
 package com.nexustools.genericui.core
 
+import com.nexustools.genericui.animation.Animator
 import com.nexustools.genericui.component.fragment.FragmentLaunchCoordinator
 import com.nexustools.genericui.component.fragment.FragmentRegistry
 import com.nexustools.genericui.component.fragment.IFragment
@@ -16,26 +17,39 @@ import com.nexustools.genericui.system.SystemClipboard
 import com.nexustools.genericui.threading.GenericUiThreading
 import com.nexustools.knode.loop.KNodeEventLoop
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
 import kotlin.reflect.KClass
 
 /**
  * Global entry point for registering and retrieving the active platform [NativeFactory].
  */
 object GenericUI {
+    @Volatile
     var activeFactory: NativeFactory? = null
         set(value) {
+            val previous = field
+            if (previous !== value) {
+                Animator.onFactoryChanged(value)
+            }
             field = value
             if (value == null) {
                 GenericUiThreading.resetForTests()
                 KNodeEventLoop.default.callbackDispatcher = KNodeEventLoop.default.hook.defaultDispatcher
             }
         }
+    @Volatile
     var applicationName: String = "GenericUI"
+    @Volatile
     var appVersion: String = "1.0.0"
+    @Volatile
     var appGitHash: String = ""
+    @Volatile
     var appCopyright: String = ""
+    @Volatile
     var defaultThemeMode: ThemeMode = ThemeMode.AUTO
+    @Volatile
     var defaultThemeConfig: ThemeConfig = ThemeConfig.DEFAULT
+    @Volatile
     var appleIconExplicitlyProvided: Boolean = false
 
     val isInitialized: Boolean
@@ -123,6 +137,7 @@ object GenericUI {
 
     /** Resets global factory, window/application tracking, and fragment coordinator state for unit tests. */
     fun resetForTests() {
+        Animator.resetForTests()
         activeFactory = null
         GenericUiThreading.resetForTests()
         Application.current = null

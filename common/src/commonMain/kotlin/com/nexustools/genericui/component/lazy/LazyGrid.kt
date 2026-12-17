@@ -5,8 +5,11 @@ import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.core.AbstractContainer
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
+import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.nativeimpl.lazy.LazyGridNativeImpl
 import com.nexustools.genericui.threading.GenericUiThreading
+import com.nexustools.genericui.threading.PlatformReentrantLock
+import com.nexustools.genericui.threading.withLock
 
 /**
  * Multi-column virtualized lazy grid component.
@@ -38,6 +41,15 @@ open class LazyGrid(
             refreshLazyViewport()
         }
 
+    var scrollContentInsets: EdgeInsets = EdgeInsets.ZERO
+        set(value) {
+            if (field == value) return
+            field = value
+            runOnNativeUi { impl ->
+                (impl as? LazyGridNativeImpl<*>)?.setScrollContentInsets(value)
+            }
+        }
+
     fun resolveEffectiveColumns(availableWidthPx: Int): Int {
         if (minColumnWidthPx > 0 && availableWidthPx > 0) {
             return maxOf(1, minOf(columns, availableWidthPx / minColumnWidthPx))
@@ -48,18 +60,22 @@ open class LazyGrid(
     val viewHolderPool: ViewHolderPool = ViewHolderPool()
     val viewportTracker: LazyViewportTracker = LazyViewportTracker(overscanRows)
 
+    private val lazyStateLock: PlatformReentrantLock = PlatformReentrantLock()
     private val activeHolders = linkedMapOf<Int, ViewHolder>()
     private var isRefreshingViewport: Boolean = false
 
     var adapter: LazyAdapter<ViewHolder>? = null
         set(value) {
-            field?.unregisterDataSetObserver(adapterObserver)
-            unloadAllVisibleItems()
-            field = value
-            value?.registerDataSetObserver(adapterObserver)
-            refreshLazyViewport()
+            lazyStateLock.withLock {
+                field?.unregisterDataSetObserver(adapterObserver)
+                unloadAllVisibleItems()
+                field = value
+                value?.registerDataSetObserver(adapterObserver)
+                refreshLazyViewport()
+            }
         }
 
+    @kotlin.concurrent.Volatile
     private var itemCount: Int = 0
     private var itemBuilder: ((index: Int) -> AbstractComponent)? = null
     private var itemUnloader: ((index: Int, component: AbstractComponent) -> Unit)? = null
@@ -76,10 +92,10 @@ open class LazyGrid(
         private set
 
     val loadedItemIndices: Set<Int>
-        get() = activeHolders.keys.toSet()
+        get() = lazyStateLock.withLock { activeHolders.keys.toSet() }
 
     val loadedItemCount: Int
-        get() = activeHolders.size
+        get() = lazyStateLock.withLock { activeHolders.size }
 
     private val adapterObserver: () -> Unit = {
         refreshLazyViewport()
@@ -91,20 +107,22 @@ open class LazyGrid(
         onUnloadItem: ((index: Int, component: AbstractComponent) -> Unit)? = null,
         initialScrollIndex: Int? = null
     ): LazyGrid = apply {
-        unloadAllVisibleItems()
-        this.itemCount = count.coerceAtLeast(0)
-        this.itemBuilder = onLoadItem
-        this.itemUnloader = onUnloadItem
-        if (initialScrollIndex != null && initialScrollIndex >= 0) {
-            scrollToIndex(initialScrollIndex)
-        } else {
-            pendingScrollIndex = null
-            scrollOffsetPx = 0f
-            refreshLazyViewport()
+        lazyStateLock.withLock {
+            unloadAllVisibleItems()
+            this.itemCount = count.coerceAtLeast(0)
+            this.itemBuilder = onLoadItem
+            this.itemUnloader = onUnloadItem
+            if (initialScrollIndex != null && initialScrollIndex >= 0) {
+                scrollToIndex(initialScrollIndex)
+            } else {
+                pendingScrollIndex = null
+                scrollOffsetPx = 0f
+                refreshLazyViewport()
+            }
         }
     }
 
-    fun onViewportChanged(scrollOffsetPx: Float, viewportHeightPx: Float): LazyViewportWindow {
+    fun onViewportChanged(scrollOffsetPx: Float, viewportHeightPx: Float): LazyViewportWindow = lazyStateLock.withLock {
         val clampedScroll = scrollOffsetPx.coerceAtLeast(0f)
         val clampedExtent = viewportHeightPx.coerceAtLeast(1f)
         val pending = pendingScrollIndex
@@ -117,28 +135,30 @@ open class LazyGrid(
             this.viewportHeightPx = clampedExtent
             val window = refreshLazyViewport()
             typedNative<LazyGridNativeImpl<*>>()?.scrollToIndex(targetIdx)
-            return window
+            return@withLock window
         }
         if (clampedScroll > 0f) {
             pendingScrollIndex = null
         }
         this.scrollOffsetPx = clampedScroll
         this.viewportHeightPx = clampedExtent
-        return refreshLazyViewport()
+        refreshLazyViewport()
     }
 
     fun scrollToIndex(index: Int) {
-        val total = adapter?.getItemCount() ?: itemCount
-        val targetIdx = if (total > 0) index.coerceIn(0, total - 1) else index.coerceAtLeast(0)
-        pendingScrollIndex = targetIdx
-        val contextRow = ((targetIdx / columns) - 1).coerceAtLeast(0)
-        this.scrollOffsetPx = (contextRow * estimatedRowHeightPx).coerceAtLeast(0f)
-        refreshLazyViewport()
-        typedNative<LazyGridNativeImpl<*>>()?.scrollToIndex(targetIdx)
+        lazyStateLock.withLock {
+            val total = adapter?.getItemCount() ?: itemCount
+            val targetIdx = if (total > 0) index.coerceIn(0, total - 1) else index.coerceAtLeast(0)
+            pendingScrollIndex = targetIdx
+            val contextRow = ((targetIdx / columns) - 1).coerceAtLeast(0)
+            this.scrollOffsetPx = (contextRow * estimatedRowHeightPx).coerceAtLeast(0f)
+            refreshLazyViewport()
+            typedNative<LazyGridNativeImpl<*>>()?.scrollToIndex(targetIdx)
+        }
     }
 
-    fun refreshLazyViewport(): LazyViewportWindow {
-        if (isRefreshingViewport) return activeViewportWindow
+    fun refreshLazyViewport(): LazyViewportWindow = lazyStateLock.withLock {
+        if (isRefreshingViewport) return@withLock activeViewportWindow
         isRefreshingViewport = true
         try {
             val total = adapter?.getItemCount() ?: itemCount
@@ -154,11 +174,7 @@ open class LazyGrid(
             activeViewportWindow = window
 
             if (activeHolders.size > 1) {
-                val entrySnapshot = try {
-                    activeHolders.entries.map { it.key to it.value }
-                } catch (_: Throwable) {
-                    emptyList()
-                }
+                val entrySnapshot = activeHolders.entries.map { it.key to it.value }
                 val sortedEntries = entrySnapshot.sortedBy { it.first }
                 var orderChanged = false
                 var idx = 0
@@ -196,7 +212,7 @@ open class LazyGrid(
                         ?: (resolveActiveFactory() ?: com.nexustools.genericui.core.GenericUI.activeFactory)!!.createContainer("lazy-item")
                 }
             }
-            return window
+            return@withLock window
         } finally {
             isRefreshingViewport = false
         }
@@ -224,11 +240,10 @@ open class LazyGrid(
             }
         }
         holder.itemView.setAttribute("data-lazy-index", index.toString())
-        val insertPos = try {
-            activeHolders.keys.toList()
-        } catch (_: Throwable) {
-            emptyList()
-        }.count { it < index }
+        var insertPos = 0
+        for (key in activeHolders.keys) {
+            if (key < index) insertPos++
+        }
         activeHolders[index] = holder
         addChild(holder.itemView, insertPos)
         holder.itemView.recomputeInheritedFocusableFromParent()
@@ -254,10 +269,12 @@ open class LazyGrid(
     }
 
     fun unloadAllVisibleItems() {
-        viewportTracker.unloadAll { idx -> unloadItemAtIndex(idx) }
-        val remaining = activeHolders.keys.toList()
-        for (idx in remaining) {
-            unloadItemAtIndex(idx)
+        lazyStateLock.withLock {
+            viewportTracker.unloadAll { idx -> unloadItemAtIndex(idx) }
+            val remaining = activeHolders.keys.toList()
+            for (idx in remaining) {
+                unloadItemAtIndex(idx)
+            }
         }
     }
 
@@ -273,14 +290,16 @@ open class LazyGrid(
     override fun ensureNativeImpl(): com.nexustools.genericui.core.NativeImpl<*>? {
         val wasAlreadyCreated = (nativeImpl != null)
         val impl = super.ensureNativeImpl() ?: return null
-        if (wasAlreadyCreated) {
-            refreshLazyViewport()
-        }
-        val pending = pendingScrollIndex
-        if (pending != null) {
-            val total = adapter?.getItemCount() ?: itemCount
-            val targetIdx = if (total > 0) pending.coerceIn(0, total - 1) else pending.coerceAtLeast(0)
-            (impl as? LazyGridNativeImpl<*>)?.scrollToIndex(targetIdx)
+        lazyStateLock.withLock {
+            if (wasAlreadyCreated) {
+                refreshLazyViewport()
+            }
+            val pending = pendingScrollIndex
+            if (pending != null) {
+                val total = adapter?.getItemCount() ?: itemCount
+                val targetIdx = if (total > 0) pending.coerceIn(0, total - 1) else pending.coerceAtLeast(0)
+                (impl as? LazyGridNativeImpl<*>)?.scrollToIndex(targetIdx)
+            }
         }
         return impl
     }
@@ -288,35 +307,55 @@ open class LazyGrid(
     override fun syncStateToNative() {
         super.syncStateToNative()
         val impl = typedNative<LazyGridNativeImpl<*>>() ?: return
-        impl.setColumns(columns)
-        impl.setMinColumnWidthPx(minColumnWidthPx)
-        impl.setEstimatedRowExtent(estimatedRowHeightPx, viewportTracker.overscanItems)
-        impl.setOnViewportScrollChanged { scrollPx, extentPx ->
-            if (GenericUI.activeFactory != null &&
-                GenericUiThreading.isSplitThreadingEnabled &&
-                !GenericUiThreading.isOnLogicThread()
-            ) {
-                GenericUiThreading.runOnLogic {
-                    if (!isDisposed && !isRefreshingViewport) {
-                        onViewportChanged(scrollPx, extentPx)
+        lazyStateLock.withLock {
+            impl.setColumns(columns)
+            impl.setMinColumnWidthPx(minColumnWidthPx)
+            impl.setScrollContentInsets(scrollContentInsets)
+            impl.setEstimatedRowExtent(estimatedRowHeightPx, viewportTracker.overscanItems)
+            impl.setOnViewportScrollChanged { scrollPx, extentPx ->
+                if (GenericUI.activeFactory != null &&
+                    GenericUiThreading.isSplitThreadingEnabled &&
+                    !GenericUiThreading.isOnLogicThread()
+                ) {
+                    GenericUiThreading.runOnLogic {
+                        if (!isDisposed && !isRefreshingViewport) {
+                            onViewportChanged(scrollPx, extentPx)
+                        }
                     }
+                } else if (!isRefreshingViewport) {
+                    onViewportChanged(scrollPx, extentPx)
                 }
-            } else if (!isRefreshingViewport) {
-                onViewportChanged(scrollPx, extentPx)
+            }
+            refreshLazyViewport()
+            val pending = pendingScrollIndex
+            if (pending != null) {
+                val total = adapter?.getItemCount() ?: itemCount
+                val targetIdx = if (total > 0) pending.coerceIn(0, total - 1) else pending.coerceAtLeast(0)
+                impl.scrollToIndex(targetIdx)
             }
         }
-        refreshLazyViewport()
-        val pending = pendingScrollIndex
-        if (pending != null) {
-            val total = adapter?.getItemCount() ?: itemCount
-            val targetIdx = if (total > 0) pending.coerceIn(0, total - 1) else pending.coerceAtLeast(0)
-            impl.scrollToIndex(targetIdx)
+    }
+
+    internal override fun detachNativePeer() {
+        runNativePeerLifecycleOnUiIfRequired {
+            val holdersToDetach = lazyStateLock.withLock {
+                ArrayList(activeHolders.values)
+            }
+            for (holder in holdersToDetach) {
+                holder.itemView.detachNativePeer()
+            }
+            lazyStateLock.withLock {
+                viewHolderPool.detachAllNativePeers()
+            }
+            super.detachNativePeer()
         }
     }
 
     override fun dispose() {
-        unloadAllVisibleItems()
-        viewHolderPool.clear()
+        lazyStateLock.withLock {
+            unloadAllVisibleItems()
+            viewHolderPool.clear()
+        }
         super.dispose()
     }
 }

@@ -12,6 +12,7 @@ import com.nexustools.knode.io.KNodeReadable
 import com.nexustools.knode.modules.stream.KNodeStream
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CFunction
+import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.alloc
@@ -29,6 +30,7 @@ import platform.Foundation.dataWithContentsOfFile
 import platform.posix.RTLD_DEFAULT
 import platform.posix.RTLD_LAZY
 import platform.posix.RTLD_NOLOAD
+import platform.posix.dlclose
 import platform.posix.dlopen
 import platform.posix.dlsym
 
@@ -40,6 +42,8 @@ internal actual fun createCursesHostResourceResolver(): ResourceResolverNativeIm
 private class MacosCursesResourceResolverImpl(
     private val bundle: NSBundle = NSBundle.mainBundle
 ) : ResourceResolverNativeImpl {
+    private val lookupCache = HashMap<String, CPointer<CursesAppleResLookupFn>?>()
+    private val openedHandles = mutableListOf<COpaquePointer>()
     private var disposedState = false
 
     override val isDisposed: Boolean
@@ -114,6 +118,11 @@ private class MacosCursesResourceResolverImpl(
 
     override fun dispose() {
         disposedState = true
+        lookupCache.clear()
+        for (handle in openedHandles) {
+            dlclose(handle)
+        }
+        openedHandles.clear()
     }
 
     private fun nsDataToByteArray(data: NSData): ByteArray {
@@ -125,11 +134,22 @@ private class MacosCursesResourceResolverImpl(
 
     private fun resolveLookupSymbol(resId: ResourceID): CPointer<CursesAppleResLookupFn>? {
         val symName = resId.nativeGroupLookupSymbol
+        if (lookupCache.containsKey(symName)) {
+            return lookupCache[symName]
+        }
+        val resolved = findLookupSymbolUncached(resId.nativeLibraryGroupId.trim(), symName)
+        lookupCache[symName] = resolved
+        return resolved
+    }
+
+    private fun findLookupSymbolUncached(
+        groupId: String,
+        symName: String
+    ): CPointer<CursesAppleResLookupFn>? {
         val defaultPtr = dlsym(RTLD_DEFAULT, symName)
         if (defaultPtr != null) {
             return defaultPtr.reinterpret()
         }
-        val groupId = resId.nativeLibraryGroupId.trim()
         if (groupId.isNotEmpty()) {
             val dylibName = "lib$groupId.dylib"
             val candidates = buildList {
@@ -139,12 +159,19 @@ private class MacosCursesResourceResolverImpl(
                 add(dylibName)
             }
             for (path in candidates) {
-                val handle = dlopen(path, RTLD_LAZY or RTLD_NOLOAD) ?: dlopen(path, RTLD_LAZY)
-                if (handle != null) {
-                    val fnPtr = dlsym(handle, symName)
+                val loadedHandle = dlopen(path, RTLD_LAZY or RTLD_NOLOAD)
+                if (loadedHandle != null) {
+                    dlsym(loadedHandle, symName)?.let { return it.reinterpret() }
+                    continue
+                }
+                val freshHandle = dlopen(path, RTLD_LAZY)
+                if (freshHandle != null) {
+                    val fnPtr = dlsym(freshHandle, symName)
                     if (fnPtr != null) {
+                        openedHandles.add(freshHandle)
                         return fnPtr.reinterpret()
                     }
+                    dlclose(freshHandle)
                 }
             }
         }

@@ -1461,7 +1461,25 @@ class ComponentStyle(
             if (canOverride(CssProperty.GRID_AUTO_COLUMNS)) { _gridAutoColumns = other._gridAutoColumns; applyImp(CssProperty.GRID_AUTO_COLUMNS) }
             if (canOverride(CssProperty.JUSTIFY_ITEMS)) { _justifyItems = other._justifyItems; applyImp(CssProperty.JUSTIFY_ITEMS) }
             if (canOverride(CssProperty.JUSTIFY_SELF)) { _justifySelf = other._justifySelf; applyImp(CssProperty.JUSTIFY_SELF) }
-            if (canOverride(CssProperty.OVERFLOW)) { _overflow = other._overflow; applyImp(CssProperty.OVERFLOW) }
+            if (canOverride(CssProperty.OVERFLOW)) {
+                _overflow = other._overflow
+                applyImp(CssProperty.OVERFLOW)
+                val overflowImp = other.isImportant(CssProperty.OVERFLOW)
+                if (!other.hasProperty(CssProperty.OVERFLOW_X) &&
+                    (!respectImportant || !isImportant(CssProperty.OVERFLOW_X) || overflowImp)
+                ) {
+                    _overflowX = other._overflow
+                    setActiveBit(CssProperty.OVERFLOW_X, other._overflow != null)
+                    if (overflowImp) setImportantBit(CssProperty.OVERFLOW_X, true)
+                }
+                if (!other.hasProperty(CssProperty.OVERFLOW_Y) &&
+                    (!respectImportant || !isImportant(CssProperty.OVERFLOW_Y) || overflowImp)
+                ) {
+                    _overflowY = other._overflow
+                    setActiveBit(CssProperty.OVERFLOW_Y, other._overflow != null)
+                    if (overflowImp) setImportantBit(CssProperty.OVERFLOW_Y, true)
+                }
+            }
             if (canOverride(CssProperty.OVERFLOW_X)) { _overflowX = other._overflowX; applyImp(CssProperty.OVERFLOW_X) }
             if (canOverride(CssProperty.OVERFLOW_Y)) { _overflowY = other._overflowY; applyImp(CssProperty.OVERFLOW_Y) }
             if (canOverride(CssProperty.CURSOR)) { _cursor = other._cursor; applyImp(CssProperty.CURSOR) }
@@ -1792,7 +1810,11 @@ class ComponentStyle(
         current: ComputedStyle,
         sheetBase: ComputedStyle?
     ): ComputedStyle? = when (property) {
-        CssProperty.OVERFLOW -> current.copy(overflow = _overflow ?: sheetBase?.overflow)
+        CssProperty.OVERFLOW -> current.copy(
+            overflow = _overflow ?: sheetBase?.overflow,
+            overflowX = _overflowX ?: _overflow ?: sheetBase?.overflowX,
+            overflowY = _overflowY ?: _overflow ?: sheetBase?.overflowY
+        )
         CssProperty.OVERFLOW_X -> current.copy(overflowX = _overflowX ?: sheetBase?.overflowX)
         CssProperty.OVERFLOW_Y -> current.copy(overflowY = _overflowY ?: sheetBase?.overflowY)
         CssProperty.CURSOR -> current.copy(cursor = _cursor ?: sheetBase?.cursor)
@@ -1891,6 +1913,10 @@ class ComponentStyle(
             if (!hasProperty(prop)) return false
             return !baseStyle.isImportant(prop) || isImportant(prop)
         }
+        val canCascadeOverflowX = canOverride(CssProperty.OVERFLOW) && _overflow != null &&
+            (!baseStyle.isImportant(CssProperty.OVERFLOW_X) || isImportant(CssProperty.OVERFLOW))
+        val canCascadeOverflowY = canOverride(CssProperty.OVERFLOW) && _overflow != null &&
+            (!baseStyle.isImportant(CssProperty.OVERFLOW_Y) || isImportant(CssProperty.OVERFLOW))
 
         return ComputedStyle(
             backgroundColor = if (canOverride(CssProperty.BACKGROUND_COLOR)) _backgroundColor ?: baseStyle.backgroundColor else baseStyle.backgroundColor,
@@ -1989,8 +2015,16 @@ class ComponentStyle(
             visibility = if (canOverride(CssProperty.VISIBILITY)) _visibility ?: baseStyle.visibility else baseStyle.visibility,
             position = if (canOverride(CssProperty.POSITION)) _position ?: baseStyle.position else baseStyle.position,
             overflow = if (canOverride(CssProperty.OVERFLOW)) _overflow ?: baseStyle.overflow else baseStyle.overflow,
-            overflowX = if (canOverride(CssProperty.OVERFLOW_X)) _overflowX ?: baseStyle.overflowX else baseStyle.overflowX,
-            overflowY = if (canOverride(CssProperty.OVERFLOW_Y)) _overflowY ?: baseStyle.overflowY else baseStyle.overflowY,
+            overflowX = when {
+                canOverride(CssProperty.OVERFLOW_X) -> _overflowX ?: baseStyle.overflowX
+                canCascadeOverflowX -> _overflow
+                else -> baseStyle.overflowX
+            },
+            overflowY = when {
+                canOverride(CssProperty.OVERFLOW_Y) -> _overflowY ?: baseStyle.overflowY
+                canCascadeOverflowY -> _overflow
+                else -> baseStyle.overflowY
+            },
             flexDirection = if (canOverride(CssProperty.FLEX_DIRECTION)) _flexDirection ?: baseStyle.flexDirection else baseStyle.flexDirection,
             flexWrap = if (canOverride(CssProperty.FLEX_WRAP)) _flexWrap ?: baseStyle.flexWrap else baseStyle.flexWrap,
             justifyContent = if (canOverride(CssProperty.JUSTIFY_CONTENT)) _justifyContent ?: baseStyle.justifyContent else baseStyle.justifyContent,

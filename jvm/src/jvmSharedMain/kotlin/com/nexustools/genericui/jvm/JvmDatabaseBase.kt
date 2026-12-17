@@ -275,7 +275,8 @@ abstract class JvmDatabaseBase(
             val ensured = try {
                 candidate.parentFile?.mkdirs()
                 candidate.absolutePath
-            } catch (_: Throwable) {
+            } catch (ex: SecurityException) {
+                System.err.println("[GenericUI] Unable to resolve database path '${candidate.path}': ${ex.message}")
                 null
             }
             if (ensured != null) return ensured
@@ -284,7 +285,8 @@ abstract class JvmDatabaseBase(
             val tempFallback = File(tmpRoot, "$fallbackName.db")
             try {
                 tempFallback.parentFile?.mkdirs()
-            } catch (_: Throwable) {
+            } catch (ex: SecurityException) {
+                System.err.println("[GenericUI] Unable to create fallback database directory '${tempFallback.parentFile}': ${ex.message}")
             }
             return tempFallback.absolutePath
         }

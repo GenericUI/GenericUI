@@ -9,6 +9,8 @@ import com.nexustools.knode.buffer.KNodeBuffer
 import com.nexustools.knode.buffer.KNodeBufferEncoding
 import com.nexustools.knode.io.KNodeReadable
 import com.nexustools.knode.io.KNodeWritable
+import com.nexustools.knode.nulllogger.NullLogger
+import kotlinx.coroutines.CancellationException
 
 /**
  * Abstract base class for OS-specific user application directories ([ConfigDirectory] and [CacheDirectory])
@@ -146,11 +148,21 @@ abstract class UserDirectory internal constructor(
         } finally {
             try {
                 readable.close().await()
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
+            } catch (t: Throwable) {
+                logger.warn("Failed closing user directory readable stream: ${t.message}")
             }
             try {
                 writable.close().await()
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
+            } catch (t: Throwable) {
+                logger.warn("Failed closing user directory writable stream: ${t.message}")
             }
         }
         return true
@@ -218,6 +230,8 @@ abstract class UserDirectory internal constructor(
     }
 
     companion object {
+        private val logger: NullLogger = NullLogger("genericui:userdir")
+
         private val HEX_DIGITS = charArrayOf(
             '0', '1', '2', '3', '4', '5', '6', '7',
             '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'

@@ -69,4 +69,75 @@ val defaultUiThreadDispatcherConcurrentSuite: JestSuiteNode = jestSuite("Default
         expect(logicExecuted.get()).toEqual(expectedPerQueue)
 
     }
+
+    it("concurrentLogicDrainDoesNotPolluteThreadIdentityAndNestedUiDrainDoesNotDeadlock", timeoutMs = 15_000L) {
+        val dispatcher = ExposedDispatcher()
+
+        // 1. Background dispatchToLogic must not pollute caller thread's isOnUiThread/isOnLogicThread or inline dispatchToUi
+        val enteredLogic = CountDownLatch(1)
+        val releaseLogic = CountDownLatch(1)
+        val logicFailure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+        var workerIsLogic = false
+        var workerIsUi = true
+        val logicThread = Thread({
+            try {
+                dispatcher.dispatchToLogic {
+                    workerIsLogic = dispatcher.isOnLogicThread()
+                    workerIsUi = dispatcher.isOnUiThread()
+                    enteredLogic.countDown()
+                    releaseLogic.await(5, TimeUnit.SECONDS)
+                }
+            } catch (t: Throwable) {
+                logicFailure.set(t)
+            }
+        }, "ConcurrentLogicThread").apply {
+            isDaemon = true
+            start()
+        }
+
+        expect(enteredLogic.await(5, TimeUnit.SECONDS)).toBe(true)
+        expect(dispatcher.isOnUiThread()).toBe(true)
+        expect(dispatcher.isOnLogicThread()).toBe(false)
+        var inlineUiRan = false
+        dispatcher.dispatchToUi { inlineUiRan = true }
+        expect(inlineUiRan).toBe(true)
+
+        releaseLogic.countDown()
+        logicThread.join(5_000L)
+        expect(logicFailure.get()).toBeNull()
+        expect(workerIsLogic).toBe(true)
+        expect(workerIsUi).toBe(false)
+
+        // 2. Active dispatchToUi on Thread A waiting on Thread B while Thread B calls runOnUiBlocking { dispatchToUi } must NOT deadlock
+        val workerStart = CountDownLatch(1)
+        val workerDone = CountDownLatch(1)
+        val workerFailure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+        var nestedRan = false
+        val workerThread = Thread({
+            try {
+                expect(workerStart.await(5, TimeUnit.SECONDS)).toBe(true)
+                dispatcher.runOnUiBlocking {
+                    dispatcher.dispatchToUi {
+                        nestedRan = true
+                    }
+                }
+            } catch (t: Throwable) {
+                workerFailure.set(t)
+            } finally {
+                workerDone.countDown()
+            }
+        }, "ConcurrentUiBlockingWorkerThread").apply {
+            isDaemon = true
+            start()
+        }
+
+        dispatcher.dispatchToUi {
+            workerStart.countDown()
+            expect(workerDone.await(5, TimeUnit.SECONDS)).toBe(true)
+        }
+        workerThread.join(5_000L)
+        dispatcher.flushAllQueues()
+        expect(workerFailure.get()).toBeNull()
+        expect(nestedRan).toBe(true)
+    }
 }

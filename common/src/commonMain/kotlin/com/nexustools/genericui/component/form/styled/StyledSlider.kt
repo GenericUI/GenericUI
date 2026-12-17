@@ -5,6 +5,7 @@ import com.nexustools.genericui.component.composite.Composite
 import com.nexustools.genericui.component.form.ISlider
 import com.nexustools.genericui.component.surface.styled.StyledComponent
 import com.nexustools.genericui.core.AbstractComponent
+import com.nexustools.genericui.event.InputFocusManager
 import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.event.PointerDragManager
 import com.nexustools.genericui.event.PointerDragSession
@@ -314,15 +315,25 @@ open class StyledSlider(
             }
         }
 
-        trackButton.onPointerDown = handleRailDown
-        trackButton.onPointerMove = handleRailMove
-        trackButton.onPointerUp = handleRailUp
+        trackButton.onPointerDown = { event ->
+            event.stopPropagation()
+            handleRailDown(event)
+        }
+        trackButton.onPointerMove = { event ->
+            event.stopPropagation()
+            handleRailMove(event)
+        }
+        trackButton.onPointerUp = { event ->
+            event.stopPropagation()
+            handleRailUp(event)
+        }
 
         this.onPointerDown = handleRailDown
         this.onPointerMove = handleRailMove
         this.onPointerUp = handleRailUp
 
         knobButton.onPointerDown = { event ->
+            event.stopPropagation()
             if (isInteractiveEnabled()) {
                 knobButton.isFocused = true
                 dragStartedOnKnob = true
@@ -356,6 +367,7 @@ open class StyledSlider(
             }
         }
         knobButton.onPointerMove = { event ->
+            event.stopPropagation()
             if (isInteractiveEnabled() && isScrubbing && dragStartedOnKnob) {
                 if (PointerDragManager.isDragging(this)) {
                     PointerDragManager.notifyGlobalPointerMove(event, coordinatesAreTargetLocal = false)
@@ -367,6 +379,7 @@ open class StyledSlider(
             }
         }
         knobButton.onPointerUp = { event ->
+            event.stopPropagation()
             if (PointerDragManager.isDragging(this)) {
                 PointerDragManager.notifyGlobalPointerUp(event, coordinatesAreTargetLocal = false)
             } else if (isScrubbing && dragStartedOnKnob) {
@@ -387,13 +400,14 @@ open class StyledSlider(
 
     private fun handleSliderKeyDown(ev: KeyEvent) {
         if (!isInteractiveEnabled() || !isSliderFocused()) return
+        if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.fnKey) return
         if (lastHandledKeyEvent === ev) return
         lastHandledKeyEvent = ev
         val span = max - min
         if (span <= 0.0) return
         val fineStep = if (step > 0.0) step else span / 100.0
         val pageStep = if (step > 0.0) maxOf(step * 10.0, span / 10.0) else span / 10.0
-        val nextValue = when (ev.key) {
+        val nextValue = when (KeyEvent.normalizeKeyName(ev.key)) {
             "ArrowRight", "ArrowUp" -> value + fineStep
             "ArrowLeft", "ArrowDown" -> value - fineStep
             "PageUp" -> value + pageStep
@@ -402,6 +416,8 @@ open class StyledSlider(
             "End" -> max
             else -> return
         }
+        ev.stopPropagation()
+        ev.preventDefault()
         val clampedNext = clampAndSnap(nextValue)
         if (abs(clampedNext - value) >= EPSILON) {
             value = clampedNext
@@ -452,5 +468,37 @@ open class StyledSlider(
 
         private const val EPSILON: Double = 1e-6
         private const val DEFAULT_FALLBACK_WIDTH_PX: Float = 200f
+        private val SLIDER_NAVIGATION_KEYS: Set<String> = setOf(
+            "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"
+        )
+
+        private fun resolveSliderForFocusedComponent(component: AbstractComponent): StyledSlider? {
+            if (component is StyledSlider) return component
+            if (component.parent is StyledSlider) return component.parent as StyledSlider
+            if (component is Composite) {
+                if (!component.isVisible || !component.isEnabled) return null
+                for (child in component.internalCompositeChildren()) {
+                    resolveSliderForFocusedComponent(child)?.let { return it }
+                }
+            }
+            return null
+        }
+
+        /**
+         * Returns the focused, interactive [StyledSlider] if [event] is an unmodified slider navigation key,
+         * or `null` otherwise.
+         */
+        fun resolveFocusedSliderForNavigationKey(event: KeyEvent): StyledSlider? {
+            if (event.ctrlKey || event.metaKey || event.altKey || event.fnKey) return null
+            val normalizedKey = KeyEvent.normalizeKeyName(event.key)
+            if (normalizedKey !in SLIDER_NAVIGATION_KEYS) return null
+            val focused = InputFocusManager.focusedComponent ?: return null
+            val slider = resolveSliderForFocusedComponent(focused) ?: return null
+            return if (slider.isVisible && slider.isEnabled && !slider.hasClass(DISABLED_CLASS) && slider.canAcceptFocusForIsFocused()) {
+                slider
+            } else {
+                null
+            }
+        }
     }
 }

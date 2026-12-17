@@ -12,7 +12,7 @@ import com.nexustools.genericui.nativeimpl.dock.DockWorkspaceNativeImpl
  * Pure-text Curses [DockWorkspaceNativeImpl] coordinating `LEFT`, `RIGHT`, `TOP`, `BOTTOM`,
  * and central document slots across terminal columns and rows.
  */
-class CursesDockWorkspaceNativeImpl(
+internal class CursesDockWorkspaceNativeImpl(
     val component: DockWorkspace = DockWorkspace(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

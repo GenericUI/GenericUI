@@ -209,13 +209,18 @@ val wave9MultiplatformAndPluginSuite: JestSuiteNode = jestSuite("Wave9 Multiplat
                 File(macBinDir, "libgenericui-macos.dylib").writeBytes(byteArrayOf(1, 2))
                 File(macBinDir, "libgenericui-core.a").writeBytes(byteArrayOf(1))
                 File(bDir, "generated/genericui/nativeBundle/vlc/macos/libvlc.dylib").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1)) }
-                File(bDir, "generated/genericui/nativeBundle/vlc/macos/opus_fix_plugins/libopus.dylib").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1)) }
                 File(bDir, "generated/genericui/nativeBundle/gpu/macos/MoltenVK_icd.json").apply { parentFile?.mkdirs(); writeText("{}") }
                 File(bDir, "generated/genericui/nativeBundle/gpu/macos/libMoltenVK.dylib").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1)) }
                 File(bDir, "generated/genericui/desktop-resources/macos/icon.icns").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1)) }
 
-                val devMacTask = appProj.tasks.named("developmentMac").get()
-                devMacTask.actions.forEach { it.execute(devMacTask) }
+                val prevSignRunner = GenericUiBuildNativeSharedLibsTask.signCommandRunnerForTesting
+                GenericUiBuildNativeSharedLibsTask.signCommandRunnerForTesting = { _ -> 0 to "" }
+                try {
+                    val devMacTask = appProj.tasks.named("developmentMac").get()
+                    devMacTask.actions.forEach { it.execute(devMacTask) }
+                } finally {
+                    GenericUiBuildNativeSharedLibsTask.signCommandRunnerForTesting = prevSignRunner
+                }
                 expect(File(bDir, "dist/mac/development/W9App.app/Contents/Info.plist").isFile).toBe(true)
                 expect(File(bDir, "dist/mac/development/W9App.app/Contents/Helpers/W9App Helper.app/Contents/Info.plist").isFile).toBe(true)
                 expect(File(bDir, "dist/mac/development/W9App.app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json").isFile).toBe(true)

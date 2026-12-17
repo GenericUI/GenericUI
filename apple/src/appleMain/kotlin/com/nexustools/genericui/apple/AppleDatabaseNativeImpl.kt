@@ -495,16 +495,25 @@ class AppleDatabaseNativeImpl(
     private suspend fun <T> executeOnDbQueue(block: (COpaquePointer) -> T): T {
         return suspendCancellableCoroutine { continuation ->
             dispatch_async(dbQueue) {
+                if (!continuation.isActive) return@dispatch_async
                 if (isDisposed) {
-                    continuation.resumeWithException(IllegalStateException("Database '$databaseName' is disposed"))
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(IllegalStateException("Database '$databaseName' is disposed"))
+                    }
                     return@dispatch_async
                 }
                 try {
                     val db = ensureOpenOnDbQueue()
                     val result = block(db)
-                    continuation.resume(result)
+                    if (continuation.isActive) {
+                        continuation.resume(result)
+                    }
+                } catch (err: Error) {
+                    throw err
                 } catch (t: Throwable) {
-                    continuation.resumeWithException(t)
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(t)
+                    }
                 }
             }
         }
@@ -544,7 +553,10 @@ class AppleDatabaseNativeImpl(
         } catch (t: Throwable) {
             try {
                 executeRawUpdate(db, "ROLLBACK")
-            } catch (_: Throwable) {
+            } catch (rollbackErr: Error) {
+                throw rollbackErr
+            } catch (rollbackErr: Throwable) {
+                t.addSuppressed(rollbackErr)
             }
             throw t
         }
@@ -953,23 +965,42 @@ private class AppleSqliteReadable(
 ) : Readable() {
     private val lock = AppleReentrantLock()
     private var readOffset = 0L
+    private var readingInFlight = false
 
     override fun constructRead(size: Int) {
         val toRead = size.coerceIn(1024, 65536)
+        val shouldStart = lock.withLock {
+            if (readingInFlight || isDisposed || isEnded) {
+                false
+            } else {
+                readingInFlight = true
+                true
+            }
+        }
+        if (!shouldStart) return
         val loop = KNodeEventLoop.current()
         CoroutineScope(loop.callbackDispatcher).launch {
-            val offset = lock.withLock { readOffset }
-            val chunkBytes = try {
-                readSlice(offset, toRead)
-            } catch (t: Throwable) {
-                destroy(t)
-                return@launch
-            }
-            if (chunkBytes == null || chunkBytes.isEmpty()) {
-                push(null)
-            } else {
-                lock.withLock { readOffset += chunkBytes.size }
-                push(KNodeBuffer.wrap(chunkBytes))
+            try {
+                while (!isDisposed && !isEnded) {
+                    val offset = lock.withLock { readOffset }
+                    val chunkBytes = try {
+                        readSlice(offset, toRead)
+                    } catch (t: Throwable) {
+                        destroy(t)
+                        return@launch
+                    }
+                    if (chunkBytes == null || chunkBytes.isEmpty()) {
+                        push(null)
+                        return@launch
+                    }
+                    lock.withLock { readOffset += chunkBytes.size }
+                    val wantMore = push(KNodeBuffer.wrap(chunkBytes))
+                    if (!wantMore) {
+                        return@launch
+                    }
+                }
+            } finally {
+                lock.withLock { readingInFlight = false }
             }
         }
     }

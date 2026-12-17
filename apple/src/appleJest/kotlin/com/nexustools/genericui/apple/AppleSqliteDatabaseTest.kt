@@ -129,8 +129,7 @@ val appleSqliteDatabaseSuite: JestSuiteNode = jestSuite("AppleSqliteDatabaseTest
         try {
             val writable = db.openWritable("blobs", "chunk_key", append = false)
             expect(writable.write("Hello ".encodeToByteArray())).toBe(true)
-            writable.flush().await()
-            writable.close().await()
+            writable.end(null).await()
 
             val appender = db.openWritable("blobs", "chunk_key", append = true)
             expect(appender.write("SQLite!".encodeToByteArray())).toBe(true)

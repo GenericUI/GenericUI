@@ -9,7 +9,7 @@ import com.nexustools.genericui.nativeimpl.layout.DividerNativeImpl
 /**
  * Pure-text Curses [DividerNativeImpl] drawing a horizontal `─` rule (or vertical `│` when `w == 1 && h > 1`).
  */
-class CursesDividerNativeImpl(
+internal class CursesDividerNativeImpl(
     val component: Divider = Divider(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

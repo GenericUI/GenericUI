@@ -634,27 +634,9 @@ val wave14PackagingNativeResourcesAndVlcSuite: JestSuiteNode = jestSuite(
         }
     }
 
-    it("GenericUiVlcBundler covers isUpToDate for Windows/macOS/Linux, unversioned fallback libs, and Linux/macOS opus-fix staging") {
+    it("GenericUiVlcBundler covers isUpToDate for Windows/macOS/Linux and unversioned fallback libs") {
         val tempDir = Files.createTempDirectory("w14_vlc_").toFile()
         try {
-            val depsDir = File(tempDir, "konan-deps").apply { mkdirs() }
-            for (cName in listOf("clang", "clang.exe")) {
-                File(depsDir, "llvm-17.0/bin/$cName").apply {
-                    parentFile?.mkdirs(); writeBytes(byteArrayOf(1)); setExecutable(true, false)
-                }
-            }
-            File(depsDir, "msys2-mingw-w64-x86_64/x86_64-w64-mingw32/include").mkdirs()
-            File(depsDir, "msys2-mingw-w64-x86_64/x86_64-w64-mingw32/lib").mkdirs()
-            File(depsDir, "x86_64-unknown-linux-gnu-gcc-12/x86_64-unknown-linux-gnu/sysroot/usr/include").mkdirs()
-            File(depsDir, "aarch64-unknown-linux-gnu-gcc-12/aarch64-unknown-linux-gnu/sysroot/usr/include").mkdirs()
-
-            GenericUiVlcBundler.konanDepsDirOverrideForTesting = depsDir
-            GenericUiVlcBundler.compileCProcessRunnerForTesting = { _, outFile ->
-                outFile.parentFile?.mkdirs()
-                outFile.writeBytes(byteArrayOf(1, 2, 3, 4))
-                true
-            }
-
             // Unversioned libvlc.dylib / libvlc.so without plugins dir
             val unvMacSrc = File(tempDir, "mac-unv").apply {
                 mkdirs()
@@ -676,7 +658,6 @@ val wave14PackagingNativeResourcesAndVlcSuite: JestSuiteNode = jestSuite(
 
             val macOut = File(tempDir, "out-mac")
             GenericUiVlcBundler.hostOsOverrideForTesting = "Mac OS X"
-            GenericUiVlcBundler.hostArchOverrideForTesting = "aarch64"
             GenericUiVlcBundler.stage(
                 outDir = macOut,
                 bundleVlcOnDesktop = true,
@@ -689,7 +670,6 @@ val wave14PackagingNativeResourcesAndVlcSuite: JestSuiteNode = jestSuite(
 
             val linuxOut = File(tempDir, "out-linux")
             GenericUiVlcBundler.hostOsOverrideForTesting = "Linux"
-            GenericUiVlcBundler.hostArchOverrideForTesting = "amd64"
             GenericUiVlcBundler.stage(
                 outDir = linuxOut,
                 bundleVlcOnDesktop = true,
@@ -717,11 +697,8 @@ val wave14PackagingNativeResourcesAndVlcSuite: JestSuiteNode = jestSuite(
             GenericUiVlcBundler.stage(disabledOut, false, false, false)
             expect(GenericUiVlcBundler.isUpToDate(disabledOut, false, null, false, emptySet())).toBe(true)
         } finally {
-            GenericUiVlcBundler.konanDepsDirOverrideForTesting = null
             GenericUiVlcBundler.hostOsOverrideForTesting = null
-            GenericUiVlcBundler.hostArchOverrideForTesting = null
             GenericUiVlcBundler.envOverrideForTesting = null
-            GenericUiVlcBundler.compileCProcessRunnerForTesting = null
             tempDir.deleteRecursively()
         }
     }

@@ -24,7 +24,6 @@ open class CursesWidgetHandle(
     val classes: MutableSet<String> = linkedSetOf()
     val attributes: MutableMap<String, String> = linkedMapOf()
     val runtimeAttributes: MutableMap<String, Any?> = linkedMapOf()
-    val inlineStyleProps: MutableMap<String, String> = linkedMapOf()
 
     var computedStyle: ComputedStyle? = null
     var componentStyle: ComponentStyle? = null
@@ -61,6 +60,7 @@ open class CursesWidgetHandle(
     var clipToBoundsOnPaint: Boolean = true
     var isEnabled: Boolean = true
     var isFocusable: Boolean = false
+    var isEditableTextInput: Boolean = false
     var isFocused: Boolean = false
     var isHovered: Boolean = false
     var isActivePressed: Boolean = false
@@ -93,6 +93,8 @@ open class CursesWidgetHandle(
     var onWheel: ((com.nexustools.genericui.event.WheelEvent) -> Unit)? = null
     var onKeyDown: ((com.nexustools.genericui.event.KeyEvent) -> Unit)? = null
     var onKeyUp: ((com.nexustools.genericui.event.KeyEvent) -> Unit)? = null
+    var onShortcutKeyDown: ((com.nexustools.genericui.event.KeyEvent) -> Boolean)? = null
+    var onFocusChanged: ((Boolean) -> Unit)? = null
     var onScroll: ((scrollX: Int, scrollY: Int) -> Unit)? = null
     var onBeforeTargetFramePresent: ((frameSwapCount: Long, timestampMs: Double?) -> Unit)? = null
     var onPostSurfaceRender: ((buffer: CursesScreenBuffer, bounds: Rect) -> Unit)? = null

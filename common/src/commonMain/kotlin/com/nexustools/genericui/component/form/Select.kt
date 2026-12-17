@@ -37,7 +37,7 @@ open class Select(
         set(value) {
             if (selectedValueState == value) return
             selectedValueState = value
-            typedNative<SelectNativeImpl<*>>()?.setSelectedValue(value)
+            runOnNativeUi { (it as? SelectNativeImpl<*>)?.setSelectedValue(value) }
         }
 
     var onSelectionChanged: ((String) -> Unit)? = null
@@ -48,8 +48,14 @@ open class Select(
         if (selectedValueState == null || _options.none { it.value == selectedValueState }) {
             selectedValueState = _options.firstOrNull()?.value
         }
-        typedNative<SelectNativeImpl<*>>()?.setOptions(_options.map { it.value to it.label })
-        typedNative<SelectNativeImpl<*>>()?.setSelectedValue(selectedValueState)
+        val optionsSnapshot = _options.map { it.value to it.label }
+        val selectedSnapshot = selectedValueState
+        runOnNativeUi { native ->
+            (native as? SelectNativeImpl<*>)?.let {
+                it.setOptions(optionsSnapshot)
+                it.setSelectedValue(selectedSnapshot)
+            }
+        }
     }
 
     fun addOption(value: String, label: String = value): Select = apply {
@@ -57,8 +63,14 @@ open class Select(
         if (selectedValueState == null) {
             selectedValueState = value
         }
-        typedNative<SelectNativeImpl<*>>()?.setOptions(_options.map { it.value to it.label })
-        typedNative<SelectNativeImpl<*>>()?.setSelectedValue(selectedValueState)
+        val optionsSnapshot = _options.map { it.value to it.label }
+        val selectedSnapshot = selectedValueState
+        runOnNativeUi { native ->
+            (native as? SelectNativeImpl<*>)?.let {
+                it.setOptions(optionsSnapshot)
+                it.setSelectedValue(selectedSnapshot)
+            }
+        }
     }
 
     protected override fun createNativeImpl(factory: NativeFactory): SelectNativeImpl<*> =

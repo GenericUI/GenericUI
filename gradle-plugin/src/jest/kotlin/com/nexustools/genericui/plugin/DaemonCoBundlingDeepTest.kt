@@ -124,10 +124,13 @@ val daemonCoBundlingDeepSuite: JestSuiteNode = jestSuite("DaemonCoBundlingDeepTe
             }
 
             val rpathInvocations = mutableListOf<List<String>>()
+            val prevRpathRunner = GenericUiDaemonCoBundler.rpathCommandRunnerForTesting
+            val prevSignRunner = GenericUiBuildNativeSharedLibsTask.signCommandRunnerForTesting
             GenericUiDaemonCoBundler.rpathCommandRunnerForTesting = { cmd ->
                 rpathInvocations += cmd
                 if (cmd.firstOrNull() == "otool") 0 to "" else 0 to ""
             }
+            GenericUiBuildNativeSharedLibsTask.signCommandRunnerForTesting = { _ -> 0 to "" }
             try {
                 GenericUiDaemonCoBundler.stageBundle(
                     outDir = macOutDir,
@@ -148,7 +151,8 @@ val daemonCoBundlingDeepSuite: JestSuiteNode = jestSuite("DaemonCoBundlingDeepTe
                     isMacTarget = true
                 )
             } finally {
-                GenericUiDaemonCoBundler.rpathCommandRunnerForTesting = null
+                GenericUiDaemonCoBundler.rpathCommandRunnerForTesting = prevRpathRunner
+                GenericUiBuildNativeSharedLibsTask.signCommandRunnerForTesting = prevSignRunner
             }
 
             expect(File(appBundle, "Contents/MacOS/caster-daemon").isFile).toBe(true)

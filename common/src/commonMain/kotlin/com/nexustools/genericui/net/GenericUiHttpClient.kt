@@ -1,5 +1,3 @@
-@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
-
 package com.nexustools.genericui.net
 
 import com.nexustools.genericui.core.GenericUI
@@ -23,7 +21,7 @@ import com.nexustools.knode.modules.fetch.KNodeFetch
 import com.nexustools.knode.promise.KNodePromise
 import com.nexustools.knode.runtime.KNodeModuleId
 import com.nexustools.knode.runtime.KNodeModuleRegistry
-import kotlin.concurrent.atomics.AtomicInt
+import com.nexustools.knode.runtime.KNodePlatformLock
 
 /**
  * Application-wide HTTP client backed by [FetchCache] and a persistent [CacheDirectory]
@@ -36,7 +34,7 @@ import kotlin.concurrent.atomics.AtomicInt
  */
 object GenericUiHttpClient {
 
-    private val lockState = AtomicInt(0)
+    private val lockState = KNodePlatformLock()
 
     private var currentConfig: HttpCacheConfig = HttpCacheConfig()
     private var activeAppName: String = GenericUI.applicationName
@@ -57,16 +55,7 @@ object GenericUiHttpClient {
             resolveUpstreamModule().createHeaders(init)
     }
 
-    private inline fun <T> withLock(block: () -> T): T {
-        while (!lockState.compareAndSet(0, 1)) {
-            // Short spin protecting configuration and cache instance swaps
-        }
-        try {
-            return block()
-        } finally {
-            lockState.store(0)
-        }
-    }
+    private inline fun <T> withLock(block: () -> T): T = lockState.withLock(block)
 
     private fun resolveUpstreamModule(): KNodeFetchModule {
         upstreamOverride?.let { return it }

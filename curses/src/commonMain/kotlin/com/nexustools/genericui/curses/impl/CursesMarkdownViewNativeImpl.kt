@@ -11,7 +11,7 @@ import com.nexustools.genericui.nativeimpl.typography.MarkdownViewNativeImpl
  * Pure-text Curses [MarkdownViewNativeImpl] rendering headings, bullet lists, blockquotes,
  * and inline text cleanly in terminal cells.
  */
-class CursesMarkdownViewNativeImpl(
+internal class CursesMarkdownViewNativeImpl(
     val component: MarkdownView = MarkdownView(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

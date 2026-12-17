@@ -1,10 +1,12 @@
 package com.nexustools.genericui.system.style
 
 import com.nexustools.genericui.component.layout.styled.StyledContainer
+import com.nexustools.genericui.component.shell.Application
 import com.nexustools.genericui.component.surface.styled.StyledComponent
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.enums.system.BackendTarget
+import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.nativeimpl.action.ButtonNativeImpl
 import com.nexustools.genericui.nativeimpl.action.DropdownNativeImpl
 import com.nexustools.genericui.nativeimpl.action.StyledButtonNativeImpl
@@ -424,5 +426,141 @@ val blinkBackendMaskPartitionSuite: JestSuiteNode = jestSuite("BlinkBackendMaskP
             GenericUI.resetForTests()
         }
 
+    }
+
+    it("testThemeModeSelectorIsolationZeroLightLeakIntoDarkAndViceVersa") {
+        val prevApp = Application.current
+        try {
+            val trackColorDark = RgbaColor.fromHex("#2B3448")
+            val progressColorDark = RgbaColor.fromHex("#FF99AC")
+            val trackColorLight = RgbaColor.fromHex("#F0D4DC")
+            val progressColorLight = RgbaColor.fromHex("#FF4769")
+
+            val compiledDarkDefault = listOf(
+                CompiledStyleRule(
+                    selector = ".seek-bar .styled-slider-track",
+                    segments = listOf(
+                        CompiledSelectorSegment(classes = setOf("seek-bar"), combinatorToNext = CssCombinator.DESCENDANT),
+                        CompiledSelectorSegment(classes = setOf("styled-slider-track"))
+                    ),
+                    style = ComponentStyle().apply { backgroundColor = trackColorDark },
+                    sourceOrder = 0
+                ),
+                CompiledStyleRule(
+                    selector = ".seek-bar .styled-slider-progress",
+                    segments = listOf(
+                        CompiledSelectorSegment(classes = setOf("seek-bar"), combinatorToNext = CssCombinator.DESCENDANT),
+                        CompiledSelectorSegment(classes = setOf("styled-slider-progress"))
+                    ),
+                    style = ComponentStyle().apply { backgroundColor = progressColorDark },
+                    sourceOrder = 1
+                ),
+                CompiledStyleRule(
+                    selector = "[data-bs-theme=\"light\"] .seek-bar .styled-slider-track",
+                    segments = listOf(
+                        CompiledSelectorSegment(classes = setOf("bs-theme-light"), combinatorToNext = CssCombinator.DESCENDANT),
+                        CompiledSelectorSegment(classes = setOf("seek-bar"), combinatorToNext = CssCombinator.DESCENDANT),
+                        CompiledSelectorSegment(classes = setOf("styled-slider-track"))
+                    ),
+                    style = ComponentStyle().apply { backgroundColor = trackColorLight },
+                    sourceOrder = 2
+                ),
+                CompiledStyleRule(
+                    selector = "[data-bs-theme=\"light\"] .seek-bar .styled-slider-progress",
+                    segments = listOf(
+                        CompiledSelectorSegment(classes = setOf("bs-theme-light"), combinatorToNext = CssCombinator.DESCENDANT),
+                        CompiledSelectorSegment(classes = setOf("seek-bar"), combinatorToNext = CssCombinator.DESCENDANT),
+                        CompiledSelectorSegment(classes = setOf("styled-slider-progress"))
+                    ),
+                    style = ComponentStyle().apply { backgroundColor = progressColorLight },
+                    sourceOrder = 3
+                ),
+                // Reversed override to ensure [data-bs-theme="dark"] never leaks into light mode
+                CompiledStyleRule(
+                    selector = "[data-bs-theme=\"dark\"] .light-base-probe",
+                    segments = listOf(
+                        CompiledSelectorSegment(classes = setOf("bs-theme-dark"), combinatorToNext = CssCombinator.DESCENDANT),
+                        CompiledSelectorSegment(classes = setOf("light-base-probe"))
+                    ),
+                    style = ComponentStyle().apply { backgroundColor = trackColorDark },
+                    sourceOrder = 4
+                ),
+                CompiledStyleRule(
+                    selector = ".light-base-probe",
+                    segments = listOf(CompiledSelectorSegment(classes = setOf("light-base-probe"))),
+                    style = ComponentStyle().apply { backgroundColor = trackColorLight },
+                    sourceOrder = 5
+                )
+            )
+
+            val compiledRuleSet = BlinkRuleBucketMap.fromCompiledStyleRules(compiledDarkDefault)
+            val themeSheet = object : BlinkStyleSheet() {
+                override val name: String = "ThemeIsolationTestSheet"
+                override val cssResourcePath: String = "test/theme-isolation.css"
+                override val ruleSet: BlinkRuleBucketMap = compiledRuleSet
+                override val styleSheet: CssStyleSheet = CssStyleSheet(
+                    rules = compiledDarkDefault.map { it.toCssRule() },
+                    isPrecompiled = true
+                ).also { sheet ->
+                    BlinkStyleEngine.registerRuleSet(sheet, compiledRuleSet)
+                }
+            }
+            BlinkStyleEngine.registerStyleSheet(themeSheet)
+
+            val css = themeSheet.styleSheet
+            val deepChain = listOf(
+                setOf("genericui-app"),
+                setOf("ec-receiver-hud-scrim"),
+                setOf("seek-bar", "styled-slider")
+            )
+
+            // 1. Neutral (Application.current == null, no explicit theme token) keeps dark default without light leak
+            Application.current = null
+            expect(css.resolveStyleForClasses(setOf("styled-slider-track"), ancestorChain = deepChain).backgroundColor).toEqual(trackColorDark)
+            expect(css.resolveStyleForClasses(setOf("styled-slider-progress"), ancestorChain = deepChain).backgroundColor).toEqual(progressColorDark)
+            expect(css.resolveStyleForClasses(setOf("styled-slider-track"), ancestorChain = listOf(setOf("genericui-app", "bs-theme-dark"), setOf("ec-receiver-hud-scrim"), setOf("seek-bar"))).backgroundColor).toEqual(trackColorDark)
+            expect(css.resolveStyleForClasses(setOf("styled-slider-track"), ancestorChain = listOf(setOf("genericui-app", "bs-theme-light"), setOf("ec-receiver-hud-scrim"), setOf("seek-bar"))).backgroundColor).toEqual(trackColorLight)
+            expect(css.resolveStyleForClasses(setOf("styled-slider-progress"), ancestorChain = listOf(setOf("genericui-app", "bs-theme-light"), setOf("ec-receiver-hud-scrim"), setOf("seek-bar"))).backgroundColor).toEqual(progressColorLight)
+
+            // 2. BlinkStyleEngine.resolveTree on real multi-level tree under explicit Dark vs Light containers
+            fun buildTree(themeToken: String?): Triple<StyledContainer, StyledComponent, StyledComponent> {
+                val root = StyledContainer("app").apply {
+                    addClass("genericui-app")
+                    if (themeToken != null) addClass(themeToken)
+                }
+                val hud = StyledContainer("hud").apply { addClass("ec-receiver-hud-scrim") }
+                val seek = StyledContainer("seek").apply { addClass("seek-bar", "styled-slider") }
+                val track = StyledComponent("track").apply { addClass("styled-slider-track") }
+                val progress = StyledComponent("progress").apply { addClass("styled-slider-progress") }
+                val probe = StyledComponent("probe").apply { addClass("light-base-probe") }
+                seek.addChild(track)
+                seek.addChild(progress)
+                seek.addChild(probe)
+                hud.addChild(seek)
+                root.addChild(hud)
+                return Triple(root, track, progress)
+            }
+
+            val (_, darkTrack, darkProgress) = buildTree("bs-theme-dark")
+            BlinkStyleEngine.resolveTree(darkTrack.parent!!.parent!!.parent!!)
+            expect(darkTrack.computedStyle?.backgroundColor).toEqual(trackColorDark)
+            expect(darkProgress.computedStyle?.backgroundColor).toEqual(progressColorDark)
+
+            val (neutralRoot, neutralTrack, neutralProgress) = buildTree(null)
+            BlinkStyleEngine.resolveTree(neutralRoot)
+            expect(neutralTrack.computedStyle?.backgroundColor).toEqual(trackColorDark)
+            expect(neutralProgress.computedStyle?.backgroundColor).toEqual(progressColorDark)
+
+            val (lightRoot, lightTrack, lightProgress) = buildTree("bs-theme-light")
+            val lightProbe = (lightProgress.parent as StyledContainer).children.last()
+            BlinkStyleEngine.resolveTree(lightRoot)
+            expect(lightTrack.computedStyle?.backgroundColor).toEqual(trackColorLight)
+            expect(lightProgress.computedStyle?.backgroundColor).toEqual(progressColorLight)
+            expect(lightProbe.computedStyle?.backgroundColor).toEqual(trackColorLight)
+        } finally {
+            Application.current = prevApp
+            BlinkStyleEngine.clear()
+            GenericUI.resetForTests()
+        }
     }
 }

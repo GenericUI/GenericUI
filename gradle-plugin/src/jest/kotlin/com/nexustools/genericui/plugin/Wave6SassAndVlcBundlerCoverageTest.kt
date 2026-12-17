@@ -343,33 +343,10 @@ val wave6SassAndVlcBundlerSuite: JestSuiteNode = jestSuite("Wave6 Sass Compiler 
                 expect(missErr?.message?.contains("LibVLC") == true).toBe(true)
             }
 
-            // 7. Candidate/finder helpers + reflection on private process/copy helpers
+            // 7. Candidate/finder helpers
             bundler.findWindowsVlcDirectory(emptyDir, searchSystem = true)
             bundler.findMacosVlcDirectory(emptyDir, searchSystem = true)
             bundler.findLinuxVlcDirectory(emptyDir, searchSystem = true)
-            bundler.expectedLinuxOpusFixPluginNames()
-            bundler.canCompileWindowsOpusFixDll()
-
-            val vlcCls = GenericUiVlcBundler::class.java
-            val findPathMethod = vlcCls.getDeclaredMethod("findRunnableOnPath", Array<String>::class.java).apply { isAccessible = true }
-            findPathMethod.invoke(bundler, arrayOf("nonexistent_bin_w6_1", "nonexistent_bin_w6_2") as Any)
-
-            val compileCMethod = vlcCls.getDeclaredMethod("compileCWithProcess", List::class.java, File::class.java, File::class.java)
-                .apply { isAccessible = true }
-            val dummyTarget = File(tempRoot, "dummy-out.dll")
-            val javaExe = wave6SassResolveJavaExe()
-            expect(compileCMethod.invoke(bundler, listOf(javaExe.absolutePath, "-badflag-w6"), dummyTarget, tempRoot)).toBe(false)
-
-            val publishMethod = vlcCls.getDeclaredMethod("publishOpusFixPluginCopies", File::class.java, Array<File>::class.java)
-                .apply { isAccessible = true }
-            val compiledFake = File(tempRoot, "compiled.so").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-            val copyA = File(tempRoot, "pub/a/p.so")
-            val copyB = File(tempRoot, "pub/b/p.so")
-            publishMethod.invoke(bundler, compiledFake, arrayOf(copyA, copyB) as Any)
-            expect(copyA.isFile && copyB.isFile).toBe(true)
-
-            val stageMacOpusMethod = vlcCls.getDeclaredMethod("stageMacosOpusFixPlugin", File::class.java).apply { isAccessible = true }
-            stageMacOpusMethod.invoke(bundler, File(outDir, "macos"))
         } finally {
             tempRoot.deleteRecursively()
         }

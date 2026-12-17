@@ -11,7 +11,7 @@ import com.nexustools.genericui.style.theme.ThemeConfig
 /**
  * Pure-text Curses/ANSI implementation of [ApplicationNativeImpl].
  */
-class CursesApplicationNativeImpl(
+internal class CursesApplicationNativeImpl(
     val component: Application = Application(),
     val onTriggerRelayout: () -> Unit = {}
 ) : ApplicationNativeImpl<Any> {

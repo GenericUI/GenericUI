@@ -14,7 +14,7 @@ import com.nexustools.genericui.nativeimpl.form.CheckboxNativeImpl
  * Pure-text Curses [CheckboxNativeImpl] supporting checkbox (`[x] ` / `[ ] `), radio (`(•) ` / `( ) `),
  * and toggle switch (`[ON ] ` / `[OFF] `) modes with `Space`/`Enter`/mouse toggle.
  */
-class CursesCheckboxNativeImpl(
+internal class CursesCheckboxNativeImpl(
     val component: CheckBox = CheckBox(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

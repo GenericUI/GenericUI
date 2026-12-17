@@ -65,7 +65,7 @@ open class FragmentContainer(
     private fun attachHostingIWindowListeners(window: IWindow?) {
         if (window == null || hostWindow != null) return
         window.setOnWindowResize { config ->
-            onResize(config.widthPx, config.heightPx)
+            onResize(config.widthDp, config.heightDp)
             onConfigurationChanged(config)
         }
         window.setOnWindowFocusChanged { focused ->
@@ -82,66 +82,76 @@ open class FragmentContainer(
     }
 
     override fun setFragment(fragment: Fragment) {
-        clearAndDestroyStack(backStack)
-        clearAndDestroyStack(forwardStack)
-        transitionToFragment(fragment, destroyPrevious = true, restoredState = null)
+        runNativePeerLifecycleOnUiIfRequired {
+            clearAndDestroyStack(backStack)
+            clearAndDestroyStack(forwardStack)
+            transitionToFragment(fragment, destroyPrevious = true, restoredState = null)
+        }
     }
 
     override fun pushFragment(fragment: Fragment) {
-        clearAndDestroyStack(forwardStack)
-        val outgoing = currentFragment
-        if (outgoing != null) {
-            val bundle = FragmentBundle()
-            outgoing.onSaveInstanceState(bundle)
-            outgoing.performStop()
-            outgoing.attachedWindow = null
-            outgoing.attachedIWindow = null
-            outgoing.fragmentHost = null
-            removeChild(outgoing)
-            backStack.add(StackEntry(outgoing, bundle))
+        runNativePeerLifecycleOnUiIfRequired {
+            clearAndDestroyStack(forwardStack)
+            val outgoing = currentFragment
+            if (outgoing != null) {
+                val bundle = FragmentBundle()
+                outgoing.onSaveInstanceState(bundle)
+                outgoing.performStop()
+                outgoing.attachedWindow = null
+                outgoing.attachedIWindow = null
+                outgoing.fragmentHost = null
+                removeChild(outgoing)
+                backStack.add(StackEntry(outgoing, bundle))
+            }
+            transitionToFragment(fragment, destroyPrevious = false, restoredState = null)
         }
-        transitionToFragment(fragment, destroyPrevious = false, restoredState = null)
     }
 
     override fun popFragment(): Boolean {
-        if (backStack.isEmpty()) return false
-        val outgoing = currentFragment
-        if (outgoing != null) {
-            val bundle = FragmentBundle()
-            outgoing.onSaveInstanceState(bundle)
-            outgoing.performStop()
-            outgoing.attachedWindow = null
-            outgoing.attachedIWindow = null
-            outgoing.fragmentHost = null
-            removeChild(outgoing)
-            forwardStack.add(StackEntry(outgoing, bundle))
+        return runNativePeerLifecycleOnUiIfRequired {
+            if (backStack.isEmpty()) return@runNativePeerLifecycleOnUiIfRequired false
+            val outgoing = currentFragment
+            if (outgoing != null) {
+                val bundle = FragmentBundle()
+                outgoing.onSaveInstanceState(bundle)
+                outgoing.performStop()
+                outgoing.attachedWindow = null
+                outgoing.attachedIWindow = null
+                outgoing.fragmentHost = null
+                removeChild(outgoing)
+                forwardStack.add(StackEntry(outgoing, bundle))
+            }
+            val entry = backStack.removeAt(backStack.lastIndex)
+            transitionToFragment(entry.fragment, destroyPrevious = false, restoredState = entry.savedState)
+            true
         }
-        val entry = backStack.removeAt(backStack.lastIndex)
-        transitionToFragment(entry.fragment, destroyPrevious = false, restoredState = entry.savedState)
-        return true
     }
 
     override fun goForward(): Boolean {
-        if (forwardStack.isEmpty()) return false
-        val outgoing = currentFragment
-        if (outgoing != null) {
-            val bundle = FragmentBundle()
-            outgoing.onSaveInstanceState(bundle)
-            outgoing.performStop()
-            outgoing.attachedWindow = null
-            outgoing.attachedIWindow = null
-            outgoing.fragmentHost = null
-            removeChild(outgoing)
-            backStack.add(StackEntry(outgoing, bundle))
+        return runNativePeerLifecycleOnUiIfRequired {
+            if (forwardStack.isEmpty()) return@runNativePeerLifecycleOnUiIfRequired false
+            val outgoing = currentFragment
+            if (outgoing != null) {
+                val bundle = FragmentBundle()
+                outgoing.onSaveInstanceState(bundle)
+                outgoing.performStop()
+                outgoing.attachedWindow = null
+                outgoing.attachedIWindow = null
+                outgoing.fragmentHost = null
+                removeChild(outgoing)
+                backStack.add(StackEntry(outgoing, bundle))
+            }
+            val entry = forwardStack.removeAt(forwardStack.lastIndex)
+            transitionToFragment(entry.fragment, destroyPrevious = false, restoredState = entry.savedState)
+            true
         }
-        val entry = forwardStack.removeAt(forwardStack.lastIndex)
-        transitionToFragment(entry.fragment, destroyPrevious = false, restoredState = entry.savedState)
-        return true
     }
 
     override fun replaceFragment(fragment: Fragment) {
-        clearAndDestroyStack(forwardStack)
-        transitionToFragment(fragment, destroyPrevious = true, restoredState = null)
+        runNativePeerLifecycleOnUiIfRequired {
+            clearAndDestroyStack(forwardStack)
+            transitionToFragment(fragment, destroyPrevious = true, restoredState = null)
+        }
     }
 
     /**
@@ -150,22 +160,24 @@ open class FragmentContainer(
      * without closing or disposing any parent [Window].
      */
     fun clearCurrentFragment() {
-        val outgoing = currentFragment
-        clearAndDestroyStack(backStack)
-        clearAndDestroyStack(forwardStack)
-        if (outgoing != null) {
-            outgoing.performPause()
-            outgoing.performStop()
-            outgoing.performDestroy()
-            outgoing.attachedWindow = null
-            outgoing.attachedIWindow = null
-            outgoing.fragmentHost = null
-            if (children.contains(outgoing)) {
-                removeChild(outgoing)
+        runNativePeerLifecycleOnUiIfRequired {
+            val outgoing = currentFragment
+            clearAndDestroyStack(backStack)
+            clearAndDestroyStack(forwardStack)
+            if (outgoing != null) {
+                outgoing.performPause()
+                outgoing.performStop()
+                outgoing.performDestroy()
+                outgoing.attachedWindow = null
+                outgoing.attachedIWindow = null
+                outgoing.fragmentHost = null
+                if (children.contains(outgoing)) {
+                    removeChild(outgoing)
+                }
             }
+            currentFragment = null
+            lastFragmentAppliedCustomChrome = false
         }
-        currentFragment = null
-        lastFragmentAppliedCustomChrome = false
     }
 
     private fun clearAndDestroyStack(stack: MutableList<StackEntry>) {
@@ -230,9 +242,16 @@ open class FragmentContainer(
         if (resolveActiveFactory() != null) {
             incoming.performStart()
             incoming.performResume()
-            val winSize = resolvedIWindow?.getWindowSize() ?: resolvedWindow?.getWindowSize()
-            if (winSize != null && winSize.width > 0 && winSize.height > 0) {
-                incoming.onResize(winSize.width, winSize.height)
+            if (resolvedWindow != null) {
+                resolvedWindow.currentWindowConfigurationForDispatch()?.let { cfg ->
+                    incoming.onResize(cfg.widthDp, cfg.heightDp)
+                    incoming.onConfigurationChanged(cfg)
+                }
+            } else if (resolvedIWindow != null) {
+                val winSize = resolvedIWindow.getWindowSize()
+                if (winSize.width > 0 && winSize.height > 0) {
+                    incoming.onResize(winSize.width, winSize.height)
+                }
             }
         }
     }

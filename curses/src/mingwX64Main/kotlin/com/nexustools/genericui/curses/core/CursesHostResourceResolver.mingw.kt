@@ -23,6 +23,7 @@ import platform.windows.HRSRC
 import platform.windows.LoadResource
 import platform.windows.LockResource
 import platform.windows.SizeofResource
+import kotlin.coroutines.cancellation.CancellationException
 
 internal actual fun createCursesHostResourceResolver(): ResourceResolverNativeImpl =
     WindowsCursesResourceResolverImpl()
@@ -74,7 +75,17 @@ private class WindowsCursesResourceResolverImpl : DefaultResourceResolverNativeI
         }
     }
 
-    private fun findStringResourceHandle(resId: ResourceID, key: String): Pair<HMODULE?, HRSRC>? = try {
+    private inline fun <T> runWin32Lookup(block: () -> T?): T? = try {
+        block()
+    } catch (err: Error) {
+        throw err
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: RuntimeException) {
+        null
+    }
+
+    private fun findStringResourceHandle(resId: ResourceID, key: String): Pair<HMODULE?, HRSRC>? = runWin32Lookup {
         val typePtr = WIN32_RT_RCDATA.toCPointer<UShortVar>()
         val candidateKeys = if (key != key.uppercase()) listOf(key, key.uppercase()) else listOf(key)
         for (hModule in candidateModules(resId)) {
@@ -82,39 +93,33 @@ private class WindowsCursesResourceResolverImpl : DefaultResourceResolverNativeI
                 val found = memScoped {
                     FindResourceW(hModule, k.wcstr.ptr, typePtr)
                 }
-                if (found != null) return hModule to found
+                if (found != null) return@runWin32Lookup hModule to found
             }
         }
         null
-    } catch (_: Throwable) {
-        null
     }
 
-    private fun findNumericResourceHandle(resId: ResourceID): Pair<HMODULE?, HRSRC>? = try {
+    private fun findNumericResourceHandle(resId: ResourceID): Pair<HMODULE?, HRSRC>? = runWin32Lookup {
         val namePtr = (resId.win32ResourceId.toLong() and 0xFFFFL).toCPointer<UShortVar>()
         val typePtr = WIN32_RT_RCDATA.toCPointer<UShortVar>()
         for (hModule in candidateModules(resId)) {
             val found = FindResourceW(hModule, namePtr, typePtr)
-            if (found != null) return hModule to found
+            if (found != null) return@runWin32Lookup hModule to found
         }
-        null
-    } catch (_: Throwable) {
         null
     }
 
-    private fun loadEmbeddedResourceBytes(resId: ResourceID): ByteArray? = try {
+    private fun loadEmbeddedResourceBytes(resId: ResourceID): ByteArray? = runWin32Lookup {
         val key = resId.nativeResourceKey.trim()
         val match = (if (key.isNotEmpty()) findStringResourceHandle(resId, key) else null)
             ?: findNumericResourceHandle(resId)
-            ?: return null
+            ?: return@runWin32Lookup null
         val (hModule, hResInfo) = match
         val size = SizeofResource(hModule, hResInfo).toInt()
-        if (size <= 0) return null
-        val hResData = LoadResource(hModule, hResInfo) ?: return null
-        val lockedPtr = LockResource(hResData)?.reinterpret<ByteVar>() ?: return null
+        if (size <= 0) return@runWin32Lookup null
+        val hResData = LoadResource(hModule, hResInfo) ?: return@runWin32Lookup null
+        val lockedPtr = LockResource(hResData)?.reinterpret<ByteVar>() ?: return@runWin32Lookup null
         lockedPtr.readBytes(size)
-    } catch (_: Throwable) {
-        null
     }
 
     companion object {

@@ -2,7 +2,6 @@
 
 package com.nexustools.genericui.threading
 
-import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -28,44 +27,37 @@ open class DefaultUiThreadDispatcherNativeImpl(
 
     private val uiTaskQueue: ArrayDeque<() -> Unit> = ArrayDeque()
     private val logicTaskQueue: ArrayDeque<() -> Unit> = ArrayDeque()
-    private val uiQueueLock: AtomicBoolean = AtomicBoolean(false)
-    private val logicQueueLock: AtomicBoolean = AtomicBoolean(false)
+    private val uiQueueLock: PlatformReentrantLock = PlatformReentrantLock()
+    private val logicQueueLock: PlatformReentrantLock = PlatformReentrantLock()
     private val uiDrainActive: AtomicBoolean = AtomicBoolean(false)
     private val logicDrainActive: AtomicBoolean = AtomicBoolean(false)
+    private val logicExecutionDepthLocal: PlatformThreadLocalInt = PlatformThreadLocalInt()
+    private val uiExecutionDepthLocal: PlatformThreadLocalInt = PlatformThreadLocalInt()
+    private val uiBlockingOverrideDepthLocal: PlatformThreadLocalInt = PlatformThreadLocalInt()
 
-    @Volatile
-    protected var logicExecutionDepth: Int = 0
-    @Volatile
-    protected var uiExecutionDepth: Int = 0
-    @Volatile
-    protected var uiBlockingOverrideDepth: Int = 0
+    protected var logicExecutionDepth: Int
+        get() = logicExecutionDepthLocal.get()
+        set(value) {
+            logicExecutionDepthLocal.set(value)
+        }
 
-    @Volatile
-    private var isDrainingLogicQueue: Boolean = false
-    @Volatile
-    private var isDrainingUiQueue: Boolean = false
+    protected var uiExecutionDepth: Int
+        get() = uiExecutionDepthLocal.get()
+        set(value) {
+            uiExecutionDepthLocal.set(value)
+        }
 
-    private inline fun <T> withUiQueueLock(block: () -> T): T {
-        while (!uiQueueLock.compareAndSet(expectedValue = false, newValue = true)) {
-            // Short spin strictly around queue mutations/reads (never user callbacks).
+    protected var uiBlockingOverrideDepth: Int
+        get() = uiBlockingOverrideDepthLocal.get()
+        set(value) {
+            uiBlockingOverrideDepthLocal.set(value)
         }
-        return try {
-            block()
-        } finally {
-            uiQueueLock.store(false)
-        }
-    }
 
-    private inline fun <T> withLogicQueueLock(block: () -> T): T {
-        while (!logicQueueLock.compareAndSet(expectedValue = false, newValue = true)) {
-            // Short spin strictly around queue mutations/reads (never user callbacks).
-        }
-        return try {
-            block()
-        } finally {
-            logicQueueLock.store(false)
-        }
-    }
+    private inline fun <T> withUiQueueLock(block: () -> T): T =
+        uiQueueLock.withLock(block)
+
+    private inline fun <T> withLogicQueueLock(block: () -> T): T =
+        logicQueueLock.withLock(block)
 
     override val uiDispatcher: CoroutineDispatcher = object : CoroutineDispatcher() {
         override fun dispatch(context: CoroutineContext, block: Runnable) {
@@ -131,7 +123,7 @@ open class DefaultUiThreadDispatcherNativeImpl(
             block()
             return
         }
-        if (!isOnUiThread() || isDrainingUiQueue) {
+        if (!isOnUiThread() || uiDrainActive.load()) {
             enqueueUiTask(block)
             onUiTaskQueuedFromLogic()
             return
@@ -148,13 +140,13 @@ open class DefaultUiThreadDispatcherNativeImpl(
         if (!isSplitThreadingEnabled) {
             return block()
         }
-        uiBlockingOverrideDepth++
-        uiExecutionDepth++
+        uiBlockingOverrideDepthLocal.addAndGet(1)
+        uiExecutionDepthLocal.addAndGet(1)
         return try {
             block()
         } finally {
-            uiExecutionDepth--
-            uiBlockingOverrideDepth--
+            uiExecutionDepthLocal.addAndGet(-1)
+            uiBlockingOverrideDepthLocal.addAndGet(-1)
         }
     }
 
@@ -164,7 +156,7 @@ open class DefaultUiThreadDispatcherNativeImpl(
             return
         }
         enqueueLogicTask(block)
-        if (!isDrainingLogicQueue) {
+        if (!logicDrainActive.load()) {
             val savedUiBlockingDepth = uiBlockingOverrideDepth
             uiBlockingOverrideDepth = 0
             try {
@@ -172,7 +164,7 @@ open class DefaultUiThreadDispatcherNativeImpl(
             } finally {
                 uiBlockingOverrideDepth = savedUiBlockingDepth
             }
-            if (logicExecutionDepth == 0 && !isDrainingUiQueue && uiBlockingOverrideDepth == 0) {
+            if (logicExecutionDepth == 0 && !uiDrainActive.load() && uiBlockingOverrideDepth == 0) {
                 drainUiQueue()
             }
         }
@@ -197,8 +189,7 @@ open class DefaultUiThreadDispatcherNativeImpl(
         var executed = 0
         while (executed < MAX_QUEUE_DRAIN_STEPS) {
             if (!logicDrainActive.compareAndSet(expectedValue = false, newValue = true)) break
-            isDrainingLogicQueue = true
-            logicExecutionDepth++
+            logicExecutionDepthLocal.addAndGet(1)
             try {
                 while (executed < MAX_QUEUE_DRAIN_STEPS) {
                     val next = pollLogicTask() ?: break
@@ -206,8 +197,7 @@ open class DefaultUiThreadDispatcherNativeImpl(
                     executed++
                 }
             } finally {
-                logicExecutionDepth--
-                isDrainingLogicQueue = false
+                logicExecutionDepthLocal.addAndGet(-1)
                 logicDrainActive.store(false)
             }
             if (!hasPendingLogicTasks()) break
@@ -229,8 +219,7 @@ open class DefaultUiThreadDispatcherNativeImpl(
         while (executed < MAX_QUEUE_DRAIN_STEPS) {
             if (!isOnUiThread()) break
             if (!uiDrainActive.compareAndSet(expectedValue = false, newValue = true)) break
-            isDrainingUiQueue = true
-            uiExecutionDepth++
+            uiExecutionDepthLocal.addAndGet(1)
             try {
                 while (executed < MAX_QUEUE_DRAIN_STEPS) {
                     val next = pollUiTask() ?: break
@@ -238,8 +227,7 @@ open class DefaultUiThreadDispatcherNativeImpl(
                     executed++
                 }
             } finally {
-                uiExecutionDepth--
-                isDrainingUiQueue = false
+                uiExecutionDepthLocal.addAndGet(-1)
                 uiDrainActive.store(false)
             }
             if (!hasPendingUiTasks()) break

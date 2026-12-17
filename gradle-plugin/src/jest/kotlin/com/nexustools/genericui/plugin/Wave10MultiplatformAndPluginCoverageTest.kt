@@ -230,9 +230,6 @@ val wave10MultiplatformAndPluginSuite: JestSuiteNode = jestSuite("Wave10 Multipl
                 File(hBuildDir, "generated/genericui/nativeBundle/vlc/windows/libvlc.dll").apply {
                     parentFile?.mkdirs(); writeBytes(byteArrayOf(1))
                 }
-                File(hBuildDir, "generated/genericui/nativeBundle/vlc/macos/opus_fix_plugins/libopus.dylib").apply {
-                    parentFile?.mkdirs(); writeBytes(byteArrayOf(1))
-                }
                 File(hBuildDir, "bin/macosArm64/debugExecutable").mkdirs()
 
                 System.setProperty("os.name", "Windows 11")
@@ -270,7 +267,10 @@ val wave10MultiplatformAndPluginSuite: JestSuiteNode = jestSuite("Wave10 Multipl
                 val machOBytes = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).apply {
                     putInt(0, 0xFEEDFACF.toInt())
                 }.array()
-                File(macBinDir, "w10-helper.exe").writeBytes(machOBytes)
+                File(macBinDir, "w10-helper.exe").apply {
+                    writeBytes(machOBytes)
+                    setExecutable(true, false)
+                }
                 File(macBinDir, "libgenericui-macos.dylib").writeBytes(byteArrayOf(1, 2))
                 val macDistDir = File(bDir, "dist/mac/development").apply { mkdirs() }
                 val appContents = File(macDistDir, "W10App.app/Contents")
@@ -284,9 +284,6 @@ val wave10MultiplatformAndPluginSuite: JestSuiteNode = jestSuite("Wave10 Multipl
                 File(helperMacOsDir, "stale-helper.kexe").writeBytes(byteArrayOf(1))
                 File(helperMacOsDir, "w10-helper").writeBytes(byteArrayOf(1))
                 File(macDistDir, "loose.kexe").writeBytes(byteArrayOf(1))
-
-                val opusSrc = File(bDir, "generated/genericui/nativeBundle/vlc/macos/opus_fix_plugins").apply { mkdirs() }
-                File(opusSrc, "libopus.dylib").writeBytes(byteArrayOf(1))
 
                 GenericUiBuildNativeSharedLibsTask.signCommandRunnerForTesting = { _ -> 0 to "" }
                 try {
@@ -593,7 +590,7 @@ val wave10MultiplatformAndPluginSuite: JestSuiteNode = jestSuite("Wave10 Multipl
                         appProj.projectDir
                     )
             )
-            expect(swingJarTask.includedBuildRootPaths.get().contains(rootDir.absolutePath)).toBe(true)
+            expect(swingJarTask.includedBuildRootPaths.get().any { File(it).canonicalPath == rootDir.canonicalPath }).toBe(true)
             expect(swingJarTask.taskDependencies.getDependencies(swingJarTask).isNotEmpty()).toBe(true)
 
             val apkTask = appProj.tasks.named("packageGenericUiAndroidDevelopmentApk", GenericUiPackageAndroidApkTask::class.java).get()

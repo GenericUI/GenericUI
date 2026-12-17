@@ -158,14 +158,22 @@ class CssStyleSheet(
 
         val ancestorId = component.id
         val ancestorNormalizedTag = CssRule.normalizeSelectorTag(component.htmlTag.ifEmpty { "genericui:component" })
-        val isDarkTheme = Application.current?.getResolvedTheme() == ThemeMode.DARK
+        val appTheme = Application.current?.getResolvedTheme()
         val baseClasses = component.collectSelectorClassSnapshot()
-        val needDark = ancestorNormalizedTag == "genericui:app" && isDarkTheme && "bs-theme-dark" !in baseClasses
+        val themeClass = when (appTheme) {
+            ThemeMode.DARK -> "bs-theme-dark"
+            ThemeMode.LIGHT -> "bs-theme-light"
+            ThemeMode.AUTO, null -> null
+        }
+        val needTheme = themeClass != null &&
+            ancestorNormalizedTag == "genericui:app" &&
+            "bs-theme-dark" !in baseClasses &&
+            "bs-theme-light" !in baseClasses
         val needHover = component.isHovered && "pseudo:hover" !in baseClasses
         val needFocus = component.isFocused && "pseudo:focus" !in baseClasses
-        val ancestorClassSet = if (needDark || needHover || needFocus) {
+        val ancestorClassSet = if (needTheme || needHover || needFocus) {
             LinkedHashSet(baseClasses).apply {
-                if (needDark) add("bs-theme-dark")
+                if (needTheme && themeClass != null) add(themeClass)
                 if (needHover) add("pseudo:hover")
                 if (needFocus) add("pseudo:focus")
             }
@@ -704,17 +712,32 @@ class CssStyleSheet(
         subjectEnabled: Boolean = true
     ): ComputedStyle {
         val activeTarget = resolveActiveBackendTarget()
-        val isDarkTheme = Application.current?.getResolvedTheme() == ThemeMode.DARK ||
-            "bs-theme-dark" in classes ||
-            ancestorChain.any { "bs-theme-dark" in it }
+        val hasExplicitDark = "bs-theme-dark" in classes || ancestorChain.any { "bs-theme-dark" in it }
+        val hasExplicitLight = "bs-theme-light" in classes || ancestorChain.any { "bs-theme-light" in it }
+        val resolvedTheme: ThemeMode? = when {
+            hasExplicitDark && !hasExplicitLight -> ThemeMode.DARK
+            hasExplicitLight && !hasExplicitDark -> ThemeMode.LIGHT
+            else -> resolveExplicitThemeFromChainOrApp(classes, ancestorChain)
+        }
+        val isDarkTheme = resolvedTheme == ThemeMode.DARK
+        val effectiveAncestorChain = if (hasExplicitDark || hasExplicitLight || resolvedTheme == null) {
+            ancestorChain
+        } else {
+            val themeToken = if (resolvedTheme == ThemeMode.DARK) "bs-theme-dark" else "bs-theme-light"
+            if (ancestorChain.isNotEmpty() && ("app" in ancestorChain[0] || "genericui:app" in ancestorChain[0])) {
+                listOf(ancestorChain[0] + themeToken) + ancestorChain.drop(1)
+            } else {
+                listOf(setOf(themeToken)) + ancestorChain
+            }
+        }
         val mediaBucket = resolveMediaQueryBucket(viewportWidthPx)
         val cacheKey = buildString {
             append(activeTarget.id).append('|')
-            append(if (isDarkTheme) "dark|" else "light|")
+            append(resolvedTheme?.name ?: "NONE").append('|')
             append(if (subjectEnabled) "en|" else "dis|")
             append(tagName).append('|').append(id ?: "").append('|').append(mediaBucket).append('|')
             append(classes.joinToString(",")).append('|')
-            for (anc in ancestorChain) {
+            for (anc in effectiveAncestorChain) {
                 append(anc.joinToString(",")).append('>')
             }
         }
@@ -724,7 +747,7 @@ class CssStyleSheet(
             classes = classes,
             tagName = tagName,
             id = id,
-            ancestorChain = ancestorChain,
+            ancestorChain = effectiveAncestorChain,
             viewportWidthPx = viewportWidthPx,
             subjectEnabled = subjectEnabled,
             activeTarget = activeTarget,
@@ -837,6 +860,20 @@ class CssStyleSheet(
         return resolvedComputed
     }
 
+    private fun resolveExplicitThemeFromChainOrApp(
+        classes: Set<String>,
+        ancestorChain: List<Set<String>>
+    ): ThemeMode? {
+        if ("bs-theme-dark" in classes) return ThemeMode.DARK
+        if ("bs-theme-light" in classes) return ThemeMode.LIGHT
+        for (i in ancestorChain.indices.reversed()) {
+            val anc = ancestorChain[i]
+            if ("bs-theme-dark" in anc) return ThemeMode.DARK
+            if ("bs-theme-light" in anc) return ThemeMode.LIGHT
+        }
+        return Application.current?.getResolvedTheme()
+    }
+
     /**
      * Blink-style `ElementRuleCollector`: inspects only the `RuleSet` buckets matching the element's
      * [id], [classes], [tagName], and [universalBucket], returning matching rules in cascade order.
@@ -902,7 +939,12 @@ class CssStyleSheet(
      * including each ancestor's CSS classes, `htmlTag`, and `#id`.
      */
     fun buildAncestorChain(component: AbstractComponent): List<Set<String>> {
-        val isDarkTheme = Application.current?.getResolvedTheme() == ThemeMode.DARK
+        val appTheme = Application.current?.getResolvedTheme()
+        val themeClass = when (appTheme) {
+            ThemeMode.DARK -> "bs-theme-dark"
+            ThemeMode.LIGHT -> "bs-theme-light"
+            ThemeMode.AUTO, null -> null
+        }
         val ancestors = mutableListOf<Set<String>>()
         var p = component.parent
         while (p != null) {
@@ -922,8 +964,8 @@ class CssStyleSheet(
                 pTokens.add("genericui:app")
                 pTokens.add("tag:app")
                 pTokens.add("tag:genericui:app")
-                if (isDarkTheme) {
-                    pTokens.add("bs-theme-dark")
+                if (themeClass != null && "bs-theme-dark" !in pTokens && "bs-theme-light" !in pTokens) {
+                    pTokens.add(themeClass)
                 }
             } else if (pTag == "fragment" || pTag == "genericui:fragment") {
                 pTokens.add("fragment")
@@ -947,12 +989,13 @@ class CssStyleSheet(
             (component is com.nexustools.genericui.component.fragment.Fragment || ordered.isNotEmpty())
         ) {
             val appRootSet = linkedSetOf("app", "genericui:app", "tag:app", "tag:genericui:app")
-            if (isDarkTheme) {
-                appRootSet.add("bs-theme-dark")
-            }
+            if (themeClass != null) appRootSet.add(themeClass)
             ordered.add(0, appRootSet)
-        } else if (isDarkTheme && ordered.isNotEmpty() && "bs-theme-dark" !in ordered[0]) {
-            ordered[0] = ordered[0] + "bs-theme-dark"
+        } else if (themeClass != null &&
+            ordered.isNotEmpty() &&
+            ordered.none { "bs-theme-dark" in it || "bs-theme-light" in it }
+        ) {
+            ordered[0] = ordered[0] + themeClass
         }
         return ordered
     }
@@ -1063,10 +1106,11 @@ class CssStyleSheet(
                     (attr.name == "aria-disabled" &&
                         attr.operator == CssAttributeOperator.EQUALS &&
                         attr.value?.equals("true", ignoreCase = true) == true)
-                val isSupportedDarkThemeAttr = attr.name.equals("data-bs-theme", ignoreCase = true) &&
+                val isSupportedThemeAttr = attr.name.equals("data-bs-theme", ignoreCase = true) &&
                     attr.operator == CssAttributeOperator.EQUALS &&
-                    attr.value?.equals("dark", ignoreCase = true) == true
-                if (!isSupportedDisabledAttr && !isSupportedDarkThemeAttr) return false
+                    (attr.value?.equals("dark", ignoreCase = true) == true ||
+                        attr.value?.equals("light", ignoreCase = true) == true)
+                if (!isSupportedDisabledAttr && !isSupportedThemeAttr) return false
             }
             for (pseudo in seg.positivePseudos) {
                 if (pseudo == "root") {
@@ -1922,7 +1966,9 @@ class CssStyleSheet(
             )
         }
 
-        fun empty(): CssStyleSheet = CssStyleSheet()
+        val EMPTY: CssStyleSheet = CssStyleSheet(isPrecompiled = true)
+
+        fun empty(): CssStyleSheet = EMPTY
 
         fun parseScss(scssSource: String): CssStyleSheet =
             com.nexustools.genericui.style.sass.SassCompiler.compileToStyleSheet(scssSource)

@@ -45,6 +45,7 @@ import platform.CoreGraphics.CGColorSpaceRelease
 import platform.CoreGraphics.CGContextRelease
 import platform.CoreGraphics.CGImageAlphaInfo
 import platform.CoreGraphics.CGImageRef
+import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.kCGBitmapByteOrder32Little
@@ -59,14 +60,18 @@ import kotlin.math.sqrt
 import platform.CoreImage.CIContext
 import platform.CoreImage.CIFilter
 import platform.CoreImage.CIImage
+import platform.CoreImage.CIRenderDestination
+import platform.CoreImage.CIRenderTask
 import platform.CoreImage.CIVector
 import platform.CoreImage.createCGImage
 import platform.CoreImage.filterWithName
 import platform.CoreImage.kCIFormatBGRA8
+import platform.CoreImage.startTaskToRender
 import platform.Foundation.CFBridgingRelease
 import platform.Foundation.NSNumber
 import platform.Foundation.numberWithDouble
 import platform.Foundation.setValue
+import platform.IOSurface.IOSurface
 import platform.IOSurface.IOSurfaceCreate
 import platform.IOSurface.IOSurfaceRef
 import platform.IOSurface.IOSurfaceSetValue
@@ -95,6 +100,7 @@ object AppleBackdropFilterController {
     private const val IOSURFACE_PIXEL_FORMAT_BGRA: Int = 0x42475241 // 'BGRA'
 
     private val contextLock = AppleReentrantLock()
+    @kotlin.concurrent.Volatile
     private var cachedContext: CIContext? = null
 
     private val sharedSrgbColorSpace: CGColorSpaceRef? by lazy {
@@ -239,13 +245,14 @@ object AppleBackdropFilterController {
      * the previous frame while Metal [CIContext] renders the next frame without stalls or tearing.
      */
     class IoSurfacePingPongPool {
+        private val lock = AppleReentrantLock()
         private val surfaces = arrayOfNulls<IOSurfaceRef?>(2)
         private var widthPx: Int = 0
         private var heightPx: Int = 0
         private var cursor: Int = 0
 
-        fun acquire(reqWidthPx: Int, reqHeightPx: Int): IOSurfaceRef? {
-            if (reqWidthPx <= 0 || reqHeightPx <= 0) return null
+        fun acquire(reqWidthPx: Int, reqHeightPx: Int): IOSurfaceRef? = lock.withLock {
+            if (reqWidthPx <= 0 || reqHeightPx <= 0) return@withLock null
             if (widthPx != reqWidthPx || heightPx != reqHeightPx) {
                 releaseAll()
                 widthPx = reqWidthPx
@@ -255,15 +262,15 @@ object AppleBackdropFilterController {
             val existing = surfaces[nextIdx]
             if (existing != null) {
                 cursor = nextIdx
-                return existing
+                return@withLock existing
             }
-            val created = createBgraIoSurface(reqWidthPx, reqHeightPx) ?: return null
+            val created = createBgraIoSurface(reqWidthPx, reqHeightPx) ?: return@withLock null
             surfaces[nextIdx] = created
             cursor = nextIdx
-            return created
+            created
         }
 
-        fun releaseAll() {
+        fun releaseAll() = lock.withLock {
             for (i in surfaces.indices) {
                 releaseIoSurface(surfaces[i])
                 surfaces[i] = null
@@ -424,6 +431,34 @@ object AppleBackdropFilterController {
             colorSpace = cs
         )
         return true
+    }
+
+    fun startRenderCiImageToIoSurface(
+        ciImage: CIImage,
+        cropRectPx: CValue<CGRect>,
+        surface: IOSurfaceRef
+    ): CIRenderTask? {
+        val (ox, oy, w, h) = cropRectPx.useContents {
+            doubleArrayOf(origin.x, origin.y, size.width, size.height)
+        }
+        if (w <= 0.0 || h <= 0.0) return null
+        val cs = sharedSrgbColorSpace ?: return null
+        val objcSurface = ioSurfaceToLayerContents(surface) as? IOSurface ?: return null
+        val aligned = if (ox != 0.0 || oy != 0.0) {
+            ciImage.imageByCroppingToRect(cropRectPx)
+                .imageByApplyingTransform(CGAffineTransformMakeTranslation(-ox, -oy))
+        } else {
+            ciImage
+        }
+        val destination = CIRenderDestination(iOSurface = objcSurface)
+        destination.colorSpace = cs
+        return sharedContext().startTaskToRender(
+            aligned,
+            fromRect = CGRectMake(0.0, 0.0, w, h),
+            toDestination = destination,
+            atPoint = CGPointMake(0.0, 0.0),
+            error = null
+        )
     }
 
     /**

@@ -96,3 +96,20 @@ Filter target architectures or output formats on the command line without editin
 ```bash
 ./gradlew packageAll -Pgenericui.packageArch=x64 -Pgenericui.packageFormats=msi,deb,appimage
 ```
+
+---
+
+## 4. Mobile Production Size Optimization (Android `.apk` & Apple `.app` / `.ipa`)
+
+In addition to pure-JVM desktop release installers, the Gradle plugin applies distinct development vs. production packaging pipelines on `:mobile` (configured via `genericui { android { optimization { ... } } }` and `genericui { {ios,ipados,appleCommon} { optimization { ... } } }`, see [**`docs/gradle-plugin.md`**](./gradle-plugin.md)):
+
+### Android APK Production Optimization (`GenericUiPackageAndroidApkTask`)
+When building production/release APKs (or when explicit `optimization { ... }` flags are enabled):
+- **R8 Full Mode & Mapping Output**: Compiles bytecode through `com.android.tools.r8.R8` (`--release --dex`, `-allowaccessmodification`, `-repackageclasses ''`, Kotlin `Intrinsics` side-effect assumptions, and `aapt2`-emitted keep rules) instead of D8-only dev packaging, writing an external deobfuscation mapping to **`build/reports/genericui/android-r8-mapping-<variant>.txt`**.
+- **R8 `R.` Reachability Pruning & `aapt2 optimize`**: [`GenericUiAndroidResourcePruner`](../gradle-plugin/src/main/kotlin/com/nexustools/genericui/plugin/GenericUiAndroidResourcePruner.kt) combines R8 `-printusage` with `.class`/`.dex` constant-pool scans, manifest/XML reachability (preserving adaptive `@drawable/ic_launcher_monochrome` layers from `silhouetteIcon` / `monochromeSource`), and `keepResources` globs (`android-resource-usage*.txt`), followed by `aapt2 optimize` and per-ABI `.so` filtering.
+- **Locale, Density, WebP, & ZIP Compression**: Supports `locales` and `targetDensities` qualifier filtering, automatic PNG-to-WebP conversion (`convertPngToWebp = true` by default), level-9 ZIP deflation (`Deflater.BEST_COMPRESSION`) before `zipalign` + `apksigner`, and `stripDebugData` (omits `SourceFile`/`LineNumberTable`/`LocalVariableTable` attributes and strips native `.so` debug data in production while preserving full debug info in development).
+
+### iOS & iPadOS `.app` / `.ipa` Optimization (`GenericUiGenerateIosAppTask`)
+- **Static Framework & Release Compiler Hygiene**: Configures Kotlin/Native iOS/iPadOS frameworks with `isStatic = true`, passing `-opt`, `-Xadd-light-debug=disable`, `-Xg-generate-debug-trampoline=disable`, and `-Xno-objc-generics` on `Release` builds.
+- **Native Dead-Stripping, LTO, & External `.dSYM`**: Generated Xcode projects enable `-Wl,-dead_strip`, `-Wl,-dead_strip_dylibs`, `DEAD_CODE_STRIPPING = YES`, `LLVM_LTO = YES_THIN`, `SWIFT_OPTIMIZATION_LEVEL = "-Osize"`, `STRIP_STYLE = all`, `STRIP_SWIFT_SYMBOLS = YES`, `SWIFT_REFLECTION_METADATA_LEVEL = none`, and `DEBUG_INFORMATION_FORMAT = dwarf-with-dsym` (external `.dSYM` symbols are kept outside `<App>.app`, while `Debug` keeps `dwarf` and skips stripping).
+- **Bundle Asset Deduplication, Linkmap Pruning, & `.ipa` Packaging**: Excludes raw `.scss`/`.sass`, `.map`, `.bcsymbolmap`, desktop `.icns`, and diagnostic reports from `<App>.app`, runs `ASSETCATALOG_COMPILER_OPTIMIZATION = space` (`COMPRESS_PNG_FILES = YES`, `STRIP_PNG_TEXT = YES`), executes [`GenericUiIosResourcePruner`](../gradle-plugin/src/main/kotlin/com/nexustools/genericui/plugin/GenericUiIosResourcePruner.kt) (`genericui-linkmap.txt` -> `{ios,ipados}-resource-usage.txt`), and supports `Best` ZIP compression (`Payload/<App>.app`) for distribution `.ipa` archives.

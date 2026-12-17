@@ -5,6 +5,7 @@ import com.nexustools.genericui.curses.core.CursesBaseNativeImpl
 import com.nexustools.genericui.curses.core.CursesWidgetHandle
 import com.nexustools.genericui.curses.terminal.CursesInputEvent
 import com.nexustools.genericui.curses.terminal.CursesScreenBuffer
+import com.nexustools.genericui.event.InputFocusManager
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.nativeimpl.form.TextInputNativeImpl
 
@@ -13,7 +14,7 @@ import com.nexustools.genericui.nativeimpl.form.TextInputNativeImpl
  * (`Left`/`Right`/`Home`/`End`), `Backspace`/`Delete`, `Enter` submit/newline, password masking,
  * paste events, and placeholder rendering.
  */
-open class CursesTextInputNativeImpl(
+internal open class CursesTextInputNativeImpl(
     val component: TextField = TextField(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(
@@ -40,6 +41,13 @@ open class CursesTextInputNativeImpl(
 
     init {
         nativeWidget.isFocusable = true
+        nativeWidget.isEditableTextInput = !readOnlyState
+        nativeWidget.onFocusChanged = { focused ->
+            InputFocusManager.setEditableInputFocused(
+                focused && !readOnlyState && nativeWidget.isEnabled,
+                this
+            )
+        }
         syncAttributes()
         nativeWidget.onMeasurePreferredSize = { availCols, _ ->
             val minW = maxOf(16, (labelState?.length ?: 0) + 4, placeholderState.length + 2)
@@ -221,6 +229,33 @@ open class CursesTextInputNativeImpl(
 
     override fun setReadOnly(readOnly: Boolean) {
         readOnlyState = readOnly
+        nativeWidget.isEditableTextInput = !readOnly
+        InputFocusManager.setEditableInputFocused(
+            isFocusedState() && !readOnly && nativeWidget.isEnabled,
+            this
+        )
+    }
+
+    override fun setFocusedState(focused: Boolean) {
+        super<CursesBaseNativeImpl>.setFocusedState(focused)
+        InputFocusManager.setEditableInputFocused(
+            isFocusedState() && !readOnlyState && nativeWidget.isEnabled,
+            this
+        )
+    }
+
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        InputFocusManager.setEditableInputFocused(
+            isFocusedState() && !readOnlyState && enabled,
+            this
+        )
+    }
+
+    override fun dispose() {
+        InputFocusManager.setEditableInputFocused(false, this)
+        nativeWidget.onFocusChanged = null
+        super.dispose()
     }
 
     override fun setPasswordMode(password: Boolean) {

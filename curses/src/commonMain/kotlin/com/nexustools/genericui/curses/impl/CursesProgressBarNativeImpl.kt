@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 /**
  * Pure-text Curses [ProgressBarNativeImpl] rendering `[█████░░░░░] 52%` (or indeterminate bar).
  */
-class CursesProgressBarNativeImpl(
+internal class CursesProgressBarNativeImpl(
     val component: ProgressBar = ProgressBar(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

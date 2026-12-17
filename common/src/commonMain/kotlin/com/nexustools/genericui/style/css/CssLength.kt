@@ -43,6 +43,26 @@ data class CssLength(
         get() = calc == null && unit.category != UnitCategory.KEYWORD && value == 0f
 
     /**
+     * Returns `true` if this length or any sub-expression inside its [CalcExpression] AST uses a
+     * viewport-relative unit (`vw`, `vh`, `vmin`, `vmax`, `svw`, `svh`, `dvw`, `dvh`, `lvw`, `lvh`).
+     */
+    fun dependsOnViewport(): Boolean {
+        calc?.let { return calcDependsOnViewport(it) }
+        return when (unit) {
+            CssUnit.VW, CssUnit.VH, CssUnit.VMIN, CssUnit.VMAX,
+            CssUnit.SVW, CssUnit.SVH, CssUnit.DVW, CssUnit.DVH,
+            CssUnit.LVW, CssUnit.LVH -> true
+            else -> false
+        }
+    }
+
+    private fun calcDependsOnViewport(expr: CalcExpression): Boolean = when (expr) {
+        is CalcExpression.Literal -> expr.length.dependsOnViewport()
+        is CalcExpression.BinaryOp -> calcDependsOnViewport(expr.left) || calcDependsOnViewport(expr.right)
+        is CalcExpression.Func -> expr.args.any { calcDependsOnViewport(it) }
+    }
+
+    /**
      * Resolves this length or [CalcExpression] AST to pixels using [ctx], or `null` for keywords,
      * flex fractions, angles, durations, or percentages when [CssResolveContext.referenceBasisPx] is `null`.
      */

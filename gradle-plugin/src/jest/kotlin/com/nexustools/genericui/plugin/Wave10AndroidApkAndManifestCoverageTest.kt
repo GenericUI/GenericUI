@@ -457,6 +457,13 @@ val wave10AndroidApkAndManifestSuite: JestSuiteNode = jestSuite("Wave10 Android 
                     }
                     0 to ""
                 }
+                val fakeHomeDir = File(tempDir, "fake-user-home").apply { mkdirs() }
+                val realGradleDir = origUserHome?.let { File(it, ".gradle") }
+                val fakeGradleLink = File(fakeHomeDir, ".gradle")
+                if (realGradleDir != null && realGradleDir.exists() && !java.nio.file.Files.isSymbolicLink(fakeGradleLink.toPath())) {
+                    java.nio.file.Files.createSymbolicLink(fakeGradleLink.toPath(), realGradleDir.toPath())
+                }
+                System.setProperty("user.home", fakeHomeDir.absolutePath)
 
                 // zipalign fails without -p mention
                 task.processExecutorForTesting = { cmd ->
@@ -550,6 +557,7 @@ val wave10AndroidApkAndManifestSuite: JestSuiteNode = jestSuite("Wave10 Android 
         } finally {
             if (origUserHome != null) System.setProperty("user.home", origUserHome)
             if (origJavaHome != null) System.setProperty("java.home", origJavaHome)
+            Files.deleteIfExists(File(tempDir, "fake-user-home/.gradle").toPath())
             tempDir.deleteRecursively()
         }
     }

@@ -16,6 +16,7 @@ import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.style.css.CalcExpression
 import com.nexustools.genericui.style.css.ComponentStyle
 import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.style.css.CssEdgeLengths
 import com.nexustools.genericui.style.css.CssLength
 import com.nexustools.genericui.style.css.CssProperty
 import com.nexustools.genericui.style.css.CssResolveContext
@@ -238,5 +239,97 @@ val cssLengthCalcTransformOverflowSuite: JestSuiteNode = jestSuite("CssLengthCal
         cs.width = 50.percent
         cs.markImportant(CssProperty.WIDTH)
         expect(cs.isImportant(CssProperty.WIDTH)).toBe(true)
+    }
+
+    it("overflow shorthand overrides inherited overflowX and overflowY while respecting explicit axis and important overrides") {
+        val baseHidden = ComponentStyle().apply {
+            overflow = OverflowBehavior.HIDDEN
+            overflowX = OverflowBehavior.HIDDEN
+            overflowY = OverflowBehavior.HIDDEN
+        }.toComputedStyle()
+        expect(baseHidden.resolveEffectiveOverflowAxes()).toEqual(OverflowBehavior.HIDDEN to OverflowBehavior.HIDDEN)
+
+        // Precompiled / inline shorthand `overflow = VISIBLE` (with null overflowX/overflowY) must override axis defaults
+        val visibleShorthand = ComponentStyle().apply {
+            overflow = OverflowBehavior.VISIBLE
+        }
+        val mergedComputed = visibleShorthand.toComputedStyle(baseHidden)
+        expect(mergedComputed.overflow).toEqual(OverflowBehavior.VISIBLE)
+        expect(mergedComputed.overflowX).toEqual(OverflowBehavior.VISIBLE)
+        expect(mergedComputed.overflowY).toEqual(OverflowBehavior.VISIBLE)
+        expect(mergedComputed.resolveEffectiveOverflowAxes()).toEqual(OverflowBehavior.VISIBLE to OverflowBehavior.VISIBLE)
+
+        // Single-property update on ComponentStyle.overflow also updates both axes
+        val singlePropUpdated = visibleShorthand.applySinglePropertyToComputed(
+            property = CssProperty.OVERFLOW,
+            current = baseHidden,
+            sheetBase = baseHidden
+        )
+        expect(singlePropUpdated.resolveEffectiveOverflowAxes()).toEqual(OverflowBehavior.VISIBLE to OverflowBehavior.VISIBLE)
+
+        // ComputedStyle.mergeWith cascades shorthand overflow onto unset axes
+        val mergedStyle = baseHidden.mergeWith(ComputedStyle(overflow = OverflowBehavior.VISIBLE))
+        expect(mergedStyle.resolveEffectiveOverflowAxes()).toEqual(OverflowBehavior.VISIBLE to OverflowBehavior.VISIBLE)
+
+        // Explicit overflowX alongside overflow = VISIBLE keeps AUTO on X and VISIBLE -> AUTO on Y
+        val mixedOverride = ComponentStyle().apply {
+            overflow = OverflowBehavior.VISIBLE
+            overflowX = OverflowBehavior.AUTO
+        }.toComputedStyle(baseHidden)
+        expect(mixedOverride.overflowX).toEqual(OverflowBehavior.AUTO)
+        expect(mixedOverride.overflowY).toEqual(OverflowBehavior.VISIBLE)
+
+        // !important on base overflowX is respected unless shorthand overflow is also !important
+        val impBase = ComponentStyle().apply {
+            overflow = OverflowBehavior.HIDDEN
+            overflowX = OverflowBehavior.HIDDEN
+            overflowY = OverflowBehavior.HIDDEN
+            markImportant(CssProperty.OVERFLOW_X)
+        }.toComputedStyle()
+        val nonImpOverride = ComponentStyle().apply {
+            overflow = OverflowBehavior.VISIBLE
+        }.toComputedStyle(impBase)
+        expect(nonImpOverride.overflowX).toEqual(OverflowBehavior.HIDDEN)
+        expect(nonImpOverride.overflowY).toEqual(OverflowBehavior.VISIBLE)
+
+        val impShorthandOverride = ComponentStyle().apply {
+            overflow = OverflowBehavior.VISIBLE
+            markImportant(CssProperty.OVERFLOW)
+        }.toComputedStyle(impBase)
+        expect(impShorthandOverride.overflowX).toEqual(OverflowBehavior.VISIBLE)
+        expect(impShorthandOverride.overflowY).toEqual(OverflowBehavior.VISIBLE)
+    }
+
+    it("detects viewport-dependent lengths and resolves responsive caption clamp typography and edge insets") {
+        expect(CssLength.parse("24px")!!.dependsOnViewport()).toBe(false)
+        expect(CssLength.parse("50%")!!.dependsOnViewport()).toBe(false)
+        expect(CssLength.parse("1.5em")!!.dependsOnViewport()).toBe(false)
+        expect(CssLength.parse("5vw")!!.dependsOnViewport()).toBe(true)
+        expect(CssLength.parse("3vh")!!.dependsOnViewport()).toBe(true)
+        expect(CssLength.parse("2.15vmin")!!.dependsOnViewport()).toBe(true)
+        expect(CssLength.parse("1vmax")!!.dependsOnViewport()).toBe(true)
+        expect(CssLength.parse("calc(6px + 2.15vmin)")!!.dependsOnViewport()).toBe(true)
+
+        val responsiveFont = CssLength.parse("clamp(12px, 6px + 2.15vmin, 44px)")!!
+        expect(responsiveFont.dependsOnViewport()).toBe(true)
+
+        expect(abs(responsiveFont.resolvePx(CssResolveContext(viewportWidthPx = 480f, viewportHeightPx = 270f))!! - 12.0f) < 0.05f).toBe(true)
+        expect(abs(responsiveFont.resolvePx(CssResolveContext(viewportWidthPx = 703f, viewportHeightPx = 392f))!! - 14.428f) < 0.05f).toBe(true)
+        expect(abs(responsiveFont.resolvePx(CssResolveContext(viewportWidthPx = 1280f, viewportHeightPx = 720f))!! - 21.48f) < 0.05f).toBe(true)
+        expect(abs(responsiveFont.resolvePx(CssResolveContext(viewportWidthPx = 1920f, viewportHeightPx = 1055f))!! - 28.6825f) < 0.05f).toBe(true)
+        expect(abs(responsiveFont.resolvePx(CssResolveContext(viewportWidthPx = 1920f, viewportHeightPx = 1080f))!! - 29.22f) < 0.05f).toBe(true)
+        expect(abs(responsiveFont.resolvePx(CssResolveContext(viewportWidthPx = 3840f, viewportHeightPx = 2160f))!! - 44.0f) < 0.05f).toBe(true)
+
+        val responsivePad = CssEdgeLengths.parse("clamp(4px, 0.65vmin, 10px) clamp(10px, 1.35vmin, 22px)")!!
+        expect(responsivePad.dependsOnViewport()).toBe(true)
+
+        val compactInsets = responsivePad.toEdgeInsets(CssResolveContext(viewportWidthPx = 703f, viewportHeightPx = 392f))
+        val maximizedInsets = responsivePad.toEdgeInsets(CssResolveContext(viewportWidthPx = 1920f, viewportHeightPx = 1080f))
+        expect(compactInsets.top).toEqual(4)
+        expect(compactInsets.left).toEqual(10)
+        expect(compactInsets.right).toEqual(10)
+        expect(maximizedInsets.top).toEqual(7)
+        expect(maximizedInsets.left).toEqual(15)
+        expect(maximizedInsets.right).toEqual(15)
     }
 }

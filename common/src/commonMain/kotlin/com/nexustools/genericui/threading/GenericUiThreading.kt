@@ -3,6 +3,7 @@ package com.nexustools.genericui.threading
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.knode.loop.KNodeEventLoop
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 
@@ -24,9 +25,14 @@ object GenericUiThreading {
     internal val fallbackDispatcher: DefaultUiThreadDispatcherNativeImpl =
         DefaultUiThreadDispatcherNativeImpl(isSplitThreadingEnabled = true)
 
+    private val dispatcherLock: PlatformReentrantLock = PlatformReentrantLock()
+
+    @Volatile
     private var cachedFactory: NativeFactory? = null
+    @Volatile
     private var cachedFactoryDispatcher: UiThreadDispatcherNativeImpl? = null
 
+    @Volatile
     internal var customDispatcherOverride: UiThreadDispatcherNativeImpl? = null
 
     internal val activeDispatcher: UiThreadDispatcherNativeImpl
@@ -37,17 +43,28 @@ object GenericUiThreading {
             if (cachedFactory === factory && existing != null) {
                 return existing
             }
-            val created = factory.createUiThreadDispatcher()
-            cachedFactory = factory
-            cachedFactoryDispatcher = created
-            return created
+            return dispatcherLock.withLock {
+                customDispatcherOverride?.let { return@withLock it }
+                val currentFactory = GenericUI.activeFactory ?: return@withLock fallbackDispatcher
+                val lockedExisting = cachedFactoryDispatcher
+                if (cachedFactory === currentFactory && lockedExisting != null) {
+                    lockedExisting
+                } else {
+                    val created = currentFactory.createUiThreadDispatcher()
+                    cachedFactory = currentFactory
+                    cachedFactoryDispatcher = created
+                    created
+                }
+            }
         }
 
     internal fun onFactoryInitialized(factory: NativeFactory) {
         factory.configureKNodeRuntime(KNodeEventLoop.default)
-        if (cachedFactory !== factory || cachedFactoryDispatcher == null) {
-            cachedFactory = factory
-            cachedFactoryDispatcher = factory.createUiThreadDispatcher()
+        dispatcherLock.withLock {
+            if (cachedFactory !== factory || cachedFactoryDispatcher == null) {
+                cachedFactory = factory
+                cachedFactoryDispatcher = factory.createUiThreadDispatcher()
+            }
         }
     }
 
@@ -123,6 +140,12 @@ object GenericUiThreading {
     }
 
     /**
+     * Synchronously drains pending UI tasks on the UI thread without waiting on the Logic queue.
+     * Returns the number of UI tasks executed.
+     */
+    fun drainUiQueue(): Int = activeDispatcher.drainUiQueue()
+
+    /**
      * Flushes all queued Logic and UI tasks until both queues are empty.
      */
     fun flushAllQueues() {
@@ -130,9 +153,11 @@ object GenericUiThreading {
     }
 
     internal fun resetForTests() {
-        customDispatcherOverride = null
-        cachedFactory = null
-        cachedFactoryDispatcher = null
+        dispatcherLock.withLock {
+            customDispatcherOverride = null
+            cachedFactory = null
+            cachedFactoryDispatcher = null
+        }
         fallbackDispatcher.resetQueuesForTests()
     }
 }

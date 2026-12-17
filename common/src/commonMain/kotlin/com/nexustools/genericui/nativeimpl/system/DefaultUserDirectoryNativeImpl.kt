@@ -1,8 +1,6 @@
-@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
-
 package com.nexustools.genericui.nativeimpl.system
 
-import kotlin.concurrent.atomics.AtomicInt
+import com.nexustools.knode.runtime.KNodePlatformLock
 
 /**
  * Cross-platform in-memory fallback implementation of [UserDirectoryNativeImpl] used when no
@@ -30,19 +28,10 @@ class DefaultUserDirectoryNativeImpl(
     override var isDisposed: Boolean = false
         private set
 
-    private val lockState = AtomicInt(0)
+    private val lockState = KNodePlatformLock()
     private val entries = LinkedHashMap<String, ByteArray>()
 
-    private inline fun <T> withLock(block: () -> T): T {
-        while (!lockState.compareAndSet(0, 1)) {
-            // Short spin for cross-platform non-blocking synchronization
-        }
-        try {
-            return block()
-        } finally {
-            lockState.store(0)
-        }
-    }
+    private inline fun <T> withLock(block: () -> T): T = lockState.withLock(block)
 
     override fun ensureDirectoryExists(): Boolean = !isDisposed
 

@@ -23,8 +23,8 @@ import com.nexustools.genericui.style.transition.CssTimingFunction
  */
 open class TabContainer(
     var fadeTransition: Boolean = true,
-    tabPosition: TabPosition = TabPosition.TOP,
-    tabBarStyle: TabBarStyle = TabBarStyle.TABS,
+    tabPosition: TabPosition? = null,
+    tabBarStyle: TabBarStyle? = null,
     var adaptiveTabPosition: Boolean = false
 ) : AbstractContainer() {
     private val _entries = mutableListOf<TabEntry>()
@@ -32,11 +32,19 @@ open class TabContainer(
     val entries: List<TabEntry> get() = _entries
     val tabs: List<TabEntry> get() = _entries
 
-    var tabPosition: TabPosition = tabPosition
+    private var explicitTabPosition: TabPosition? = tabPosition
+    private var explicitTabBarStyle: TabBarStyle? = tabBarStyle
+
+    var tabPosition: TabPosition
+        get() = explicitTabPosition
+            ?: typedNative<TabContainerNativeImpl<*>>()?.defaultTabPosition
+            ?: TabPosition.TOP
         set(value) {
-            field = value
-            syncTabPositionClass(value)
-            typedNative<TabContainerNativeImpl<*>>()?.setTabPositionNative(value)
+            runNativePeerLifecycleOnUiIfRequired {
+                explicitTabPosition = value
+                syncTabPositionClass(value)
+                typedNative<TabContainerNativeImpl<*>>()?.setTabPositionNative(value)
+            }
         }
 
     val isTabsOnTop: Boolean
@@ -71,16 +79,23 @@ open class TabContainer(
         syncTabPositionClass(this.tabPosition)
     }
 
-    var tabBarStyle: TabBarStyle = tabBarStyle
+    var tabBarStyle: TabBarStyle
+        get() = explicitTabBarStyle
+            ?: typedNative<TabContainerNativeImpl<*>>()?.defaultTabBarStyle
+            ?: TabBarStyle.TABS
         set(value) {
-            field = value
-            typedNative<TabContainerNativeImpl<*>>()?.setTabBarStyleNative(value)
+            runNativePeerLifecycleOnUiIfRequired {
+                explicitTabBarStyle = value
+                typedNative<TabContainerNativeImpl<*>>()?.setTabBarStyleNative(value)
+            }
         }
 
     var fullWidthTabs: Boolean = false
         set(value) {
-            field = value
-            typedNative<TabContainerNativeImpl<*>>()?.setFullWidthTabsNative(value)
+            runNativePeerLifecycleOnUiIfRequired {
+                field = value
+                typedNative<TabContainerNativeImpl<*>>()?.setFullWidthTabsNative(value)
+            }
         }
 
     private var isUpdatingSelectionFromNative: Boolean = false
@@ -90,83 +105,85 @@ open class TabContainer(
 
     var selectedIndex: Int = 0
         set(value) {
-            if (_entries.isEmpty()) {
-                field = 0
-                return
-            }
-            val clamped = value.coerceIn(0, (_entries.size - 1).coerceAtLeast(0))
-            val candidate = _entries.getOrNull(clamped)
-            if (candidate != null && !candidate.tab.isSelectable) {
-                (candidate.tab as? ButtonTab)?.performClick()
+            runNativePeerLifecycleOnUiIfRequired {
+                if (_entries.isEmpty()) {
+                    field = 0
+                    return@runNativePeerLifecycleOnUiIfRequired
+                }
+                val clamped = value.coerceIn(0, (_entries.size - 1).coerceAtLeast(0))
+                val candidate = _entries.getOrNull(clamped)
+                if (candidate != null && !candidate.tab.isSelectable) {
+                    (candidate.tab as? ButtonTab)?.performClick()
+                    syncTabAndContentVisibility()
+                    if (field in _entries.indices && _entries[field].tab.isSelectable) {
+                        isSettingSelectionProgrammatically = true
+                        try {
+                            typedNative<TabContainerNativeImpl<*>>()?.setSelectedTabIndex(field, false)
+                        } finally {
+                            isSettingSelectionProgrammatically = false
+                        }
+                    }
+                    return@runNativePeerLifecycleOnUiIfRequired
+                }
+                if (field == clamped &&
+                    _entries.getOrNull(clamped)?.tab?.isSelected == true &&
+                    (isUpdatingSelectionFromNative || isSettingSelectionProgrammatically)
+                ) {
+                    syncTabAndContentVisibility()
+                    return@runNativePeerLifecycleOnUiIfRequired
+                }
+                field = clamped
                 syncTabAndContentVisibility()
-                if (field in _entries.indices && _entries[field].tab.isSelectable) {
+                val selectedEntry = _entries.getOrNull(clamped)
+                selectedEntry?.content?.let { activeContent ->
+                    if (isVisible) {
+                        val sheet = lastAppliedStyleSheet
+                        if (sheet != null) {
+                            activeContent.applyStyleSheet(sheet, lastStyleSheetViewportWidthPx)
+                        }
+                        activeContent.ensureNativeImpl()
+                    }
+                }
+                if (!isUpdatingSelectionFromNative && !isSettingSelectionProgrammatically) {
                     isSettingSelectionProgrammatically = true
                     try {
-                        typedNative<TabContainerNativeImpl<*>>()?.setSelectedTabIndex(field, false)
+                        typedNative<TabContainerNativeImpl<*>>()?.setSelectedTabIndex(clamped, fadeTransition)
                     } finally {
                         isSettingSelectionProgrammatically = false
                     }
                 }
-                return
-            }
-            if (field == clamped &&
-                _entries.getOrNull(clamped)?.tab?.isSelected == true &&
-                (isUpdatingSelectionFromNative || isSettingSelectionProgrammatically)
-            ) {
-                syncTabAndContentVisibility()
-                return
-            }
-            field = clamped
-            syncTabAndContentVisibility()
-            val selectedEntry = _entries.getOrNull(clamped)
-            selectedEntry?.content?.let { activeContent ->
-                if (isVisible) {
-                    val sheet = lastAppliedStyleSheet
-                    if (sheet != null) {
-                        activeContent.applyStyleSheet(sheet, lastStyleSheetViewportWidthPx)
-                    }
-                    activeContent.ensureNativeImpl()
-                }
-            }
-            if (!isUpdatingSelectionFromNative && !isSettingSelectionProgrammatically) {
-                isSettingSelectionProgrammatically = true
-                try {
-                    typedNative<TabContainerNativeImpl<*>>()?.setSelectedTabIndex(clamped, fadeTransition)
-                } finally {
-                    isSettingSelectionProgrammatically = false
-                }
-            }
-            activeTabFadeHandle?.cancel()
-            activeTabFadeHandle = null
-            val previousAnimatedIndex = lastAnimatedTabIndex
-            lastAnimatedTabIndex = clamped
-            val nativeSupportsFade = typedNative<TabContainerNativeImpl<*>>()?.supportsNativeFadeTransition == true
-            val incomingContent = _entries.getOrNull(clamped)?.content
-            if (fadeTransition && !nativeSupportsFade && previousAnimatedIndex != clamped && incomingContent != null) {
-                incomingContent.style.opacity = 0f
-                var handle: AnimationHandle? = null
-                handle = incomingContent.animate(
-                    durationMs = 180,
-                    timingFunction = CssTimingFunction.EASE_OUT,
-                    onUpdate = { progress ->
-                        incomingContent.style.opacity = progress
-                    },
-                    onComplete = {
-                        incomingContent.style.opacity = 1f
-                        if (activeTabFadeHandle === handle) {
-                            activeTabFadeHandle = null
+                activeTabFadeHandle?.cancel()
+                activeTabFadeHandle = null
+                val previousAnimatedIndex = lastAnimatedTabIndex
+                lastAnimatedTabIndex = clamped
+                val nativeSupportsFade = typedNative<TabContainerNativeImpl<*>>()?.supportsNativeFadeTransition == true
+                val incomingContent = _entries.getOrNull(clamped)?.content
+                if (fadeTransition && !nativeSupportsFade && previousAnimatedIndex != clamped && incomingContent != null) {
+                    incomingContent.style.opacity = 0f
+                    var handle: AnimationHandle? = null
+                    handle = incomingContent.animate(
+                        durationMs = 180,
+                        timingFunction = CssTimingFunction.EASE_OUT,
+                        onUpdate = { progress ->
+                            incomingContent.style.opacity = progress
+                        },
+                        onComplete = {
+                            incomingContent.style.opacity = 1f
+                            if (activeTabFadeHandle === handle) {
+                                activeTabFadeHandle = null
+                            }
                         }
-                    }
-                )
-                activeTabFadeHandle = handle
-            } else if (incomingContent != null && !nativeSupportsFade) {
-                incomingContent.style.opacity = 1f
-            }
-            selectedEntry?.tab?.onSelected?.invoke()
-            onTabSelected?.invoke(clamped)
-            if (selectedEntry != null) {
-                onTabEntrySelected?.invoke(selectedEntry)
-                onTabIdSelected?.invoke(selectedEntry.id)
+                    )
+                    activeTabFadeHandle = handle
+                } else if (incomingContent != null && !nativeSupportsFade) {
+                    incomingContent.style.opacity = 1f
+                }
+                selectedEntry?.tab?.onSelected?.invoke()
+                onTabSelected?.invoke(clamped)
+                if (selectedEntry != null) {
+                    onTabEntrySelected?.invoke(selectedEntry)
+                    onTabIdSelected?.invoke(selectedEntry.id)
+                }
             }
         }
 
@@ -248,39 +265,41 @@ open class TabContainer(
         require(tab.supportsContent && tab !is ButtonTab) {
             "ButtonTab does not support tab content; use addButtonTab() instead."
         }
-        tab.isVisible = true
-        wireTabCallbacks(tab)
-        val entry = TabEntry(tab = tab, content = content)
-        val insertIdx = if (index < 0 || index >= _entries.size) {
-            _entries.add(entry)
-            _entries.size - 1
-        } else {
-            _entries.add(index, entry)
-            index
-        }
-        addChild(tab)
-        addChild(content)
-        if (selectedIndex !in _entries.indices || !_entries[selectedIndex].tab.isSelectable) {
-            val firstSelectable = _entries.indexOfFirst { it.tab.isSelectable }
-            if (firstSelectable >= 0) {
-                selectedIndex = firstSelectable
+        runNativePeerLifecycleOnUiIfRequired {
+            tab.isVisible = true
+            wireTabCallbacks(tab)
+            val entry = TabEntry(tab = tab, content = content)
+            val insertIdx = if (index < 0 || index >= _entries.size) {
+                _entries.add(entry)
+                _entries.size - 1
+            } else {
+                _entries.add(index, entry)
+                index
             }
-        }
-
-        val impl = typedNative<TabContainerNativeImpl<*>>()
-        if (impl != null && isVisible && entry !in registeredNativeEntries) {
-            val tabImpl = (tab.nativeImpl ?: tab.ensureNativeImpl()) as? TabNativeImpl<*>
-            val contentImpl = realizeTabContentNativeImpl(content, isActiveTab = (insertIdx == selectedIndex))
-            if (contentImpl != null) {
-                if (tabImpl != null) {
-                    impl.addTabNative(tabImpl, contentImpl, insertIdx)
-                } else {
-                    impl.addTabNative(tab.displayTitle, contentImpl, insertIdx)
+            addChild(tab)
+            addChild(content)
+            if (selectedIndex !in _entries.indices || !_entries[selectedIndex].tab.isSelectable) {
+                val firstSelectable = _entries.indexOfFirst { it.tab.isSelectable }
+                if (firstSelectable >= 0) {
+                    selectedIndex = firstSelectable
                 }
-                registeredNativeEntries.add(entry)
             }
+
+            val impl = typedNative<TabContainerNativeImpl<*>>()
+            if (impl != null && isVisible && entry !in registeredNativeEntries) {
+                val tabImpl = (tab.nativeImpl ?: tab.ensureNativeImpl()) as? TabNativeImpl<*>
+                val contentImpl = realizeTabContentNativeImpl(content, isActiveTab = (insertIdx == selectedIndex))
+                if (contentImpl != null) {
+                    if (tabImpl != null) {
+                        impl.addTabNative(tabImpl, contentImpl, insertIdx)
+                    } else {
+                        impl.addTabNative(tab.displayTitle, contentImpl, insertIdx)
+                    }
+                    registeredNativeEntries.add(entry)
+                }
+            }
+            syncTabAndContentVisibility()
         }
-        syncTabAndContentVisibility()
     }
 
     /**
@@ -288,29 +307,31 @@ open class TabContainer(
      * switching tabs or mounting a content pane.
      */
     fun addButtonTab(tab: ButtonTab, index: Int = -1): ButtonTab {
-        tab.isVisible = true
-        wireTabCallbacks(tab)
-        val entry = TabEntry(tab = tab, content = null)
-        val insertIdx = if (index < 0 || index >= _entries.size) {
-            _entries.add(entry)
-            _entries.size - 1
-        } else {
-            _entries.add(index, entry)
-            index
-        }
-        addChild(tab)
-        tab.isSelected = false
-
-        val impl = typedNative<TabContainerNativeImpl<*>>()
-        if (impl != null && isVisible && entry !in registeredNativeEntries) {
-            val tabImpl = (tab.nativeImpl ?: tab.ensureNativeImpl()) as? TabNativeImpl<*>
-            if (tabImpl != null) {
-                impl.addButtonTabNative(tabImpl, insertIdx)
-                registeredNativeEntries.add(entry)
+        return runNativePeerLifecycleOnUiIfRequired {
+            tab.isVisible = true
+            wireTabCallbacks(tab)
+            val entry = TabEntry(tab = tab, content = null)
+            val insertIdx = if (index < 0 || index >= _entries.size) {
+                _entries.add(entry)
+                _entries.size - 1
+            } else {
+                _entries.add(index, entry)
+                index
             }
+            addChild(tab)
+            tab.isSelected = false
+
+            val impl = typedNative<TabContainerNativeImpl<*>>()
+            if (impl != null && isVisible && entry !in registeredNativeEntries) {
+                val tabImpl = (tab.nativeImpl ?: tab.ensureNativeImpl()) as? TabNativeImpl<*>
+                if (tabImpl != null) {
+                    impl.addButtonTabNative(tabImpl, insertIdx)
+                    registeredNativeEntries.add(entry)
+                }
+            }
+            syncTabAndContentVisibility()
+            tab
         }
-        syncTabAndContentVisibility()
-        return tab
     }
 
     /**
@@ -441,50 +462,54 @@ open class TabContainer(
     }
 
     fun removeTabAt(index: Int): TabEntry? {
-        if (index !in _entries.indices) return null
-        val removed = _entries.removeAt(index)
-        val wasRegistered = registeredNativeEntries.remove(removed)
-        removed.tab.ownerNotifyUpdated = null
-        removed.tab.ownerRequestClose = null
-        removed.tab.ownerRequestSelect = null
-        removeChild(removed.tab)
-        removed.content?.let { removeChild(it) }
-        if (wasRegistered) {
-            typedNative<TabContainerNativeImpl<*>>()?.removeTabNative(index)
-        }
-        if (_entries.isNotEmpty()) {
-            val clamped = selectedIndex.coerceIn(0, _entries.lastIndex)
-            if (_entries[clamped].tab.isSelectable) {
-                selectedIndex = clamped
-            } else {
-                val fallback = (clamped downTo 0).firstOrNull { _entries[it].tab.isSelectable }
-                    ?: (clamped + 1.._entries.lastIndex).firstOrNull { _entries[it].tab.isSelectable }
-                if (fallback != null) {
-                    selectedIndex = fallback
-                } else {
-                    syncTabAndContentVisibility()
-                }
-            }
-        }
-        return removed
-    }
-
-    fun clearTabs() {
-        val impl = typedNative<TabContainerNativeImpl<*>>()
-        for (i in _entries.lastIndex downTo 0) {
-            val removed = _entries.removeAt(i)
+        return runNativePeerLifecycleOnUiIfRequired {
+            if (index !in _entries.indices) return@runNativePeerLifecycleOnUiIfRequired null
+            val removed = _entries.removeAt(index)
             val wasRegistered = registeredNativeEntries.remove(removed)
             removed.tab.ownerNotifyUpdated = null
             removed.tab.ownerRequestClose = null
             removed.tab.ownerRequestSelect = null
+            if (wasRegistered) {
+                typedNative<TabContainerNativeImpl<*>>()?.removeTabNative(index)
+            }
             removeChild(removed.tab)
             removed.content?.let { removeChild(it) }
-            if (wasRegistered) {
-                impl?.removeTabNative(i)
+            if (_entries.isNotEmpty()) {
+                val clamped = selectedIndex.coerceIn(0, _entries.lastIndex)
+                if (_entries[clamped].tab.isSelectable) {
+                    selectedIndex = clamped
+                } else {
+                    val fallback = (clamped downTo 0).firstOrNull { _entries[it].tab.isSelectable }
+                        ?: (clamped + 1.._entries.lastIndex).firstOrNull { _entries[it].tab.isSelectable }
+                    if (fallback != null) {
+                        selectedIndex = fallback
+                    } else {
+                        syncTabAndContentVisibility()
+                    }
+                }
             }
+            removed
         }
-        registeredNativeEntries.clear()
-        selectedIndex = 0
+    }
+
+    fun clearTabs() {
+        runNativePeerLifecycleOnUiIfRequired {
+            val impl = typedNative<TabContainerNativeImpl<*>>()
+            for (i in _entries.lastIndex downTo 0) {
+                val removed = _entries.removeAt(i)
+                val wasRegistered = registeredNativeEntries.remove(removed)
+                removed.tab.ownerNotifyUpdated = null
+                removed.tab.ownerRequestClose = null
+                removed.tab.ownerRequestSelect = null
+                if (wasRegistered) {
+                    impl?.removeTabNative(i)
+                }
+                removeChild(removed.tab)
+                removed.content?.let { removeChild(it) }
+            }
+            registeredNativeEntries.clear()
+            selectedIndex = 0
+        }
     }
 
     fun indexOfTab(tabId: String): Int =
@@ -529,17 +554,19 @@ open class TabContainer(
     }
 
     fun updateTabTitle(tabId: String, newTitle: String, icon: String? = null) {
-        val idx = _entries.indexOfFirst { it.id == tabId }
-        if (idx < 0) return
-        val entry = _entries[idx]
-        entry.tab.isDirty = newTitle.startsWith("*")
-        entry.tab.title = newTitle.removePrefix("*")
-        if (icon != null) {
-            entry.tab.icon = icon
+        runNativePeerLifecycleOnUiIfRequired {
+            val idx = _entries.indexOfFirst { it.id == tabId }
+            if (idx < 0) return@runNativePeerLifecycleOnUiIfRequired
+            val entry = _entries[idx]
+            entry.tab.isDirty = newTitle.startsWith("*")
+            entry.tab.title = newTitle.removePrefix("*")
+            if (icon != null) {
+                entry.tab.icon = icon
+            }
+            val impl = typedNative<TabContainerNativeImpl<*>>()
+            impl?.setTabTitleNative(idx, entry.tab.displayTitle)
+            (entry.tab.nativeImpl as? TabNativeImpl<*>)?.let { impl?.updateTabNative(idx, it) }
         }
-        val impl = typedNative<TabContainerNativeImpl<*>>()
-        impl?.setTabTitleNative(idx, entry.tab.displayTitle)
-        (entry.tab.nativeImpl as? TabNativeImpl<*>)?.let { impl?.updateTabNative(idx, it) }
     }
 
     fun setTabImage(tabId: String, image: Image?, tintToTheme: Boolean? = null) {
@@ -619,8 +646,11 @@ open class TabContainer(
     override fun syncStateToNative() {
         super.syncStateToNative()
         val impl = typedNative<TabContainerNativeImpl<*>>() ?: return
-        impl.setTabPositionNative(tabPosition)
-        impl.setTabBarStyleNative(tabBarStyle)
+        val resolvedPosition = explicitTabPosition ?: impl.defaultTabPosition
+        val resolvedStyle = explicitTabBarStyle ?: impl.defaultTabBarStyle
+        syncTabPositionClass(resolvedPosition)
+        impl.setTabPositionNative(resolvedPosition)
+        impl.setTabBarStyleNative(resolvedStyle)
         impl.setFullWidthTabsNative(fullWidthTabs)
         _entries.forEachIndexed { idx, entry ->
             entry.tab.isVisible = true

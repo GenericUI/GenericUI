@@ -349,7 +349,7 @@ val windowAndApplicationCapabilitiesSuite: JestSuiteNode = jestSuite("WindowAndA
         for (target in LayoutBackendTarget.entries) {
             expect(AestheticStylePolicy.supportsBackdropFilterBlur(styled, target)).toBe(true)
             expect(AestheticStylePolicy.supportsBackdropFilterBlur(styledButton, target)).toBe(true)
-            expect(AestheticStylePolicy.supportsBackdropFilterBlur(regularButton, target)).toBe(false)
+            expect(AestheticStylePolicy.supportsBackdropFilterBlur(regularButton, target)).toBe(target == LayoutBackendTarget.WEB)
         }
         styled.style.backdropFilter = com.nexustools.genericui.style.css.CssFilter.blur(com.nexustools.genericui.style.css.CssLength.px(12f))
         expect(styled.style.backdropFilter?.blur?.resolvePx()).toEqual(12f)

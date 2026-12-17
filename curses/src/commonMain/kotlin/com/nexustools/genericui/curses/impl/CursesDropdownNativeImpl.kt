@@ -11,7 +11,7 @@ import com.nexustools.genericui.nativeimpl.action.DropdownNativeImpl
 /**
  * Pure-text Curses [DropdownNativeImpl] rendering `[ Label ▼ ]` with an interactive popup item menu.
  */
-class CursesDropdownNativeImpl(
+internal class CursesDropdownNativeImpl(
     val component: DropdownButton = DropdownButton(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

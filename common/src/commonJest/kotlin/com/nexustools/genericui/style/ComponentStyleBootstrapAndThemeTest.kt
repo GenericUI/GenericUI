@@ -4,6 +4,7 @@ import com.nexustools.genericui.component.action.Button
 import com.nexustools.genericui.component.layout.Container
 import com.nexustools.genericui.component.shell.Application
 import com.nexustools.genericui.component.typography.Badge
+import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.enums.bootstrap.AlignItems
 import com.nexustools.genericui.enums.bootstrap.BootstrapAspectRatio
 import com.nexustools.genericui.enums.bootstrap.BootstrapBorderWidth
@@ -44,6 +45,7 @@ import com.nexustools.genericui.image.ImageBuffer
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceType
+import com.nexustools.genericui.style.color.BootstrapColorPalette
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CompiledSelectorSegment
 import com.nexustools.genericui.style.css.CompiledStyleRule
@@ -62,6 +64,7 @@ import com.nexustools.genericui.style.css.CssShadowList
 import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.sass.SassKotlinPrecompiler
 import com.nexustools.genericui.style.theme.SystemThemeDetector
+import com.nexustools.genericui.style.theme.ThemeColorSet
 import com.nexustools.genericui.style.theme.ThemeConfig
 import com.nexustools.knode.jest.dsl.JestSuite
 import com.nexustools.knode.jest.dsl.JestSuiteNode
@@ -545,6 +548,63 @@ val componentStyleBootstrapAndThemeSuite: JestSuiteNode = jestSuite("ComponentSt
             Application.current = prevApp
         }
 
+    }
+
+    it("testHandlerDarkPaletteAutoContrastAndBadgeForegroundSelection") {
+        val handlerColors = listOf(
+            BootstrapType.PRIMARY to RgbaColor.fromHex("#B8C6EE"),
+            BootstrapType.SECONDARY to RgbaColor.fromHex("#A9AAB5"),
+            BootstrapType.SUCCESS to RgbaColor.fromHex("#4EA889"),
+            BootstrapType.DANGER to RgbaColor.fromHex("#F2B8B5"),
+            BootstrapType.WARNING to RgbaColor.fromHex("#FFB74D")
+        )
+        val darkAutoExpected = RgbaColor(33, 37, 41)
+        val darkWcagExpected = RgbaColor(18, 18, 18)
+        for ((_, fill) in handlerColors) {
+            val autoFg = ThemeConfig.autoContrastForeground(fill, darkBackdrop = true)
+            expect(autoFg).toEqual(darkAutoExpected)
+            expect(ThemeConfig.contrastRatio(autoFg, fill) >= 4.5).toBe(true)
+
+            val wcagFg = ThemeConfig.wcagContrastForeground(fill, darkBackdrop = true)
+            expect(wcagFg).toEqual(darkWcagExpected)
+            expect(ThemeConfig.contrastRatio(wcagFg, fill) >= 4.5).toBe(true)
+        }
+
+        val handlerDarkTheme = ThemeConfig(
+            mode = ThemeMode.DARK,
+            darkColors = ThemeColorSet(
+                primary = RgbaColor.fromHex("#B8C6EE"),
+                secondary = RgbaColor.fromHex("#A9AAB5"),
+                success = RgbaColor.fromHex("#4EA889"),
+                danger = RgbaColor.fromHex("#F2B8B5"),
+                warning = RgbaColor.fromHex("#FFB74D")
+            )
+        )
+        for ((type, fill) in handlerColors) {
+            val resolvedFg = BootstrapColorPalette.resolveForegroundOn(type, darkMode = true, themeConfig = handlerDarkTheme)
+            expect(resolvedFg).toEqual(darkAutoExpected)
+            expect(ThemeConfig.contrastRatio(resolvedFg, fill) >= 4.5).toBe(true)
+        }
+
+        val prevApp = Application.current
+        val prevConfig = GenericUI.defaultThemeConfig
+        try {
+            Application.current = null
+            GenericUI.defaultThemeConfig = handlerDarkTheme
+            val darkHost = Container("handler-dark").apply {
+                surfaceThemeOverride = ThemeMode.DARK
+            }
+            val successBadge = Badge("ACTIVE", type = BootstrapType.SUCCESS, pill = true).apply {
+                style.color = RgbaColor.WHITE
+            }
+            darkHost.addChild(successBadge)
+            val resolvedBadgeFg = successBadge.resolveEffectivePillForegroundColor(darkTheme = true)
+            expect(resolvedBadgeFg).toEqual(darkAutoExpected)
+            expect(ThemeConfig.contrastRatio(resolvedBadgeFg, RgbaColor.fromHex("#4EA889")) >= 4.5).toBe(true)
+        } finally {
+            GenericUI.defaultThemeConfig = prevConfig
+            Application.current = prevApp
+        }
     }
 
 

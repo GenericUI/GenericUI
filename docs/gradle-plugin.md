@@ -203,6 +203,15 @@ genericui {
     }
     appleCommon {
         // Shared across macOS, iOS, and iPadOS
+        optimization {
+            // Optional: override defaults (Release = true, Debug = false)
+            // stripSymbols = true
+            // deadStrip = true
+            // stripDebugData = true
+            // pruneUnreferencedResources = true
+            // pureUiKitHost = false
+            // keepResource("drawable/hero_*")
+        }
     }
     ipados {
         window { aspectRatio(16, 9) }
@@ -211,7 +220,7 @@ genericui {
         window { title = "GenericUI Studio (Web)" }
     }
 
-    // 7. Android-Only Manifest & Service Configuration (valid ONLY inside android { ... })
+    // 7. Android-Only Manifest, Service, & Size Optimization Configuration (valid ONLY inside android { ... })
     android {
         manifest {
             minSdk = 24
@@ -225,6 +234,19 @@ genericui {
                 exported = false
                 foregroundServiceType = "mediaPlayback"
             }
+        }
+        optimization {
+            // All nullable booleans default to true in production and false in development
+            // minifyEnabled = true
+            // shrinkResources = true
+            // optimizeAapt2 = true
+            // stripDebugData = true
+            // pruneUnreferencedResources = true
+            convertPngToWebp = true
+            // locale("en", "es")
+            // density("xhdpi", "xxhdpi")
+            // keepResource("drawable/hero_*", "raw/config.json")
+            // proguardFile("proguard-rules.pro")
         }
     }
 
@@ -344,6 +366,26 @@ Every variant block configures a [`GenericUiVariantConfig`](../gradle-plugin/src
 | **`ipados`** | `common` $\rightarrow$ `systemCommon` $\rightarrow$ `appleCommon` $\rightarrow$ `mobileCommon` $\rightarrow$ `iosCommon` $\rightarrow$ `ipados` |
 | **`web`** | `common` $\rightarrow$ `web` |
 
+### 3.1 Mobile `optimization { ... }` DSL (`android` & Apple Targets)
+
+`genericui { android { optimization { ... } } }` (`GenericUiAndroidOptimizationConfig`, with optional `variant("development" | "production") { optimization { ... } }`) and `genericui { {appleCommon,iosCommon,ios,ipados,macos} { optimization { ... } } }` (`GenericUiAppleOptimizationConfig`, resolved along `appleCommon -> iosCommon -> {ios,ipados}`) share the same dev-vs-production policy: **all nullable boolean optimization flags default to `true` in production (`release`/`Release`) builds and `false` in development (`debug`/`Debug`) builds**.
+
+| Scope | Option | Default (`Dev` / `Prod`) | Behavior |
+| :--- | :--- | :--- | :--- |
+| **`android`** | `minifyEnabled: Boolean?` | `false` / `true` | Runs R8 full mode (`-allowaccessmodification`, `-repackageclasses ''`), writes `android-r8-mapping-<variant>.txt`. |
+| **`android`** | `shrinkResources: Boolean?` | `false` / `true` | Enables R8/AAPT resource shrinking passes. |
+| **`android`** | `optimizeAapt2: Boolean?` | `false` / `true` | Runs `aapt2 optimize` after resource pruning/re-linking. |
+| **`android`** | `stripDebugData: Boolean?` | `false` / `true` | Strips JVM debug attributes (`SourceFile`/`LineNumberTable`/`LocalVariableTable`) and `.so` debug info in production; kept in dev. |
+| **`android`** | `pruneUnreferencedResources: Boolean?` | `false` / `true` | Runs `GenericUiAndroidResourcePruner` (`R.` reachability + `android-resource-usage*.txt`). |
+| **`android`** | `convertPngToWebp: Boolean` | `true` | Converts eligible PNG resources to WebP during APK packaging. |
+| **`android`** | `locale(...)` / `density(...)` / `keepResource(...)` / `proguardFile(...)` | empty | Filters retained locales/densities (`locales`, `targetDensities`), preserves dynamically referenced assets (`keepResources`), and appends custom ProGuard/R8 rules. |
+| **`apple`** | `stripSymbols: Boolean?` | `false` / `true` | Enables `STRIP_STYLE = all`, `STRIP_SWIFT_SYMBOLS = YES`, `DEPLOYMENT_POSTPROCESSING = YES`. |
+| **`apple`** | `deadStrip: Boolean?` | `false` / `true` | Enables `-Wl,-dead_strip`, `-Wl,-dead_strip_dylibs`, `DEAD_CODE_STRIPPING = YES`, and `LLVM_LTO = YES_THIN`. |
+| **`apple`** | `stripDebugData: Boolean?` | `false` / `true` | Sets `DEBUG_INFORMATION_FORMAT = dwarf-with-dsym` (external `.dSYM` outside `.app`) and `SWIFT_REFLECTION_METADATA_LEVEL = none` in Release (dev keeps `dwarf`). |
+| **`apple`** | `pruneUnreferencedResources: Boolean?` | `false` / `true` | Runs `GenericUiIosResourcePruner` on `genericui-linkmap.txt` and emits `{ios,ipados}-resource-usage.txt`. |
+| **`apple`** | `keepResource(...)` | empty | Preserves matching resource globs (`"drawable/hero_*"`, `"raw/config.json"`) during linkmap pruning. |
+| **`apple`** | `pureUiKitHost: Boolean` | `false` | Emits a pure UIKit/ObjC app delegate shell instead of SwiftUI `App` scaffolding in generated Xcode wrappers. |
+
 ---
 
 ## 4. Apple Icon Pipeline & Chrome-Style Squircle Auto-Wrapping
@@ -364,8 +406,19 @@ When **`appleIconExplicitlyProvided == false`**, GenericUI automatically wraps t
   - **iOS & iPadOS (`fullBleedSquare = true`)**: Renders the artwork centered onto an opaque solid white `1024×1024` full-bleed square canvas (`Assets.xcassets/AppIcon.appiconset` in `GenericUiGenerateIosAppTask`) ready for Apple's App Store mask.
 - **Runtime macOS Dock Icon ([`AppleIconTileComposer`](../common/src/commonMain/kotlin/com/nexustools/genericui/image/AppleIconTileComposer.kt) + [`MacosNativeWindowHost`](../desktop/src/macosMain/kotlin/com/nexustools/genericui/macos/MacosNativeWindowHost.kt))**:
   - When macOS sets the `NSApplication` Dock icon at runtime via `window.setIcon(...)` or descriptor metadata and `!GenericUI.appleIconExplicitlyProvided`, `MacosNativeWindowHost.composeRuntimeDockIconBuffer` checks `!MacosNativeWindowHost.isAlreadyWrappedAppleSquircleIcon(...)` before calling `AppleIconTileComposer.composeRgba` / `composeImageBuffer` to wrap the live icon in the matching Chrome-style white squircle automatically!
-  - Conversely, macOS menu-bar tray icons (`tray_icon_png` / `tray_icon_svg`) are staged unwrapped (`wrapInAppleTile = false`) directly inside the signed Mach-O binary (`MacosSystemTrayNativeImpl`).
+  - Conversely, macOS menu-bar tray icons (`tray_icon_png` / `tray_icon_svg`, and `macos_tray_icon_png` / `macos_tray_icon_svg` from `macosTrayIcon` / `silhouetteIcon`) are staged unwrapped (`wrapInAppleTile = false`) directly inside the signed Mach-O binary (`MacosSystemTrayNativeImpl`).
   - Setting any explicit Apple icon (`appleIcon(...)`, `macIcon(...)`, `iosIcon(...)`, `ipadosIcon(...)`, `apple { icon = ... }`, `mac { icon = ... }`, etc.) marks `appleIconExplicitlyProvided = true` and bypasses auto-wrapping so custom Apple-designed icons render verbatim.
+
+### 4.3 Shared Monochrome Silhouette (`silhouetteIcon`)
+Configure `silhouetteIcon = "..."` inside `genericui { ... }`, `application { ... }`, `desktop { ... }`, `resources { ... }`, `window { ... }`, or per-variant scopes (`common`, `desktopCommon`, `macos`, `mobileCommon`, `android`)—or via `icons(..., silhouette = "...")`—to declare one monochrome template asset reused across platforms:
+- **macOS System Tray & Service Worker**: Feeds `macosTrayIconPath` and auto-wires `serviceWorker.macosTrayIcon` / `daemonGui.macosTrayIcon` when not explicitly overridden (`putIfAbsent`), embedding `macos_tray_icon_svg` + `macos_tray_icon_png` into Mach-O / desktop resources so `MacosSystemTrayNativeImpl` and `SwingSystemTrayImpl` (macOS hosts) render it directly with `NSImage.isTemplate = true` (skipping luminance binarization).
+- **Android 13+ Adaptive `<monochrome>` Layer**: Automatically enables `android.launcherIcon.monochrome = true` whenever `silhouetteIcon` (resolving for `android`) or `android.launcherIcon.monochromeSource` is set (even if `monochrome = false` was set). Precedence is `android.launcherIcon.monochromeSource` (`0%` inset) $\rightarrow$ `silhouetteIcon` (`foregroundInsetPercent` safe-zone scaling) $\rightarrow$ auto-derived outline from `icon`/`source`, preserved through `GenericUiAndroidResourcePruner`.
+
+### 4.4 Android Adaptive & Legacy Launcher Icon Safe-Zone Inset Defaults
+GenericUI tracks `androidIconExplicitlyProvided: Boolean` (`true` when `android.launcherIcon.source`, `android { icon(...) }`, or `android { window { icon = ... } }` is set; `false` when falling back to shared `application.icon`, `window.icon`, or the default icon) and `foregroundInsetPercentExplicitlySet` on `GenericUiAndroidLauncherIconConfig`:
+- **Shared fallback icon (`isSharedFallbackIcon == true`)**: Defaults `drawable/ic_launcher_foreground.xml` and shared/auto-derived `drawable/ic_launcher_monochrome.*` to **`27%` (`DEFAULT_SHARED_FOREGROUND_INSET_PERCENT = 27`, `scale = 0.46`)** so non-adaptive artwork sits cleanly inside the `66dp` Android adaptive safe zone without clipping, and maps that `108dp` safe zone proportionally onto `48dp` legacy `mipmap-*/ic_launcher*.png` badges (`92%` visible shape $\rightarrow$ **`18%`** inset).
+- **Explicit Android icon (`android.launcherIcon.source`, `android { icon(...) }`, or `android { window { icon = ... } }`)**: Defaults to **`16%` (`DEFAULT_FOREGROUND_INSET_PERCENT = 16`, `scale = 0.68`)** for both adaptive layers and legacy `mipmap` PNGs.
+- **Explicit `android.launcherIcon.foregroundInsetPercent`**: Always overrides both defaults and is applied verbatim to adaptive foreground, shared/auto-derived monochrome, and legacy `mipmap` PNGs (explicit `android.launcherIcon.monochromeSource` remains at `0%` inset).
 
 ---
 
@@ -376,16 +429,16 @@ When **`appleIconExplicitlyProvided == false`**, GenericUI automatically wraps t
 | `genericuiValidateApp` | `GenericUiValidateAppTask` | Validates `@MainAppFragment` and `@AppFragment` classes across all enabled targets, verifies `AppTarget` specificity, and runs `GenericUiExtensionContributor.validate(...)`. |
 | `generateGenericUiSchemas`<br/>`generateGenericUiServiceWorkerCodecs`<br/>`generateGenericUiBinaryCodecs` | `GenericUiGenerateSchemaSourcesTask`<br/>`GenericUiGenerateServiceWorkerCodecsTask`<br/>`GenericUiGenerateBinaryCodecsTask` | Generates `<ClassName>SchemaDescriptor.kt` + `GeneratedSchemaRegistrar.kt` (`@SchemaData`), validates `@MainServiceWorker` + emits `<Msg>ServiceWorkerCodec.kt` + `GeneratedServiceWorkerCodecRegistrar.kt` (`@ServiceWorkerMessage`), and generates reflection-free `knode:extensions:binarycodecs` serializers (`@BinarySerializable`). |
 | `generateGenericUiLaunchers` | `GenericUiGenerateLaunchersTask` | Generates `GenericUiAppDescriptor`, backend launchers, SPI `generatedLauncherSources`, extension wiring, and visual test runners. |
-| `compileGenericUiResources` | `GenericUiResourceCompilerTask` | Generates isolated `R.kt`/`RC.kt`/`Resource.kt`/`GeneratedResourceRegistry.kt`, embeds prefix-free `nativeResourceKey` tables (`GenericUiNativeResourceEmbedder`), translates Tier 1/2/3 assets, compiles Android theme XMLs, and synthesizes Windows `.cur` cursors. |
-| `compileGenericUiSass` | `GenericUiSassCompileTask` | Compiles consumer `.scss`/`.sass` stylesheets and extracts raw upstream `theme.scss` templates from prebuilt `:common` and extension artifacts (`META-INF/genericui/themes/<scopeId>.scss` & `META-INF/genericui/module-resources/<scopeId>.json`, never pre-baked into library artifacts), substituting the consumer app's `genericui { theme { ... } }` SCSS variables (`$primary`, `$accent`, `$surface`, `rgba($accent, ...)`) to emit `.css` / `gui/genericui-theme.css` (Web, automatically stripping non-Web backend `@` blocks such as `@desktop`/`@mobile` and unwrapping `@web`/`@browser` blocks) and zero-parse Kotlin `PrecompiledStyleSheet` / `GenericUiGeneratedThemeStyleSheet` objects (carrying `BackendStyleMask` bitmasks across all 9 system targets) integrated solely into the consumer application. See [**`docs/scss-and-styling.md`**](./scss-and-styling.md). |
+| `compileGenericUiResources` | `GenericUiResourceCompilerTask` | Generates isolated `R.kt`/`RC.kt`/`Resource.kt`/`GeneratedResourceRegistry.kt` (supporting `treeShakableRegistry` when mobile resource pruning is enabled), embeds prefix-free `nativeResourceKey` tables (`GenericUiNativeResourceEmbedder`), translates Tier 1/2/3 assets, compiles Android theme XMLs, and synthesizes Windows `.cur` cursors. |
+| `compileGenericUiSass` | `GenericUiSassCompileTask` | Compiles consumer `.scss`/`.sass` stylesheets and extracts raw upstream `theme.scss` templates from prebuilt `:common` and extension artifacts (`META-INF/genericui/themes/<scopeId>.scss` & `META-INF/genericui/module-resources/<scopeId>.json`, never pre-baked into library artifacts), substituting the consumer app's `genericui { theme { ... } }` SCSS variables (`$primary`, `$accent`, `$surface`, `rgba($accent, ...)`) to emit minified/sourcemapped `.css` / `gui/genericui-theme.css` on `:web` (development emits `.css.map`, production minifies; non-Web `@` directives stripped and `@web`/`@browser` unwrapped; zero Kotlin stylesheet code on Web) and native Kotlin [`BlinkStyleSheet`](../system/src/commonMain/kotlin/com/nexustools/genericui/system/style/BlinkStyleSheet.kt) / `GenericUiGeneratedThemeStyleSheet` objects (with build-time parsed selectors/properties, `BackendStyleMask` bitmasks, zero duplicate declaration maps, and zero raw `.scss`/`.sass` storage) across `:system`. See [**`docs/scss-and-styling.md`**](./scss-and-styling.md). |
 | `prepareGenericUiDesktopResources` | `GenericUiDesktopResourceTask` | Stages desktop icons/manifests and wraps non-explicit macOS app/Dock icons using `GenericUiAppleIconTileComposer` while preserving unwrapped Mach-O tray icons. |
 | `compileGenericUiWindowsResources` | `GenericUiCompileWindowsResourcesTask` | Generates Win32 `.rc`/headers, compiles `.res` via `windres`, and links into the Windows `.exe`. |
 | `generateGenericUiAndroidActivities`<br/>`generateGenericUiAndroidManifest` | `GenericUiGenerateAndroidActivitiesTask`<br/>`GenericUiGenerateAndroidManifestTask` | Generates 1:1 `<FragmentName>Activity` classes and `AndroidManifest.xml` (merging SPI `<service>`/`<receiver>`/`<provider>`/`<uses-permission>`/`Activity` hooks). |
-| `generateGenericUiIosApp`<br/>`generateGenericUiIpadosApp` | `GenericUiGenerateIosAppTask` | Generates iPhone (`UIDeviceFamily = 1`) and iPad (`UIDeviceFamily = 2`) Xcode wrapper projects, `Info.plist` (merging SPI entries), SwiftUI host, and `AppIcon.appiconset`. |
+| `generateGenericUiIosApp`<br/>`generateGenericUiIpadosApp` | `GenericUiGenerateIosAppTask` | Generates iPhone (`UIDeviceFamily = 1`) and iPad (`UIDeviceFamily = 2`) Xcode wrapper projects, `Info.plist` (merging SPI entries), Swift/UIKit host (`pureUiKitHost` optional), `AppIcon.appiconset`, Release `-Wl,-dead_strip` / `STRIP_STYLE = all` / `dwarf-with-dsym` / `-Osize` / `LLVM_LTO = YES_THIN` settings, and `GenericUiIosResourcePruner` linkmap asset pruning (`{ios,ipados}-resource-usage.txt`). |
 | `fetchGenericUiNativeSources`<br/>`compileGenericUiJniLibraries` | `GenericUiFetchNativeSourceArchiveTask`<br/>`GenericUiCompileJniTask` | Downloads verified native source archives and compiles consumer C/C++/CMake JNI shared libraries (`-Wl,-z,max-page-size=16384`, zero-NDK Konan LLVM + `target-sysroot-1-android_ndk` fallback, host test `.so`/`.dylib`/`.dll`, Swing JAR manifest). |
 | `bundleGenericUiAngle`<br/>`bundleGenericUiVulkan`<br/>`bundleGenericUiVlc` | `AngleNativeBundleTask`<br/>`VulkanNativeBundleTask`<br/>`VlcNativeBundleTask` | Stages opt-in ANGLE, Vulkan/MoltenVK/Shaderc, and Desktop VLC native library artifacts when enabled. |
 | `buildGenericUiSharedLibsFor*` | `GenericUiBuildNativeSharedLibsTask`, `GenericUiKonanCompilerShim`, & `WindowsCoffObjectPartitioner` | Compiles core (`genericui`), native desktop backends (`genericui-{macos,windows,gtk,kde}`), `njs`, enabled extensions/DSL/Alien modules (`genericui-ext-*`), and `genericui-tests` as dynamic shared libraries (`PROGRAM` links only), partitioning MinGW COFF objects when exports exceed 65,535. |
-| `packageGenericUiWebDistribution`<br/>`packageGenericUiWebJsTestDistribution` / `packageGenericUiWebWasmJsTestDistribution`<br/>`packageGenericUiSwingDevelopmentJar` / `ProductionJar`<br/>`packageGenericUiAndroid*Apk` | `GenericUiWebDistributionTask`<br/>`GenericUiPackageSwingJarTask`<br/>`GenericUiPackageAndroidApkTask` | Packages separated Web Wasm (`wasm/`) / JS (`js/`) / test (`test-wasm/`, `test-js/`, `test-harness.html`) / theme / `loader.js` / web-root `./serviceworker.js` (+ SPI `WebSwPluginScript` / `${resolvedBase}.sw.js\|wasm`), Swing fat JARs (`META-INF/native/<os>-<arch>/` + `GeneratedSwingServiceWorkerMain` / `GeneratedSwingWebViewWorkerMain`), and 16KB-aligned Android APKs (`zipalign -f -P 16 4` + `src/androidMain/jniLibs`). |
+| `packageGenericUiWebDistribution`<br/>`packageGenericUiWebJsTestDistribution` / `packageGenericUiWebWasmJsTestDistribution`<br/>`packageGenericUiSwingDevelopmentJar` / `ProductionJar`<br/>`packageGenericUiAndroid*Apk` | `GenericUiWebDistributionTask`<br/>`GenericUiPackageSwingJarTask`<br/>`GenericUiPackageAndroidApkTask` | Packages separated Web Wasm (`wasm/`) / JS (`js/`) / test (`test-wasm/`, `test-js/`, `test-harness.html`) / minified or sourcemapped CSS / `loader.js` / web-root `./serviceworker.js`, Swing fat JARs, and 16KB-aligned Android APKs (`zipalign -f -P 16 4`, plus production R8 full mode, `GenericUiAndroidResourcePruner`, `aapt2 optimize`, WebP conversion, level-9 ZIP, and external `android-r8-mapping-*.txt`). |
 | `jestElectricRunner(Platform)(Arch)?`<br/>`jestElectricRunner`<br/>`jestElectricRunnerCoverageReport`<br/>`jestElectricRunnerCoverageReportMerged`<br/>`verifyGenericUiJestOnlyTests` | `GenericUiJestRunnerConfigurator`<br/>`KJestExecTask`<br/>`GenericUiSwingWebViewTestTask` | Unified `knode:jest` (`JestElectricRunner`) verification tasks from `src/commonJestElectricRunner/kotlin` & `src/<target>JestElectricRunner/kotlin` (plus optional D4 dual-tree `enableRawJestTasks = true` for raw `jest*` / `commonJest`) across all 10 UI backends (`Swing`, `WindowsX64`, `Macos{Arm64,X64}`, `Linux{Gtk,Kde}{X64,Arm64}`, `Curses*`, `Android` via Robolectric `4.18.1` + SDK `37` `RoboElectricBootstrapMain`, `Ios*`, `Ipados*`, `WebJs` & `WebWasmJs` via `:tests:web-runner` `SwingWebViewTestRunnerMain`), JaCoCo `0.8.16` + V8/CDP LCOV (`-PkjestCoverage=true`) & optional LLVM LCOV (`-PkjestNativeCoverage=true`), JUnit XML output (`build/test-results/<taskName>/`), and policy verification forbidding `kotlin.test` / `org.junit` / `org.robolectric.*` / direct `RoboElectricRunner`. |
 | `development*` / `production*`<br/>(`Windows`, `Mac`/`Macos`, `LinuxGtk`, `LinuxKde`, `Swing`, `CursesJvm`, `CursesLinuxX64`, `CursesMacosArm64`, `CursesMingwX64`, `Android`, `Ios`, `Ipados`, `Web`) | `GenericUiMultiplatformConfigurator` | Per-target lifecycle development & production tasks (including `SecondaryDesktopExecutableContribution` binaries and `-gtk`/`-kde` compilation variants via `registerBuildTargetTasks`). |
 | `package*` (`packageWindowsX64Msi`, `packageMacArm64Dmg`, `packageLinuxGtkX64Deb`, `packageLinuxGtkX64Rpm`, `packageLinuxGtkX64AppImage`, `packageLinuxGtkX64Flatpak`, `packageAll`, `packageDevelopment*`) | `GenericUiPackageReleaseTask` | Pure-JVM release packager emitting `.msi`, `.dmg`, `.deb`, `.rpm`, `.AppImage`, `.flatpak`, `.tar.gz`, `.zip`, `SHA256SUMS.txt`, and `release-manifest.json` (see [**`docs/packaging.md`**](./packaging.md)). |

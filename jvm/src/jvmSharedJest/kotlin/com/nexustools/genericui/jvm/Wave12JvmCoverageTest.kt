@@ -103,6 +103,34 @@ val wave12JvmCoverageSuite: JestSuiteNode = jestSuite("Wave12JvmCoverageTest") {
         } finally {
             toolkitExecutor.shutdownNow()
         }
+
+        // Headless dispatcher (canPostToToolkitUiThread == false): active logicWorkerThread must not taint caller isOnUiThread()
+        val headlessDispatcher = object : JvmUiThreadDispatcherBase("W12-Headless-Logic") {
+            override fun isOnToolkitMainThread(): Boolean = false
+            override fun canPostToToolkitUiThread(): Boolean = false
+            override fun postToToolkitUiThread(task: () -> Unit) {}
+        }
+        try {
+            val enteredLogic = CountDownLatch(1)
+            val releaseLogic = CountDownLatch(1)
+            var logicOnLogicThread = false
+            var logicOnUiThread = true
+            headlessDispatcher.postToLogic {
+                logicOnLogicThread = headlessDispatcher.isOnLogicThread()
+                logicOnUiThread = headlessDispatcher.isOnUiThread()
+                enteredLogic.countDown()
+                releaseLogic.await(5, TimeUnit.SECONDS)
+            }
+            expect(enteredLogic.await(5, TimeUnit.SECONDS)).toBe(true)
+            expect(headlessDispatcher.isOnUiThread()).toBe(true)
+            expect(headlessDispatcher.isOnLogicThread()).toBe(false)
+            releaseLogic.countDown()
+            headlessDispatcher.flushAllQueues()
+            expect(logicOnLogicThread).toBe(true)
+            expect(logicOnUiThread).toBe(false)
+        } finally {
+            headlessDispatcher.shutdown()
+        }
     }
 
     it("covers JvmDatabaseBase default collectMissing, JvmImageCodecBase, JvmImageSourceResolver, JvmResourceResolverBase, and JniLibraryLoader", timeoutMs = 15_000L) {

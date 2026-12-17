@@ -11,7 +11,7 @@ import com.nexustools.genericui.nativeimpl.form.SelectNativeImpl
 /**
  * Pure-text Curses [SelectNativeImpl] rendering `[ Selected ▼ ]` with popup option list navigation.
  */
-class CursesSelectNativeImpl(
+internal class CursesSelectNativeImpl(
     val component: Select = Select(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

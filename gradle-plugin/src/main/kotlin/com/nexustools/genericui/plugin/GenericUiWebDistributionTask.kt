@@ -243,6 +243,10 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
     @get:Optional
     abstract val enableWasmRuntime: Property<Boolean>
 
+    @get:Input
+    @get:Optional
+    abstract val stripDebugData: Property<Boolean>
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
@@ -250,6 +254,7 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         includeTestScripts.convention(false)
         enableJsRuntime.convention(true)
         enableWasmRuntime.convention(true)
+        stripDebugData.convention(false)
         serviceWorkerEnabled.convention(false)
         serviceWorkerPluginPaths.convention(emptyList())
         serviceWorkerInlinePlugins.convention(emptyMap())
@@ -698,7 +703,13 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         val namespaceXmlSha1 = sha1Hex(namespaceXmlFile)
 
         val genericUiCssFile = File(guiDir, "genericui.css")
-        genericUiCssFile.writeText(resolveGenericUiCssSource(rootDir), Charsets.UTF_8)
+        val rawGenericUiCss = resolveGenericUiCssSource(rootDir)
+        val genericUiCssText = if (stripDebugData.getOrElse(false)) {
+            GenericUiStyleKotlinCodegen.minifyCssSafely(rawGenericUiCss)
+        } else {
+            rawGenericUiCss
+        }
+        genericUiCssFile.writeText(genericUiCssText, Charsets.UTF_8)
         val genericUiCssHash = sha1Hex(genericUiCssFile)
 
         // 5b. Pre-generate gui/genericui-theme.css when custom theme colors/overrides OR upstream/consumer theme.scss exist
@@ -1067,8 +1078,13 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                 appendLine(compiledThemeTemplatesCss)
             }
         }
+        val finalThemeCss = if (stripDebugData.getOrElse(false)) {
+            GenericUiStyleKotlinCodegen.minifyCssSafely(cssText)
+        } else {
+            cssText
+        }
         themeCssFile.parentFile?.mkdirs()
-        themeCssFile.writeText(cssText, Charsets.UTF_8)
+        themeCssFile.writeText(finalThemeCss, Charsets.UTF_8)
         val themeCssSha1 = sha1HexOfFile(themeCssFile)
         return """    <link id="genericui-build-theme-css" rel="stylesheet" href="gui/genericui-theme.css?$themeCssSha1">"""
     }
@@ -1115,12 +1131,17 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                     val cssRel = srcFile.relativeTo(outDir).invariantSeparatorsPath
                         .replace(Regex("\\.(scss|sass)$", RegexOption.IGNORE_CASE), ".css")
                     val targetCssFile = File(outDir, cssRel)
+                    val shouldStripDebug = stripDebugData.getOrElse(false)
                     if (srcFile.extension.lowercase() in setOf("scss", "sass")) {
-                        val compiled = GenericUiModuleStylePrecompiler.compileScssToWebCss(srcFile, minify = false)
+                        val compiled = GenericUiModuleStylePrecompiler.compileScssToWebCss(srcFile, minify = shouldStripDebug)
                         targetCssFile.parentFile?.mkdirs()
                         targetCssFile.writeText(if (compiled.isEmpty()) "" else compiled + "\n", Charsets.UTF_8)
                         stagedRelPaths.add(cssRel)
                     } else if (srcFile.canonicalFile == targetCssFile.canonicalFile) {
+                        if (shouldStripDebug) {
+                            val minified = GenericUiStyleKotlinCodegen.minifyCssSafely(srcFile.readText(Charsets.UTF_8))
+                            targetCssFile.writeText(if (minified.isEmpty()) "" else minified + "\n", Charsets.UTF_8)
+                        }
                         stagedRelPaths.add(cssRel)
                     }
                 }
@@ -1145,6 +1166,7 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                     val targetCssFile = File(outDir, cssRel)
                     if (!targetCssFile.isFile) {
                         val rawSource = entry.textContent
+                        val shouldStripDebug = stripDebugData.getOrElse(false)
                         if (!rawSource.isNullOrBlank()) {
                             val compiled = if (ext in setOf("scss", "sass")) {
                                 val light = GenericUiThemeConfig.defaultLightColors(GenericUiThemeConfig.DEFAULT_PRIMARY_COLOR)
@@ -1152,12 +1174,16 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                                 val vars = GenericUiSassCompileTask.buildThemeScssVariables(light, light, dark, "auto")
                                 GenericUiSassCompileTask.transformSassSourceToCssStatic(
                                     source = rawSource,
-                                    minifyOutput = false,
+                                    minifyOutput = shouldStripDebug,
                                     initialVariables = vars,
                                     targetBackendMask = GenericUiBackendStyleMask.WEB
                                 ).trim()
                             } else {
-                                rawSource.trim()
+                                if (shouldStripDebug) {
+                                    GenericUiStyleKotlinCodegen.minifyCssSafely(rawSource).trim()
+                                } else {
+                                    rawSource.trim()
+                                }
                             }
                             targetCssFile.parentFile?.mkdirs()
                             targetCssFile.writeText(if (compiled.isEmpty()) "" else compiled + "\n", Charsets.UTF_8)
@@ -1558,16 +1584,22 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
     }
 
     private fun copyWebCssOrFile(srcFile: File, dstFile: File, overwrite: Boolean) {
+        val shouldStripDebug = stripDebugData.getOrElse(false)
         if (srcFile.extension.equals("css", ignoreCase = true)) {
             val rawCss = srcFile.readText(Charsets.UTF_8)
             if (GenericUiBackendStyleMask.containsGenericUiBackendDirective(rawCss)) {
                 val webCss = GenericUiSassCompileTask.transformSassSourceToCssStatic(
                     source = rawCss,
-                    minifyOutput = false,
+                    minifyOutput = shouldStripDebug,
                     targetBackendMask = GenericUiBackendStyleMask.WEB
                 )
                 dstFile.parentFile?.mkdirs()
                 dstFile.writeText(webCss, Charsets.UTF_8)
+                return
+            }
+            if (shouldStripDebug) {
+                dstFile.parentFile?.mkdirs()
+                dstFile.writeText(GenericUiStyleKotlinCodegen.minifyCssSafely(rawCss), Charsets.UTF_8)
                 return
             }
         }
@@ -1605,11 +1637,16 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
         )
         val sassStemToRelCss = discoverAppSassRelativePaths(rootDir)
 
+        val shouldStripDebug = stripDebugData.getOrElse(false)
         val generatedWebResDir = File(buildDir, "generated/genericui/resources/backends/web")
         val hasGeneratedWebRes = generatedWebResDir.exists() && generatedWebResDir.isDirectory
         if (hasGeneratedWebRes) {
             generatedWebResDir.walkTopDown().filter { it.isFile }.forEach { srcFile ->
                 val fileName = srcFile.name
+                val ext = srcFile.extension.lowercase()
+                if (ext in setOf("scss", "sass", "php") || (shouldStripDebug && ext == "map")) {
+                    return@forEach
+                }
                 val relPath = srcFile.relativeTo(generatedWebResDir).invariantSeparatorsPath
                 if (relPath.startsWith("META-INF/", ignoreCase = true) ||
                     relPath.startsWith("templates/", ignoreCase = true)
@@ -1619,8 +1656,7 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                 if (fileName in guiMetadataFileNames) {
                     val dstGuiFile = File(guiDir, fileName)
                     if (srcFile.canonicalFile != dstGuiFile.canonicalFile) {
-                        dstGuiFile.parentFile?.mkdirs()
-                        srcFile.copyTo(dstGuiFile, overwrite = true)
+                        copyWebCssOrFile(srcFile, dstGuiFile, overwrite = true)
                     }
                     return@forEach
                 }
@@ -1669,8 +1705,7 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                 if (fileName in guiMetadataFileNames) {
                     val dstGuiFile = File(guiDir, fileName)
                     if (srcFile.canonicalFile != dstGuiFile.canonicalFile) {
-                        dstGuiFile.parentFile?.mkdirs()
-                        srcFile.copyTo(dstGuiFile, overwrite = true)
+                        copyWebCssOrFile(srcFile, dstGuiFile, overwrite = true)
                     }
                     return@forEach
                 }
@@ -1728,6 +1763,14 @@ abstract class GenericUiWebDistributionTask : DefaultTask() {
                 }
                 if (cssFile.canonicalFile != dstCanonical) {
                     copyWebCssOrFile(cssFile, dstFile, overwrite = true)
+                }
+                val srcMapFile = File(cssFile.parentFile, "${cssFile.name}.map")
+                val dstMapFile = File(dstFile.parentFile, "${dstFile.name}.map")
+                if (stripDebugData.getOrElse(false)) {
+                    if (dstMapFile.exists()) dstMapFile.delete()
+                } else if (isWebCssDir && srcMapFile.isFile && srcMapFile.canonicalFile != dstMapFile.canonicalFile) {
+                    dstMapFile.parentFile?.mkdirs()
+                    srcMapFile.copyTo(dstMapFile, overwrite = true)
                 }
                 if (isWebCssDir) {
                     stagedFromWebCss.add(dstCanonical)

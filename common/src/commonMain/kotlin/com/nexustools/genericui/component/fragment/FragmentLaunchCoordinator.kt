@@ -16,7 +16,9 @@ import com.nexustools.genericui.exception.MultipleWindowsUnsupportedException
 import com.nexustools.genericui.exception.NativeUninitializedException
 import com.nexustools.genericui.exception.UnsupportedBackendCapabilityException
 import com.nexustools.genericui.window.IWindow
+import com.nexustools.knode.nulllogger.NullLogger
 import kotlin.reflect.KClass
+import kotlinx.coroutines.CancellationException
 
 /**
  * Central coordinator behind every `startFragment(...)` / `finishFragment()` call on [IFragment],
@@ -26,6 +28,8 @@ import kotlin.reflect.KClass
  * `targetWindow ?: sourceWindow ?: sourceFragment?.hostingWindow`.
  */
 object FragmentLaunchCoordinator {
+    private val logger: NullLogger = NullLogger("genericui:fragment")
+
     /**
      * Optional backend hook (e.g. Android `startActivity`) consulted before in-process mounting.
      * When it returns `true` the launch is considered handled natively.
@@ -228,14 +232,24 @@ object FragmentLaunchCoordinator {
         for ((_, dw) in openDialogWindows.toList()) {
             try {
                 dw.close()
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
+            } catch (t: Throwable) {
+                logger.warn("Ignoring dialog close failure during resetForTests: ${t.message}")
             }
         }
         openDialogWindows.clear()
         for ((_, w) in openFragmentWindows.toList()) {
             try {
                 w.close()
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
+            } catch (t: Throwable) {
+                logger.warn("Ignoring window close failure during resetForTests: ${t.message}")
             }
         }
         openFragmentWindows.clear()

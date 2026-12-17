@@ -261,6 +261,9 @@ val nativeSharedLibsAndJniTaskDepthSuite: JestSuiteNode = jestSuite("NativeShare
             expect(isoErr?.message?.contains("Backend isolation check failed") == true).toBe(true)
             expect(GenericUiBuildNativeSharedLibsTask.linuxExcludedPackageForKlib("com.nexustools.genericui:desktop", "kde")).toEqual("com.nexustools.genericui.gtk")
             expect(GenericUiBuildNativeSharedLibsTask.linuxExcludedPackageForKlib("com.nexustools.genericui:tests", "gtk")).toEqual("com.nexustools.genericui.tests.kde")
+            expect(GenericUiBuildNativeSharedLibsTask.isExcludedLinuxCinteropKlibForBackend("com.nexustools.genericui:desktop-cinterop-kdeAbi", "gtk")).toBe(true)
+            expect(GenericUiBuildNativeSharedLibsTask.isExcludedLinuxCinteropKlibForBackend("com.nexustools.genericui:desktop-cinterop-kdeAbi", "kde")).toBe(false)
+            expect(GenericUiBuildNativeSharedLibsTask.isExcludedLinuxCinteropKlibForBackend("com.nexustools.genericui:desktop", "gtk")).toBe(false)
 
             // copyFacadeSupportToCacheDir & sanitizeFacadeDirName & linkOrCopyArtifact
             val srcMeta = File(tempDir, "facade-meta").apply {

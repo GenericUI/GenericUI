@@ -10,7 +10,7 @@ import com.nexustools.genericui.nativeimpl.shell.ContextMenuNativeImpl
 /**
  * Pure-text popup [ContextMenuNativeImpl] anchored at terminal coordinates `(x, y)`.
  */
-class CursesContextMenuNativeImpl(
+internal class CursesContextMenuNativeImpl(
     val component: ContextMenu = ContextMenu(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

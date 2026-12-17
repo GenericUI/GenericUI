@@ -14,6 +14,9 @@ class ComboBox(
             setAttribute("data-allow-custom-input", value.toString())
         }
 
+    override val isTextInputComponent: Boolean
+        get() = allowCustomInput
+
     init {
         setAttribute("data-control-variant", "combobox")
         setAttribute("data-allow-custom-input", allowCustomInput.toString())

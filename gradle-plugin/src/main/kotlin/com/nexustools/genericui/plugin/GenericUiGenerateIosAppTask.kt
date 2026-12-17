@@ -96,6 +96,30 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
     @get:Optional
     abstract val extensionOptions: org.gradle.api.provider.MapProperty<String, String>
 
+    @get:Input
+    @get:Optional
+    abstract val pureUiKitHost: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val stripSymbols: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val deadStrip: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val stripDebugData: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val pruneUnreferencedResources: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val keepResources: ListProperty<String>
+
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
@@ -105,6 +129,12 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
         frameworkSearchSubdirDebug.convention("debugFramework")
         frameworkSearchSubdirRelease.convention("releaseFramework")
         appleIconExplicitlyProvided.convention(false)
+        pureUiKitHost.convention(false)
+        stripSymbols.convention(true)
+        deadStrip.convention(true)
+        stripDebugData.convention(true)
+        pruneUnreferencedResources.convention(true)
+        keepResources.convention(emptyList())
     }
 
     @TaskAction
@@ -158,12 +188,19 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             frameworkSearchSubdirDebug = debugFwDir,
             frameworkSearchSubdirRelease = releaseFwDir,
             projectRootDir = rootDir,
-            iconPath = iconPath.orNull ?: fallbackIconPath.orNull,
+            iconPath = iconPath.orNull,
+            fallbackIconPath = fallbackIconPath.orNull,
             appleIconExplicitlyProvided = appleIconExplicitlyProvided.getOrElse(false),
             enabledExtensionModulePaths = enabledExtensionModulePaths.orNull.orEmpty(),
             extensionOptions = extensionOptions.getOrElse(emptyMap()),
             compiledBackendResourceDir = compiledBackendResDir,
-            copyright = resolvedCopyright
+            copyright = resolvedCopyright,
+            pureUiKitHost = pureUiKitHost.getOrElse(false),
+            stripSymbols = stripSymbols.getOrElse(true),
+            deadStrip = deadStrip.getOrElse(true),
+            stripDebugData = stripDebugData.getOrElse(true),
+            pruneUnreferencedResources = pruneUnreferencedResources.getOrElse(true),
+            keepResources = keepResources.orNull.orEmpty()
         )
     }
 
@@ -216,13 +253,20 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             frameworkSearchSubdirRelease: String = "releaseFramework",
             projectRootDir: File? = null,
             iconPath: String? = null,
+            fallbackIconPath: String? = null,
             appleIconExplicitlyProvided: Boolean = false,
             enabledExtensionModulePaths: List<String> = emptyList(),
             extensionOptions: Map<String, String> = emptyMap(),
             compiledBackendResourceDir: File? = null,
             copyright: String = "",
             buildVersion: String = "",
-            gitHash: String = ""
+            gitHash: String = "",
+            pureUiKitHost: Boolean = false,
+            stripSymbols: Boolean = true,
+            deadStrip: Boolean = true,
+            stripDebugData: Boolean = true,
+            pruneUnreferencedResources: Boolean = true,
+            keepResources: List<String> = emptyList()
         ): List<File> {
             outputDir.mkdirs()
             val sanitizedFramework = sanitizeFrameworkName(frameworkName)
@@ -293,22 +337,41 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                             extensionOptions = extensionOptions
                         )
                     )
-            val iosAppSwiftFile = File(outputDir, "iOSApp.swift")
-            iosAppSwiftFile.writeText(
-                renderIosAppSwift(
-                    frameworkName = sanitizedFramework,
-                    appDelegateBridgeMethods = appDelegateBridgeMethods
-                ),
-                Charsets.UTF_8
-            )
-            generatedFiles.add(iosAppSwiftFile)
+            if (pureUiKitHost) {
+                File(outputDir, "iOSApp.swift").takeIf { it.isFile }?.delete()
+                File(outputDir, "ContentView.swift").takeIf { it.isFile }?.delete()
+                val appDelegateFile = File(outputDir, "AppDelegate.swift")
+                appDelegateFile.writeText(
+                    renderPureUiKitAppDelegateSwift(
+                        frameworkName = sanitizedFramework,
+                        deviceFamily = deviceFamily,
+                        appDelegateBridgeMethods = appDelegateBridgeMethods
+                    ),
+                    Charsets.UTF_8
+                )
+                generatedFiles.add(appDelegateFile)
+            } else {
+                File(outputDir, "AppDelegate.swift").takeIf { it.isFile }?.delete()
+                val iosAppSwiftFile = File(outputDir, "iOSApp.swift")
+                iosAppSwiftFile.writeText(
+                    renderIosAppSwift(
+                        frameworkName = sanitizedFramework,
+                        appDelegateBridgeMethods = appDelegateBridgeMethods
+                    ),
+                    Charsets.UTF_8
+                )
+                generatedFiles.add(iosAppSwiftFile)
 
-            val contentViewSwiftFile = File(outputDir, "ContentView.swift")
-            contentViewSwiftFile.writeText(
-                renderContentViewSwift(frameworkName = sanitizedFramework),
-                Charsets.UTF_8
-            )
-            generatedFiles.add(contentViewSwiftFile)
+                val contentViewSwiftFile = File(outputDir, "ContentView.swift")
+                contentViewSwiftFile.writeText(
+                    renderContentViewSwift(
+                        frameworkName = sanitizedFramework,
+                        deviceFamily = deviceFamily
+                    ),
+                    Charsets.UTF_8
+                )
+                generatedFiles.add(contentViewSwiftFile)
+            }
 
             val xcassetsDir = File(outputDir, "Assets.xcassets").apply { mkdirs() }
             val xcassetsContents = File(xcassetsDir, "Contents.json")
@@ -323,7 +386,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             generatedFiles.add(xcassetsContents)
 
             val appIconSetDir = File(xcassetsDir, "AppIcon.appiconset").apply { mkdirs() }
-            val sourceIconFile = resolveIconCandidateFile(projectRootDir, iconPath)
+            val sourceIconFile = resolveIconCandidateFile(projectRootDir, iconPath, fallbackIconPath)
             val generatedIconPng = GenericUiDefaultIconProvider.ensurePngFromSourceOrDefault(
                 sourceIconFile = sourceIconFile,
                 projectRootDir = projectRootDir,
@@ -335,7 +398,6 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             )
             generatedFiles.add(generatedIconPng)
 
-            val idiom = if (deviceFamily == DEVICE_FAMILY_IPAD) "ipad" else "iphone"
             val appIconContents = File(appIconSetDir, "Contents.json")
             appIconContents.writeText(
                 """
@@ -346,12 +408,6 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                       "idiom": "universal",
                       "platform": "ios",
                       "size": "1024x1024"
-                    },
-                    {
-                      "filename": "icon.png",
-                      "idiom": "$idiom",
-                      "scale": "1x",
-                      "size": "1024x1024"
                     }
                   ],
                   "info": { "version": 1, "author": "genericui" }
@@ -361,16 +417,23 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             )
             generatedFiles.add(appIconContents)
 
-            val resourcesGuiDir = File(outputDir, "Resources/gui").apply { mkdirs() }
-            val resourcesAppDir = File(outputDir, "Resources/app").apply { mkdirs() }
+            val resourcesGuiDir = File(outputDir, "Resources/gui").apply {
+                if (exists()) deleteRecursively()
+                mkdirs()
+            }
+            val resourcesAppDir = File(outputDir, "Resources/app").apply {
+                if (exists()) deleteRecursively()
+                mkdirs()
+            }
             if (compiledBackendResourceDir != null && compiledBackendResourceDir.isDirectory) {
                 val compiledXcassetsDir = File(compiledBackendResourceDir, "Assets.xcassets")
                 if (compiledXcassetsDir.isDirectory) {
                     compiledXcassetsDir.listFiles()?.forEach { child ->
                         if (child.name == "AppIcon.appiconset" || child.name == "Contents.json") return@forEach
+                        if (isExcludedIosBundleEntry(child)) return@forEach
                         val target = File(xcassetsDir, child.name)
                         if (child.isDirectory) {
-                            child.copyRecursively(target, overwrite = true)
+                            copyFilteredIosBundleDirectory(child, target)
                         } else if (child.isFile) {
                             child.copyTo(target, overwrite = true)
                         }
@@ -378,16 +441,30 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 }
                 val compiledGuiDir = File(compiledBackendResourceDir, "gui")
                 if (compiledGuiDir.isDirectory) {
-                    compiledGuiDir.copyRecursively(resourcesGuiDir, overwrite = true)
+                    copyFilteredIosBundleDirectory(compiledGuiDir, resourcesGuiDir)
                 }
                 val compiledAppDir = File(compiledBackendResourceDir, "app")
                 if (compiledAppDir.isDirectory) {
-                    compiledAppDir.copyRecursively(resourcesAppDir, overwrite = true)
+                    copyFilteredIosBundleDirectory(compiledAppDir, resourcesAppDir)
                 }
                 val compiledLprojDir = File(compiledBackendResourceDir, "en.lproj")
                 if (compiledLprojDir.isDirectory) {
-                    compiledLprojDir.copyRecursively(File(outputDir, "en.lproj"), overwrite = true)
+                    copyFilteredIosBundleDirectory(compiledLprojDir, File(outputDir, "en.lproj"))
                 }
+            }
+
+            if (pruneUnreferencedResources) {
+                val platformName = if (deviceFamily == DEVICE_FAMILY_IPAD) "ipados" else "ios"
+                val pruneScriptFile = File(outputDir, "prune-genericui-resources.sh")
+                pruneScriptFile.writeText(
+                    GenericUiIosResourcePruner.renderXcodePostLinkPruneScript(
+                        platformName = platformName,
+                        keepResources = keepResources
+                    ),
+                    Charsets.UTF_8
+                )
+                pruneScriptFile.setExecutable(true, false)
+                generatedFiles.add(pruneScriptFile)
             }
 
             val projectYmlFile = File(outputDir, "project.yml")
@@ -396,14 +473,20 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                     appName = appName,
                     appId = appId,
                     appVersion = appVersion,
-                    buildVersion = resolvedAppleBuildVersion,
                     frameworkName = sanitizedFramework,
                     minimumOsVersion = minimumOsVersion,
                     deviceFamily = deviceFamily,
                     projectName = xcodeProjName,
                     frameworkSearchSubdirDebug = frameworkSearchSubdirDebug,
                     frameworkSearchSubdirRelease = frameworkSearchSubdirRelease,
-                    entitlementsFileName = entitlementsFileName
+                    buildVersion = resolvedAppleBuildVersion,
+                    entitlementsFileName = entitlementsFileName,
+                    pureUiKitHost = pureUiKitHost,
+                    stripSymbols = stripSymbols,
+                    deadStrip = deadStrip,
+                    stripDebugData = stripDebugData,
+                    pruneUnreferencedResources = pruneUnreferencedResources,
+                    keepResources = keepResources
                 ),
                 Charsets.UTF_8
             )
@@ -416,14 +499,20 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                     appName = appName,
                     appId = appId,
                     appVersion = appVersion,
-                    buildVersion = resolvedAppleBuildVersion,
                     frameworkName = sanitizedFramework,
                     minimumOsVersion = minimumOsVersion,
                     deviceFamily = deviceFamily,
                     projectName = xcodeProjName,
                     frameworkSearchSubdirDebug = frameworkSearchSubdirDebug,
                     frameworkSearchSubdirRelease = frameworkSearchSubdirRelease,
-                    entitlementsFileName = entitlementsFileName
+                    buildVersion = resolvedAppleBuildVersion,
+                    entitlementsFileName = entitlementsFileName,
+                    pureUiKitHost = pureUiKitHost,
+                    stripSymbols = stripSymbols,
+                    deadStrip = deadStrip,
+                    stripDebugData = stripDebugData,
+                    pruneUnreferencedResources = pruneUnreferencedResources,
+                    keepResources = keepResources
                 ),
                 Charsets.UTF_8
             )
@@ -432,25 +521,42 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             return generatedFiles
         }
 
-        private fun resolveIconCandidateFile(projectRootDir: File?, configuredPath: String?): File? {
-            val trimmed = configuredPath?.trim()?.takeIf { it.isNotEmpty() }
-            if (trimmed != null) {
-                val explicit = File(trimmed).let {
+        private fun resolveIconCandidateFile(
+            projectRootDir: File?,
+            configuredPath: String?,
+            fallbackPath: String? = null
+        ): File? {
+            fun resolveCandidate(rawPath: String?): File? {
+                val trimmed = rawPath?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+                return File(trimmed).let {
                     if (it.isAbsolute || projectRootDir == null) it else File(projectRootDir, trimmed)
                 }
-                if (explicit.exists() && explicit.isFile) return explicit
             }
-            if (projectRootDir == null) return null
-            val fallbackRelPaths = listOf(
-                "src/commonMain/resources/icon.svg",
-                "src/commonMain/resources/icon.png",
-                "src/commonMain/resources/icon.ico",
-                "src/commonMain/resources/favicon.ico",
-                "icon.svg",
-                "icon.png",
-                "icon.ico"
-            )
-            return fallbackRelPaths.map { File(projectRootDir, it) }.firstOrNull { it.exists() && it.isFile }
+
+            val candidates = linkedSetOf<File>()
+            resolveCandidate(configuredPath)?.let { candidates.add(it.absoluteFile.normalize()) }
+            resolveCandidate(fallbackPath)?.let { candidates.add(it.absoluteFile.normalize()) }
+            if (projectRootDir != null) {
+                val fallbackRelPaths = listOf(
+                    "src/commonMain/resources/mipmap/ic_launcher.png",
+                    "src/commonMain/resources/drawable/ic_launcher.png",
+                    "src/commonMain/resources/icon.svg",
+                    "src/commonMain/resources/icon.png",
+                    "src/commonMain/resources/icon.ico",
+                    "src/commonMain/resources/favicon.ico",
+                    "icon.svg",
+                    "icon.png",
+                    "icon.ico"
+                )
+                for (relPath in fallbackRelPaths) {
+                    candidates.add(File(projectRootDir, relPath).absoluteFile.normalize())
+                }
+            }
+            return candidates.firstOrNull { candidate ->
+                candidate.exists() &&
+                    candidate.isFile &&
+                    GenericUiDefaultIconProvider.decodeImageFromFile(candidate) != null
+            }
         }
 
         private fun collectAppleContributions(
@@ -509,14 +615,32 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             when (value) {
                 is Boolean -> sb.appendLine(if (value) "$indent<true/>" else "$indent<false/>")
                 is Int, is Long -> sb.appendLine("$indent<integer>$value</integer>")
-                is Collection<*> -> {
-                    sb.appendLine("$indent<array>")
-                    for (item in value) {
-                        if (item != null) {
-                            appendPlistValue(sb, "$indent    ", item)
+                is Map<*, *> -> {
+                    if (value.isEmpty()) {
+                        sb.appendLine("$indent<dict/>")
+                    } else {
+                        sb.appendLine("$indent<dict>")
+                        for ((k, v) in value) {
+                            if (k != null && v != null) {
+                                sb.appendLine("$indent    <key>${escapeXml(k.toString())}</key>")
+                                appendPlistValue(sb, "$indent    ", v)
+                            }
                         }
+                        sb.appendLine("$indent</dict>")
                     }
-                    sb.appendLine("$indent</array>")
+                }
+                is Collection<*> -> {
+                    if (value.isEmpty()) {
+                        sb.appendLine("$indent<array/>")
+                    } else {
+                        sb.appendLine("$indent<array>")
+                        for (item in value) {
+                            if (item != null) {
+                                appendPlistValue(sb, "$indent    ", item)
+                            }
+                        }
+                        sb.appendLine("$indent</array>")
+                    }
                 }
                 else -> sb.appendLine("$indent<string>${escapeXml(value.toString())}</string>")
             }
@@ -602,11 +726,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 }
                 for ((k, v) in extraPlistEntries) {
                     appendLine("    <key>${escapeXml(k)}</key>")
-                    when (v) {
-                        is Boolean -> appendLine(if (v) "    <true/>" else "    <false/>")
-                        is Int, is Long -> appendLine("    <integer>$v</integer>")
-                        else -> appendLine("    <string>${escapeXml(v.toString())}</string>")
-                    }
+                    appendPlistValue(this, indent = "    ", value = v)
                 }
             }
             return """
@@ -709,8 +829,16 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             appendLine()
         }
 
-        fun renderContentViewSwift(frameworkName: String): String =
-            """
+        fun renderContentViewSwift(
+            frameworkName: String,
+            deviceFamily: Int = DEVICE_FAMILY_IPHONE
+        ): String {
+            val launcherFacade = if (deviceFamily == DEVICE_FAMILY_IPAD) {
+                "GeneratedIpadosLauncherMainKt"
+            } else {
+                "GeneratedIosLauncherMainKt"
+            }
+            return """
                 |// AUTO-GENERATED BY GenericUI Gradle Plugin — DO NOT EDIT.
                 |import UIKit
                 |import SwiftUI
@@ -718,7 +846,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |
                 |struct GenericUiHostViewController: UIViewControllerRepresentable {
                 |    func makeUIViewController(context: Context) -> UIViewController {
-                |        MainViewController()
+                |        $launcherFacade.MainViewController()
                 |    }
                 |
                 |    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
@@ -732,6 +860,54 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |}
                 |
             """.trimMargin()
+        }
+
+        fun renderPureUiKitAppDelegateSwift(
+            frameworkName: String = "GenericUiApp",
+            deviceFamily: Int = DEVICE_FAMILY_IPHONE,
+            appDelegateBridgeMethods: List<com.nexustools.genericui.plugin.spi.ExtensionAppDelegateBridgeMethod> = emptyList()
+        ): String = buildString {
+            val launcherFacade = if (deviceFamily == DEVICE_FAMILY_IPAD) {
+                "GeneratedIpadosLauncherMainKt"
+            } else {
+                "GeneratedIosLauncherMainKt"
+            }
+            appendLine("// AUTO-GENERATED BY GenericUI Gradle Plugin — DO NOT EDIT.")
+            appendLine("import UIKit")
+            appendLine("import $frameworkName")
+            appendLine()
+            appendLine("@main")
+            appendLine("final class AppDelegate: UIResponder, UIApplicationDelegate {")
+            appendLine("    var window: UIWindow?")
+            appendLine()
+            appendLine("    func application(")
+            appendLine("        _ application: UIApplication,")
+            appendLine("        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil")
+            appendLine("    ) -> Bool {")
+            appendLine("        let window = UIWindow(frame: UIScreen.main.bounds)")
+            appendLine("        window.rootViewController = $launcherFacade.MainViewController()")
+            appendLine("        window.makeKeyAndVisible()")
+            appendLine("        self.window = window")
+            appendLine("        return true")
+            appendLine("    }")
+            for (method in appDelegateBridgeMethods) {
+                appendLine()
+                val sigLines = method.swiftDelegateSignature.trim().lines()
+                sigLines.forEachIndexed { sIdx, line ->
+                    if (sIdx == sigLines.lastIndex) {
+                        appendLine("    $line {")
+                    } else {
+                        appendLine("    $line")
+                    }
+                }
+                for (bodyLine in method.swiftDelegateBody.trim().lines()) {
+                    appendLine("        $bodyLine")
+                }
+                appendLine("    }")
+            }
+            appendLine("}")
+            appendLine()
+        }
 
         fun renderProjectYml(
             appName: String,
@@ -744,10 +920,51 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             frameworkSearchSubdirDebug: String = "debugFramework",
             frameworkSearchSubdirRelease: String = "releaseFramework",
             buildVersion: String = appVersion,
-            entitlementsFileName: String? = null
+            entitlementsFileName: String? = null,
+            pureUiKitHost: Boolean = false,
+            stripSymbols: Boolean = true,
+            deadStrip: Boolean = true,
+            stripDebugData: Boolean = true,
+            pruneUnreferencedResources: Boolean = true,
+            keepResources: List<String> = emptyList()
         ): String {
             val entitlementsSettingLine = if (!entitlementsFileName.isNullOrBlank()) {
                 "\n                |        CODE_SIGN_ENTITLEMENTS: \"$entitlementsFileName\""
+            } else {
+                ""
+            }
+            val hostModuleName = if (projectName.equals(frameworkName, ignoreCase = true)) {
+                "${projectName}Host"
+            } else {
+                projectName
+            }
+            val swiftSourcesBlock = if (pureUiKitHost) {
+                "      - AppDelegate.swift"
+            } else {
+                "      - iOSApp.swift\n                |      - ContentView.swift"
+            }
+            val releaseLdFlagsExtra = buildString {
+                if (deadStrip) {
+                    appendLine("            - \"-Wl,-dead_strip\"")
+                    appendLine("            - \"-Wl,-dead_strip_dylibs\"")
+                }
+                if (pruneUnreferencedResources) {
+                    appendLine("            - \"-Wl,-map,$(TARGET_TEMP_DIR)/genericui-linkmap.txt\"")
+                }
+            }.trimEnd()
+            val releaseLdFlagsSection = if (releaseLdFlagsExtra.isNotEmpty()) {
+                "\n                |          OTHER_LDFLAGS:\n                |            - \"$(inherited)\"\n                |            - \"-framework\"\n                |            - \"$frameworkName\"\n" +
+                    releaseLdFlagsExtra.lines().joinToString("\n") { "                |${it}" }
+            } else {
+                ""
+            }
+            val postBuildBlock = if (pruneUnreferencedResources) {
+                val platformName = if (deviceFamily == DEVICE_FAMILY_IPAD) "ipados" else "ios"
+                val script = GenericUiIosResourcePruner.renderXcodePostLinkPruneScript(platformName, keepResources)
+                    .replace("\\", "\\\\")
+                    .replace("\"", "\\\"")
+                    .replace("\n", "\\n")
+                "\n                |    postBuildScripts:\n                |      - name: GenericUI Release Resource Prune\n                |        script: \"$script\""
             } else {
                 ""
             }
@@ -764,8 +981,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |    platform: iOS
                 |    deploymentTarget: "$minimumOsVersion"
                 |    sources:
-                |      - iOSApp.swift
-                |      - ContentView.swift
+                |$swiftSourcesBlock
                 |      - Assets.xcassets
                 |      - path: Resources/gui
                 |        type: folder
@@ -776,6 +992,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |    settings:
                 |      base:
                 |        PRODUCT_NAME: "$appName"
+                |        PRODUCT_MODULE_NAME: "$hostModuleName"
                 |        PRODUCT_BUNDLE_IDENTIFIER: "$appId"
                 |        MARKETING_VERSION: "$appVersion"
                 |        CURRENT_PROJECT_VERSION: "$buildVersion"
@@ -783,14 +1000,49 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon$entitlementsSettingLine
                 |        FRAMEWORK_SEARCH_PATHS:
                 |          - "$(inherited)"
-                |          - "$(SRCROOT)/../bin/iosArm64/$frameworkSearchSubdirDebug"
-                |          - "$(SRCROOT)/../bin/iosArm64/$frameworkSearchSubdirRelease"
-                |          - "$(SRCROOT)/../bin/iosSimulatorArm64/$frameworkSearchSubdirDebug"
-                |          - "$(SRCROOT)/../bin/iosSimulatorArm64/$frameworkSearchSubdirRelease"
+                |        "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]":
+                |          - "$(inherited)"
+                |          - "$(SRCROOT)/../../bin/iosArm64/$frameworkSearchSubdirDebug"
+                |          - "$(SRCROOT)/../../bin/iosArm64/$frameworkSearchSubdirRelease"
+                |        "FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]":
+                |          - "$(inherited)"
+                |          - "$(SRCROOT)/../../bin/iosSimulatorArm64/$frameworkSearchSubdirDebug"
+                |          - "$(SRCROOT)/../../bin/iosSimulatorArm64/$frameworkSearchSubdirRelease"
                 |        OTHER_LDFLAGS:
                 |          - "$(inherited)"
                 |          - "-framework"
                 |          - "$frameworkName"
+                |      configs:
+                |        Debug:
+                |          DEBUG_INFORMATION_FORMAT: dwarf
+                |          STRIP_INSTALLED_PRODUCT: NO
+                |          COPY_PHASE_STRIP: NO
+                |          ENABLE_TESTABILITY: YES
+                |          DEAD_CODE_STRIPPING: NO
+                |        Release:
+                |          DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+                |          DEPLOYMENT_POSTPROCESSING: YES
+                |          STRIP_INSTALLED_PRODUCT: ${if (stripSymbols) "YES" else "NO"}
+                |          SEPARATE_STRIP: ${if (stripSymbols) "YES" else "NO"}
+                |          COPY_PHASE_STRIP: ${if (stripSymbols) "YES" else "NO"}
+                |          STRIP_STYLE: all
+                |          STRIP_SWIFT_SYMBOLS: ${if (stripSymbols) "YES" else "NO"}
+                |          SWIFT_REFLECTION_METADATA_LEVEL: ${if (stripDebugData) "none" else "all"}
+                |          ENABLE_TESTABILITY: NO
+                |          VALIDATE_PRODUCT: YES
+                |          SWIFT_OPTIMIZATION_LEVEL: "-Osize"
+                |          SWIFT_COMPILATION_MODE: wholemodule
+                |          GCC_OPTIMIZATION_LEVEL: s
+                |          GCC_SYMBOLS_PRIVATE_EXTERN: YES
+                |          LLVM_LTO: YES_THIN
+                |          GCC_PREPROCESSOR_DEFINITIONS:
+                |            - "NDEBUG=1"
+                |            - "$(inherited)"
+                |          DEAD_CODE_STRIPPING: ${if (deadStrip) "YES" else "NO"}
+                |          ASSETCATALOG_COMPILER_OPTIMIZATION: space
+                |          COMPRESS_PNG_FILES: YES
+                |          STRIP_PNG_TEXT: YES
+                |          REMOVE_HEADERS_FROM_EMBEDDED_BUNDLES: YES$releaseLdFlagsSection$postBuildBlock
                 |
             """.trimMargin()
         }
@@ -806,7 +1058,13 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             frameworkSearchSubdirDebug: String = "debugFramework",
             frameworkSearchSubdirRelease: String = "releaseFramework",
             buildVersion: String = appVersion,
-            entitlementsFileName: String? = null
+            entitlementsFileName: String? = null,
+            pureUiKitHost: Boolean = false,
+            stripSymbols: Boolean = true,
+            deadStrip: Boolean = true,
+            stripDebugData: Boolean = true,
+            pruneUnreferencedResources: Boolean = true,
+            keepResources: List<String> = emptyList()
         ): String {
             val entitlementsFileRefLine = if (!entitlementsFileName.isNullOrBlank()) {
                 "\n                |\t\tA20000080000000000000008 /* $entitlementsFileName */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = $entitlementsFileName; sourceTree = \"<group>\"; };"
@@ -823,6 +1081,81 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
             } else {
                 ""
             }
+            val hostModuleName = if (projectName.equals(frameworkName, ignoreCase = true)) {
+                "${projectName}Host"
+            } else {
+                projectName
+            }
+            val sourceBuildFilesSection = if (pureUiKitHost) {
+                "\t\tA10000010000000000000001 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000001 /* AppDelegate.swift */; };"
+            } else {
+                "\t\tA10000010000000000000001 /* iOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000001 /* iOSApp.swift */; };\n" +
+                    "\t\tA10000020000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000020000000000000002 /* ContentView.swift */; };"
+            }
+            val sourceFileRefsSection = if (pureUiKitHost) {
+                "\t\tA20000010000000000000001 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = \"<group>\"; };"
+            } else {
+                "\t\tA20000010000000000000001 /* iOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSApp.swift; sourceTree = \"<group>\"; };\n" +
+                    "\t\tA20000020000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = \"<group>\"; };"
+            }
+            val sourceGroupChildren = if (pureUiKitHost) {
+                "\t\t\t\tA20000010000000000000001 /* AppDelegate.swift */,"
+            } else {
+                "\t\t\t\tA20000010000000000000001 /* iOSApp.swift */,\n" +
+                    "\t\t\t\tA20000020000000000000002 /* ContentView.swift */,"
+            }
+            val sourcesBuildPhaseFiles = if (pureUiKitHost) {
+                "\t\t\t\tA10000010000000000000001 /* AppDelegate.swift in Sources */,"
+            } else {
+                "\t\t\t\tA10000010000000000000001 /* iOSApp.swift in Sources */,\n" +
+                    "\t\t\t\tA10000020000000000000002 /* ContentView.swift in Sources */,"
+            }
+            val prunePhaseRefLine = if (pruneUnreferencedResources) {
+                "\n\t\t\t\tA50000030000000000000003 /* GenericUI Release Resource Prune */,"
+            } else {
+                ""
+            }
+            val pruneShellPhaseSection = if (pruneUnreferencedResources) {
+                val platformName = if (deviceFamily == DEVICE_FAMILY_IPAD) "ipados" else "ios"
+                val escapedScript = GenericUiIosResourcePruner.renderXcodePostLinkPruneScript(platformName, keepResources)
+                    .replace("\\", "\\\\")
+                    .replace("\"", "\\\"")
+                    .replace("\n", "\\n")
+                """
+                |/* Begin PBXShellScriptBuildPhase section */
+                |		A50000030000000000000003 /* GenericUI Release Resource Prune */ = {
+                |			isa = PBXShellScriptBuildPhase;
+                |			buildActionMask = 2147483647;
+                |			files = (
+                |			);
+                |			inputPaths = (
+                |			);
+                |			name = "GenericUI Release Resource Prune";
+                |			outputPaths = (
+                |			);
+                |			runOnlyForDeploymentPostprocessing = 0;
+                |			shellPath = /bin/sh;
+                |			shellScript = "$escapedScript";
+                |		};
+                |/* End PBXShellScriptBuildPhase section */
+                |
+                """.trimMargin()
+            } else {
+                ""
+            }
+            val releaseExtraLdFlags = buildString {
+                if (deadStrip) {
+                    appendLine("\t\t\t\t\t\"-Wl,-dead_strip\",")
+                    appendLine("\t\t\t\t\t\"-Wl,-dead_strip_dylibs\",")
+                }
+                if (pruneUnreferencedResources) {
+                    appendLine("\t\t\t\t\t\"-Wl,-map,$(TARGET_TEMP_DIR)/genericui-linkmap.txt\",")
+                }
+            }.trimEnd()
+            val releaseExtraLdFlagsBlock = if (releaseExtraLdFlags.isNotEmpty()) "\n$releaseExtraLdFlags" else ""
+            val stripFlag = if (stripSymbols) "YES" else "NO"
+            val deadStripFlag = if (deadStrip) "YES" else "NO"
+            val swiftReflectionLevel = if (stripDebugData) "none" else "all"
             return """
                 |// !$*UTF8*$!
                 |{
@@ -832,16 +1165,14 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |	objectVersion = 56;
                 |	objects = {
                 |/* Begin PBXBuildFile section */
-                |		A10000010000000000000001 /* iOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000001 /* iOSApp.swift */; };
-                |		A10000020000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000020000000000000002 /* ContentView.swift */; };
+                |$sourceBuildFilesSection
                 |		A10000030000000000000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000050000000000000005 /* Assets.xcassets */; };
                 |		A10000040000000000000004 /* Resources/gui in Resources */ = {isa = PBXBuildFile; fileRef = A20000060000000000000006 /* Resources/gui */; };
                 |		A10000050000000000000005 /* Resources/app in Resources */ = {isa = PBXBuildFile; fileRef = A20000070000000000000007 /* Resources/app */; };
                 |/* End PBXBuildFile section */
                 |
                 |/* Begin PBXFileReference section */
-                |		A20000010000000000000001 /* iOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSApp.swift; sourceTree = "<group>"; };
-                |		A20000020000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+                |$sourceFileRefsSection
                 |		A20000030000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
                 |		A20000040000000000000004 /* $projectName.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = $projectName.app; sourceTree = BUILT_PRODUCTS_DIR; };
                 |		A20000050000000000000005 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -853,8 +1184,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |		A30000010000000000000001 = {
                 |			isa = PBXGroup;
                 |			children = (
-                |				A20000010000000000000001 /* iOSApp.swift */,
-                |				A20000020000000000000002 /* ContentView.swift */,
+                |$sourceGroupChildren
                 |				A20000030000000000000003 /* Info.plist */,
                 |				A20000050000000000000005 /* Assets.xcassets */,
                 |				A20000060000000000000006 /* gui */,
@@ -871,7 +1201,7 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |			buildConfigurationList = A60000020000000000000002 /* Build configuration list for PBXNativeTarget "$projectName" */;
                 |			buildPhases = (
                 |				A50000010000000000000001 /* Sources */,
-                |				A50000020000000000000002 /* Resources */,
+                |				A50000020000000000000002 /* Resources */,$prunePhaseRefLine
                 |			);
                 |			buildRules = (
                 |			);
@@ -918,13 +1248,12 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |		};
                 |/* End PBXResourcesBuildPhase section */
                 |
-                |/* Begin PBXSourcesBuildPhase section */
+                |$pruneShellPhaseSection/* Begin PBXSourcesBuildPhase section */
                 |		A50000010000000000000001 /* Sources */ = {
                 |			isa = PBXSourcesBuildPhase;
                 |			buildActionMask = 2147483647;
                 |			files = (
-                |				A10000010000000000000001 /* iOSApp.swift in Sources */,
-                |				A10000020000000000000002 /* ContentView.swift in Sources */,
+                |$sourcesBuildPhaseFiles
                 |			);
                 |			runOnlyForDeploymentPostprocessing = 0;
                 |		};
@@ -936,14 +1265,28 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |			buildSettings = {
                 |				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
                 |				CLANG_ENABLE_MODULES = YES;$entitlementsBuildSettingLine
+                |				COPY_PHASE_STRIP = NO;
                 |				CURRENT_PROJECT_VERSION = "$buildVersion";
+                |				DEAD_CODE_STRIPPING = NO;
+                |				DEBUG_INFORMATION_FORMAT = dwarf;
+                |				ENABLE_TESTABILITY = YES;
                 |				FRAMEWORK_SEARCH_PATHS = (
                 |					"$(inherited)",
-                |					"$(SRCROOT)/../bin/iosArm64/$frameworkSearchSubdirDebug",
-                |					"$(SRCROOT)/../bin/iosSimulatorArm64/$frameworkSearchSubdirDebug",
+                |				);
+                |				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = (
+                |					"$(inherited)",
+                |					"$(SRCROOT)/../../bin/iosArm64/$frameworkSearchSubdirDebug",
+                |				);
+                |				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+                |					"$(inherited)",
+                |					"$(SRCROOT)/../../bin/iosSimulatorArm64/$frameworkSearchSubdirDebug",
                 |				);
                 |				INFOPLIST_FILE = Info.plist;
                 |				IPHONEOS_DEPLOYMENT_TARGET = $minimumOsVersion;
+                |				LD_RUNPATH_SEARCH_PATHS = (
+                |					"$(inherited)",
+                |					"@executable_path/Frameworks",
+                |				);
                 |				MARKETING_VERSION = "$appVersion";
                 |				OTHER_LDFLAGS = (
                 |					"$(inherited)",
@@ -951,8 +1294,10 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |					"$frameworkName",
                 |				);
                 |				PRODUCT_BUNDLE_IDENTIFIER = "$appId";
+                |				PRODUCT_MODULE_NAME = "$hostModuleName";
                 |				PRODUCT_NAME = "$appName";
                 |				SDKROOT = iphoneos;
+                |				STRIP_INSTALLED_PRODUCT = NO;
                 |				SWIFT_VERSION = 5.0;
                 |				TARGETED_DEVICE_FAMILY = "$deviceFamily";
                 |			};
@@ -962,26 +1307,61 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |			isa = XCBuildConfiguration;
                 |			buildSettings = {
                 |				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+                |				ASSETCATALOG_COMPILER_OPTIMIZATION = space;
                 |				CLANG_ENABLE_MODULES = YES;$entitlementsBuildSettingLine
+                |				COMPRESS_PNG_FILES = YES;
+                |				COPY_PHASE_STRIP = $stripFlag;
                 |				CURRENT_PROJECT_VERSION = "$buildVersion";
+                |				DEAD_CODE_STRIPPING = $deadStripFlag;
+                |				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+                |				DEPLOYMENT_POSTPROCESSING = YES;
+                |				ENABLE_TESTABILITY = NO;
                 |				FRAMEWORK_SEARCH_PATHS = (
                 |					"$(inherited)",
-                |					"$(SRCROOT)/../bin/iosArm64/$frameworkSearchSubdirRelease",
-                |					"$(SRCROOT)/../bin/iosSimulatorArm64/$frameworkSearchSubdirRelease",
                 |				);
+                |				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = (
+                |					"$(inherited)",
+                |					"$(SRCROOT)/../../bin/iosArm64/$frameworkSearchSubdirRelease",
+                |				);
+                |				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+                |					"$(inherited)",
+                |					"$(SRCROOT)/../../bin/iosSimulatorArm64/$frameworkSearchSubdirRelease",
+                |				);
+                |				GCC_OPTIMIZATION_LEVEL = s;
+                |				GCC_PREPROCESSOR_DEFINITIONS = (
+                |					"NDEBUG=1",
+                |					"$(inherited)",
+                |				);
+                |				GCC_SYMBOLS_PRIVATE_EXTERN = YES;
                 |				INFOPLIST_FILE = Info.plist;
                 |				IPHONEOS_DEPLOYMENT_TARGET = $minimumOsVersion;
+                |				LD_RUNPATH_SEARCH_PATHS = (
+                |					"$(inherited)",
+                |					"@executable_path/Frameworks",
+                |				);
+                |				LLVM_LTO = YES_THIN;
                 |				MARKETING_VERSION = "$appVersion";
                 |				OTHER_LDFLAGS = (
                 |					"$(inherited)",
                 |					"-framework",
-                |					"$frameworkName",
+                |					"$frameworkName",$releaseExtraLdFlagsBlock
                 |				);
                 |				PRODUCT_BUNDLE_IDENTIFIER = "$appId";
+                |				PRODUCT_MODULE_NAME = "$hostModuleName";
                 |				PRODUCT_NAME = "$appName";
+                |				REMOVE_HEADERS_FROM_EMBEDDED_BUNDLES = YES;
                 |				SDKROOT = iphoneos;
+                |				SEPARATE_STRIP = $stripFlag;
+                |				STRIP_INSTALLED_PRODUCT = $stripFlag;
+                |				STRIP_PNG_TEXT = YES;
+                |				STRIP_STYLE = all;
+                |				STRIP_SWIFT_SYMBOLS = $stripFlag;
+                |				SWIFT_COMPILATION_MODE = wholemodule;
+                |				SWIFT_OPTIMIZATION_LEVEL = "-Osize";
+                |				SWIFT_REFLECTION_METADATA_LEVEL = $swiftReflectionLevel;
                 |				SWIFT_VERSION = 5.0;
                 |				TARGETED_DEVICE_FAMILY = "$deviceFamily";
+                |				VALIDATE_PRODUCT = YES;
                 |			};
                 |			name = Release;
                 |		};
@@ -1012,6 +1392,48 @@ abstract class GenericUiGenerateIosAppTask : DefaultTask() {
                 |}
                 |
             """.trimMargin()
+        }
+
+        internal fun isExcludedIosBundleEntry(file: File): Boolean {
+            val lowerName = file.name.lowercase()
+            val ext = file.extension.lowercase()
+            if (lowerName == ".ds_store" || lowerName == "thumbs.db" || lowerName == "desktop.ini") return true
+            if (lowerName.endsWith(".dsym") || lowerName == "icon.icns") return true
+            if (ext in setOf("scss", "sass", "icns", "dsym", "bcsymbolmap", "map")) return true
+            if (lowerName.endsWith("-resource-usage.txt") ||
+                lowerName == "genericui-linkmap.txt" ||
+                lowerName == "app-validation.txt" ||
+                lowerName == "r8-usage.txt" ||
+                lowerName == "r8-mapping.txt"
+            ) {
+                return true
+            }
+            if (lowerName.startsWith("bootstrap.") ||
+                lowerName == "genericui-theme.css" ||
+                lowerName == "genericui-resource-vars.css" ||
+                lowerName == "index.html" ||
+                lowerName == "loader.js" ||
+                lowerName == "manifest.webmanifest" ||
+                lowerName == "sw.js" ||
+                lowerName == "favicon.ico"
+            ) {
+                return true
+            }
+            return false
+        }
+
+        internal fun copyFilteredIosBundleDirectory(sourceDir: File, targetDir: File) {
+            if (!sourceDir.isDirectory) return
+            targetDir.mkdirs()
+            sourceDir.listFiles()?.sortedBy { it.name }?.forEach { child ->
+                if (isExcludedIosBundleEntry(child)) return@forEach
+                val dst = File(targetDir, child.name)
+                if (child.isDirectory) {
+                    copyFilteredIosBundleDirectory(child, dst)
+                } else if (child.isFile) {
+                    child.copyTo(dst, overwrite = true)
+                }
+            }
         }
 
         private fun escapeXml(value: String): String =

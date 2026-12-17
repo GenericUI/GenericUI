@@ -518,5 +518,17 @@ val compositeAndStyledSliderSuite: JestSuiteNode = jestSuite("CompositeAndStyled
         expect(knob.computedStyle?.cursor).toEqual(CssCursor.DEFAULT)
         expect(track.style.backgroundColor).toBeNull()
 
+        // InputFocusManager tracking resolves StyledSlider and child knobButton for navigation keys
+        slider.isEnabled = true
+        com.nexustools.genericui.event.InputFocusManager.reset()
+        try {
+            com.nexustools.genericui.event.InputFocusManager.onComponentFocusChanged(slider, true)
+            expect(StyledSlider.resolveFocusedSliderForNavigationKey(KeyEvent("ArrowRight")) === slider).toBe(true)
+            expect(StyledSlider.resolveFocusedSliderForNavigationKey(KeyEvent(" "))).toBeNull()
+            com.nexustools.genericui.event.InputFocusManager.onComponentFocusChanged(knob, true)
+            expect(StyledSlider.resolveFocusedSliderForNavigationKey(KeyEvent("ArrowLeft")) === slider).toBe(true)
+        } finally {
+            com.nexustools.genericui.event.InputFocusManager.reset()
+        }
     }
 }

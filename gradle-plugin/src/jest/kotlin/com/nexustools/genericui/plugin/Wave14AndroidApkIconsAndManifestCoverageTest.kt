@@ -1157,7 +1157,6 @@ val wave14AndroidApkIconsAndManifestSuite: JestSuiteNode = jestSuite(
             }
 
             // 9. shouldSkipPackagingEntry & resolveJava/Javac/Keytool
-            val skipM = taskCls.getDeclaredMethod("shouldSkipPackagingEntry", String::class.java).apply { isAccessible = true }
             for (skipName in listOf(
                 "AndroidManifest.xml",
                 "resources.arsc",
@@ -1174,9 +1173,9 @@ val wave14AndroidApkIconsAndManifestSuite: JestSuiteNode = jestSuite(
                 "META-INF/LGPL2.1",
                 "META-INF/NOTICE.txt"
             )) {
-                expect(skipM.invoke(task, skipName)).toBe(true)
+                expect(task.shouldSkipPackagingEntry(skipName)).toBe(true)
             }
-            expect(skipM.invoke(task, "com/w14/Keep.class")).toBe(false)
+            expect(task.shouldSkipPackagingEntry("com/w14/Keep.class")).toBe(false)
 
             val resJava = taskCls.getDeclaredMethod("resolveJavaExecutable").apply { isAccessible = true }
             val resJavac = taskCls.getDeclaredMethod("resolveJavacExecutable").apply { isAccessible = true }

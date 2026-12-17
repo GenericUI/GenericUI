@@ -112,8 +112,21 @@ class Menu(
         return removed
     }
 
+    override fun removeChildPreservingNativePeer(child: AbstractComponent): Boolean {
+        val removed = super.removeChildPreservingNativePeer(child)
+        if (removed) {
+            notifyMenuMutated()
+        }
+        return removed
+    }
+
     override fun clearChildren() {
         super.clearChildren()
+        notifyMenuMutated()
+    }
+
+    override fun clearChildrenPreservingNativePeers() {
+        super.clearChildrenPreservingNativePeers()
         notifyMenuMutated()
     }
 

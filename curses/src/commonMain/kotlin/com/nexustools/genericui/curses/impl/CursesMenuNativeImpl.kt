@@ -10,7 +10,7 @@ import com.nexustools.genericui.nativeimpl.shell.MenuNativeImpl
  * Pure-text dropdown [MenuNativeImpl] rendering a bordered popup menu (`┌─┐│└─┘`)
  * with keyboard navigation (`Up`/`Down`/`Enter`).
  */
-class CursesMenuNativeImpl(
+internal class CursesMenuNativeImpl(
     val component: Menu = Menu(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

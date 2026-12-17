@@ -3,6 +3,7 @@ package com.nexustools.genericui.nativeimpl.lazy
 import com.nexustools.genericui.core.AbstractContainerNativeImpl
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.enums.ui.Orientation
+import com.nexustools.genericui.geometry.EdgeInsets
 
 interface LazyListNativeImpl<out W> : AbstractContainerNativeImpl<W> {
     fun setOrientation(orientation: Orientation)
@@ -23,4 +24,6 @@ interface LazyListNativeImpl<out W> : AbstractContainerNativeImpl<W> {
     fun setOnItemExtentMeasured(listener: ((index: Int, extentPx: Float) -> Unit)?) {}
     fun beginViewportScrollScope() {}
     fun endViewportScrollScope() {}
+    fun setScrollContentInsets(insets: EdgeInsets) {}
+    fun getScrollContentInsets(): EdgeInsets = EdgeInsets.ZERO
 }

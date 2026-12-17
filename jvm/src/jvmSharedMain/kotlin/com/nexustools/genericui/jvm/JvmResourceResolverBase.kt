@@ -11,6 +11,7 @@ import com.nexustools.knode.modules.stream.KNodeStream
 import com.nexustools.knode.modules.stream.Readable
 import com.nexustools.knode.promise.KNodePromise
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +56,17 @@ open class JvmResourceResolverBase(
     }
 
     protected open fun findLocalResourceFile(resId: ResourceID): File? {
+        val registered = Resources.activeTable.findResourceId(resId.id)
+            ?: Resources.activeTable.findResourceId(resId.type, resId.name)
+            ?: resId
+        for (raw in listOf(registered.relativePath, resId.relativePath)) {
+            if (raw.isNotEmpty()) {
+                val direct = File(raw)
+                if (direct.isAbsolute && direct.isFile && direct.exists()) {
+                    return direct
+                }
+            }
+        }
         val paths = candidateClasspathPaths(resId)
         val roots = listOf(
             File("."),
@@ -95,7 +107,8 @@ open class JvmResourceResolverBase(
                 if (stream != null) {
                     val bytes = try {
                         stream.use { it.readBytes() }
-                    } catch (_: Throwable) {
+                    } catch (ex: IOException) {
+                        System.err.println("[GenericUI] Failed to read classpath resource '$path': ${ex.message}")
                         null
                     }
                     if (bytes != null) return bytes
@@ -105,7 +118,11 @@ open class JvmResourceResolverBase(
         findLocalResourceFile(resId)?.let { file ->
             val bytes = try {
                 file.readBytes()
-            } catch (_: Throwable) {
+            } catch (ex: IOException) {
+                System.err.println("[GenericUI] Failed to read local resource '${file.path}': ${ex.message}")
+                null
+            } catch (ex: SecurityException) {
+                System.err.println("[GenericUI] Denied reading local resource '${file.path}': ${ex.message}")
                 null
             }
             if (bytes != null) return bytes
@@ -168,7 +185,8 @@ private class JvmInputStreamReadable(
         if (count < 0) {
             try {
                 inputStream.close()
-            } catch (_: Throwable) {
+            } catch (ex: IOException) {
+                System.err.println("[GenericUI] Failed to close exhausted resource stream: ${ex.message}")
             }
             push(null)
         } else if (count > 0) {
@@ -179,7 +197,8 @@ private class JvmInputStreamReadable(
     override fun close(): KNodePromise<Unit> {
         try {
             inputStream.close()
-        } catch (_: Throwable) {
+        } catch (ex: IOException) {
+            System.err.println("[GenericUI] Failed to close resource stream: ${ex.message}")
         }
         return super.close()
     }

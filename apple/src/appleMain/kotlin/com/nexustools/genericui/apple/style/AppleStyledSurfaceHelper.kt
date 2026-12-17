@@ -13,13 +13,14 @@ import com.nexustools.genericui.style.gradient.Gradient.RadialGradient
 import kotlinx.cinterop.DoubleVar
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.objcPtr
 import kotlinx.cinterop.set
 import platform.CoreGraphics.CGAffineTransformMakeScale
 import platform.CoreGraphics.CGColorCreate
 import platform.CoreGraphics.CGColorRef
 import platform.CoreGraphics.CGColorRelease
 import platform.CoreGraphics.CGColorSpaceCreateDeviceRGB
-import platform.CoreGraphics.CGColorSpaceRelease
+import platform.CoreGraphics.CGColorSpaceRef
 import platform.CoreGraphics.CGContextAddPath
 import platform.CoreGraphics.CGContextClip
 import platform.CoreGraphics.CGContextConcatCTM
@@ -83,23 +84,23 @@ import kotlin.math.min
  */
 object AppleStyledSurfaceHelper {
 
+    private val deviceRgbColorSpace: CGColorSpaceRef? by lazy {
+        CGColorSpaceCreateDeviceRGB()
+    }
+
     /**
      * Creates a `+1` retained CoreGraphics [CGColorRef] in DeviceRGB from [color].
      * Caller owns releasing it with `CGColorRelease` (or passing to [CFBridgingRelease]).
      */
     fun createCgColor(color: RgbaColor): CGColorRef? {
-        val space = CGColorSpaceCreateDeviceRGB() ?: return null
-        return try {
-            memScoped {
-                val comps = allocArray<DoubleVar>(4)
-                comps[0] = color.r / 255.0
-                comps[1] = color.g / 255.0
-                comps[2] = color.b / 255.0
-                comps[3] = color.a / 255.0
-                CGColorCreate(space, comps)
-            }
-        } finally {
-            CGColorSpaceRelease(space)
+        val space = deviceRgbColorSpace ?: return null
+        return memScoped {
+            val comps = allocArray<DoubleVar>(4)
+            comps[0] = color.r / 255.0
+            comps[1] = color.g / 255.0
+            comps[2] = color.b / 255.0
+            comps[3] = color.a / 255.0
+            CGColorCreate(space, comps)
         }
     }
 
@@ -477,7 +478,7 @@ object AppleStyledSurfaceHelper {
                     if (strokePath != null) CGPathRelease(strokePath)
                 }
             }
-            if (shape.superlayer !== hostLayer) {
+            if (shape.superlayer?.objcPtr() != hostLayer.objcPtr()) {
                 hostLayer.addSublayer(shape)
             }
         } finally {
@@ -657,7 +658,7 @@ object AppleStyledSurfaceHelper {
         if (width <= 0.0 || height <= 0.0) return
         val wF = width.toFloat()
         val hF = height.toFloat()
-        val space = CGColorSpaceCreateDeviceRGB() ?: return
+        val space = deviceRgbColorSpace ?: return
 
         CGContextSaveGState(context)
         try {
@@ -709,7 +710,6 @@ object AppleStyledSurfaceHelper {
             }
         } finally {
             CGContextRestoreGState(context)
-            CGColorSpaceRelease(space)
         }
     }
 

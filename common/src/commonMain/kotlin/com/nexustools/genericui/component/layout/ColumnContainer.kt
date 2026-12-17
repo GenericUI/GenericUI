@@ -114,9 +114,22 @@ open class ColumnContainer(
         return removed
     }
 
+    override fun removeChildPreservingNativePeer(child: AbstractComponent): Boolean {
+        val removed = super.removeChildPreservingNativePeer(child)
+        if (child is Column) {
+            layout.unregisterDirectColumnChild(child)
+        }
+        return removed
+    }
+
     override fun clearChildren() {
         layout.clearTrackedColumnsOnly()
         super.clearChildren()
+    }
+
+    override fun clearChildrenPreservingNativePeers() {
+        layout.clearTrackedColumnsOnly()
+        super.clearChildrenPreservingNativePeers()
     }
 
     fun addColumn(column: Column): Column = layout.addColumn(column)

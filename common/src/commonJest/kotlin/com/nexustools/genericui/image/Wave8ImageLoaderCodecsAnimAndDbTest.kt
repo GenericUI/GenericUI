@@ -417,7 +417,7 @@ val wave8ImageLoaderCodecsAnimAndDbSuite: JestSuiteNode = jestSuite("Wave8ImageL
         expect(vNull.asBuffer()).toBeNull()
 
         expect(vLong.asString()).toBe("42")
-        expect(vDouble.asString()).toBe("42.0")
+        expect(vDouble.asString()).toBe((42.0).toString())
         expect(vBoolTrue.asString()).toBe("true")
         expect(vBlob1.asBytes()?.size).toBe(3)
         expect(vStrOther.asBytes()?.size).toBe(3)
@@ -469,7 +469,7 @@ val wave8ImageLoaderCodecsAnimAndDbSuite: JestSuiteNode = jestSuite("Wave8ImageL
         expect(vNull.toString()).toBe("NULL")
         expect(vStrOther.toString()).toBe("'abc'")
         expect(vLong.toString()).toBe("42")
-        expect(vDouble.toString()).toBe("42.0")
+        expect(vDouble.toString()).toBe((42.0).toString())
         expect(vBoolTrue.toString()).toBe("true")
         expect(vBlob1.toString()).toBe("BLOB(3 bytes)")
 

@@ -82,7 +82,7 @@ class Badge(
         val backdrop = if (darkTheme) RgbaColor(14, 16, 22, 255) else RgbaColor(255, 255, 255, 255)
         val rawBg = resolveEffectivePillBackgroundColor(darkTheme)
         val compositedBg = ThemeConfig.compositeOver(rawBg, backdrop)
-        val bgIsDark = ThemeConfig.relativeLuminance(compositedBg) < 150
+        val autoFg = ThemeConfig.autoContrastForeground(compositedBg, darkBackdrop = darkTheme)
 
         val explicitUserFg = style.color
         if (explicitUserFg != null && explicitUserFg.a > 0) {
@@ -90,7 +90,7 @@ class Badge(
             if (ThemeConfig.contrastRatio(compositedExplicit, compositedBg) >= 3.0) {
                 return explicitUserFg
             }
-            return if (bgIsDark) RgbaColor.WHITE else RgbaColor(33, 37, 41)
+            return autoFg
         }
 
         val computedFg = computedStyle?.textColor
@@ -99,7 +99,7 @@ class Badge(
             if (ThemeConfig.contrastRatio(compositedComputed, compositedBg) >= 3.5) {
                 return computedFg
             }
-            return if (bgIsDark) RgbaColor.WHITE else RgbaColor(33, 37, 41)
+            return autoFg
         }
 
         val explicitRawBg = style.backgroundColor ?: computedStyle?.backgroundColor
@@ -113,7 +113,7 @@ class Badge(
                 }
             }
         }
-        return if (bgIsDark) RgbaColor.WHITE else RgbaColor(33, 37, 41)
+        return autoFg
     }
 
     private fun syncContrastAttributes(impl: NativeImpl<*>? = nativeImpl) {

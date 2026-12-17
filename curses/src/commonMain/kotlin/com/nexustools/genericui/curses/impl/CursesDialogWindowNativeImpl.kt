@@ -11,7 +11,7 @@ import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 /**
  * Pure-text modal or modeless [DialogWindowNativeImpl] rendered with a double-line `╔═ Title ═╗` frame.
  */
-class CursesDialogWindowNativeImpl(
+internal class CursesDialogWindowNativeImpl(
     val component: DialogWindow = DialogWindow(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

@@ -13,6 +13,7 @@ import com.nexustools.genericui.image.ImageLoader
 import com.nexustools.genericui.image.ImageMetadata
 import com.nexustools.genericui.image.ImageSource
 import com.nexustools.genericui.image.PixelFormat
+import com.nexustools.genericui.image.cache.ImageCacheManager
 import com.nexustools.genericui.nativeimpl.image.ImageCodecNativeImpl
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.resources.ResourceResolver
@@ -64,6 +65,7 @@ import platform.CoreGraphics.CGColorSpaceCreateWithName
 import platform.CoreGraphics.CGColorSpaceRef
 import platform.CoreGraphics.CGColorSpaceRelease
 import platform.CoreGraphics.CGContextDrawImage
+import platform.CoreGraphics.CGContextRef
 import platform.CoreGraphics.CGContextRelease
 import platform.CoreGraphics.CGContextRestoreGState
 import platform.CoreGraphics.CGContextRotateCTM
@@ -468,86 +470,86 @@ class AppleImageIoCodecNativeImpl : ImageCodecNativeImpl {
 
         val outBytes = ByteArray(dstW * dstH * 4)
         val bitmapInfo = kCGBitmapByteOrder32Big or CGImageAlphaInfo.kCGImageAlphaPremultipliedLast.value
-        val ctx = outBytes.usePinned { pinned ->
-            CGBitmapContextCreate(
-                data = pinned.addressOf(0),
-                width = dstW.toULong(),
-                height = dstH.toULong(),
-                bitsPerComponent = 8uL,
-                bytesPerRow = (dstW * 4).toULong(),
-                space = cgColorSpace,
-                bitmapInfo = bitmapInfo
-            )
-        }
-        if (ctx == null) {
-            CGColorSpaceRelease(cgColorSpace)
-            return null
-        }
+        val drawn = outBytes.usePinned { pinned ->
+            var ctx: CGContextRef? = null
+            try {
+                ctx = CGBitmapContextCreate(
+                    data = pinned.addressOf(0),
+                    width = dstW.toULong(),
+                    height = dstH.toULong(),
+                    bitsPerComponent = 8uL,
+                    bytesPerRow = (dstW * 4).toULong(),
+                    space = cgColorSpace,
+                    bitmapInfo = bitmapInfo
+                )
+                if (ctx == null) return@usePinned false
 
-        try {
-            CGContextSetInterpolationQuality(ctx, if (options.antialiasing) kCGInterpolationHigh else kCGInterpolationNone)
-            CGContextSaveGState(ctx)
+                CGContextSetInterpolationQuality(ctx, if (options.antialiasing) kCGInterpolationHigh else kCGInterpolationNone)
+                CGContextSaveGState(ctx)
 
-            val w = dstW.toDouble()
-            val h = dstH.toDouble()
-            val drawW: Double
-            val drawH: Double
-            if (options.applyExifOrientation && exifOrientation in 2..8) {
-                when (exifOrientation) {
-                    2 -> {
-                        CGContextTranslateCTM(ctx, w, 0.0)
-                        CGContextScaleCTM(ctx, -1.0, 1.0)
-                        drawW = w; drawH = h
+                val w = dstW.toDouble()
+                val h = dstH.toDouble()
+                val drawW: Double
+                val drawH: Double
+                if (options.applyExifOrientation && exifOrientation in 2..8) {
+                    when (exifOrientation) {
+                        2 -> {
+                            CGContextTranslateCTM(ctx, w, 0.0)
+                            CGContextScaleCTM(ctx, -1.0, 1.0)
+                            drawW = w; drawH = h
+                        }
+                        3 -> {
+                            CGContextTranslateCTM(ctx, w, h)
+                            CGContextRotateCTM(ctx, PI)
+                            drawW = w; drawH = h
+                        }
+                        4 -> {
+                            CGContextTranslateCTM(ctx, 0.0, h)
+                            CGContextScaleCTM(ctx, 1.0, -1.0)
+                            drawW = w; drawH = h
+                        }
+                        5 -> {
+                            CGContextTranslateCTM(ctx, w, 0.0)
+                            CGContextScaleCTM(ctx, -1.0, 1.0)
+                            CGContextTranslateCTM(ctx, w, 0.0)
+                            CGContextRotateCTM(ctx, PI / 2.0)
+                            drawW = h; drawH = w
+                        }
+                        6 -> {
+                            CGContextTranslateCTM(ctx, 0.0, h)
+                            CGContextRotateCTM(ctx, -PI / 2.0)
+                            drawW = h; drawH = w
+                        }
+                        7 -> {
+                            CGContextTranslateCTM(ctx, 0.0, h)
+                            CGContextScaleCTM(ctx, 1.0, -1.0)
+                            CGContextTranslateCTM(ctx, 0.0, h)
+                            CGContextRotateCTM(ctx, -PI / 2.0)
+                            drawW = h; drawH = w
+                        }
+                        8 -> {
+                            CGContextTranslateCTM(ctx, w, 0.0)
+                            CGContextRotateCTM(ctx, PI / 2.0)
+                            drawW = h; drawH = w
+                        }
+                        else -> {
+                            drawW = w; drawH = h
+                        }
                     }
-                    3 -> {
-                        CGContextTranslateCTM(ctx, w, h)
-                        CGContextRotateCTM(ctx, PI)
-                        drawW = w; drawH = h
-                    }
-                    4 -> {
-                        CGContextTranslateCTM(ctx, 0.0, h)
-                        CGContextScaleCTM(ctx, 1.0, -1.0)
-                        drawW = w; drawH = h
-                    }
-                    5 -> {
-                        CGContextTranslateCTM(ctx, w, 0.0)
-                        CGContextScaleCTM(ctx, -1.0, 1.0)
-                        CGContextTranslateCTM(ctx, w, 0.0)
-                        CGContextRotateCTM(ctx, PI / 2.0)
-                        drawW = h; drawH = w
-                    }
-                    6 -> {
-                        CGContextTranslateCTM(ctx, 0.0, h)
-                        CGContextRotateCTM(ctx, -PI / 2.0)
-                        drawW = h; drawH = w
-                    }
-                    7 -> {
-                        CGContextTranslateCTM(ctx, 0.0, h)
-                        CGContextScaleCTM(ctx, 1.0, -1.0)
-                        CGContextTranslateCTM(ctx, 0.0, h)
-                        CGContextRotateCTM(ctx, -PI / 2.0)
-                        drawW = h; drawH = w
-                    }
-                    8 -> {
-                        CGContextTranslateCTM(ctx, w, 0.0)
-                        CGContextRotateCTM(ctx, PI / 2.0)
-                        drawW = h; drawH = w
-                    }
-                    else -> {
-                        drawW = w; drawH = h
-                    }
+                } else {
+                    drawW = w
+                    drawH = h
                 }
-            } else {
-                drawW = w
-                drawH = h
-            }
 
-            CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, drawW, drawH), cgImage)
-            CGContextRestoreGState(ctx)
-        } finally {
-            CGContextRelease(ctx)
-            CGColorSpaceRelease(cgColorSpace)
+                CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, drawW, drawH), cgImage)
+                CGContextRestoreGState(ctx)
+                true
+            } finally {
+                if (ctx != null) CGContextRelease(ctx)
+                CGColorSpaceRelease(cgColorSpace)
+            }
         }
+        if (!drawn) return null
 
         val alphaInfo = CGImageGetAlphaInfo(cgImage)
         val hasSourceAlpha = alphaInfo != CGImageAlphaInfo.kCGImageAlphaNone &&

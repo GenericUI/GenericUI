@@ -13,7 +13,7 @@ import com.nexustools.genericui.style.color.RgbaColor
 /**
  * Pure-text Curses [ToolPaletteNativeImpl] rendering a multi-column tool grid + FG/BG color swatch indicator.
  */
-class CursesToolPaletteNativeImpl(
+internal class CursesToolPaletteNativeImpl(
     val component: ToolPalette = ToolPalette(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

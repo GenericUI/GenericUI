@@ -252,11 +252,9 @@ open class CollapsibleBottomDockLayout(
     fun applyWindowConfiguration(config: WindowConfiguration) {
         lastWindowConfiguration = config
         setDockSuppressed("fullscreen", config.isFullscreen)
-        val widthDp = breakpointSpec.toDp(config.widthPx, config.densityScale)
-        val heightDp = breakpointSpec.toDp(config.heightPx, config.densityScale)
         updateViewport(
-            viewportWidthDp = widthDp,
-            viewportHeightDp = heightDp,
+            viewportWidthDp = config.widthDp,
+            viewportHeightDp = config.heightDp,
             smallestScreenWidthDp = config.smallestScreenWidthDp
         )
     }
@@ -269,10 +267,13 @@ open class CollapsibleBottomDockLayout(
     override fun onResize(viewportWidth: Int, viewportHeight: Int) {
         super.onResize(viewportWidth, viewportHeight)
         val cfg = lastWindowConfiguration
+        val activeFactory = host.resolveActiveFactory() ?: GenericUI.activeFactory
+        val reportedInPoints = (cfg != null && cfg.widthPx == cfg.widthDp) ||
+            activeFactory?.backendTarget?.isIosFamily == true
         val effectiveDensity = cfg?.densityScale?.takeIf { it > 0f }
-            ?: (host.resolveActiveFactory() ?: GenericUI.activeFactory)?.displayDensityScale?.takeIf { it > 0f }
+            ?: activeFactory?.displayDensityScale?.takeIf { it > 0f }
             ?: 1.0f
-        if (effectiveDensity != 1.0f) {
+        if (!reportedInPoints && effectiveDensity != 1.0f) {
             val wDp = breakpointSpec.toDp(viewportWidth, effectiveDensity)
             val hDp = breakpointSpec.toDp(viewportHeight, effectiveDensity)
             val rawSmallest = cfg?.smallestScreenWidthDp ?: 0

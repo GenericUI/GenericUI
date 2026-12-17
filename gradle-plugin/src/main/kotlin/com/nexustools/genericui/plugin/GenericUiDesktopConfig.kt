@@ -80,6 +80,9 @@ open class GenericUiDesktopConfig(
     /** General fallback icon path relative to project root (e.g. `"icon.png"` or `"icon.ico"`). */
     var icon: String = ""
 
+    /** Shared monochrome silhouette icon path used for macOS tray template icons and Android adaptive `<monochrome>` fallback. */
+    var silhouetteIcon: String = ""
+
     /** Windows `.ico` icon path relative to project root (e.g. `"icon.ico"`). */
     var windowsIcon: String = ""
 
@@ -242,6 +245,11 @@ open class GenericUiDesktopConfig(
     /** Sets the general fallback icon path (`String`, `File`, etc.). */
     fun icon(path: Any?) {
         this.icon = GenericUiAppleIconConfig.normalizeIconValue(path)
+    }
+
+    /** Sets the monochrome silhouette icon path (`String`, `File`, etc.). */
+    fun silhouetteIcon(path: Any?) {
+        this.silhouetteIcon = GenericUiAppleIconConfig.normalizeIconValue(path)
     }
 
     /** Sets the Windows `.ico` icon path (e.g. `"icon.ico"`). */
@@ -411,7 +419,8 @@ open class GenericUiDesktopConfig(
         common: String = this.icon,
         apple: String = this.appleIcon,
         ios: String = this.iosIcon,
-        ipados: String = this.ipadosIcon
+        ipados: String = this.ipadosIcon,
+        silhouette: String = this.silhouetteIcon
     ) {
         if (windows.isNotBlank()) this.windowsIcon = windows
         if (mac.isNotBlank()) this.macIcon = mac
@@ -421,6 +430,7 @@ open class GenericUiDesktopConfig(
         if (apple.isNotBlank()) this.appleIcon = apple
         if (ios.isNotBlank()) this.iosIcon = ios
         if (ipados.isNotBlank()) this.ipadosIcon = ipados
+        if (silhouette.isNotBlank()) this.silhouetteIcon = silhouette
     }
 
     /**

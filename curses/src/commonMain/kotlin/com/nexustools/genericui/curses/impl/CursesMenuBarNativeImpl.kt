@@ -12,7 +12,7 @@ import com.nexustools.genericui.nativeimpl.shell.MenuBarNativeImpl
  * Pure-text horizontal [MenuBarNativeImpl] supporting keyboard navigation (`Left`/`Right`/`Enter`/`Esc`)
  * and mouse-click menu opening.
  */
-class CursesMenuBarNativeImpl(
+internal class CursesMenuBarNativeImpl(
     val component: MenuBar = MenuBar(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

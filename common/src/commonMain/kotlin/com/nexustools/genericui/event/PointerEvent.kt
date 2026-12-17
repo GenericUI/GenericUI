@@ -19,8 +19,17 @@ data class PointerEvent(
     val ctrlKey: Boolean = false,
     val altKey: Boolean = false,
     val metaKey: Boolean = false,
-    val clickCount: Int = 1
+    val clickCount: Int = 1,
+    val isLayoutReconciled: Boolean = false
 ) {
+    private var propagationStopped: Boolean = false
+    val isPropagationStopped: Boolean
+        get() = propagationStopped
+
     val isCommandOrCtrl: Boolean
         get() = ctrlKey || metaKey
+
+    fun stopPropagation() {
+        propagationStopped = true
+    }
 }

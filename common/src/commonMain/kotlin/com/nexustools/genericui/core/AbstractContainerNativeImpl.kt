@@ -16,6 +16,13 @@ interface AbstractContainerNativeImpl<out W> : NativeImpl<W> {
 
     // Universal Container Scroll & Overflow Contract
     fun syncOverflowPolicy(overflowX: OverflowBehavior, overflowY: OverflowBehavior) {}
+    fun syncOverflowPolicy(
+        overflowX: OverflowBehavior,
+        overflowY: OverflowBehavior,
+        isImplicitDefault: Boolean
+    ) {
+        syncOverflowPolicy(overflowX, overflowY)
+    }
     fun setScrollPosition(x: Int, y: Int, smooth: Boolean = false) {}
     fun getScrollX(): Int = 0
     fun getScrollY(): Int = 0

@@ -379,4 +379,75 @@ val hybridNavigationAndColumnCoverageSuite: JestSuiteNode = jestSuite("HybridNav
         container.clearColumns()
         expect(container.columnSpecs.isEmpty()).toBe(true)
     }
+
+    it("hybridColumnLayoutModeSwitchesPreserveNativePeersAndDisposeDetachesUnmountedPeers") {
+        val factory = HybCovFactory()
+        val host = HybCovMountHost(factory)
+        GenericUI.initialize(factory)
+
+        val container = HybridColumnContainer(
+            foldMode = HybridFoldMode.PIN_FIRST_COLUMN_TOP,
+            tabPlacement = HybridTabPlacement.TOP_TABS
+        )
+        val col1 = Container().apply { addChild(Label("Primary Video")) }
+        val col2 = Container().apply { addChild(Label("Secondary Library")) }
+        val col3 = Container().apply { addChild(Label("Tertiary Queue")) }
+        container.addColumn("c1", "Primary", component = col1)
+        container.addColumn("c2", "Secondary", component = col2)
+        container.addColumn("c3", "Tertiary", component = col3)
+        host.addChild(container)
+        host.ensureNativeImpl()
+
+        // Wide COLUMNS mode realizes all 3 column peers in columnsRow
+        container.layout.updateViewport(1280, 800, smallestScreenWidthDp = 800, isMobileTarget = false)
+        val col1Peer = col1.ensureNativeImpl()!!
+        val col2Peer = col2.ensureNativeImpl()!!
+        val col3Peer = col3.ensureNativeImpl()!!
+        expect(col1Peer.isDisposed).toBe(false)
+        expect(col2Peer.isDisposed).toBe(false)
+        expect(col3Peer.isDisposed).toBe(false)
+
+        // COLUMNS -> ISOLATED (PiP) -> COLUMNS preserves nativeImpl identity
+        container.layout.fullscreenTargetColumnIndex = 0
+        container.layout.forcedLayoutMode = HybridLayoutMode.ISOLATED
+        expect(container.layoutMode).toEqual(HybridLayoutMode.ISOLATED)
+        expect(col1.nativeImpl === col1Peer).toBe(true)
+        expect(col1Peer.isDisposed).toBe(false)
+
+        container.layout.forcedLayoutMode = null
+        expect(container.layoutMode).toEqual(HybridLayoutMode.COLUMNS)
+        expect(col1.nativeImpl === col1Peer).toBe(true)
+        expect(col2.nativeImpl === col2Peer).toBe(true)
+        expect(col3.nativeImpl === col3Peer).toBe(true)
+
+        // SINGLE <-> COLUMNS preserves column component peers across inactive/active tabs
+        container.layout.updateViewport(390, 844, smallestScreenWidthDp = 390, isMobileTarget = true)
+        expect(container.layoutMode).toEqual(HybridLayoutMode.SINGLE)
+        container.selectTab("c2")
+        expect(col2.nativeImpl === col2Peer).toBe(true)
+        expect(col2Peer.isDisposed).toBe(false)
+        expect(col3.nativeImpl === col3Peer).toBe(true)
+        expect(col3Peer.isDisposed).toBe(false)
+
+        // Removing an inactive/detached column still disposes its preserved peer
+        expect(container.removeColumn("c3")).toBe(true)
+        expect(col3Peer.isDisposed).toBe(true)
+        expect(col3.nativeImpl).toBeNull()
+
+        container.layout.updateViewport(1280, 800, smallestScreenWidthDp = 800, isMobileTarget = false)
+        expect(container.layoutMode).toEqual(HybridLayoutMode.COLUMNS)
+        expect(col1.nativeImpl === col1Peer).toBe(true)
+        expect(col2.nativeImpl === col2Peer).toBe(true)
+
+        // Layout dispose detaches unmounted structural/registered peers
+        val col1PeerBeforeDispose = col1.nativeImpl
+        val singleStackPeer = container.layout.singleStack.nativeImpl
+        container.layout.dispose()
+        if (singleStackPeer != null && container.layout.singleStack.parent == null) {
+            expect(singleStackPeer.isDisposed).toBe(true)
+        }
+        expect(col1PeerBeforeDispose?.isDisposed).toBe(false) // still attached in columnsRow -> disposed with host
+        host.dispose()
+        expect(col1PeerBeforeDispose?.isDisposed).toBe(true)
+    }
 }

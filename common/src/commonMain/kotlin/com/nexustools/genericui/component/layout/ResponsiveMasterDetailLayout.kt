@@ -198,11 +198,9 @@ open class ResponsiveMasterDetailLayout(
      * Applies a [WindowConfiguration] snapshot to update [isSideBySideMode] and [isInspectorSideBySide].
      */
     fun applyWindowConfiguration(config: WindowConfiguration) {
-        val widthDp = breakpointSpec.toDp(config.widthPx, config.densityScale)
-        val heightDp = breakpointSpec.toDp(config.heightPx, config.densityScale)
         updateViewport(
-            viewportWidthDp = widthDp,
-            viewportHeightDp = heightDp,
+            viewportWidthDp = config.widthDp,
+            viewportHeightDp = config.heightDp,
             smallestScreenWidthDp = config.smallestScreenWidthDp
         )
     }

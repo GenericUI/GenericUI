@@ -1054,4 +1054,122 @@ val systemCssAnimationAndLayoutParitySuite: JestSuiteNode = jestSuite("SystemCss
 
         comp.dispose()
     }
+
+    it("testCssLayoutTransitionDoesNotFabricateZeroPxFromUnsetHeightAndTransitionsConcreteLengths") {
+        val sheet = CssStyleSheet.parse(
+            """
+            .seek-bar-preload {
+                height: 4px;
+                transition: height 150ms ease;
+            }
+            .seek-bar-preload.expanded {
+                height: 5px;
+            }
+            """.trimIndent()
+        )
+
+        val preload = StyledComponent("seek-bar-preload").apply {
+            addClass("seek-bar-preload")
+            applyComputedStyle(ComputedStyle())
+        }
+
+        sheet.applyToTree(preload)
+        expect(preload.computedStyle?.height?.resolvePx()).toEqual(4.0f)
+        expect(SystemCssAnimationController.activeTrackCount()).toEqual(0)
+
+        preload.addClass("expanded")
+        expect(SystemCssAnimationController.activeTrackCount()).toEqual(1)
+        val heightAtStart = preload.computedStyle?.height?.resolvePx()
+        expect(heightAtStart).toBeNotNull()
+        expect(heightAtStart == 4.0f || heightAtStart == 5.0f).toBe(true)
+
+        Animator.advanceTimeBy(75.0)
+        val midPx = preload.computedStyle?.height?.resolvePx()
+        expect(midPx).toBeNotNull()
+        expect(midPx != null && midPx in 4.0f..5.0f).toBe(true)
+
+        Animator.advanceTimeBy(125.0)
+        expect(preload.computedStyle?.height?.resolvePx()).toEqual(5.0f)
+        expect(SystemCssAnimationController.activeTrackCount()).toEqual(0)
+
+        preload.dispose()
+    }
+
+    it("testExternalCancellationSettlesFadeInAndStaleAnimationGenerationIsRejected") {
+        var capturedOnFinished: ((Boolean) -> Unit)? = null
+        val interceptingScheduler = object : DefaultAnimationNativeImpl() {
+            override fun startNativeTimedAnimation(
+                id: Int,
+                spec: com.nexustools.genericui.animation.AnimationSpec,
+                target: NativeImpl<*>?,
+                onProgress: (Float) -> Unit,
+                onFinished: (Boolean) -> Unit
+            ): (() -> Unit) {
+                capturedOnFinished = onFinished
+                return {}
+            }
+        }
+        val prevScheduler = Animator.customScheduler
+        Animator.customScheduler = interceptingScheduler
+
+        val sheet = CssStyleSheet.parse(
+            """
+            @keyframes overlayFadeOut {
+                0% { opacity: 1; }
+                100% { opacity: 0; }
+            }
+            @keyframes overlayFadeIn {
+                0% { opacity: 0; }
+                100% { opacity: 1; }
+            }
+            .overlay-fading-root {
+                opacity: 1;
+                pointer-events: auto;
+                cursor: default;
+                animation: overlayFadeIn 200ms ease-out forwards;
+            }
+            .overlay-fading-root.hidden {
+                opacity: 0;
+                pointer-events: none;
+                cursor: none;
+                animation: overlayFadeOut 200ms ease-in forwards;
+            }
+            """.trimIndent()
+        )
+        val spy = RecordingOpacityNativeImpl()
+        val root = StyledContainer("overlay-fading-root").apply {
+            addClass("overlay-fading-root")
+            addClass("hidden")
+            nativeImpl = spy
+            nativeImplInitialized = true
+        }
+        try {
+            sheet.applyToTree(root)
+            // Removing .hidden starts overlayFadeIn (starts at opacity 0).
+            root.removeClass("hidden")
+            expect(kotlin.math.abs((root.computedStyle?.opacity ?: -1f) - (0f)) <= (0.01f)).toBe(true)
+            val finishFadeIn = capturedOnFinished.also { expect(it).toBeNotNull() }!!
+
+            // Simulate AppKit external animationDidStop:(cancelled = true) while still active/unpaused.
+            finishFadeIn(true)
+            expect(kotlin.math.abs((root.computedStyle?.opacity ?: -1f) - (1f)) <= (0.01f)).toBe(true)
+            expect(root.computedStyle?.pointerEventsEnabled).toBe(true)
+            expect(root.computedStyle?.cursor).toEqual(CssCursor.DEFAULT)
+
+            // Simulate a delayed/stale animation frame arriving from an earlier generation.
+            val staleGeneration = (root.computedStyleGeneration - 1L).coerceAtLeast(0L)
+            val staleFrame = ComputedStyle().copy(
+                opacity = 0f,
+                pointerEvents = CssPointerEvents.NONE,
+                cursor = CssCursor.NONE
+            )
+            root.applyCssAnimationFrameInternal(staleFrame, expectedGeneration = staleGeneration)
+            expect(kotlin.math.abs((root.computedStyle?.opacity ?: -1f) - (1f)) <= (0.01f)).toBe(true)
+            expect(root.computedStyle?.pointerEventsEnabled).toBe(true)
+            expect(root.computedStyle?.cursor).toEqual(CssCursor.DEFAULT)
+        } finally {
+            root.dispose()
+            Animator.customScheduler = prevScheduler
+        }
+    }
 }

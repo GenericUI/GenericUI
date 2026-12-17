@@ -954,6 +954,12 @@ object GenericUiJestRunnerConfigurator {
                 kjestExtension = kjestExtension,
                 binaryBaseName = "jestRunnerTest"
             )
+            val secondarySpecs = collectSecondaryPosixExecutableSpecs(
+                project = project,
+                extension = extension,
+                targetName = "macosArm64",
+                targetSuffix = "MacosArm64"
+            )
             linkTaskProvider.configure {
                 dependsOn(project.provider {
                     buildList {
@@ -961,18 +967,23 @@ object GenericUiJestRunnerConfigurator {
                         add("compileGenericUiResources")
                         add("generateGenericUiLaunchers")
                         if (mediaEnabled) add("bundleGenericUiVlc")
+                        addAll(secondarySpecs.map { it.linkTaskName })
                     }.mapNotNull { project.tasks.findByName(it) }
                 })
                 doLast {
-                    if (mediaEnabled) {
-                        val bDir = buildDirProvider.get()
-                        stageMacosVlcPlugins(
-                            buildDir = bDir,
-                            destDir = File(bDir, "bin/macosArm64/${runnerBinName}DebugExecutable")
-                        )
-                    }
+                    val bDir = buildDirProvider.get()
+                    val binDir = File(bDir, "bin/macosArm64/${runnerBinName}DebugExecutable")
+                    stageSecondaryPosixExecutables(bDir, binDir, secondarySpecs)
                 }
             }
+            wirePosixAppResourcesForJestRunner(
+                project = project,
+                target = armTarget,
+                platformDirName = "macos",
+                runnerBinName = runnerBinName,
+                linkTaskProvider = linkTaskProvider,
+                mediaEnabled = mediaEnabled
+            )
             val runnableArm64 = isMacHost && arch == "arm64"
             if (backends.macosEnabled && backends.macosArm64) {
                 val execTask = registerNativeJestExecTask(
@@ -990,14 +1001,13 @@ object GenericUiJestRunnerConfigurator {
                     )
                 )
                 execTask.configure {
+                    dependsOn(project.provider {
+                        secondarySpecs.mapNotNull { project.tasks.findByName(it.linkTaskName) }
+                    })
                     doFirst {
-                        if (mediaEnabled) {
-                            val bDir = buildDirProvider.get()
-                            stageMacosVlcPlugins(
-                                buildDir = bDir,
-                                destDir = File(bDir, "bin/macosArm64/${runnerBinName}DebugExecutable")
-                            )
-                        }
+                        val bDir = buildDirProvider.get()
+                        val binDir = File(bDir, "bin/macosArm64/${runnerBinName}DebugExecutable")
+                        stageSecondaryPosixExecutables(bDir, binDir, secondarySpecs)
                     }
                 }
                 macTasks.add(execTask)
@@ -1033,6 +1043,36 @@ object GenericUiJestRunnerConfigurator {
                 kjestExtension = kjestExtension,
                 binaryBaseName = "jestRunnerTest"
             )
+            val secondarySpecsX64 = collectSecondaryPosixExecutableSpecs(
+                project = project,
+                extension = extension,
+                targetName = "macosX64",
+                targetSuffix = "MacosX64"
+            )
+            linkTaskProvider.configure {
+                dependsOn(project.provider {
+                    buildList {
+                        add("prepareGenericUiDesktopResources")
+                        add("compileGenericUiResources")
+                        add("generateGenericUiLaunchers")
+                        if (mediaEnabled) add("bundleGenericUiVlc")
+                        addAll(secondarySpecsX64.map { it.linkTaskName })
+                    }.mapNotNull { project.tasks.findByName(it) }
+                })
+                doLast {
+                    val bDir = buildDirProvider.get()
+                    val binDir = File(bDir, "bin/macosX64/${runnerBinName}DebugExecutable")
+                    stageSecondaryPosixExecutables(bDir, binDir, secondarySpecsX64)
+                }
+            }
+            wirePosixAppResourcesForJestRunner(
+                project = project,
+                target = x64Target,
+                platformDirName = "macos",
+                runnerBinName = runnerBinName,
+                linkTaskProvider = linkTaskProvider,
+                mediaEnabled = mediaEnabled
+            )
             val runnableX64 = isMacHost && arch == "x64"
             val execTask = registerNativeJestExecTask(
                 project = project,
@@ -1048,6 +1088,16 @@ object GenericUiJestRunnerConfigurator {
                     "GENERICUI_VISUAL_TEST" to "0"
                 )
             )
+            execTask.configure {
+                dependsOn(project.provider {
+                    secondarySpecsX64.mapNotNull { project.tasks.findByName(it.linkTaskName) }
+                })
+                doFirst {
+                    val bDir = buildDirProvider.get()
+                    val binDir = File(bDir, "bin/macosX64/${runnerBinName}DebugExecutable")
+                    stageSecondaryPosixExecutables(bDir, binDir, secondarySpecsX64)
+                }
+            }
             macTasks.add(execTask)
             if (runnableX64) {
                 aggregateTask.configure { dependsOn(execTask) }
@@ -1083,6 +1133,9 @@ object GenericUiJestRunnerConfigurator {
         val isLinHost = isLinuxHost()
         val arch = hostArch()
         val kjestExtension = project.extensions.findByType(KJestExtension::class.java)
+        val buildDirProvider = project.layout.buildDirectory.asFile
+        val mediaEnabled = GenericUiMultiplatformConfigurator.isMediaExtensionEnabled(extension)
+        val runnerBinName = nativeRunnerBinaryName(extension)
         val gtkTasks = mutableListOf<TaskProvider<KJestExecTask>>()
         val kdeTasks = mutableListOf<TaskProvider<KJestExecTask>>()
 
@@ -1095,6 +1148,44 @@ object GenericUiJestRunnerConfigurator {
                 extension = extension,
                 kjestExtension = kjestExtension,
                 binaryBaseName = "jestRunner"
+            )
+            val x64GtkSpecs = collectSecondaryPosixExecutableSpecs(
+                project = project,
+                extension = extension,
+                targetName = "linuxX64",
+                targetSuffix = "LinuxX64",
+                toolkitPrefix = "gtk"
+            )
+            val x64KdeSpecs = collectSecondaryPosixExecutableSpecs(
+                project = project,
+                extension = extension,
+                targetName = "linuxX64",
+                targetSuffix = "LinuxX64",
+                toolkitPrefix = "kde"
+            )
+            val x64BaseSpecs = collectSecondaryPosixExecutableSpecs(
+                project = project,
+                extension = extension,
+                targetName = "linuxX64",
+                targetSuffix = "LinuxX64"
+            )
+            linkX64.configure {
+                dependsOn(project.provider {
+                    x64BaseSpecs.mapNotNull { project.tasks.findByName(it.linkTaskName) }
+                })
+                doLast {
+                    val bDir = buildDirProvider.get()
+                    val binDir = File(bDir, "bin/linuxX64/${runnerBinName}DebugExecutable")
+                    stageSecondaryPosixExecutables(bDir, binDir, x64BaseSpecs)
+                }
+            }
+            wirePosixAppResourcesForJestRunner(
+                project = project,
+                target = x64Target,
+                platformDirName = "linux",
+                runnerBinName = runnerBinName,
+                linkTaskProvider = linkX64,
+                mediaEnabled = mediaEnabled
             )
             val runnableX64 = isLinHost && arch == "x64"
             if (wantGtk && backends.linuxX64) {
@@ -1109,6 +1200,16 @@ object GenericUiJestRunnerConfigurator {
                     hostRunnable = runnableX64,
                     envVars = mapOf("GENERICUI_LINUX_BACKEND" to "gtk")
                 )
+                t.configure {
+                    dependsOn(project.provider {
+                        x64GtkSpecs.mapNotNull { project.tasks.findByName(it.linkTaskName) }
+                    })
+                    doFirst {
+                        val bDir = buildDirProvider.get()
+                        val binDir = File(bDir, "bin/linuxX64/${runnerBinName}DebugExecutable")
+                        stageSecondaryPosixExecutables(bDir, binDir, x64GtkSpecs)
+                    }
+                }
                 gtkTasks.add(t)
                 if (runnableX64) aggregateTask.configure { dependsOn(t) }
             }
@@ -1124,6 +1225,16 @@ object GenericUiJestRunnerConfigurator {
                     hostRunnable = runnableX64,
                     envVars = mapOf("GENERICUI_LINUX_BACKEND" to "kde")
                 )
+                t.configure {
+                    dependsOn(project.provider {
+                        x64KdeSpecs.mapNotNull { project.tasks.findByName(it.linkTaskName) }
+                    })
+                    doFirst {
+                        val bDir = buildDirProvider.get()
+                        val binDir = File(bDir, "bin/linuxX64/${runnerBinName}DebugExecutable")
+                        stageSecondaryPosixExecutables(bDir, binDir, x64KdeSpecs)
+                    }
+                }
                 kdeTasks.add(t)
                 if (runnableX64) aggregateTask.configure { dependsOn(t) }
             }
@@ -1153,6 +1264,44 @@ object GenericUiJestRunnerConfigurator {
                 kjestExtension = kjestExtension,
                 binaryBaseName = "jestRunner"
             )
+            val arm64GtkSpecs = collectSecondaryPosixExecutableSpecs(
+                project = project,
+                extension = extension,
+                targetName = "linuxArm64",
+                targetSuffix = "LinuxArm64",
+                toolkitPrefix = "gtk"
+            )
+            val arm64KdeSpecs = collectSecondaryPosixExecutableSpecs(
+                project = project,
+                extension = extension,
+                targetName = "linuxArm64",
+                targetSuffix = "LinuxArm64",
+                toolkitPrefix = "kde"
+            )
+            val arm64BaseSpecs = collectSecondaryPosixExecutableSpecs(
+                project = project,
+                extension = extension,
+                targetName = "linuxArm64",
+                targetSuffix = "LinuxArm64"
+            )
+            linkArm64.configure {
+                dependsOn(project.provider {
+                    arm64BaseSpecs.mapNotNull { project.tasks.findByName(it.linkTaskName) }
+                })
+                doLast {
+                    val bDir = buildDirProvider.get()
+                    val binDir = File(bDir, "bin/linuxArm64/${runnerBinName}DebugExecutable")
+                    stageSecondaryPosixExecutables(bDir, binDir, arm64BaseSpecs)
+                }
+            }
+            wirePosixAppResourcesForJestRunner(
+                project = project,
+                target = arm64Target,
+                platformDirName = "linux",
+                runnerBinName = runnerBinName,
+                linkTaskProvider = linkArm64,
+                mediaEnabled = mediaEnabled
+            )
             val runnableArm64 = isLinHost && arch == "arm64"
             if (wantGtk && backends.linuxArm64) {
                 val t = registerNativeJestExecTask(
@@ -1166,6 +1315,16 @@ object GenericUiJestRunnerConfigurator {
                     hostRunnable = runnableArm64,
                     envVars = mapOf("GENERICUI_LINUX_BACKEND" to "gtk")
                 )
+                t.configure {
+                    dependsOn(project.provider {
+                        arm64GtkSpecs.mapNotNull { project.tasks.findByName(it.linkTaskName) }
+                    })
+                    doFirst {
+                        val bDir = buildDirProvider.get()
+                        val binDir = File(bDir, "bin/linuxArm64/${runnerBinName}DebugExecutable")
+                        stageSecondaryPosixExecutables(bDir, binDir, arm64GtkSpecs)
+                    }
+                }
                 gtkTasks.add(t)
                 if (runnableArm64) aggregateTask.configure { dependsOn(t) }
             }
@@ -1181,6 +1340,16 @@ object GenericUiJestRunnerConfigurator {
                     hostRunnable = runnableArm64,
                     envVars = mapOf("GENERICUI_LINUX_BACKEND" to "kde")
                 )
+                t.configure {
+                    dependsOn(project.provider {
+                        arm64KdeSpecs.mapNotNull { project.tasks.findByName(it.linkTaskName) }
+                    })
+                    doFirst {
+                        val bDir = buildDirProvider.get()
+                        val binDir = File(bDir, "bin/linuxArm64/${runnerBinName}DebugExecutable")
+                        stageSecondaryPosixExecutables(bDir, binDir, arm64KdeSpecs)
+                    }
+                }
                 kdeTasks.add(t)
                 if (runnableArm64) aggregateTask.configure { dependsOn(t) }
             }
@@ -2097,6 +2266,127 @@ object GenericUiJestRunnerConfigurator {
         return extension.testing.visualWebTests
     }
 
+    private fun wirePosixAppResourcesForJestRunner(
+        project: Project,
+        target: KotlinNativeTarget,
+        platformDirName: String,
+        runnerBinName: String,
+        linkTaskProvider: TaskProvider<out org.jetbrains.kotlin.gradle.tasks.KotlinNativeLink>,
+        mediaEnabled: Boolean
+    ) {
+        if (GenericUiGradlePlugin.isGenericUiLibraryModule(project)) return
+        val konanName = GenericUiMultiplatformConfigurator.resolveKonanTargetName(target)
+        val (appResObj, compileTaskName) =
+            GenericUiMultiplatformConfigurator.ensurePosixAppResourcesObjectTask(project, platformDirName, konanName)
+        val jestBinary = target.binaries.getExecutable(runnerBinName, NativeBuildType.DEBUG)
+        val exportOpt = if (platformDirName == "macos") {
+            "-Wl,-export_dynamic"
+        } else {
+            "-Wl,--export-dynamic-symbol=genericui_res_lookup_app"
+        }
+        if (exportOpt !in jestBinary.linkerOpts) {
+            jestBinary.linkerOpts.add(exportOpt)
+        }
+        if (appResObj.absolutePath !in jestBinary.linkerOpts) {
+            jestBinary.linkerOpts.add(appResObj.absolutePath)
+        }
+        linkTaskProvider.configure {
+            dependsOn(project.provider {
+                listOfNotNull(
+                    compileTaskName,
+                    "prepareGenericUiDesktopResources",
+                    "compileGenericUiResources",
+                    "generateGenericUiLaunchers",
+                    if (mediaEnabled) "bundleGenericUiVlc" else null
+                ).mapNotNull { project.tasks.findByName(it) }
+            })
+        }
+    }
+
+    private data class SecondaryPosixExecutableSpec(
+        val binaryBaseName: String,
+        val sourceDirRelative: String,
+        val linkTaskName: String
+    )
+
+    private fun collectSecondaryPosixExecutableSpecs(
+        project: Project,
+        extension: GenericUiExtension,
+        targetName: String,
+        targetSuffix: String,
+        toolkitPrefix: String = ""
+    ): List<SecondaryPosixExecutableSpec> {
+        if (GenericUiGradlePlugin.isGenericUiLibraryModule(project) || !extension.application.createExecutableBinaries) {
+            return emptyList()
+        }
+        val secondaryExes = GenericUiMultiplatformConfigurator
+            .collectDesktopContextAndSecondaryExecutables(project, extension)
+            .second
+        if (secondaryExes.isEmpty()) return emptyList()
+        val toolkitCap = toolkitPrefix.replaceFirstChar { it.uppercaseChar() }
+        return buildList {
+            for (sec in secondaryExes) {
+                val safePrefix = GenericUiMultiplatformConfigurator.sanitizeBinaryNamePrefix(sec.binaryBaseName)
+                val safeCap = safePrefix.replaceFirstChar { it.uppercaseChar() }
+                if (toolkitPrefix.isNotEmpty()) {
+                    add(
+                        SecondaryPosixExecutableSpec(
+                            binaryBaseName = sec.binaryBaseName,
+                            sourceDirRelative = "bin/$targetName/$toolkitPrefix${safeCap}DebugExecutable",
+                            linkTaskName = "link$toolkitCap${safeCap}DebugExecutable$targetSuffix"
+                        )
+                    )
+                }
+                add(
+                    SecondaryPosixExecutableSpec(
+                        binaryBaseName = sec.binaryBaseName,
+                        sourceDirRelative = "bin/$targetName/${safePrefix}DebugExecutable",
+                        linkTaskName = "link${safeCap}DebugExecutable$targetSuffix"
+                    )
+                )
+            }
+        }.distinct()
+    }
+
+    private fun stageSecondaryPosixExecutables(
+        buildDir: File,
+        destDir: File,
+        specs: List<SecondaryPosixExecutableSpec>
+    ) {
+        if (specs.isEmpty()) return
+        destDir.mkdirs()
+        for (spec in specs) {
+            val secBinDir = File(buildDir, spec.sourceDirRelative)
+            if (!secBinDir.isDirectory) continue
+            val candidate = listOf(
+                File(secBinDir, "${spec.binaryBaseName}.kexe"),
+                File(secBinDir, spec.binaryBaseName)
+            ).firstOrNull { it.isFile } ?: continue
+            val targetFile = File(destDir, spec.binaryBaseName)
+            if (!targetFile.exists() ||
+                targetFile.length() != candidate.length() ||
+                targetFile.lastModified() != candidate.lastModified()
+            ) {
+                candidate.copyTo(targetFile, overwrite = true)
+            }
+            targetFile.setExecutable(true, false)
+            secBinDir.listFiles()?.forEach { lib ->
+                val name = lib.name
+                val isSharedLib = lib.isFile && (
+                    name.endsWith(".dylib") ||
+                        name.endsWith(".so") ||
+                        name.contains(".so.")
+                    )
+                if (isSharedLib) {
+                    val destLib = File(destDir, name)
+                    if (!destLib.exists()) {
+                        lib.copyTo(destLib, overwrite = false)
+                    }
+                }
+            }
+        }
+    }
+
     private fun stageSecondaryWindowsExecutables(
         buildDir: File,
         destDir: File,
@@ -2118,17 +2408,6 @@ object GenericUiJestRunnerConfigurator {
                     }
                 }
             }
-        }
-    }
-
-    private fun stageMacosVlcPlugins(buildDir: File, destDir: File) {
-        val opusFixSrc = File(buildDir, "generated/genericui/nativeBundle/vlc/macos/opus_fix_plugins")
-        if (opusFixSrc.isDirectory && destDir.isDirectory) {
-            GenericUiMultiplatformConfigurator.copyFilteredDirectoryContents(
-                opusFixSrc,
-                File(destDir, "opus_fix_plugins"),
-                setExecutableOnBinaries = true
-            )
         }
     }
 

@@ -8,12 +8,13 @@ import com.nexustools.genericui.curses.terminal.CursesScreenBuffer
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.nativeimpl.action.ButtonNativeImpl
 import com.nexustools.genericui.resources.ResourceID
+import com.nexustools.genericui.style.color.BootstrapColorPalette
 
 /**
  * Pure-text Curses [ButtonNativeImpl] rendering `[ Label ]` (or bordered box when `h >= 3`)
  * with `Enter`/`Space` and mouse click activation.
  */
-open class CursesButtonNativeImpl(
+internal open class CursesButtonNativeImpl(
     val component: Button = Button(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(
@@ -72,14 +73,25 @@ open class CursesButtonNativeImpl(
 
     protected open fun paintButton(buffer: CursesScreenBuffer, x: Int, y: Int, w: Int, h: Int, focused: Boolean) {
         if (w <= 0 || h <= 0) return
+        val semanticType = effectiveSemanticBootstrapType()
+        val semanticBg = semanticType?.let { BootstrapColorPalette.resolveTintOrNull(it, darkMode = true) }?.toCursesColor()
+        val semanticFg = if (semanticBg != null && semanticBg >= 0 && semanticType != null) {
+            BootstrapColorPalette.resolveForegroundOn(semanticType, darkMode = true).toCursesColor()
+        } else {
+            null
+        }
         val fg = when {
             !nativeWidget.isEnabled -> CURSES_DISABLED_FG
             focused -> CURSES_FOCUS_FG
+            allowsAestheticStyleSkinning() && nativeWidget.fgColorRgb >= 0 -> nativeWidget.fgColorRgb
+            semanticFg != null && semanticFg >= 0 -> semanticFg
             else -> CURSES_DEFAULT_FG
         }
         val bg = when {
             !nativeWidget.isEnabled -> CURSES_DEFAULT_BG
             focused || isActivePressedState() -> CURSES_SELECTED_BG
+            allowsAestheticStyleSkinning() && nativeWidget.bgColorRgb >= 0 -> nativeWidget.bgColorRgb
+            semanticBg != null && semanticBg >= 0 -> semanticBg
             else -> CURSES_PANEL_BG
         }
         val labelText = displayLabel()

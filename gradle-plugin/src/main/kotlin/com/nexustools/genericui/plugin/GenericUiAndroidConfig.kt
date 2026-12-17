@@ -12,6 +12,7 @@ open class GenericUiAndroidConfig : GenericUiVariantConfig(GenericUiVariantScope
     val manifestConfig: GenericUiAndroidManifestConfig = GenericUiAndroidManifestConfig()
     val servicesConfig: GenericUiAndroidServicesConfig = GenericUiAndroidServicesConfig()
     val launcherIconConfig: GenericUiAndroidLauncherIconConfig = GenericUiAndroidLauncherIconConfig()
+    val optimizationConfig: GenericUiAndroidOptimizationConfig = GenericUiAndroidOptimizationConfig()
     val variants: MutableMap<String, GenericUiAndroidVariantOverrideConfig> = linkedMapOf()
     var svgConverterVersion: String = GenericUiAndroidSvgConverter.DEFAULT_SDK_COMMON_VERSION
     var manifestMergerVersion: String = GenericUiAndroidManifestMergerRunner.DEFAULT_MERGER_VERSION
@@ -27,6 +28,20 @@ open class GenericUiAndroidConfig : GenericUiVariantConfig(GenericUiVariantScope
 
     override fun launcherIcon(action: Action<in GenericUiAndroidLauncherIconConfig>) {
         action.execute(launcherIconConfig)
+    }
+
+    /** Configures Android size optimization, R8 minification, `aapt2 optimize`, and resource pruning. */
+    open fun optimization(action: Action<in GenericUiAndroidOptimizationConfig>) {
+        action.execute(optimizationConfig)
+    }
+
+    /** Returns the effective [GenericUiAndroidOptimizationConfig] merged with any matching [variant] override. */
+    fun resolveOptimization(variant: String?): GenericUiAndroidOptimizationConfig {
+        val trimmed = variant?.trim()?.takeIf { it.isNotEmpty() } ?: return optimizationConfig.copyConfig()
+        val variantOverride = variants[trimmed] ?: variants.entries.firstOrNull {
+            it.key.equals(trimmed, ignoreCase = true)
+        }?.value
+        return optimizationConfig.mergeWith(variantOverride?.optimizationConfig)
     }
 
     override fun variant(name: String, action: Action<in GenericUiAndroidVariantOverrideConfig>) {

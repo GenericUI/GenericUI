@@ -196,6 +196,16 @@ object GenericUiVariantResolver {
             targetScope = targetScope,
             genericIconFallback = genericIconPath
         )
+        val resolvedSilhouetteIconPath = resolveEffectiveSilhouetteIconPath(
+            extension = extension,
+            targetScope = targetScope
+        )
+        val androidVariant = extension.variantConfigFor(GenericUiVariantScope.ANDROID)
+        val androidIconExplicitlyProvided = targetScope == GenericUiVariantScope.ANDROID && (
+            !extension.android.launcherIconConfig.source.isNullOrBlank() ||
+                !androidVariant.icon.isNullOrBlank() ||
+                !androidVariant.window.icon.isNullOrBlank()
+        )
 
         windowAspectRatio?.let { ratio ->
             require(ratio.isFinite() && ratio > 0.0) {
@@ -235,12 +245,44 @@ object GenericUiVariantResolver {
             darkThemeColors = resolvedDark,
             hasCustomThemeOverrides = mergedTheme.hasCustomThemeOverrides(),
             iconPath = resolvedIconPath,
+            silhouetteIconPath = resolvedSilhouetteIconPath,
             appleIconExplicitlyProvided = appleIconExplicitlyProvided,
+            androidIconExplicitlyProvided = androidIconExplicitlyProvided,
             globalStyleSheet = globalStyleSheet,
             extensionOverrides = mergedExtensionOverrides,
             windowSizeExplicitlySet = windowSizeExplicitlySet,
             fullscreenExplicitlySet = fullscreenExplicitlySet
         )
+    }
+
+    /**
+     * Resolves the effective monochrome silhouette icon path for [targetScope] along its specificity
+     * chain (`variant.window.silhouetteIcon` / `variant.silhouetteIcon`), then falls back to
+     * `desktop.silhouetteIcon` -> `resources.silhouetteIcon` -> `windowConfig.silhouetteIcon` ->
+     * `common.window.silhouetteIcon` -> `common.silhouetteIcon`.
+     */
+    fun resolveEffectiveSilhouetteIconPath(
+        extension: GenericUiExtension,
+        targetScope: GenericUiVariantScope
+    ): String? {
+        val desktop = extension.application.desktop
+        val chain = GenericUiVariantScope.chainFromCommonToTarget(targetScope)
+        var scopedSilhouette: String? = null
+        for (scope in chain) {
+            if (scope == GenericUiVariantScope.COMMON) continue
+            val variant = extension.variantConfigFor(scope)
+            val candidate = variant.window.silhouetteIcon?.trim()?.takeIf { it.isNotEmpty() }
+                ?: variant.silhouetteIcon?.trim()?.takeIf { it.isNotEmpty() }
+            if (candidate != null) {
+                scopedSilhouette = candidate
+            }
+        }
+        return scopedSilhouette
+            ?: desktop.silhouetteIcon.trim().takeIf { it.isNotEmpty() }
+            ?: extension.resources.silhouetteIcon.trim().takeIf { it.isNotEmpty() }
+            ?: extension.windowConfig.silhouetteIcon?.trim()?.takeIf { it.isNotEmpty() }
+            ?: extension.common.window.silhouetteIcon?.trim()?.takeIf { it.isNotEmpty() }
+            ?: extension.common.silhouetteIcon?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     private fun resolveEffectiveIconAndExplicitFlag(

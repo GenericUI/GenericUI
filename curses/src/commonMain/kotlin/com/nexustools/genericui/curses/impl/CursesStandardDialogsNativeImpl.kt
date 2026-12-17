@@ -11,7 +11,7 @@ import com.nexustools.genericui.style.color.RgbaColor
  * Pure-text Curses [StandardDialogsNativeImpl] supporting TUI Alert, Confirm, Prompt, Choice,
  * and ColorChooser overlays rendered with double-line boxes (`╔═Title═╗`).
  */
-class CursesStandardDialogsNativeImpl(
+internal class CursesStandardDialogsNativeImpl(
     val component: Dialogs = Dialogs,
     val onTriggerRelayout: () -> Unit = {}
 ) : StandardDialogsNativeImpl {

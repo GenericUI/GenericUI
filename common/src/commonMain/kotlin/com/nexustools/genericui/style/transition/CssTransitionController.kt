@@ -213,7 +213,10 @@ class CssTransitionController(
             owner.renderCache.ensurePrerenderedBuffer(owner)
         }
 
-        if (nativeSupported && impl != null) {
+        activeTransitions[transition.property] = transition
+        var completedSynchronously = false
+
+        if (nativeSupported) {
             transition.nativeDispatched = impl.runNativeTransition(
                 property = transition.property,
                 fromValue = fromRaw,
@@ -221,6 +224,7 @@ class CssTransitionController(
                 spec = transition.spec,
                 onComplete = {
                     if (activeTransitions[transition.property] === transition) {
+                        completedSynchronously = true
                         activeTransitions.remove(transition.property)
                         if (activeTransitions.isEmpty()) {
                             completeAllTransitions()
@@ -230,10 +234,9 @@ class CssTransitionController(
             )
         }
 
-        activeTransitions[transition.property] = transition
         recomputeCurrentFrameState(isInitialStart = true)
 
-        if (!isDisposed && !transition.nativeDispatched && vblankWatcherId <= 0) {
+        if (!completedSynchronously && !isDisposed && !transition.nativeDispatched && vblankWatcherId <= 0) {
             vblankWatcherId = Animator.watchVBlank { deltaMs, _, _ ->
                 owner.stepTransitions(deltaMs.toFloat())
             }

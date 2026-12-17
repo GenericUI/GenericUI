@@ -667,7 +667,16 @@ val wave13ApkIconsSvgAndWindowsResSuite: JestSuiteNode = jestSuite(
 
     it("GenericUiPackageAndroidApkTask covers end-to-end packageApk with mock executor, AAR extraction, manifest ref checks, module jars, and 16KB alignment") {
         val tempDir = Files.createTempDirectory("w13_apk_").toFile()
+        val origUserHome = System.getProperty("user.home")
         try {
+            val fakeHomeDir = File(tempDir, "fake-user-home").apply { mkdirs() }
+            val realGradleDir = origUserHome?.let { File(it, ".gradle") }
+            val fakeGradleLink = File(fakeHomeDir, ".gradle")
+            if (realGradleDir != null && realGradleDir.exists() && !Files.isSymbolicLink(fakeGradleLink.toPath())) {
+                Files.createSymbolicLink(fakeGradleLink.toPath(), realGradleDir.toPath())
+            }
+            System.setProperty("user.home", fakeHomeDir.absolutePath)
+
             val rootDir = File(tempDir, "root").apply { mkdirs() }
             val projDir = File(rootDir, "app").apply { mkdirs() }
             val subModDir = File(rootDir, "common").apply { mkdirs() }
@@ -1143,6 +1152,8 @@ val wave13ApkIconsSvgAndWindowsResSuite: JestSuiteNode = jestSuite(
                 expect(zf.getEntry("com/w13/app/app.kotlin_builtins") != null).toBe(true)
             }
         } finally {
+            if (origUserHome != null) System.setProperty("user.home", origUserHome)
+            Files.deleteIfExists(File(tempDir, "fake-user-home/.gradle").toPath())
             tempDir.deleteRecursively()
         }
     }

@@ -329,21 +329,7 @@ val wave7SassResourcesWebVlcAndSwingSuite: JestSuiteNode = jestSuite("Wave7 Sass
         val origOsArch = System.getProperty("os.arch")
         val origUserHome = System.getProperty("user.home")
         try {
-            // 1. GenericUiVlcBundler across OSes & Konan clang opus-fix plugin compilation paths
-            val fakeHome = File(tempDir, "fake-home").apply { mkdirs() }
-            System.setProperty("user.home", fakeHome.absolutePath)
-            val isWinNow = origOsName.lowercase().contains("win")
-            val clangExeName = if (isWinNow) "clang.exe" else "clang"
-            val kd = File(fakeHome, ".konan/dependencies").apply { mkdirs() }
-            val llvmBin = File(kd, "llvm-16/bin").apply { mkdirs() }
-            File(llvmBin, clangExeName).apply {
-                if (isWinNow) writeBytes(wave7NoopExeBytes4()) else { writeText("#!/bin/sh\nexit 0\n"); setExecutable(true, false) }
-            }
-            File(kd, "msys2-mingw-w64-x86_64-1/x86_64-w64-mingw32/include").mkdirs()
-            File(kd, "msys2-mingw-w64-x86_64-1/x86_64-w64-mingw32/lib").mkdirs()
-            File(kd, "x86_64-unknown-linux-gnu-gcc-8/x86_64-unknown-linux-gnu/sysroot/usr/include").mkdirs()
-            File(kd, "aarch64-unknown-linux-gnu-gcc-8/aarch64-unknown-linux-gnu/sysroot/usr/include").mkdirs()
-
+            // 1. GenericUiVlcBundler across OSes
             val vlcSrc = File(tempDir, "vlc-src").apply {
                 File(this, "windows").apply {
                     mkdirs()
@@ -366,8 +352,6 @@ val wave7SassResourcesWebVlcAndSwingSuite: JestSuiteNode = jestSuite("Wave7 Sass
             expect(File(vlcOut, "windows/libvlc.dll").isFile).toBe(true)
             expect(File(vlcOut, "macos/libvlc.5.dylib").isFile).toBe(true)
             expect(File(vlcOut, "linux/libvlc.so.5").isFile).toBe(true)
-
-            expect(GenericUiVlcBundler.expectedLinuxOpusFixPluginNames().size).toBe(2)
 
             // Host auto-detect on Plan9 throws GradleException
             System.setProperty("os.name", "Plan9")
@@ -433,7 +417,8 @@ val wave7SassResourcesWebVlcAndSwingSuite: JestSuiteNode = jestSuite("Wave7 Sass
             val regKt = File(tempDir, "res-kt/com/w7/res/GeneratedResourceRegistry.kt").readText()
             expect(regKt.contains("table.registerResourceId(StyleResourceID(") || regKt.contains("table.registerResourceId(RawResourceID(")).toBe(true)
             expect(regKt.contains("buildString { append(")).toBe(false)
-            expect(File(tempDir, "res-backends/web/app/style/huge.scss").isFile).toBe(true)
+            expect(regKt.contains("\"huge\", \"app/style/huge.css\")")).toBe(true)
+            expect(File(tempDir, "res-backends/web/app/style/huge.scss").exists()).toBe(false)
             expect(File(tempDir, "res-backends/android/res/drawable-xhdpi/app_drawable_xhdpi_badge.png").isFile).toBe(true)
             expect(File(tempDir, "res-backends/android/res/drawable/app_drawable_favicon.xml").isFile).toBe(true)
 

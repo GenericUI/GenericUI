@@ -154,7 +154,8 @@ val genericUiResourceZeroBakingSuite: JestSuiteNode = jestSuite("GenericUiResour
             expect(regKt.contains("table.registerResourceId(XmlResourceID(")).toBe(true)
             expect(regKt.contains("\"config\", \"app/xml/config.xml\"))")).toBe(true)
             expect(regKt.contains("table.registerResourceId(StyleResourceID(")).toBe(true)
-            expect(regKt.contains("\"app\", \"app/style/app.scss\"))")).toBe(true)
+            expect(regKt.contains("\"app\", \"app/style/app.css\"))")).toBe(true)
+            expect(regKt.contains("app/style/app.scss")).toBe(false)
 
             // Scalar STRING constant is still registered with StringResourceID
             expect(regKt.contains("table.registerString(StringResourceID(")).toBe(true)
@@ -170,7 +171,7 @@ val genericUiResourceZeroBakingSuite: JestSuiteNode = jestSuite("GenericUiResour
             expect(File(webDir, "app/raw/readme.txt").readText(Charsets.UTF_8)).toBe(readmeText)
             expect(File(webDir, "app/font/custom.ttf").readBytes().contentEquals(fontBytes)).toBe(true)
             expect(File(webDir, "app/xml/config.xml").readText(Charsets.UTF_8)).toBe(xmlText)
-            expect(File(webDir, "app/style/app.scss").readText(Charsets.UTF_8)).toBe(scssText)
+            expect(File(webDir, "app/style/app.scss").exists()).toBe(false)
 
             val webResJson = File(webDir, "genericui-resources.json").readText(Charsets.UTF_8)
             expect(webResJson.contains("\"app/logo.png\":")).toBe(true)
@@ -194,12 +195,15 @@ val genericUiResourceZeroBakingSuite: JestSuiteNode = jestSuite("GenericUiResour
             expect(manifestJson.contains(b64.encodeToString(readmeText.toByteArray(Charsets.UTF_8)))).toBe(true)
             expect(manifestJson.contains(b64.encodeToString(fontBytes))).toBe(true)
             expect(manifestJson.contains(b64.encodeToString(xmlText.toByteArray(Charsets.UTF_8)))).toBe(true)
-            expect(manifestJson.contains(b64.encodeToString(scssText.toByteArray(Charsets.UTF_8)))).toBe(true)
+            expect(manifestJson.contains(b64.encodeToString(scssText.toByteArray(Charsets.UTF_8)))).toBe(false)
+            expect(manifestJson.contains("\"app/style/app.css\"")).toBe(true)
+            expect(manifestJson.contains("\"app/style/app.scss\"")).toBe(false)
 
             val winDir = File(backendOutDir, "windows")
             val winRc = File(winDir, "genericui_resources.rc").readText(Charsets.UTF_8)
             expect(winRc.contains("RCDATA")).toBe(true)
             expect(winRc.contains("IDS_STRING_APP_TITLE")).toBe(true)
+            expect(winRc.contains("app.scss")).toBe(false)
             expect(File(winDir, "assets/drawable/logo.png").readBytes().contentEquals(pngBytes)).toBe(true)
             expect(File(winDir, "assets/drawable/photo.jpg").readBytes().contentEquals(jpgBytes)).toBe(true)
             expect(File(winDir, "assets/drawable/badge.svg").readText(Charsets.UTF_8)).toBe(svgText)
@@ -207,7 +211,7 @@ val genericUiResourceZeroBakingSuite: JestSuiteNode = jestSuite("GenericUiResour
             expect(File(winDir, "assets/raw/readme.txt").readText(Charsets.UTF_8)).toBe(readmeText)
             expect(File(winDir, "assets/font/custom.ttf").readBytes().contentEquals(fontBytes)).toBe(true)
             expect(File(winDir, "assets/xml/config.xml").readText(Charsets.UTF_8)).toBe(xmlText)
-            expect(File(winDir, "assets/style/app.scss").readText(Charsets.UTF_8)).toBe(scssText)
+            expect(File(winDir, "assets/style/app.scss").exists()).toBe(false)
 
             val linuxC = File(backendOutDir, "linux/genericui_app_resources.c").readText(Charsets.UTF_8)
             expect(linuxC.contains("genericui_res_lookup_app")).toBe(true)
@@ -219,7 +223,7 @@ val genericUiResourceZeroBakingSuite: JestSuiteNode = jestSuite("GenericUiResour
             expect(linuxC.contains("\"raw_readme_txt\"")).toBe(true)
             expect(linuxC.contains("\"font_custom_ttf\"")).toBe(true)
             expect(linuxC.contains("\"xml_config_xml\"")).toBe(true)
-            expect(linuxC.contains("\"style_app_scss\"")).toBe(true)
+            expect(linuxC.contains("\"style_app_scss\"")).toBe(false)
             expect(linuxC.contains("0xde,0xad,0xbe,0xef")).toBe(true)
 
             val androidResDir = File(backendOutDir, "android/res")

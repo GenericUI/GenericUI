@@ -132,12 +132,14 @@ class StyledWidgetVisualController(
 
     var lastComponentStyle: ComponentStyle? = null
         set(value) {
+            if (field == value) return
             field = value
             invalidate()
         }
 
     var lastComputedStyle: ComputedStyle? = null
         set(value) {
+            if (field == value) return
             field = value
             invalidate()
         }

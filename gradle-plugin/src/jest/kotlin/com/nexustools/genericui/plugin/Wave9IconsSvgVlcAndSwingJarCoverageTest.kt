@@ -209,22 +209,9 @@ val wave9IconsSvgVlcAndSwingJarSuite: JestSuiteNode = jestSuite("Wave9 Icons, SV
         expect(unsupportedResult.warnings.isNotEmpty()).toEqual(true)
     }
 
-    test("GenericUiVlcBundler stages Windows/macOS/Linux VLC runtimes, cross-compiles Opus-fix plugins, and validates isUpToDate") {
+    test("GenericUiVlcBundler stages Windows/macOS/Linux VLC runtimes and validates isUpToDate") {
         val root = wave9Group5TempDir("wave9-vlc-bundler")
         try {
-            // Prepare fake Konan deps directory supporting MinGW gcc + LLVM clang + Mingw sysroot + Linux x64/arm64 sysroots
-            val konanDeps = File(root, "konan-deps").apply { mkdirs() }
-            val llvmBin = File(konanDeps, "llvm-19.0.0-test/bin").apply { mkdirs() }
-            File(llvmBin, "clang").writeText("clang")
-            File(llvmBin, "clang.exe").writeText("clang.exe")
-            val mingwDir = File(konanDeps, "msys2-mingw-w64-x86_64-2").apply { mkdirs() }
-            File(mingwDir, "bin").mkdirs()
-            File(mingwDir, "bin/gcc.exe").writeText("gcc")
-            File(mingwDir, "x86_64-w64-mingw32/include").mkdirs()
-            File(mingwDir, "x86_64-w64-mingw32/lib").mkdirs()
-            File(konanDeps, "x86_64-unknown-linux-gnu-gcc-8.3.0/x86_64-unknown-linux-gnu/sysroot/usr/include").mkdirs()
-            File(konanDeps, "aarch64-unknown-linux-gnu-gcc-8.3.0/aarch64-unknown-linux-gnu/sysroot/usr/include").mkdirs()
-
             // Prepare fake multi-platform VLC source SDK directory pointed via GENERICUI_VLC_DIR env var
             val vlcSdk = File(root, "vlc-sdk").apply { mkdirs() }
             val winSrc = File(vlcSdk, "windows").apply { mkdirs() }
@@ -247,8 +234,6 @@ val wave9IconsSvgVlcAndSwingJarSuite: JestSuiteNode = jestSuite("Wave9 Icons, SV
             File(linuxSrc, "vlc/plugins/codec").mkdirs()
             File(linuxSrc, "vlc/plugins/codec/libopus_plugin.so").writeBytes(byteArrayOf(5, 6))
 
-            val recordedCommands = mutableListOf<List<String>>()
-            GenericUiVlcBundler.konanDepsDirOverrideForTesting = konanDeps
             GenericUiVlcBundler.envOverrideForTesting = { key ->
                 when (key) {
                     "GENERICUI_VLC_DIR" -> vlcSdk.absolutePath
@@ -256,19 +241,8 @@ val wave9IconsSvgVlcAndSwingJarSuite: JestSuiteNode = jestSuite("Wave9 Icons, SV
                 }
             }
 
-            // Stage Windows + Linux while emulating Windows host (falling back from MinGW gcc to Konan clang+sysroot)
+            // Stage Windows + Linux while emulating Windows host
             GenericUiVlcBundler.hostOsOverrideForTesting = "Windows 11"
-            GenericUiVlcBundler.hostArchOverrideForTesting = "amd64"
-            GenericUiVlcBundler.compileCProcessRunnerForTesting = { cmd, outFile ->
-                recordedCommands.add(cmd)
-                if (File(cmd.first()).name == "gcc.exe") {
-                    false
-                } else {
-                    outFile.parentFile?.mkdirs()
-                    outFile.writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
-                    true
-                }
-            }
 
             val outDir = File(root, "vlc-out")
             GenericUiVlcBundler.stage(
@@ -281,13 +255,8 @@ val wave9IconsSvgVlcAndSwingJarSuite: JestSuiteNode = jestSuite("Wave9 Icons, SV
                 targetPlatforms = setOf("windows", "linux")
             )
 
-            val winPlugin = File(outDir, "windows/plugins/codec/${GenericUiVlcOpusFixPluginSource.PLUGIN_STEM}.dll")
-            val linX64 = File(outDir, "linux/plugins/codec/libgenericui_opus_fix_x64_plugin.so")
-            val linArm64 = File(outDir, "linux/plugins/codec/libgenericui_opus_fix_arm64_plugin.so")
-            expect(winPlugin.isFile).toEqual(true)
-            expect(linX64.isFile).toEqual(true)
-            expect(linArm64.isFile).toEqual(true)
-            expect(recordedCommands.any { it.contains("--target=x86_64-w64-mingw32") }).toEqual(true)
+            expect(File(outDir, "windows/libvlc.dll").isFile).toEqual(true)
+            expect(File(outDir, "linux/libvlc.so.5").isFile).toEqual(true)
 
             val winUpToDate = GenericUiVlcBundler.isUpToDate(
                 outDir = outDir,
@@ -298,20 +267,8 @@ val wave9IconsSvgVlcAndSwingJarSuite: JestSuiteNode = jestSuite("Wave9 Icons, SV
             )
             expect(winUpToDate).toEqual(true)
 
-            // Emulate macOS host for macOS VLC + Opus-fix universal->single-arch fallback + isUpToDate
+            // Emulate macOS host for macOS VLC + isUpToDate
             GenericUiVlcBundler.hostOsOverrideForTesting = "Mac OS X"
-            GenericUiVlcBundler.hostArchOverrideForTesting = "aarch64"
-            GenericUiVlcBundler.compileCProcessRunnerForTesting = { cmd, outFile ->
-                recordedCommands.add(cmd)
-                val isUniversal = cmd.count { it == "-arch" } == 2
-                if (isUniversal) {
-                    false
-                } else {
-                    outFile.parentFile?.mkdirs()
-                    outFile.writeBytes(byteArrayOf(0xCF.toByte(), 0xFA.toByte(), 0xED.toByte(), 0xFE.toByte()))
-                    true
-                }
-            }
 
             GenericUiVlcBundler.stage(
                 outDir = outDir,
@@ -322,7 +279,7 @@ val wave9IconsSvgVlcAndSwingJarSuite: JestSuiteNode = jestSuite("Wave9 Icons, SV
                 searchSystem = false,
                 targetPlatforms = setOf("macos")
             )
-            expect(File(outDir, "macos/plugins/${GenericUiVlcOpusFixPluginSource.PLUGIN_STEM}.dylib").isFile).toEqual(true)
+            expect(File(outDir, "macos/libvlc.5.dylib").isFile).toEqual(true)
             expect(
                 GenericUiVlcBundler.isUpToDate(
                     outDir = outDir,
@@ -333,11 +290,8 @@ val wave9IconsSvgVlcAndSwingJarSuite: JestSuiteNode = jestSuite("Wave9 Icons, SV
                 )
             ).toEqual(true)
         } finally {
-            GenericUiVlcBundler.konanDepsDirOverrideForTesting = null
             GenericUiVlcBundler.hostOsOverrideForTesting = null
-            GenericUiVlcBundler.hostArchOverrideForTesting = null
             GenericUiVlcBundler.envOverrideForTesting = null
-            GenericUiVlcBundler.compileCProcessRunnerForTesting = null
             root.deleteRecursively()
         }
     }

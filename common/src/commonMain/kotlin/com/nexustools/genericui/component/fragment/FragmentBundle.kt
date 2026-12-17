@@ -9,26 +9,27 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  */
 class FragmentBundle {
     private val map = linkedMapOf<String, Any?>()
+    private val numericKinds = mutableMapOf<String, Char>()
 
-    fun putString(key: String, value: String?) { map[key] = value }
+    fun putString(key: String, value: String?) { numericKinds.remove(key); map[key] = value }
     fun getString(key: String, defaultValue: String? = null): String? = map[key] as? String ?: defaultValue
 
-    fun putInt(key: String, value: Int) { map[key] = value }
+    fun putInt(key: String, value: Int) { numericKinds[key] = 'i'; map[key] = value }
     fun getInt(key: String, defaultValue: Int = 0): Int = map[key] as? Int ?: defaultValue
 
-    fun putLong(key: String, value: Long) { map[key] = value }
+    fun putLong(key: String, value: Long) { numericKinds[key] = 'l'; map[key] = value }
     fun getLong(key: String, defaultValue: Long = 0L): Long = map[key] as? Long ?: defaultValue
 
-    fun putFloat(key: String, value: Float) { map[key] = value }
+    fun putFloat(key: String, value: Float) { numericKinds[key] = 'f'; map[key] = value }
     fun getFloat(key: String, defaultValue: Float = 0f): Float = map[key] as? Float ?: defaultValue
 
-    fun putDouble(key: String, value: Double) { map[key] = value }
+    fun putDouble(key: String, value: Double) { numericKinds[key] = 'd'; map[key] = value }
     fun getDouble(key: String, defaultValue: Double = 0.0): Double = map[key] as? Double ?: defaultValue
 
-    fun putBoolean(key: String, value: Boolean) { map[key] = value }
+    fun putBoolean(key: String, value: Boolean) { numericKinds.remove(key); map[key] = value }
     fun getBoolean(key: String, defaultValue: Boolean = false): Boolean = map[key] as? Boolean ?: defaultValue
 
-    fun putStringList(key: String, value: List<String>?) { map[key] = value?.toList() }
+    fun putStringList(key: String, value: List<String>?) { numericKinds.remove(key); map[key] = value?.toList() }
     fun getStringList(key: String, defaultValue: List<String> = emptyList()): List<String> {
         val raw = map[key] ?: return defaultValue
         return if (raw is List<*>) raw.filterIsInstance<String>() else defaultValue
@@ -36,21 +37,28 @@ class FragmentBundle {
 
     fun containsKey(key: String): Boolean = map.containsKey(key)
     fun keys(): Set<String> = map.keys.toSet()
-    fun clear() = map.clear()
+    fun clear() {
+        map.clear()
+        numericKinds.clear()
+    }
 
     /**
      * Stores an arbitrary [value] under [key]. Values of type `String`, `Int`, `Long`, `Float`, `Double`,
      * `Boolean`, and `List<String>` remain readable through the typed getters ([getString], [getInt], ...);
      * any other type is stored as-is and readable via [get].
      */
-    fun put(key: String, value: Any?) { map[key] = value }
+    fun put(key: String, value: Any?) { numericKinds.remove(key); map[key] = value }
 
     /** Returns the raw value stored under [key], or `null` if absent. */
     operator fun get(key: String): Any? = map[key]
 
     /** Copies every entry of [other] into this bundle (overwriting existing keys). */
     fun putAll(other: FragmentBundle) {
+        for (k in other.map.keys) {
+            numericKinds.remove(k)
+        }
         map.putAll(other.map)
+        numericKinds.putAll(other.numericKinds)
     }
 
     /** Returns a read-only snapshot of all entries in this bundle. */
@@ -97,7 +105,7 @@ class FragmentBundle {
             val value = map[key]
             appendJsonString(sb, key)
             sb.append(':')
-            appendTypedEntry(sb, key, value)
+            appendTypedEntry(sb, key, value, numericKinds[key])
         }
         sb.append('}')
         return sb.toString()
@@ -398,6 +406,12 @@ class FragmentBundle {
             val root = JsonParser(json).parseRootObject()
             val bundle = FragmentBundle()
             for ((key, rawValue) in root) {
+                if (rawValue is Map<*, *>) {
+                    val tag = rawValue["t"] as? String
+                    if (tag == "i" || tag == "l" || tag == "f" || tag == "d") {
+                        bundle.numericKinds[key] = tag[0]
+                    }
+                }
                 bundle.map[key] = decodeEntry(key, rawValue)
             }
             return bundle
@@ -429,7 +443,12 @@ class FragmentBundle {
             return bundle
         }
 
-        private fun appendTypedEntry(sb: StringBuilder, key: String, value: Any?) {
+        private fun appendTypedEntry(
+            sb: StringBuilder,
+            key: String,
+            value: Any?,
+            typeHint: Char? = null
+        ) {
             sb.append('{')
             when (value) {
                 null -> sb.append("\"t\":\"n\",\"v\":null")
@@ -441,21 +460,48 @@ class FragmentBundle {
                     sb.append("\"t\":\"b\",\"v\":")
                     sb.append(if (value) "true" else "false")
                 }
-                is Int -> {
-                    sb.append("\"t\":\"i\",\"v\":")
-                    sb.append(value)
-                }
                 is Long -> {
                     sb.append("\"t\":\"l\",\"v\":")
                     sb.append(value)
                 }
-                is Double -> {
-                    sb.append("\"t\":\"d\",\"v\":")
-                    appendFloatingLiteral(sb, value.isFinite(), value.isNaN(), value < 0.0, value.toString())
-                }
-                is Float -> {
-                    sb.append("\"t\":\"f\",\"v\":")
-                    appendFloatingLiteral(sb, value.isFinite(), value.isNaN(), value < 0f, value.toString())
+                is Number -> {
+                    when (typeHint) {
+                        'i' -> {
+                            sb.append("\"t\":\"i\",\"v\":")
+                            sb.append(value.toInt())
+                        }
+                        'l' -> {
+                            sb.append("\"t\":\"l\",\"v\":")
+                            sb.append(value.toLong())
+                        }
+                        'f' -> {
+                            val f = value.toFloat()
+                            sb.append("\"t\":\"f\",\"v\":")
+                            appendFloatingLiteral(sb, f.isFinite(), f.isNaN(), f < 0f, f.toString())
+                        }
+                        'd' -> {
+                            val d = value.toDouble()
+                            sb.append("\"t\":\"d\",\"v\":")
+                            appendFloatingLiteral(sb, d.isFinite(), d.isNaN(), d < 0.0, d.toString())
+                        }
+                        else -> {
+                            val d = value.toDouble()
+                            val isNegativeZero = d == 0.0 && (1.0 / d) < 0.0
+                            if (!d.isFinite() || d % 1.0 != 0.0 || isNegativeZero || d < Int.MIN_VALUE || d > Int.MAX_VALUE) {
+                                sb.append("\"t\":\"d\",\"v\":")
+                                appendFloatingLiteral(sb, d.isFinite(), d.isNaN(), d < 0.0, d.toString())
+                            } else if (value is Int) {
+                                sb.append("\"t\":\"i\",\"v\":")
+                                sb.append(value)
+                            } else if (value is Float) {
+                                sb.append("\"t\":\"f\",\"v\":")
+                                appendFloatingLiteral(sb, value.isFinite(), value.isNaN(), value < 0f, value.toString())
+                            } else {
+                                sb.append("\"t\":\"d\",\"v\":")
+                                appendFloatingLiteral(sb, d.isFinite(), d.isNaN(), d < 0.0, d.toString())
+                            }
+                        }
+                    }
                 }
                 is List<*> -> {
                     if (!value.all { it is String }) {

@@ -10,7 +10,7 @@ import com.nexustools.genericui.style.css.StyledVisualSpec
  * Pure-text Curses [StyledContainerNativeImpl] translating [StyledVisualSpec] background and border
  * attributes into terminal cells and box-drawing borders.
  */
-class CursesStyledContainerNativeImpl(
+internal class CursesStyledContainerNativeImpl(
     val component: StyledContainer = StyledContainer(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

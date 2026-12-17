@@ -6,6 +6,7 @@ import com.nexustools.genericui.component.fragment.Fragment
 import com.nexustools.genericui.component.fragment.FragmentBundle
 import com.nexustools.genericui.component.layout.Container
 import com.nexustools.genericui.component.layout.FlexBox
+import com.nexustools.genericui.component.layout.ScrollView
 import com.nexustools.genericui.component.layout.styled.StyledContainer
 import com.nexustools.genericui.component.media.Image
 import com.nexustools.genericui.component.shell.Application
@@ -23,6 +24,7 @@ import com.nexustools.genericui.enums.bootstrap.BootstrapSize
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.enums.bootstrap.DisplayMode
 import com.nexustools.genericui.enums.bootstrap.FlexDirection
+import com.nexustools.genericui.enums.bootstrap.FontWeight
 import com.nexustools.genericui.enums.bootstrap.JustifyContent
 import com.nexustools.genericui.enums.bootstrap.OverflowBehavior
 import com.nexustools.genericui.enums.bootstrap.TextOverflow
@@ -31,6 +33,8 @@ import com.nexustools.genericui.enums.css.CssCursor
 import com.nexustools.genericui.enums.css.CssDisplay
 import com.nexustools.genericui.enums.css.CssPointerEvents
 import com.nexustools.genericui.enums.css.CssWhiteSpace
+import com.nexustools.genericui.enums.system.BackendTarget
+import com.nexustools.genericui.enums.ui.GlassSurfaceStyle
 import com.nexustools.genericui.enums.ui.ObjectFit
 import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.res.DataUrlCodec
@@ -43,6 +47,7 @@ import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.theme.SystemThemeDetector
 import com.nexustools.genericui.window.IWindow
 import com.nexustools.genericui.window.TitleBar
+import com.nexustools.genericui.window.WindowConfiguration
 
 private data class ChromiumThemePalette(
     val isDark: Boolean,
@@ -135,9 +140,52 @@ open class TabbedFragment(
 
     private var hasExplicitViewportWidth: Boolean = false
 
+    /** Most recently reported viewport width in density-independent dp, if known. */
+    var currentViewportWidthDp: Int? = null
+        private set
+
+    private var lastDensityScale: Float = 1.0f
+    private var lastSyncedHybridCollapsed: Boolean? = null
+    private var lastSyncedCompactPlacement: CompactChromePlacement? = null
+    private var lastSyncedThemeDark: Boolean? = null
+
+    private fun resolveActiveBackendTarget(): BackendTarget? =
+        (resolveActiveFactory() ?: GenericUI.activeFactory)?.backendTarget
+
+    private val isHybridCollapsed: Boolean
+        get() {
+            val effective = chromeModeOverride ?: config.chromeMode
+            if (effective != TabbedChromeMode.HYBRID) return false
+            val widthDp = currentViewportWidthDp
+            return when (resolveActiveBackendTarget()) {
+                BackendTarget.IOS, BackendTarget.Android ->
+                    widthDp == null || widthDp < config.mobileBreakpointWidthPx
+                BackendTarget.IPadOS ->
+                    widthDp != null && widthDp < config.mobileBreakpointWidthPx
+                else ->
+                    widthDp != null && widthDp < config.mobileBreakpointWidthPx
+            }
+        }
+
+    /** `true` when [TabbedChromeMode.HYBRID] is currently in its collapsed compact chrome state. */
+    val isCompactHybridChromeActive: Boolean
+        get() = isHybridCollapsed
+
+    /** Resolved placement of the compact chrome bar when [isCompactHybridChromeActive] is `true`. */
+    val resolvedCompactChromePlacement: CompactChromePlacement
+        get() {
+            if (config.compactChromePlacement != CompactChromePlacement.PLATFORM_DEFAULT) {
+                return config.compactChromePlacement
+            }
+            return when (resolveActiveBackendTarget()) {
+                BackendTarget.IOS, BackendTarget.IPadOS -> CompactChromePlacement.BOTTOM
+                else -> CompactChromePlacement.TOP
+            }
+        }
+
     /**
      * Resolved [TabbedChromeMode] after evaluating [chromeModeOverride], [TabbedFragmentConfig.chromeMode],
-     * and [currentViewportWidthPx].
+     * [currentViewportWidthDp], and [currentViewportWidthPx].
      */
     val resolvedChromeMode: TabbedChromeMode
         get() {
@@ -145,10 +193,13 @@ open class TabbedFragment(
             return when (effective) {
                 TabbedChromeMode.DESKTOP_BROWSER_TABS -> TabbedChromeMode.DESKTOP_BROWSER_TABS
                 TabbedChromeMode.MOBILE_SWITCHER_PILL -> TabbedChromeMode.MOBILE_SWITCHER_PILL
+                TabbedChromeMode.HYBRID ->
+                    if (isHybridCollapsed) TabbedChromeMode.HYBRID else TabbedChromeMode.DESKTOP_BROWSER_TABS
                 TabbedChromeMode.AUTO -> {
+                    val widthCheck = currentViewportWidthDp ?: currentViewportWidthPx
                     if (!hasExplicitViewportWidth && GenericUI.activeFactory?.backendTarget?.isMobile == true) {
                         TabbedChromeMode.MOBILE_SWITCHER_PILL
-                    } else if (currentViewportWidthPx in 1 until config.mobileBreakpointWidthPx) {
+                    } else if (widthCheck in 1 until config.mobileBreakpointWidthPx) {
                         TabbedChromeMode.MOBILE_SWITCHER_PILL
                     } else {
                         TabbedChromeMode.DESKTOP_BROWSER_TABS
@@ -176,7 +227,7 @@ open class TabbedFragment(
     }
 
     private val themeChangeListener: (ThemeMode) -> Unit = { _ ->
-        if (chromeInitialized && resolvedChromeStyle == TabbedChromeStyle.CHROMIUM) {
+        if (chromeInitialized && (resolvedChromeStyle == TabbedChromeStyle.CHROMIUM || isHybridCollapsed)) {
             syncChromeLayout()
         }
     }
@@ -196,9 +247,9 @@ open class TabbedFragment(
     val resolvedChromeStyle: TabbedChromeStyle
         get() = chromeStyleOverride ?: config.chromeStyle
 
-    /** `true` when responsive layout currently resolves to [TabbedChromeMode.MOBILE_SWITCHER_PILL]. */
+    /** `true` when responsive layout currently resolves to compact chrome ([TabbedChromeMode.MOBILE_SWITCHER_PILL] or collapsed [TabbedChromeMode.HYBRID]). */
     val isCompactMode: Boolean
-        get() = resolvedChromeMode == TabbedChromeMode.MOBILE_SWITCHER_PILL
+        get() = resolvedChromeMode == TabbedChromeMode.MOBILE_SWITCHER_PILL || isHybridCollapsed
 
     /** `true` when [desktopTabStripContainer] is currently embedded into the host [TitleBar]. */
     val isEmbeddedInTitleBar: Boolean
@@ -288,9 +339,122 @@ open class TabbedFragment(
         addClass("genericui-tabbed-mobile-title")
     }
 
+    /** Unified compact chrome bar container rendered when [isCompactHybridChromeActive] is `true`. */
+    val compactChromeBarContainer: StyledContainer = object : StyledContainer(
+        classPrefix = "styled-container",
+        tagName = "genericui:styled-container"
+    ) {
+        override fun onThemeChanged() {
+            super.onThemeChanged()
+            if (chromeInitialized && (resolvedChromeStyle == TabbedChromeStyle.CHROMIUM || isHybridCollapsed)) {
+                syncChromeLayout()
+            }
+        }
+    }.apply {
+        isVisible = false
+        addClass("gui-tab-compact-bar", "genericui-tabbed-compact-bar")
+        setAttribute("data-gui-tab-compact-bar", "true")
+        bootstrap.display = DisplayMode.FLEX
+        style.update {
+            display = CssDisplay.FLEX
+            flexDirection = FlexDirection.ROW
+            alignItems = AlignItems.CENTER
+            justifyContent = JustifyContent.START
+        }
+    }
+
+    private val compactLeadingSlot: FlexBox = FlexBox().apply {
+        isVisible = false
+        bootstrap.flexDirection = FlexDirection.ROW
+        bootstrap.alignItems = AlignItems.CENTER
+        addClass("gui-tab-compact-leading")
+        style.update {
+            flexShrink = 0f
+        }
+    }
+
+    private val compactCenterSlot: FlexBox = FlexBox().apply {
+        bootstrap.flexDirection = FlexDirection.ROW
+        bootstrap.alignItems = AlignItems.CENTER
+        addClass("gui-tab-compact-center")
+        style.update {
+            flexGrow = 1f
+            minWidth = CssLength.ZERO
+        }
+    }
+
+    private val compactTrailingSlot: FlexBox = FlexBox().apply {
+        isVisible = false
+        bootstrap.flexDirection = FlexDirection.ROW
+        bootstrap.alignItems = AlignItems.CENTER
+        addClass("gui-tab-compact-trailing")
+        style.update {
+            flexShrink = 0f
+        }
+    }
+
+    private val compactTabSelectorTouchWrapper: FlexBox = FlexBox().apply {
+        bootstrap.flexDirection = FlexDirection.ROW
+        bootstrap.alignItems = AlignItems.CENTER
+        bootstrap.justifyContent = JustifyContent.CENTER
+        addClass("gui-tab-compact-selector-touch")
+        style.update {
+            width = CssLength.px(40)
+            height = CssLength.px(40)
+            minWidth = CssLength.px(40)
+            minHeight = CssLength.px(40)
+            flexShrink = 0f
+            cursor = CssCursor.POINTER
+        }
+        setOnClick {
+            compactTabSelectorButton.triggerClick()
+        }
+    }
+
+    /** Compact tab-switcher button inside [compactChromeBarContainer] (Liquid Glass icon on iOS bottom, `[N]` badge on Android top). */
+    val compactTabSelectorButton: Button = StyledButton(
+        text = "0",
+        icon = null,
+        type = null,
+        size = BootstrapSize.SM
+    ).apply {
+        addClass("gui-tab-compact-selector", "genericui-tabbed-compact-selector")
+        setAttribute("data-gui-tab-compact-selector", "true")
+        setOnClick {
+            toggleMobileTabOverview()
+        }
+    }
+
+    private var compactNavbarLeading: AbstractComponent? = null
+    private var compactNavbarCenter: AbstractComponent? = null
+    private var compactNavbarTrailing: AbstractComponent? = null
+
     /** Card-grid container displayed when [isMobileTabOverviewOpen] is `true`. */
     val mobileTabOverviewContainer: Container = Container("div", "genericui-tabbed-mobile-overview").apply {
         isVisible = false
+    }
+
+    private val overviewScrollView: ScrollView by lazy {
+        ScrollView().apply {
+            addClass("gui-tab-overview-scroll")
+            style.update {
+                flexGrow = 1f
+                minHeight = CssLength.ZERO
+                width = CssLength.PERCENT_100
+            }
+        }
+    }
+
+    private val overviewCardsContainer: FlexBox = FlexBox().apply {
+        bootstrap.flexDirection = FlexDirection.COLUMN
+        addClass("gui-tab-overview-cards")
+        style.update {
+            display = CssDisplay.FLEX
+            flexDirection = FlexDirection.COLUMN
+            gap = CssLength.px(10)
+            padding = CssEdgeLengths.px(4)
+            width = CssLength.PERCENT_100
+        }
     }
 
     /** `+` button for requesting a new tab when [TabbedFragmentConfig.showNewTabButton] is enabled. */
@@ -397,6 +561,9 @@ open class TabbedFragment(
     /** Invoked whenever responsive chrome layout is synchronized (e.g. viewport resize or chrome mode change). */
     var onChromeLayoutSynced: ((mode: TabbedChromeMode) -> Unit)? = null
 
+    /** Invoked when [isCompactHybridChromeActive] or [resolvedCompactChromePlacement] changes. */
+    var onChromeModeChanged: ((isCompactHybrid: Boolean, placement: CompactChromePlacement) -> Unit)? = null
+
     init {
         if (id != null) {
             this.id = id
@@ -406,6 +573,8 @@ open class TabbedFragment(
         headerSlotContainer.addChild(mobileHeaderBarContainer)
         addChild(headerSlotContainer, 0)
         addChild(tabNavbarSlotContainer, 1)
+        val stageIdx = children.indexOf(stageContainer)
+        addChild(compactChromeBarContainer, if (stageIdx >= 0) stageIdx + 1 else children.size)
         addChild(mobileTabOverviewContainer)
         chromeInitialized = true
         syncChromeLayout()
@@ -784,15 +953,46 @@ open class TabbedFragment(
         }
     }
 
+    private fun shouldUseAppleGlassChrome(): Boolean =
+        resolvedChromeStyle == TabbedChromeStyle.CHROMIUM &&
+            config.glassChromeOnApple &&
+            resolveActiveBackendTarget()?.isApple == true
+
+    private fun resolveViewportDpFromWidthPx(widthPx: Int): Int =
+        if (lastDensityScale > 0f && lastDensityScale != 1.0f) {
+            (widthPx / lastDensityScale).toInt().coerceAtLeast(1)
+        } else {
+            widthPx
+        }
+
+    private fun needsChromeLayoutSync(
+        previousMode: TabbedChromeMode,
+        previousHybrid: Boolean,
+        previousPlacement: CompactChromePlacement
+    ): Boolean {
+        val nextMode = resolvedChromeMode
+        val nextHybrid = isHybridCollapsed
+        val nextPlacement = resolvedCompactChromePlacement
+        return !chromeInitialized ||
+            lastSyncedChromeMode != nextMode ||
+            previousMode != nextMode ||
+            lastSyncedHybridCollapsed != nextHybrid ||
+            previousHybrid != nextHybrid ||
+            lastSyncedCompactPlacement != nextPlacement ||
+            previousPlacement != nextPlacement
+    }
+
     /** Updates the tracked viewport dimensions and re-evaluates [resolvedChromeMode]. */
     fun updateViewportSize(widthPx: Int, heightPx: Int) {
         val previousMode = resolvedChromeMode
+        val previousHybrid = isHybridCollapsed
+        val previousPlacement = resolvedCompactChromePlacement
         if (widthPx > 0) {
             currentViewportWidthPx = widthPx
             hasExplicitViewportWidth = true
+            currentViewportWidthDp = resolveViewportDpFromWidthPx(widthPx)
         }
-        val newMode = resolvedChromeMode
-        if (!chromeInitialized || lastSyncedChromeMode != newMode || previousMode != newMode) {
+        if (needsChromeLayoutSync(previousMode, previousHybrid, previousPlacement)) {
             syncChromeLayout()
         }
         activeFragment?.onResize(widthPx, heightPx)
@@ -801,14 +1001,40 @@ open class TabbedFragment(
     override fun onResize(viewportWidth: Int, viewportHeight: Int) {
         super.onResize(viewportWidth, viewportHeight)
         val previousMode = resolvedChromeMode
+        val previousHybrid = isHybridCollapsed
+        val previousPlacement = resolvedCompactChromePlacement
         if (viewportWidth > 0) {
             currentViewportWidthPx = viewportWidth
             hasExplicitViewportWidth = true
+            currentViewportWidthDp = viewportWidth
         }
-        val newMode = resolvedChromeMode
-        if (!chromeInitialized || lastSyncedChromeMode != newMode || previousMode != newMode) {
+        if (needsChromeLayoutSync(previousMode, previousHybrid, previousPlacement)) {
             syncChromeLayout()
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: WindowConfiguration) {
+        val previousMode = resolvedChromeMode
+        val previousHybrid = isHybridCollapsed
+        val previousPlacement = resolvedCompactChromePlacement
+        if (newConfig.densityScale > 0f) {
+            lastDensityScale = newConfig.densityScale
+        }
+        val nextDp = newConfig.widthDp.takeIf { it > 0 }
+        if (nextDp != null) {
+            currentViewportWidthDp = nextDp
+        }
+        if (newConfig.widthPx > 0) {
+            currentViewportWidthPx = newConfig.widthPx
+            hasExplicitViewportWidth = true
+        }
+        val themeDark = resolveChromiumPalette().isDark
+        val themeChanged = (resolvedChromeStyle == TabbedChromeStyle.CHROMIUM || isHybridCollapsed) &&
+            lastSyncedThemeDark != themeDark
+        if (needsChromeLayoutSync(previousMode, previousHybrid, previousPlacement) || themeChanged) {
+            syncChromeLayout()
+        }
+        super.onConfigurationChanged(newConfig)
     }
 
     /**
@@ -830,6 +1056,21 @@ open class TabbedFragment(
             tabNavbarSlotContainer.addChild(navbar)
         }
         syncTabNavbarSlot(if (resolvedChromeStyle == TabbedChromeStyle.CHROMIUM) resolveChromiumPalette() else null)
+    }
+
+    /**
+     * Installs or clears the optional leading, center, and trailing components inside the unified
+     * compact chrome bar used when [TabbedChromeMode.HYBRID] collapses.
+     */
+    fun setCompactTabNavbar(
+        leading: AbstractComponent? = null,
+        center: AbstractComponent? = null,
+        trailing: AbstractComponent? = null
+    ) {
+        compactNavbarLeading = leading
+        compactNavbarCenter = center
+        compactNavbarTrailing = trailing
+        rebuildCompactChromeBar()
     }
 
     /**
@@ -1075,13 +1316,16 @@ open class TabbedFragment(
     }
 
     private fun syncTabNavbarSlot(chromiumPalette: ChromiumThemePalette?) {
-        val visible = currentTabNavbar != null
+        val appleGlass = shouldUseAppleGlassChrome() && !isHybridCollapsed
+        val visible = currentTabNavbar != null && !isHybridCollapsed
         tabNavbarSlotContainer.isVisible = visible
+        tabNavbarSlotContainer.glassSurfaceStyle = if (visible && appleGlass) GlassSurfaceStyle.REGULAR else GlassSurfaceStyle.NONE
+        tabNavbarSlotContainer.isFloatingGlassChrome = visible && appleGlass
         tabNavbarSlotContainer.style.update {
             margin = CssEdgeLengths.ZERO
             marginTop = CssLength.ZERO
             if (chromiumPalette != null && resolvedChromeStyle == TabbedChromeStyle.CHROMIUM) {
-                backgroundColor = chromiumPalette.navbarSurface
+                backgroundColor = if (appleGlass) RgbaColor.TRANSPARENT else chromiumPalette.navbarSurface
                 borderWidth = CssEdgeLengths.px(0, 0, 1, 0)
                 borderStyle = CssBorderStyle.SOLID
                 borderBottomColor = chromiumPalette.navbarBottomBorder
@@ -1104,15 +1348,46 @@ open class TabbedFragment(
         }
     }
 
+    private fun ensureCompactBarPlacement(placeAtTop: Boolean) {
+        val currentIdx = children.indexOf(compactChromeBarContainer)
+        if (placeAtTop) {
+            if (currentIdx != 0) {
+                if (currentIdx >= 0) {
+                    removeChild(compactChromeBarContainer)
+                }
+                addChild(compactChromeBarContainer, 0)
+            }
+        } else {
+            val stageIdx = children.indexOf(stageContainer)
+            val targetIdx = if (stageIdx >= 0) stageIdx + 1 else children.size
+            if (currentIdx < 0 || currentIdx != targetIdx) {
+                if (currentIdx >= 0) {
+                    removeChild(compactChromeBarContainer)
+                }
+                val newStageIdx = children.indexOf(stageContainer)
+                val insertAt = if (newStageIdx >= 0) newStageIdx + 1 else children.size
+                addChild(compactChromeBarContainer, insertAt)
+            }
+        }
+    }
+
     private fun syncChromeLayout() {
         if (!chromeInitialized || isSyncingChrome) return
         isSyncingChrome = true
         try {
             syncThemeAndWindowObservers()
             val mode = resolvedChromeMode
+            val hybridCollapsed = isHybridCollapsed
+            val compactPlacement = resolvedCompactChromePlacement
             val style = resolvedChromeStyle
             val hostWindow = resolveHostIWindow()
-            val caps = hostWindow?.titleCapabilities
+            val ownFactory = resolveActiveFactory()
+            val hostFactory = (hostWindow as? Window)?.ExplicitFactory ?: GenericUI.activeFactory
+            val caps = if (ownFactory != null && ownFactory !== hostFactory) {
+                ownFactory.defaultTitleCapabilities
+            } else {
+                hostWindow?.titleCapabilities
+            }
             val isHostActiveForTitleBar = !stoppedForTitleBar && !disposedForTitleBar && !isDisposed
             val shouldEmbedInTitleBar = mode == TabbedChromeMode.DESKTOP_BROWSER_TABS &&
                 style == TabbedChromeStyle.CHROMIUM &&
@@ -1132,15 +1407,35 @@ open class TabbedFragment(
             expectedTb?.beginBatchUpdate()
             try {
                 syncOwnedTitleBarEmbedding(shouldEmbedInTitleBar, hostWindow)
-                if (ownedTitleBarStripAttached) {
+                ensureCompactBarPlacement(placeAtTop = hybridCollapsed && compactPlacement == CompactChromePlacement.TOP)
+
+                if (hybridCollapsed) {
+                    headerSlotContainer.isVisible = false
+                    desktopTabStripContainer.isVisible = false
+                    mobileHeaderBarContainer.isVisible = false
+                    compactChromeBarContainer.isVisible = true
+                } else if (ownedTitleBarStripAttached) {
                     headerSlotContainer.isVisible = false
                     desktopTabStripContainer.isVisible = true
                     mobileHeaderBarContainer.isVisible = false
+                    compactChromeBarContainer.isVisible = false
                 } else {
                     headerSlotContainer.isVisible = true
                     desktopTabStripContainer.isVisible = (mode == TabbedChromeMode.DESKTOP_BROWSER_TABS)
                     mobileHeaderBarContainer.isVisible = (mode == TabbedChromeMode.MOBILE_SWITCHER_PILL)
+                    compactChromeBarContainer.isVisible = false
                 }
+
+                val appleGlassDesktop = style == TabbedChromeStyle.CHROMIUM &&
+                    config.glassChromeOnApple &&
+                    resolveActiveBackendTarget()?.isApple == true &&
+                    !ownedTitleBarStripAttached &&
+                    mode == TabbedChromeMode.DESKTOP_BROWSER_TABS
+                headerSlotContainer.glassSurfaceStyle = if (appleGlassDesktop) GlassSurfaceStyle.REGULAR else GlassSurfaceStyle.NONE
+                headerSlotContainer.isFloatingGlassChrome = appleGlassDesktop
+                desktopTabStripContainer.glassSurfaceStyle = if (appleGlassDesktop) GlassSurfaceStyle.REGULAR else GlassSurfaceStyle.NONE
+                desktopTabStripContainer.isFloatingGlassChrome = appleGlassDesktop
+
                 if (style == TabbedChromeStyle.CHROMIUM) {
                     headerSlotContainer.style.update {
                         padding = CssEdgeLengths.ZERO
@@ -1158,10 +1453,23 @@ open class TabbedFragment(
                     isMobileTabOverviewOpen = false
                     onMobileOverviewStateChanged?.invoke(false)
                 }
+
+                val prevHybridCollapsed = lastSyncedHybridCollapsed
+                val prevPlacement = lastSyncedCompactPlacement
+                val modeOrPlacementChanged = prevHybridCollapsed != null &&
+                    (prevHybridCollapsed != hybridCollapsed || prevPlacement != compactPlacement)
+
                 lastSyncedChromeMode = mode
+                lastSyncedHybridCollapsed = hybridCollapsed
+                lastSyncedCompactPlacement = compactPlacement
+                lastSyncedThemeDark = resolveChromiumPalette().isDark
+
                 rebuildChrome()
                 syncOverviewVisibility()
                 onChromeLayoutSynced?.invoke(mode)
+                if (modeOrPlacementChanged) {
+                    onChromeModeChanged?.invoke(hybridCollapsed, compactPlacement)
+                }
             } finally {
                 expectedTb?.endBatchUpdate()
             }
@@ -1172,7 +1480,7 @@ open class TabbedFragment(
 
     private fun syncOverviewVisibility() {
         val showOverview = isMobileTabOverviewOpen &&
-            resolvedChromeMode == TabbedChromeMode.MOBILE_SWITCHER_PILL
+            (resolvedChromeMode == TabbedChromeMode.MOBILE_SWITCHER_PILL || isHybridCollapsed)
         mobileTabOverviewContainer.isVisible = showOverview
         stageContainer.isVisible = !showOverview
     }
@@ -1180,6 +1488,9 @@ open class TabbedFragment(
     private fun rebuildChrome() {
         rebuildDesktopTabStrip()
         rebuildMobileHeaderBar()
+        if (isHybridCollapsed) {
+            rebuildCompactChromeBar()
+        }
         if (isMobileTabOverviewOpen) {
             rebuildMobileOverviewGrid()
         }
@@ -1509,6 +1820,7 @@ open class TabbedFragment(
         val palette = resolveChromiumPalette()
         val embeddedInTitleBar = ownedTitleBarStripAttached
         val connectToNavbar = config.connectActiveTabToNavbar
+        val appleGlass = shouldUseAppleGlassChrome()
 
         tabHeaderRefs.clear()
         desktopTabStripContainer.clearChildren()
@@ -1525,7 +1837,7 @@ open class TabbedFragment(
         desktopTabStripContainer.setAttribute("data-gui-tab-connect", connectToNavbar.toString())
         desktopTabStripContainer.setAttribute("data-gui-theme", if (palette.isDark) "dark" else "light")
         desktopTabStripContainer.style.update {
-            backgroundColor = if (embeddedInTitleBar) RgbaColor.TRANSPARENT else palette.stripSurface
+            backgroundColor = if (embeddedInTitleBar || appleGlass) RgbaColor.TRANSPARENT else palette.stripSurface
             display = CssDisplay.FLEX
             flexDirection = FlexDirection.ROW
             alignItems = AlignItems.END
@@ -1665,6 +1977,12 @@ open class TabbedFragment(
     ): StyledContainer {
         val textColor = if (isActive) palette.activeText else palette.inactiveText
         val connectBottom = isActive && connectToNavbar
+        val appleGlass = shouldUseAppleGlassChrome()
+        val activeTabBackground = if (appleGlass) {
+            if (palette.isDark) RgbaColor(255, 255, 255, 46) else RgbaColor(255, 255, 255, 168)
+        } else {
+            palette.activeTabSurface
+        }
 
         val tabItem = StyledContainer().apply {
             addClass("genericui-tabbed-chip", "gui-tab-item", "gui-tab-item--chromium")
@@ -1684,7 +2002,7 @@ open class TabbedFragment(
 
             bootstrap.display = DisplayMode.FLEX
             style.update {
-                backgroundColor = if (isActive) palette.activeTabSurface else RgbaColor.TRANSPARENT
+                backgroundColor = if (isActive) activeTabBackground else RgbaColor.TRANSPARENT
                 display = CssDisplay.FLEX
                 flexDirection = FlexDirection.ROW
                 alignItems = AlignItems.CENTER
@@ -1941,8 +2259,395 @@ open class TabbedFragment(
         mobileHeaderBarContainer.addChild(trailingActions)
     }
 
+    private fun mountIntoCompactSlot(slot: FlexBox, child: AbstractComponent?) {
+        slot.clearChildren()
+        if (child != null) {
+            val prevParent = child.parent
+            if (prevParent is AbstractContainer && prevParent !== slot) {
+                prevParent.removeChild(child)
+            }
+            slot.addChild(child)
+            slot.isVisible = true
+        } else {
+            slot.isVisible = false
+        }
+    }
+
+    private fun rebuildCompactChromeBar() {
+        val placement = resolvedCompactChromePlacement
+        val isBottom = placement == CompactChromePlacement.BOTTOM
+        val isHybrid = isHybridCollapsed
+        val isApple = resolveActiveBackendTarget()?.isApple == true
+        val useAppleGlassPill = isBottom && (config.glassChromeOnApple || !isApple)
+        val palette = resolveChromiumPalette()
+
+        compactChromeBarContainer.clearChildren()
+        compactLeadingSlot.clearChildren()
+        compactCenterSlot.clearChildren()
+        compactTrailingSlot.clearChildren()
+        compactTabSelectorTouchWrapper.clearChildren()
+
+        mountIntoCompactSlot(compactLeadingSlot, compactNavbarLeading)
+        mountIntoCompactSlot(compactCenterSlot, compactNavbarCenter)
+        compactCenterSlot.isVisible = true
+        mountIntoCompactSlot(compactTrailingSlot, compactNavbarTrailing)
+
+        val selectorParent = compactTabSelectorButton.parent
+        if (selectorParent is AbstractContainer) {
+            selectorParent.removeChild(compactTabSelectorButton)
+        }
+
+        compactChromeBarContainer.setAttribute(
+            "data-gui-compact-placement",
+            if (isBottom) "bottom" else "top"
+        )
+        compactChromeBarContainer.setAttribute("data-gui-theme", if (palette.isDark) "dark" else "light")
+
+        if (isBottom) {
+            compactChromeBarContainer.isFloatingGlassChrome = isHybrid
+            compactChromeBarContainer.glassSurfaceStyle = GlassSurfaceStyle.NONE
+            compactChromeBarContainer.style.update {
+                backgroundColor = RgbaColor.TRANSPARENT
+                display = CssDisplay.FLEX
+                flexDirection = FlexDirection.ROW
+                alignItems = AlignItems.CENTER
+                justifyContent = JustifyContent.START
+                width = CssLength.PERCENT_100
+                flexShrink = 0f
+                gap = CssLength.px(10)
+                padding = CssEdgeLengths.px(6, 12, 8, 12)
+                margin = CssEdgeLengths.ZERO
+                height = null
+                minHeight = CssLength.px(58)
+                borderWidth = CssEdgeLengths.ZERO
+                borderStyle = CssBorderStyle.NONE
+                borderBottomColor = null
+            }
+
+            compactTabSelectorButton.text = ""
+            if (compactTabSelectorButton.image?.sourceUrl != CHROMIUM_COMPACT_TAB_SWITCHER_DATA_URL) {
+                compactTabSelectorButton.setImage(CHROMIUM_COMPACT_TAB_SWITCHER_DATA_URL, tintToTheme = true)
+            }
+            compactTabSelectorButton.glassSurfaceStyle = if (useAppleGlassPill) {
+                GlassSurfaceStyle.REGULAR
+            } else {
+                GlassSurfaceStyle.NONE
+            }
+            compactTabSelectorButton.glassSurfaceCornerRadiusPx = if (useAppleGlassPill) 999f else null
+            compactTabSelectorButton.isFloatingGlassChrome = useAppleGlassPill
+            compactTabSelectorButton.style.update {
+                width = CssLength.px(44)
+                height = CssLength.px(44)
+                minWidth = CssLength.px(44)
+                minHeight = CssLength.px(44)
+                flexShrink = 0f
+                padding = CssEdgeLengths.ZERO
+                margin = CssEdgeLengths.ZERO
+                borderRadius = CssCornerRadii.px(999)
+                borderWidth = CssEdgeLengths.ZERO
+                borderStyle = CssBorderStyle.NONE
+                borderColor = null
+                backgroundColor = if (useAppleGlassPill && isApple) RgbaColor.TRANSPARENT else palette.controlSubtleSurface
+                color = palette.activeText
+                cursor = CssCursor.POINTER
+            }
+
+            compactChromeBarContainer.addChild(compactLeadingSlot)
+            compactChromeBarContainer.addChild(compactCenterSlot)
+            compactChromeBarContainer.addChild(compactTabSelectorButton)
+            compactChromeBarContainer.addChild(compactTrailingSlot)
+        } else {
+            compactChromeBarContainer.isFloatingGlassChrome = false
+            compactChromeBarContainer.glassSurfaceStyle = GlassSurfaceStyle.NONE
+            compactChromeBarContainer.style.update {
+                backgroundColor = palette.stripSurface
+                display = CssDisplay.FLEX
+                flexDirection = FlexDirection.ROW
+                alignItems = AlignItems.CENTER
+                justifyContent = JustifyContent.START
+                width = CssLength.PERCENT_100
+                flexShrink = 0f
+                gap = CssLength.px(6)
+                height = CssLength.px(56)
+                minHeight = CssLength.px(56)
+                padding = CssEdgeLengths.px(0, 8, 0, 8)
+                margin = CssEdgeLengths.ZERO
+                borderWidth = CssEdgeLengths.px(0, 0, 1, 0)
+                borderStyle = CssBorderStyle.SOLID
+                borderBottomColor = palette.navbarBottomBorder
+            }
+
+            compactTabSelectorButton.glassSurfaceStyle = GlassSurfaceStyle.NONE
+            compactTabSelectorButton.glassSurfaceCornerRadiusPx = null
+            compactTabSelectorButton.isFloatingGlassChrome = false
+            compactTabSelectorButton.image = null
+            compactTabSelectorButton.text = tabSpecs.size.toString()
+            compactTabSelectorButton.style.update {
+                width = CssLength.px(24)
+                height = CssLength.px(24)
+                minWidth = CssLength.px(24)
+                minHeight = CssLength.px(24)
+                padding = CssEdgeLengths.ZERO
+                margin = CssEdgeLengths.ZERO
+                borderRadius = CssCornerRadii.px(6)
+                borderWidth = CssEdgeLengths.px(2)
+                borderStyle = CssBorderStyle.SOLID
+                borderColor = palette.activeText
+                backgroundColor = RgbaColor.TRANSPARENT
+                color = palette.activeText
+                fontSize = CssLength.px(12f)
+                fontWeight = FontWeight.BOLD
+                cursor = CssCursor.POINTER
+            }
+
+            compactTabSelectorTouchWrapper.addChild(compactTabSelectorButton)
+            compactChromeBarContainer.addChild(compactLeadingSlot)
+            compactChromeBarContainer.addChild(compactCenterSlot)
+            compactChromeBarContainer.addChild(compactTabSelectorTouchWrapper)
+            compactChromeBarContainer.addChild(compactTrailingSlot)
+        }
+    }
+
     private fun rebuildMobileOverviewGrid() {
         mobileTabOverviewContainer.clearChildren()
+        val effectiveMode = chromeModeOverride ?: config.chromeMode
+        if (resolvedChromeStyle == TabbedChromeStyle.CHROMIUM || effectiveMode == TabbedChromeMode.HYBRID) {
+            rebuildThemedTabOverview()
+        } else {
+            rebuildClassicTabOverview()
+        }
+    }
+
+    private fun rebuildThemedTabOverview() {
+        val palette = resolveChromiumPalette()
+        val accentBorderColor = if (palette.isDark) {
+            RgbaColor(138, 180, 248, 255)
+        } else {
+            RgbaColor(26, 115, 232, 255)
+        }
+        mobileTabOverviewContainer.style.update {
+            display = CssDisplay.FLEX
+            flexDirection = FlexDirection.COLUMN
+            flexGrow = 1f
+            minHeight = CssLength.ZERO
+            width = CssLength.PERCENT_100
+            height = CssLength.PERCENT_100
+            backgroundColor = palette.stripSurface
+            padding = CssEdgeLengths.px(12, 14, 12, 14)
+            gap = CssLength.px(10)
+        }
+
+        val countText = if (tabSpecs.size == 1) "1 Tab" else "${tabSpecs.size} Tabs"
+        val headerRow = FlexBox().apply {
+            bootstrap.flexDirection = FlexDirection.ROW
+            bootstrap.alignItems = AlignItems.CENTER
+            bootstrap.justifyContent = JustifyContent.BETWEEN
+            addClass("gui-tab-overview-header")
+            style.update {
+                display = CssDisplay.FLEX
+                flexDirection = FlexDirection.ROW
+                alignItems = AlignItems.CENTER
+                justifyContent = JustifyContent.BETWEEN
+                gap = CssLength.px(8)
+                flexShrink = 0f
+            }
+        }
+        val headerTitle = Label(countText).apply {
+            addClass("gui-tab-overview-count")
+            style.update {
+                color = palette.activeText
+                fontSize = CssLength.px(16f)
+                fontWeight = FontWeight.BOLD
+            }
+        }
+        headerRow.addChild(headerTitle)
+
+        val headerActions = FlexBox().apply {
+            bootstrap.flexDirection = FlexDirection.ROW
+            bootstrap.alignItems = AlignItems.CENTER
+            style.update {
+                display = CssDisplay.FLEX
+                flexDirection = FlexDirection.ROW
+                alignItems = AlignItems.CENTER
+                gap = CssLength.px(8)
+            }
+        }
+        if (config.showNewTabButton) {
+            val newTabAction = StyledButton(
+                text = "+ New Tab",
+                icon = null,
+                type = null,
+                size = BootstrapSize.SM
+            ).apply {
+                addClass("gui-tab-overview-new-btn")
+                style.update {
+                    backgroundColor = palette.controlSubtleSurface
+                    color = palette.activeText
+                    borderRadius = CssCornerRadii.px(999)
+                    borderWidth = CssEdgeLengths.ZERO
+                    borderStyle = CssBorderStyle.NONE
+                    padding = CssEdgeLengths.px(6, 12, 6, 12)
+                    fontSize = CssLength.px(13f)
+                    cursor = CssCursor.POINTER
+                }
+                setOnClick {
+                    requestNewTab()
+                }
+            }
+            headerActions.addChild(newTabAction)
+        }
+        val doneButton = StyledButton(
+            text = "Done",
+            icon = null,
+            type = null,
+            size = BootstrapSize.SM
+        ).apply {
+            addClass("gui-tab-overview-done-btn")
+            style.update {
+                backgroundColor = accentBorderColor
+                color = RgbaColor(255, 255, 255, 255)
+                borderRadius = CssCornerRadii.px(999)
+                borderWidth = CssEdgeLengths.ZERO
+                borderStyle = CssBorderStyle.NONE
+                padding = CssEdgeLengths.px(6, 14, 6, 14)
+                fontSize = CssLength.px(13f)
+                fontWeight = FontWeight.SEMIBOLD
+                cursor = CssCursor.POINTER
+            }
+            setOnClick {
+                closeMobileTabOverview()
+            }
+        }
+        headerActions.addChild(doneButton)
+        headerRow.addChild(headerActions)
+        mobileTabOverviewContainer.addChild(headerRow)
+
+        overviewCardsContainer.clearChildren()
+        for (spec in tabSpecs) {
+            val isActive = spec.tabId == activeTabId
+            val card = StyledContainer().apply {
+                addClass("genericui-tabbed-overview-card", "gui-tab-overview-card", "gap-2")
+                if (isActive) addClass("active")
+                setAttribute("data-tab-id", spec.tabId)
+                bootstrap.display = DisplayMode.FLEX
+                style.update {
+                    display = CssDisplay.FLEX
+                    flexDirection = FlexDirection.COLUMN
+                    backgroundColor = palette.activeTabSurface
+                    borderRadius = CssCornerRadii.px(12)
+                    borderWidth = CssEdgeLengths.px(if (isActive) 2 else 1)
+                    borderStyle = CssBorderStyle.SOLID
+                    borderColor = if (isActive) accentBorderColor else palette.dividerColor
+                    padding = CssEdgeLengths.px(12)
+                    gap = CssLength.px(4)
+                    cursor = CssCursor.POINTER
+                }
+                setOnClick {
+                    selectTab(spec.tabId)
+                }
+            }
+
+            val cardHeader = FlexBox().apply {
+                bootstrap.flexDirection = FlexDirection.ROW
+                bootstrap.alignItems = AlignItems.CENTER
+                bootstrap.justifyContent = JustifyContent.BETWEEN
+                style.update {
+                    display = CssDisplay.FLEX
+                    flexDirection = FlexDirection.ROW
+                    alignItems = AlignItems.CENTER
+                    justifyContent = JustifyContent.BETWEEN
+                    gap = CssLength.px(8)
+                }
+            }
+            cardHeader.addChild(Label(spec.title).apply {
+                maxLines = 1
+                addClass("gui-tab-overview-card-title")
+                style.update {
+                    color = palette.activeText
+                    fontSize = CssLength.px(14f)
+                    fontWeight = FontWeight.SEMIBOLD
+                    flexGrow = 1f
+                    minWidth = CssLength.ZERO
+                    whiteSpace = CssWhiteSpace.NOWRAP
+                    overflow = OverflowBehavior.HIDDEN
+                    textOverflow = TextOverflow.ELLIPSIS
+                }
+            })
+
+            val canClose = spec.closable && !spec.pinned && (tabSpecs.size > 1 || config.allowCloseLastTab)
+            if (canClose) {
+                val closeBtn = StyledButton(
+                    text = "×",
+                    icon = null,
+                    type = null,
+                    size = BootstrapSize.SM
+                ).apply {
+                    addClass("genericui-tabbed-overview-close-btn", "gui-tab-overview-close-btn")
+                    style.update {
+                        width = CssLength.px(28)
+                        height = CssLength.px(28)
+                        minWidth = CssLength.px(28)
+                        minHeight = CssLength.px(28)
+                        padding = CssEdgeLengths.ZERO
+                        borderRadius = CssCornerRadii.px(999)
+                        borderWidth = CssEdgeLengths.ZERO
+                        borderStyle = CssBorderStyle.NONE
+                        backgroundColor = palette.controlSubtleSurface
+                        color = palette.activeText
+                        fontSize = CssLength.px(14f)
+                        cursor = CssCursor.POINTER
+                    }
+                    setOnClick {
+                        closeTab(spec.tabId)
+                    }
+                }
+                cardHeader.addChild(closeBtn)
+            }
+            card.addChild(cardHeader)
+
+            if (spec.subtitle.isNotBlank()) {
+                card.addChild(Label(spec.subtitle).apply {
+                    maxLines = 1
+                    addClass("genericui-tabbed-overview-subtitle")
+                    style.update {
+                        color = palette.inactiveText
+                        fontSize = CssLength.px(12f)
+                        whiteSpace = CssWhiteSpace.NOWRAP
+                        overflow = OverflowBehavior.HIDDEN
+                        textOverflow = TextOverflow.ELLIPSIS
+                    }
+                })
+            }
+            if (!spec.badgeText.isNullOrBlank()) {
+                card.addChild(Label(spec.badgeText).apply {
+                    maxLines = 1
+                    addClass("genericui-tabbed-overview-badge")
+                    style.update {
+                        color = palette.inactiveText
+                        fontSize = CssLength.px(11f)
+                    }
+                })
+            }
+            overviewCardsContainer.addChild(card)
+        }
+
+        if (overviewCardsContainer.parent !== overviewScrollView) {
+            overviewScrollView.clearChildren()
+            overviewScrollView.addChild(overviewCardsContainer)
+        }
+        mobileTabOverviewContainer.addChild(overviewScrollView)
+    }
+
+    private fun rebuildClassicTabOverview() {
+        mobileTabOverviewContainer.style.update {
+            backgroundColor = null
+            padding = null
+            gap = null
+            flexGrow = null
+            minHeight = null
+            width = null
+            height = null
+        }
         for (spec in tabSpecs) {
             val isActive = spec.tabId == activeTabId
             val card = FlexBox().apply {
@@ -2046,5 +2751,14 @@ open class TabbedFragment(
 
         private val CHROMIUM_FALLBACK_GLOBE_DATA_URL: String =
             DataUrlCodec.encodeUtf8Text(CHROMIUM_FALLBACK_GLOBE_SVG, "image/svg+xml")
+
+        private const val CHROMIUM_COMPACT_TAB_SWITCHER_SVG: String =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000000\" stroke-width=\"1.85\" stroke-linecap=\"round\" stroke-linejoin=\"round\">" +
+                "<rect x=\"4\" y=\"7\" width=\"12\" height=\"12\" rx=\"2.5\"/>" +
+                "<path d=\"M8 7V5.5A2.5 2.5 0 0 1 10.5 3h7A2.5 2.5 0 0 1 20 5.5v7A2.5 2.5 0 0 1 17.5 15H16\"/>" +
+                "</svg>"
+
+        private val CHROMIUM_COMPACT_TAB_SWITCHER_DATA_URL: String =
+            DataUrlCodec.encodeUtf8Text(CHROMIUM_COMPACT_TAB_SWITCHER_SVG, "image/svg+xml")
     }
 }

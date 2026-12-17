@@ -216,37 +216,10 @@ val wave13NativeBuildJniArchiveAndVlcSuite: JestSuiteNode = jestSuite(
         }
     }
 
-    it("GenericUiVlcBundler covers invalid platform errors, macOS/Linux/Windows opus-fix compilation fallbacks, and isUpToDate checks") {
+    it("GenericUiVlcBundler covers invalid platform errors, multi-OS VLC staging, and isUpToDate checks") {
         val tempDir = Files.createTempDirectory("w13_vlc_").toFile()
         try {
-            val vlcCls = GenericUiVlcBundler::class.java
-            val depsDir = File(tempDir, "konan-deps").apply { mkdirs() }
-
-            // Setup fake LLVM clang + MinGW sysroot + Linux x86_64/aarch64 toolchains (create both clang and clang.exe for host OS overrides)
-            var lastClangFile: File? = null
-            for (clangName in listOf("clang", "clang.exe")) {
-                lastClangFile = File(depsDir, "llvm-16.0/bin/$clangName").apply {
-                    parentFile?.mkdirs()
-                    writeBytes(byteArrayOf(1, 2, 3))
-                    setExecutable(true, false)
-                }
-            }
-            expect(lastClangFile?.isFile == true).toBe(true)
-
-            File(depsDir, "msys2-mingw-w64-x86_64/x86_64-w64-mingw32/include").mkdirs()
-            File(depsDir, "msys2-mingw-w64-x86_64/x86_64-w64-mingw32/lib").mkdirs()
-            File(depsDir, "x86_64-unknown-linux-gnu-gcc-11/x86_64-unknown-linux-gnu/sysroot/usr/include").mkdirs()
-            File(depsDir, "aarch64-unknown-linux-gnu-gcc-11/aarch64-unknown-linux-gnu/sysroot/usr/include").mkdirs()
-
             val pathBinDir = File(tempDir, "path-bins").apply { mkdirs() }
-            for (binName in listOf("gcc", "gcc.exe", "x86_64-w64-mingw32-gcc")) {
-                File(pathBinDir, binName).apply {
-                    writeBytes(byteArrayOf(1, 2, 3))
-                    setExecutable(true, false)
-                }
-            }
-
-            GenericUiVlcBundler.konanDepsDirOverrideForTesting = depsDir
             GenericUiVlcBundler.envOverrideForTesting = { k -> if (k == "PATH") pathBinDir.absolutePath else null }
 
             // 1. Unsupported target platform throws GradleException
@@ -274,7 +247,7 @@ val wave13NativeBuildJniArchiveAndVlcSuite: JestSuiteNode = jestSuite(
             }
             expect(noHostVlcErr is GradleException).toBe(true)
 
-            // 3. Stage macOS + Linux + Windows with compileCProcessRunnerForTesting exercising fallback retries!
+            // 3. Stage macOS + Linux + Windows
             val srcVlc = File(tempDir, "src-vlc").apply {
                 mkdirs()
                 File(this, "libvlc.dll").writeBytes(byteArrayOf(1, 2))
@@ -288,25 +261,8 @@ val wave13NativeBuildJniArchiveAndVlcSuite: JestSuiteNode = jestSuite(
                 File(this, "plugins/gui/libqt.jar").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1)) }
             }
 
-            var callCount = 0
-            GenericUiVlcBundler.compileCProcessRunnerForTesting = { cmd, outFile ->
-                callCount++
-                // Fail universal macOS & non-nostartfiles Linux & mingw-gcc so fallback branches execute
-                val failFirst = cmd.contains("-arch") && cmd.count { it == "-arch" } == 2 ||
-                    (cmd.any { it.contains("linux-gnu") } && !cmd.contains("-nostartfiles")) ||
-                    cmd.first().contains("gcc")
-                if (failFirst) {
-                    false
-                } else {
-                    outFile.parentFile?.mkdirs()
-                    outFile.writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
-                    true
-                }
-            }
-
             val multiOut = File(tempDir, "multi-vlc-out")
             GenericUiVlcBundler.hostOsOverrideForTesting = "mac os x"
-            GenericUiVlcBundler.hostArchOverrideForTesting = "aarch64"
             GenericUiVlcBundler.stage(
                 outDir = multiOut,
                 bundleVlcOnDesktop = true,
@@ -316,11 +272,9 @@ val wave13NativeBuildJniArchiveAndVlcSuite: JestSuiteNode = jestSuite(
                 searchSystem = false,
                 targetPlatforms = setOf("macos", "linux", "windows")
             )
-            expect(callCount > 0).toBe(true)
-            expect(File(multiOut, "macos/opus_fix_plugins/${GenericUiVlcOpusFixPluginSource.PLUGIN_STEM}.dylib").isFile).toBe(true)
-            expect(File(multiOut, "linux/opus_fix_plugins/libgenericui_opus_fix_x64_plugin.so").isFile).toBe(true)
-            expect(File(multiOut, "linux/opus_fix_plugins/libgenericui_opus_fix_arm64_plugin.so").isFile).toBe(true)
-            expect(File(multiOut, "windows/opus_fix_plugins/${GenericUiVlcOpusFixPluginSource.PLUGIN_STEM}.dll").isFile).toBe(true)
+            expect(File(multiOut, "macos/libvlc.5.dylib").isFile).toBe(true)
+            expect(File(multiOut, "linux/libvlc.so.5").isFile).toBe(true)
+            expect(File(multiOut, "windows/libvlc.dll").isFile).toBe(true)
 
             // isUpToDate for macos, linux, windows
             expect(
@@ -333,16 +287,8 @@ val wave13NativeBuildJniArchiveAndVlcSuite: JestSuiteNode = jestSuite(
                 )
             ).toBe(true)
 
-            // Exercise findRunnableHostLinuxCompiler & expectedLinuxOpusFixPluginNames on Linux host
-            GenericUiVlcBundler.hostOsOverrideForTesting = "linux"
-            GenericUiVlcBundler.hostArchOverrideForTesting = "amd64"
-            val linuxNames = GenericUiVlcBundler.expectedLinuxOpusFixPluginNames()
-            expect(linuxNames.contains("libgenericui_opus_fix_x64_plugin.so")).toBe(true)
-
-            val findHostLinuxM = vlcCls.getDeclaredMethod("findRunnableHostLinuxCompiler").apply { isAccessible = true }
-            expect(findHostLinuxM.invoke(GenericUiVlcBundler) != null).toBe(true)
-
             // verify resolveRequestedPlatforms across host OSes
+            GenericUiVlcBundler.hostOsOverrideForTesting = "linux"
             expect(GenericUiVlcBundler.resolveRequestedPlatforms(emptySet())).toEqual(setOf("linux"))
             GenericUiVlcBundler.hostOsOverrideForTesting = "windows 11"
             expect(GenericUiVlcBundler.resolveRequestedPlatforms(emptySet())).toEqual(setOf("windows"))
@@ -351,11 +297,8 @@ val wave13NativeBuildJniArchiveAndVlcSuite: JestSuiteNode = jestSuite(
             GenericUiVlcBundler.hostOsOverrideForTesting = "darwin"
             expect(GenericUiVlcBundler.resolveRequestedPlatforms(emptySet())).toEqual(setOf("windows"))
         } finally {
-            GenericUiVlcBundler.konanDepsDirOverrideForTesting = null
             GenericUiVlcBundler.hostOsOverrideForTesting = null
-            GenericUiVlcBundler.hostArchOverrideForTesting = null
             GenericUiVlcBundler.envOverrideForTesting = null
-            GenericUiVlcBundler.compileCProcessRunnerForTesting = null
             tempDir.deleteRecursively()
         }
     }

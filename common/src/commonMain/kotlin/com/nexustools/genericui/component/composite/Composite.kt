@@ -53,6 +53,9 @@ abstract class Composite(
     override val supportsFocus: Boolean
         get() = focusDelegateChild != null
 
+    override val isTextInputComponent: Boolean
+        get() = focusDelegateChild?.isTextInputComponent == true
+
     internal override fun isFocusableStateInternal(): Boolean {
         if (!inheritedFocusableState) return false
         focusableOverride?.let { return it }
@@ -168,14 +171,16 @@ abstract class Composite(
         notifyParentCacheDirty()
         val parentImpl = typedNative<StyledContainerNativeImpl<*>>()
         if (parentImpl != null && child.isVisible) {
-            val childImpl = child.ensureNativeImpl()
-            if (childImpl != null) {
-                if (movedExisting) {
-                    compositeChildrenLock.withLock {
-                        attachedNativeChildren.removeAll { it === childImpl }
+            runNativePeerLifecycleOnUiIfRequired {
+                val childImpl = child.ensureNativeImpl()
+                if (childImpl != null) {
+                    if (movedExisting) {
+                        compositeChildrenLock.withLock {
+                            attachedNativeChildren.removeAll { it === childImpl }
+                        }
                     }
+                    attachRealizedCompositeChildToNative(child, childImpl)
                 }
-                attachRealizedCompositeChildToNative(child, childImpl)
             }
         }
     }
@@ -207,7 +212,9 @@ abstract class Composite(
         if (removed) {
             notifyParentCacheDirty()
             detachedImpl?.let { impl ->
-                typedNative<StyledContainerNativeImpl<*>>()?.removeChildNative(impl)
+                runNativePeerLifecycleOnUiIfRequired {
+                    typedNative<StyledContainerNativeImpl<*>>()?.removeChildNative(impl)
+                }
             }
         }
         return removed
@@ -225,7 +232,9 @@ abstract class Composite(
         }
         if (removed.isNotEmpty()) {
             notifyParentCacheDirty()
-            typedNative<StyledContainerNativeImpl<*>>()?.clearChildrenNative()
+            runNativePeerLifecycleOnUiIfRequired {
+                typedNative<StyledContainerNativeImpl<*>>()?.clearChildrenNative()
+            }
         }
     }
 
@@ -243,51 +252,55 @@ abstract class Composite(
 
     internal fun attachRealizedCompositeChildToNative(child: AbstractComponent, childImpl: NativeImpl<*>) {
         val containerImpl = typedNative<StyledContainerNativeImpl<*>>() ?: return
-        compositeChildrenLock.withLock {
-            if (child.parent !== this || !child.isVisible || child.nativeImpl !== childImpl) return
-            if (attachedContainerNativeImpl !== containerImpl) {
-                attachedNativeChildren.clear()
-                attachedContainerNativeImpl = containerImpl
+        runNativePeerLifecycleOnUiIfRequired {
+            compositeChildrenLock.withLock {
+                if (child.parent !== this || !child.isVisible || child.nativeImpl !== childImpl) return@runNativePeerLifecycleOnUiIfRequired
+                if (attachedContainerNativeImpl !== containerImpl) {
+                    attachedNativeChildren.clear()
+                    attachedContainerNativeImpl = containerImpl
+                }
+                if (attachedNativeChildren.any { it === childImpl }) return@runNativePeerLifecycleOnUiIfRequired
+                val nativeIndex = computeNativeInsertionIndexLocked(child)
+                attachedNativeChildren.add(nativeIndex.coerceIn(0, attachedNativeChildren.size), childImpl)
+                containerImpl.addChildNative(childImpl, nativeIndex)
             }
-            if (attachedNativeChildren.any { it === childImpl }) return
-            val nativeIndex = computeNativeInsertionIndexLocked(child)
-            attachedNativeChildren.add(nativeIndex.coerceIn(0, attachedNativeChildren.size), childImpl)
-            containerImpl.addChildNative(childImpl, nativeIndex)
         }
     }
 
     internal fun reconcileVisibleCompositeChildrenNative(containerImpl: StyledContainerNativeImpl<*>) {
-        val snapshot = compositeChildrenLock.withLock { _compositeChildren }
-        val realizedVisible = ArrayList<Pair<AbstractComponent, NativeImpl<*>>>(snapshot.size)
-        for (child in snapshot) {
-            if (child.isVisible) {
-                val childImpl = child.ensureNativeImpl()
-                if (childImpl != null) {
-                    realizedVisible.add(child to childImpl)
+        runNativePeerLifecycleOnUiIfRequired {
+            val snapshot = compositeChildrenLock.withLock { _compositeChildren }
+            val realizedVisible = ArrayList<Pair<AbstractComponent, NativeImpl<*>>>(snapshot.size)
+            for (child in snapshot) {
+                if (child.isVisible) {
+                    val childImpl = child.ensureNativeImpl()
+                    if (childImpl != null) {
+                        realizedVisible.add(child to childImpl)
+                    }
                 }
             }
-        }
-        compositeChildrenLock.withLock {
-            if (typedNative<StyledContainerNativeImpl<*>>() !== containerImpl) return
-            if (attachedContainerNativeImpl !== containerImpl) {
-                attachedNativeChildren.clear()
-                attachedContainerNativeImpl = containerImpl
-            }
-            val liveChildren = _compositeChildren
-            val staleIt = attachedNativeChildren.iterator()
-            while (staleIt.hasNext()) {
-                val existingImpl = staleIt.next()
-                if (liveChildren.none { it.nativeImpl === existingImpl }) {
-                    staleIt.remove()
-                    containerImpl.removeChildNative(existingImpl)
+            compositeChildrenLock.withLock {
+                if (typedNative<StyledContainerNativeImpl<*>>() !== containerImpl) return@runNativePeerLifecycleOnUiIfRequired
+                if (attachedContainerNativeImpl !== containerImpl) {
+                    attachedNativeChildren.clear()
+                    attachedContainerNativeImpl = containerImpl
                 }
-            }
-            for ((child, childImpl) in realizedVisible) {
-                if (child.parent !== this || !child.isVisible || child.nativeImpl !== childImpl) continue
-                if (attachedNativeChildren.none { it === childImpl }) {
-                    val nativeIdx = computeNativeInsertionIndexLocked(child)
-                    attachedNativeChildren.add(nativeIdx.coerceIn(0, attachedNativeChildren.size), childImpl)
-                    containerImpl.addChildNative(childImpl, nativeIdx)
+                val liveChildren = _compositeChildren
+                val staleIt = attachedNativeChildren.iterator()
+                while (staleIt.hasNext()) {
+                    val existingImpl = staleIt.next()
+                    if (liveChildren.none { it.nativeImpl === existingImpl }) {
+                        staleIt.remove()
+                        containerImpl.removeChildNative(existingImpl)
+                    }
+                }
+                for ((child, childImpl) in realizedVisible) {
+                    if (child.parent !== this || !child.isVisible || child.nativeImpl !== childImpl) continue
+                    if (attachedNativeChildren.none { it === childImpl }) {
+                        val nativeIdx = computeNativeInsertionIndexLocked(child)
+                        attachedNativeChildren.add(nativeIdx.coerceIn(0, attachedNativeChildren.size), childImpl)
+                        containerImpl.addChildNative(childImpl, nativeIdx)
+                    }
                 }
             }
         }
@@ -309,11 +322,13 @@ abstract class Composite(
     }
 
     protected fun syncVisualsToNative() {
-        val impl = typedNative<StyledContainerNativeImpl<*>>() ?: return
+        if (typedNative<StyledContainerNativeImpl<*>>() == null) return
         val spec = resolveVisualSpec()
         if (spec == lastSyncedVisualSpec) return
         lastSyncedVisualSpec = spec
-        impl.setStyledVisuals(spec)
+        runOnNativeUi { native ->
+            (native as? StyledContainerNativeImpl<*>)?.setStyledVisuals(spec)
+        }
     }
 
     override var isVisible: Boolean
@@ -337,21 +352,33 @@ abstract class Composite(
         }
 
     override fun triggerKeyDown(ev: KeyEvent) {
-        if (!isVisible || !isEnabled || isDisposed) return
+        if (!isVisible || !isEnabled || isDisposed || ev.isPropagationStopped) return
         super.triggerKeyDown(ev)
         for (child in _compositeChildren.toList()) {
+            if (ev.isPropagationStopped) return
             if (!child.isVisible || !child.isEnabled || child.isDisposed) continue
             child.triggerKeyDown(ev)
         }
     }
 
     override fun triggerKeyUp(ev: KeyEvent) {
-        if (!isVisible || !isEnabled || isDisposed) return
+        if (!isVisible || !isEnabled || isDisposed || ev.isPropagationStopped) return
         super.triggerKeyUp(ev)
         for (child in _compositeChildren.toList()) {
+            if (ev.isPropagationStopped) return
             if (!child.isVisible || !child.isEnabled || child.isDisposed) continue
             child.triggerKeyUp(ev)
         }
+    }
+
+    internal fun triggerSelfKeyDown(ev: KeyEvent) {
+        if (!isVisible || !isEnabled || isDisposed || ev.isPropagationStopped) return
+        super.triggerKeyDown(ev)
+    }
+
+    internal fun triggerSelfKeyUp(ev: KeyEvent) {
+        if (!isVisible || !isEnabled || isDisposed || ev.isPropagationStopped) return
+        super.triggerKeyUp(ev)
     }
 
     override fun ensureNativeImpl(): NativeImpl<*>? {

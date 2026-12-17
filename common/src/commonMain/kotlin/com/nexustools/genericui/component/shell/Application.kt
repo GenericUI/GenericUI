@@ -636,6 +636,7 @@ open class Application(
         } else {
             activeStyleSheets.add(styleSheet)
         }
+        activeStyleSheetsVersion++
         styleSheet.applyTo(this)
         applyActiveStyleSheetsToRootContent()
         appNativeImpl?.addStyleSheet(styleSheet)
@@ -689,6 +690,9 @@ open class Application(
 
     override fun removeStyleSheet(styleSheet: PrecompiledStyleSheet): Boolean {
         val removedUser = activeStyleSheets.remove(styleSheet)
+        if (removedUser) {
+            activeStyleSheetsVersion++
+        }
         val removedBuiltIn = builtInStyleSheets.remove(styleSheet)
         val removed = removedUser || removedBuiltIn
         if (removed) {
@@ -744,7 +748,10 @@ open class Application(
 
     override fun getStyleSheetPaths(): List<String> = activeStyleSheets.map { it.sourcePath }
 
+    private var activeStyleSheetsVersion: Long = 0L
     private var cachedCascadeRegistryVersion: Long = -1L
+    private var cachedCascadeActiveSheetsVersion: Long = -1L
+    private var cachedCascadeCoreSheet: CssStyleSheet? = null
     private var cachedCascadeInputSheets: List<CssStyleSheet> = emptyList()
     private var cachedCombinedCascadeSheet: CssStyleSheet? = null
     private var hasAppliedAnyCascadeStyleSheet: Boolean = false
@@ -754,9 +761,16 @@ open class Application(
         val css = StyleSheetRegistry.normalizePath(sheet.cssResourcePath)
         val nameNorm = sheet.name.trim().lowercase()
         val isTheme = src.contains("theme") || css.contains("theme") || nameNorm.contains("theme")
-        val isExt = src.contains("ext/") || css.contains("ext/") || src.contains("extension")
+        val isExt = src.contains("ext/") ||
+            css.contains("ext/") ||
+            src.contains("extension") ||
+            nameNorm.contains("ext:") ||
+            nameNorm.contains("ext/") ||
+            nameNorm.startsWith("ext-") ||
+            nameNorm.contains("extension")
         val isCore = isBuiltInStyleSheet(sheet) ||
-            ((src.contains("genericui") || css.contains("genericui")) && !isExt)
+            ((src.contains("genericui") || css.contains("genericui")) && !isExt && nameNorm != "genericui-theme")
+        val isConsumerTheme = nameNorm == "genericui-theme"
         val isAppStyle = !isTheme && !isExt && !isCore && (
             src.endsWith("/style.css") ||
                 src.endsWith("/style.scss") ||
@@ -768,6 +782,7 @@ open class Application(
                 nameNorm.contains("styleprecompiled")
             )
         return when {
+            isConsumerTheme -> 600
             isCore && !isTheme -> 100
             isCore -> 200
             isExt && !isTheme -> 300
@@ -780,8 +795,16 @@ open class Application(
     internal fun buildCombinedActiveStyleSheet(): CssStyleSheet? {
         val coreStyleSheet = Resources.coreDefaultStyleSheet()
         val hasCoreStyle = coreStyleSheet.rules.isNotEmpty()
-        val themeLayers = ThemeStyleSheetRegistry.getCompiledThemeLayers()
+        val effectiveCore = if (hasCoreStyle) coreStyleSheet else null
         val regVersion = ThemeStyleSheetRegistry.registryVersion
+        if (regVersion == cachedCascadeRegistryVersion &&
+            activeStyleSheetsVersion == cachedCascadeActiveSheetsVersion &&
+            effectiveCore === cachedCascadeCoreSheet &&
+            cachedCombinedCascadeSheet != null
+        ) {
+            return cachedCombinedCascadeSheet
+        }
+        val themeLayers = ThemeStyleSheetRegistry.getCompiledThemeLayers()
         if (!hasCoreStyle && themeLayers.isEmpty() && activeStyleSheets.isEmpty()) {
             if (!hasAppliedAnyCascadeStyleSheet) return null
             return CssStyleSheet.empty()
@@ -799,16 +822,34 @@ open class Application(
         for (precompiled in activeStyleSheets) {
             combinedEntries.add(inferStyleSheetCascadeOrder(precompiled) to precompiled.styleSheet)
         }
-        val orderedSheets = combinedEntries.sortedBy { it.first }.map { it.second }
+        val sortedEntries = combinedEntries.sortedBy { it.first }
+        val orderedSheets = ArrayList<CssStyleSheet>(sortedEntries.size)
+        for (i in sortedEntries.indices) {
+            val candidate = sortedEntries[i].second
+            var appearsLater = false
+            for (j in (i + 1) until sortedEntries.size) {
+                if (sortedEntries[j].second === candidate) {
+                    appearsLater = true
+                    break
+                }
+            }
+            if (!appearsLater) {
+                orderedSheets.add(candidate)
+            }
+        }
         if (regVersion == cachedCascadeRegistryVersion &&
             orderedSheets.size == cachedCascadeInputSheets.size &&
             orderedSheets.indices.all { orderedSheets[it] === cachedCascadeInputSheets[it] } &&
             cachedCombinedCascadeSheet != null
         ) {
+            cachedCascadeActiveSheetsVersion = activeStyleSheetsVersion
+            cachedCascadeCoreSheet = effectiveCore
             return cachedCombinedCascadeSheet
         }
         val combined = CssStyleSheet.combineCascade(orderedSheets)
         cachedCascadeRegistryVersion = regVersion
+        cachedCascadeActiveSheetsVersion = activeStyleSheetsVersion
+        cachedCascadeCoreSheet = effectiveCore
         cachedCascadeInputSheets = orderedSheets
         cachedCombinedCascadeSheet = combined
         return combined

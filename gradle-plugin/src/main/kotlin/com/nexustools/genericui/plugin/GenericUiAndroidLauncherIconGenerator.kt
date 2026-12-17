@@ -6,17 +6,22 @@ import org.gradle.api.logging.Logger
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
+import org.xml.sax.SAXException
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import javax.xml.XMLConstants
+import javax.xml.parsers.ParserConfigurationException
 import javax.xml.transform.OutputKeys
+import javax.xml.transform.TransformerConfigurationException
 import javax.xml.transform.TransformerFactory
 import javax.xml.transform.dom.DOMSource
 import javax.xml.transform.stream.StreamResult
+import kotlin.math.roundToInt
 
 /**
  * Generates Android adaptive launcher icon resources (`drawable/icon.xml` or fallback PNGs,
@@ -61,7 +66,10 @@ object GenericUiAndroidLauncherIconGenerator {
         project: Project? = null,
         gradleUserHomeDir: File? = null,
         offlineMode: Boolean = false,
-        logger: Logger? = null
+        logger: Logger? = null,
+        minSdk: Int = 24,
+        fallbackSilhouetteIconFile: File? = null,
+        isSharedFallbackIcon: Boolean = launcherConfig.source.isNullOrBlank()
     ) {
         androidResDir.mkdirs()
         val drawableDir = File(androidResDir, "drawable").apply { mkdirs() }
@@ -119,10 +127,15 @@ object GenericUiAndroidLauncherIconGenerator {
         }
 
         if (!launcherConfig.enabled) {
+            deduplicateIconDrawables(androidResDir)
             return
         }
 
-        val insetPercent = launcherConfig.foregroundInsetPercent.coerceIn(0, 45)
+        val insetPercent = when {
+            launcherConfig.foregroundInsetPercentExplicitlySet -> launcherConfig.foregroundInsetPercent.coerceIn(0, 45)
+            isSharedFallbackIcon -> GenericUiAndroidLauncherIconConfig.DEFAULT_SHARED_FOREGROUND_INSET_PERCENT
+            else -> GenericUiAndroidLauncherIconConfig.DEFAULT_FOREGROUND_INSET_PERCENT
+        }
 
         // 1. Foreground inset drawable
         File(drawableDir, "ic_launcher_foreground.xml").writeText(
@@ -201,18 +214,24 @@ object GenericUiAndroidLauncherIconGenerator {
         // 3. Monochrome layer for Android 13+ themed icons
         var monochromeRef: String? = null
         deleteStaleDrawableStem(androidResDir, "ic_launcher_monochrome")
-        if (launcherConfig.monochrome) {
-            val explicitMonoFile = resolveConfiguredFile(
-                rawPath = launcherConfig.monochromeSource,
-                projDir = projDir,
-                label = "android.launcherIcon.monochromeSource"
-            )
-            if (explicitMonoFile != null) {
-                if (explicitMonoFile.extension.equals("svg", ignoreCase = true)) {
-                    val monoSvg = explicitMonoFile.readText(Charsets.UTF_8)
+        val explicitMonoFile = resolveConfiguredFile(
+            rawPath = launcherConfig.monochromeSource,
+            projDir = projDir,
+            label = "android.launcherIcon.monochromeSource"
+        )
+        val validFallbackSilhouette = fallbackSilhouetteIconFile?.takeIf { it.isFile }
+        val effectiveMonochromeEnabled = launcherConfig.monochrome ||
+            explicitMonoFile != null ||
+            validFallbackSilhouette != null
+        if (effectiveMonochromeEnabled) {
+            val activeExplicitOrSilhouette = explicitMonoFile ?: validFallbackSilhouette
+            val monoInsetPercent = if (explicitMonoFile != null) 0 else insetPercent
+            if (activeExplicitOrSilhouette != null) {
+                if (activeExplicitOrSilhouette.extension.equals("svg", ignoreCase = true)) {
+                    val monoSvg = activeExplicitOrSilhouette.readText(Charsets.UTF_8)
                     val monoConv = GenericUiAndroidSvgConverter.convertSvgText(
                         svgText = monoSvg,
-                        sourceName = explicitMonoFile.name,
+                        sourceName = activeExplicitOrSilhouette.name,
                         sdkCommonVersion = svgConverterVersion,
                         failOnWarnings = failOnSvgWarnings,
                         cacheDir = svgCacheDir,
@@ -226,26 +245,27 @@ object GenericUiAndroidLauncherIconGenerator {
                         val normalizedXml = normalizeVectorXmlToMonochrome(
                             vectorXml = monoConv.vectorXml,
                             fromExplicitSource = true,
-                            insetPercent = 0
+                            insetPercent = monoInsetPercent,
+                            applyInsetWhenExplicit = (explicitMonoFile == null)
                         )
                         File(drawableDir, "ic_launcher_monochrome.xml").writeText(normalizedXml, Charsets.UTF_8)
                     } else {
                         File(drawableDir, "ic_launcher_monochrome.png").writeBytes(
                             GenericUiDefaultIconProvider.renderMonochromeRasterPngBytes(
-                                sourceIconFile = explicitMonoFile,
+                                sourceIconFile = activeExplicitOrSilhouette,
                                 fallbackSvgText = monoSvg,
                                 targetSize = 432,
-                                insetPercent = 0
+                                insetPercent = monoInsetPercent
                             )
                         )
                     }
                 } else {
                     File(drawableDir, "ic_launcher_monochrome.png").writeBytes(
                         GenericUiDefaultIconProvider.renderMonochromeRasterPngBytes(
-                            sourceIconFile = explicitMonoFile,
+                            sourceIconFile = activeExplicitOrSilhouette,
                             fallbackSvgText = null,
                             targetSize = 432,
-                            insetPercent = 0
+                            insetPercent = monoInsetPercent
                         )
                     )
                 }
@@ -287,15 +307,17 @@ object GenericUiAndroidLauncherIconGenerator {
         if (launcherConfig.roundIcon) {
             File(anydpiDir, "ic_launcher_round.xml").writeText(adaptiveXml, Charsets.UTF_8)
         } else {
-            try {
-                File(anydpiDir, "ic_launcher_round.xml").delete()
-            } catch (_: Throwable) {
-                // Ignore cleanup error.
-            }
+            File(anydpiDir, "ic_launcher_round.xml").takeIf { it.exists() }?.delete()
         }
 
-        // 5. Legacy density mipmap-*/ic_launcher.png & ic_launcher_round.png
-        if (launcherConfig.legacyPngs) {
+        // 5. Legacy density mipmap-*/ic_launcher.png & ic_launcher_round.png (omitted when minSdk >= 26)
+        if (launcherConfig.legacyPngs && minSdk < 26) {
+            val legacyInsetPercent = if (isSharedFallbackIcon && !launcherConfig.foregroundInsetPercentExplicitlySet) {
+                val adaptiveVisibleFraction = ((100.0 - 2.0 * insetPercent) / (72.0 / 108.0 * 100.0)).coerceIn(0.2, 1.0)
+                (((1.0 - 0.92 * adaptiveVisibleFraction) / 2.0) * 100.0).roundToInt().coerceIn(8, 35)
+            } else {
+                insetPercent
+            }
             val fgSourceForRaster = effectiveRasterFile ?: resolvedSourceFile
             for ((density, sizePx) in DENSITY_SIZES) {
                 val mipDir = File(androidResDir, "mipmap-$density").apply { mkdirs() }
@@ -306,7 +328,7 @@ object GenericUiAndroidLauncherIconGenerator {
                         targetSize = sizePx,
                         backgroundColorHex = resolvedLegacyBgHex,
                         backgroundDrawableFile = bgDrawableFile,
-                        insetPercent = insetPercent,
+                        insetPercent = legacyInsetPercent,
                         circularMask = false,
                         roundedSquareMask = true
                     )
@@ -319,20 +341,64 @@ object GenericUiAndroidLauncherIconGenerator {
                             targetSize = sizePx,
                             backgroundColorHex = resolvedLegacyBgHex,
                             backgroundDrawableFile = bgDrawableFile,
-                            insetPercent = insetPercent,
+                            insetPercent = legacyInsetPercent,
                             circularMask = true,
                             roundedSquareMask = false
                         )
                     )
                 } else {
-                    try {
-                        File(mipDir, "ic_launcher_round.png").delete()
-                    } catch (_: Throwable) {
-                        // Ignore cleanup error.
+                    File(mipDir, "ic_launcher_round.png").takeIf { it.exists() }?.delete()
+                }
+            }
+        } else if (minSdk >= 26) {
+            for ((density, _) in DENSITY_SIZES) {
+                val mipDir = File(androidResDir, "mipmap-$density")
+                if (!mipDir.isDirectory) continue
+                File(mipDir, "ic_launcher.png").takeIf { it.isFile }?.delete()
+                File(mipDir, "ic_launcher_round.png").takeIf { it.isFile }?.delete()
+                if (mipDir.listFiles().isNullOrEmpty()) {
+                    mipDir.delete()
+                }
+            }
+        }
+
+        deduplicateIconDrawables(androidResDir)
+    }
+
+    /**
+     * Deduplicates `drawable/icon.xml` (or `.png`) against `drawable/app_icon.xml` (or `.png`) when
+     * both exist with identical content, rewiring `drawable/ic_launcher_foreground.xml` to `@drawable/app_icon`
+     * unless [manifestXml] explicitly references `@drawable/icon`.
+     */
+    fun deduplicateIconDrawables(androidResDir: File, manifestXml: String? = null): Boolean {
+        val drawableDir = File(androidResDir, "drawable")
+        if (!drawableDir.isDirectory) return false
+        if (manifestXml != null && manifestXml.contains("@drawable/icon")) {
+            return false
+        }
+        var deduplicated = false
+        for (ext in listOf("xml", "png")) {
+            val iconFile = File(drawableDir, "icon.$ext")
+            val appIconFile = File(drawableDir, "app_icon.$ext")
+            if (iconFile.isFile && appIconFile.isFile) {
+                val sameBytes = iconFile.readBytes().contentEquals(appIconFile.readBytes())
+                val sameTrimmedXml = !sameBytes && ext == "xml" &&
+                    iconFile.readText(Charsets.UTF_8).trim() == appIconFile.readText(Charsets.UTF_8).trim()
+                if (sameBytes || sameTrimmedXml) {
+                    val fgFile = File(drawableDir, "ic_launcher_foreground.xml")
+                    if (fgFile.isFile) {
+                        val fgText = fgFile.readText(Charsets.UTF_8)
+                        if (fgText.contains("@drawable/icon")) {
+                            fgFile.writeText(fgText.replace("@drawable/icon", "@drawable/app_icon"), Charsets.UTF_8)
+                        }
+                    }
+                    if (iconFile.delete()) {
+                        deduplicated = true
                     }
                 }
             }
         }
+        return deduplicated
     }
 
     /**
@@ -347,7 +413,8 @@ object GenericUiAndroidLauncherIconGenerator {
     internal fun normalizeVectorXmlToMonochrome(
         vectorXml: String,
         fromExplicitSource: Boolean,
-        insetPercent: Int
+        insetPercent: Int,
+        applyInsetWhenExplicit: Boolean = false
     ): String {
         val doc = parseXml(vectorXml) ?: return vectorXml
         val root = doc.documentElement ?: return vectorXml
@@ -427,7 +494,7 @@ object GenericUiAndroidLauncherIconGenerator {
         visit(root)
 
         val clampedInset = insetPercent.coerceIn(0, 45)
-        if (!fromExplicitSource && clampedInset > 0) {
+        if (clampedInset > 0 && (!fromExplicitSource || applyInsetWhenExplicit)) {
             val scale = (1.0 - 2.0 * (clampedInset / 100.0)).coerceIn(0.1, 1.0)
             val scaleStr = formatFloat(scale)
             val pivotXStr = formatFloat(vbW / 2.0)
@@ -501,11 +568,7 @@ object GenericUiAndroidLauncherIconGenerator {
             for (ext in extsToRemove) {
                 val candidate = File(dir, "$stem.$ext")
                 if (candidate.isFile) {
-                    try {
-                        candidate.delete()
-                    } catch (_: Throwable) {
-                        // Ignore cleanup errors.
-                    }
+                    candidate.delete()
                 }
             }
         }
@@ -528,7 +591,11 @@ object GenericUiAndroidLauncherIconGenerator {
     private fun parseXml(xml: String): Document? = try {
         val dbf = GenericUiBuiltinSvgToVectorConverter.createSecureDocumentBuilderFactory(namespaceAware = false)
         dbf.newDocumentBuilder().parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
-    } catch (_: Throwable) {
+    } catch (_: SAXException) {
+        null
+    } catch (_: IOException) {
+        null
+    } catch (_: ParserConfigurationException) {
         null
     }
 
@@ -536,8 +603,8 @@ object GenericUiAndroidLauncherIconGenerator {
         val tf = TransformerFactory.newInstance()
         try {
             tf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-        } catch (_: Throwable) {
-            // Optional Transformer security feature.
+        } catch (_: TransformerConfigurationException) {
+            // Optional Transformer security feature on older JAXP providers.
         }
         val transformer = tf.newTransformer()
         transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8")

@@ -12,7 +12,7 @@ import com.nexustools.genericui.nativeimpl.lazy.TreeViewNativeImpl
  * Pure-text virtualized [TreeViewNativeImpl] rendering flattened hierarchical tree rows with
  * `▾`/`▸`/`•` indicators, indentation, scrollbar (`▲█░▼`), and keyboard/mouse expand & selection.
  */
-class CursesTreeViewNativeImpl(
+internal class CursesTreeViewNativeImpl(
     val component: TreeView<*> = TreeView<Any?>(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

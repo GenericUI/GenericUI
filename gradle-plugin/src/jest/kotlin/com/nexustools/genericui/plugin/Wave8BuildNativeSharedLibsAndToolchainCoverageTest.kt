@@ -308,8 +308,14 @@ val wave8BuildNativeSharedLibsAndToolchainSuite: JestSuiteNode = jestSuite("Wave
             } catch (_: Throwable) {
                 // Skip symlink creation if host OS restricts unprivileged symlinks.
             }
-            val signErr = wave8NativeUnwrap {
-                GenericUiBuildNativeSharedLibsTask.signMacBinary(signTarget, "com.w8.id")
+            val prevSignRunner = GenericUiBuildNativeSharedLibsTask.signCommandRunnerForTesting
+            GenericUiBuildNativeSharedLibsTask.signCommandRunnerForTesting = { _ -> 1 to "mock codesign failure" }
+            val signErr = try {
+                wave8NativeUnwrap {
+                    GenericUiBuildNativeSharedLibsTask.signMacBinary(signTarget, "com.w8.id")
+                }
+            } finally {
+                GenericUiBuildNativeSharedLibsTask.signCommandRunnerForTesting = prevSignRunner
             }
             expect(signErr != null).toBe(true)
         } finally {
@@ -691,7 +697,6 @@ val wave8BuildNativeSharedLibsAndToolchainSuite: JestSuiteNode = jestSuite("Wave
                 val bDir = desktopProj.layout.buildDirectory.asFile.get()
                 File(bDir, "generated/genericui/nativeBundle/vlc/windows/libvlc.dll").apply { parentFile?.mkdirs(); writeText("vlc") }
                 File(bDir, "generated/genericui/nativeBundle/angle/windows/libEGL.dll").apply { parentFile?.mkdirs(); writeText("egl") }
-                File(bDir, "generated/genericui/nativeBundle/vlc/macos/opus_fix_plugins/libopus.dylib").apply { parentFile?.mkdirs(); writeText("opus") }
                 File(bDir, "bin/mingwX64/jestRunnerDebugExecutable").mkdirs()
                 File(bDir, "bin/macosArm64/jestRunnerDebugExecutable").mkdirs()
 

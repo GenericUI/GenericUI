@@ -132,6 +132,7 @@ genericui:styled-slider,
     min-width: 64px;
     height: 24px;
     box-sizing: border-box;
+    overflow: visible;
     cursor: pointer;
     user-select: none;
     @web {

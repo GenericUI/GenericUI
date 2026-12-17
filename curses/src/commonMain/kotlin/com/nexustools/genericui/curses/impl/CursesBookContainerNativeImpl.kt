@@ -11,7 +11,7 @@ import com.nexustools.genericui.style.css.PrecompiledStyleSheet
 /**
  * Pure-text Curses [BookContainerNativeImpl] rendering printable page previews with page headers.
  */
-class CursesBookContainerNativeImpl(
+internal class CursesBookContainerNativeImpl(
     val component: BookContainer = BookContainer(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

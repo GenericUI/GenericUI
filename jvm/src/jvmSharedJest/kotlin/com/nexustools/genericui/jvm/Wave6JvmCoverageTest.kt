@@ -152,7 +152,9 @@ val wave6JvmCoverageSuite: JestSuiteNode = jestSuite("Wave6JvmCoverageTest") {
 
                 // Async prefetch via GenericUiHttpClient populates fresh disk cache for sync JvmImageSourceResolver calls
                 val httpUrl = "http://127.0.0.1:${server.address.port}/img.bin"
-                com.nexustools.knode.KNode.fetch = com.nexustools.knode.modules.fetch.KNodeFetch
+                com.nexustools.knode.runtime.KNodeModuleRegistry.registerProvider(
+                    com.nexustools.knode.modules.fetch.KNodeFetchModuleProvider
+                )
                 val fetchedAsync = kotlinx.coroutines.runBlocking {
                     com.nexustools.genericui.net.GenericUiHttpClient.fetchBytes(httpUrl)
                 }

@@ -232,14 +232,20 @@ open class GenericUiApplicationConfig(
             desktop.linuxIcon = value
         }
 
-    /**
-     * Web icon path relative to project root overriding the default icon for the Web splash screen
+    /** Web icon path relative to project root overriding the default icon for the Web splash screen
      * and the generated `index.html` favicon. `.svg` icons (e.g. `"icon.svg"`) are preferred.
      */
     var webIcon: String
         get() = desktop.webIcon
         set(value) {
             desktop.webIcon = value
+        }
+
+    /** Shared monochrome silhouette icon path used for macOS tray template icons and Android adaptive `<monochrome>` fallback. */
+    var silhouetteIcon: String
+        get() = desktop.silhouetteIcon
+        set(value) {
+            desktop.silhouetteIcon = value
         }
 
     /** Default initial window width in pixels. */
@@ -266,6 +272,11 @@ open class GenericUiApplicationConfig(
     /** Sets the general fallback icon path (`String`, `File`, etc.). */
     fun icon(path: Any?) {
         desktop.icon(path)
+    }
+
+    /** Sets the monochrome silhouette icon path (`String`, `File`, etc.). */
+    fun silhouetteIcon(path: Any?) {
+        desktop.silhouetteIcon(path)
     }
 
     /** Sets the Windows `.ico` icon path (e.g. `"icon.ico"`). */
@@ -361,7 +372,8 @@ open class GenericUiApplicationConfig(
         common: String = desktop.icon,
         apple: String = desktop.appleIcon,
         ios: String = desktop.iosIcon,
-        ipados: String = desktop.ipadosIcon
+        ipados: String = desktop.ipadosIcon,
+        silhouette: String = desktop.silhouetteIcon
     ) {
         desktop.icons(
             windows = windows,
@@ -371,7 +383,8 @@ open class GenericUiApplicationConfig(
             common = common,
             apple = apple,
             ios = ios,
-            ipados = ipados
+            ipados = ipados,
+            silhouette = silhouette
         )
     }
 

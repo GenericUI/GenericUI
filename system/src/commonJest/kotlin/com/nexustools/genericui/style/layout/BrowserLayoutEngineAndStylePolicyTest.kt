@@ -25,6 +25,8 @@ import com.nexustools.genericui.component.form.styled.StyledSlider
 import com.nexustools.genericui.component.form.Switch
 import com.nexustools.genericui.component.form.TextArea
 import com.nexustools.genericui.component.form.TextField
+import com.nexustools.genericui.component.form.styled.StyledTextArea
+import com.nexustools.genericui.component.form.styled.StyledTextField
 import com.nexustools.genericui.component.layout.AspectRatioContainer
 import com.nexustools.genericui.component.layout.Container
 import com.nexustools.genericui.component.layout.HybridColumnLayout
@@ -78,6 +80,7 @@ import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.css.PrecompiledStyleSheet
 import com.nexustools.genericui.style.css.StyledVisualSpec
 import com.nexustools.genericui.style.policy.AestheticStylePolicy
+import com.nexustools.genericui.style.policy.StyleEngineMode
 import com.nexustools.genericui.system.style.BlinkStyleEngine
 import com.nexustools.genericui.system.style.BlinkStyleSheet
 import kotlin.math.abs
@@ -293,6 +296,8 @@ val browserLayoutEngineAndStylePolicySuite: JestSuiteNode = jestSuite("BrowserLa
         val styledComponent = StyledComponent()
         val compositeControl = object : Composite("custom-composite") {}
         val styledSlider = StyledSlider()
+        val styledTextField = StyledTextField()
+        val styledTextArea = StyledTextArea()
         val glassOverlay = StyledContainer(classPrefix = "hud-overlay")
         val card = Card()
         val badge = Badge("NEW")
@@ -309,63 +314,108 @@ val browserLayoutEngineAndStylePolicySuite: JestSuiteNode = jestSuite("BrowserLa
         val fabButton = FloatingActionButton("plus")
         val plainContainer = Container()
 
-        val backdropSurfaces = setOf<AbstractComponent>(
-            styledContainer,
-            styledButton,
-            styledComponent,
-            compositeControl,
-            styledSlider,
-            glassOverlay
-        )
-
-        // Explicitly styled components
+        // Explicitly styled components (Styled* and Composite)
         for (comp in listOf(
             styledContainer,
             styledButton,
             styledComponent,
             compositeControl,
             styledSlider,
-            glassOverlay,
-            card,
-            badge,
-            alert,
-            banner,
-            toast,
-            jumbotron,
-            well
+            styledTextField,
+            styledTextArea,
+            glassOverlay
         )) {
             expect(AestheticStylePolicy.isExplicitlyStyledComponent(comp)).toBe(true)
             expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.WINDOWS)).toBe(true)
             expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.ANDROID)).toBe(true)
             expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.IPADOS)).toBe(true)
-            val supportsBackdrop = comp in backdropSurfaces
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.WEB)).toBe(true)
             for (target in LayoutBackendTarget.entries) {
-                if (supportsBackdrop) {
-                    expect(AestheticStylePolicy.supportsBackdropFilterBlur(comp, target)).toBe(true)
-                } else {
-                    expect(AestheticStylePolicy.supportsBackdropFilterBlur(comp, target)).toBe(false)
-                }
+                expect(AestheticStylePolicy.supportsBackdropFilterBlur(comp, target)).toBe(true)
             }
             expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.WINDOWS)).toBe(false)
             expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.ANDROID)).toBe(false)
             expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.IPADOS)).toBe(false)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.WEB)).toBe(false)
         }
 
-        // Standard system-themed controls
-        for (comp in listOf(plainButton, plainContainer)) {
+        // Native-first Bootstrap non-controls & non-styled Button subclasses:
+        // NOT explicitly styled, ignore extended aesthetic CSS on system backends, keep BootstrapType
+        val nativeBootstrapNonControls = listOf(
+            card,
+            badge,
+            alert,
+            banner,
+            toast,
+            listGroup,
+            listGroupItem,
+            jumbotron,
+            well
+        )
+        val nonStyledButtons = listOf(
+            plainButton,
+            iconButton,
+            toggleButton,
+            fabButton
+        )
+        for (comp in nativeBootstrapNonControls + nonStyledButtons) {
+            expect(AestheticStylePolicy.isExplicitlyStyledComponent(comp)).toBe(false)
+            expect(comp.acceptsAestheticSkinComponentStyles).toBe(false)
+            expect(AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(comp)).toBe(true)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.WINDOWS)).toBe(false)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.MACOS)).toBe(false)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.IOS)).toBe(false)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.ANDROID)).toBe(false)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.IPADOS)).toBe(false)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.WEB)).toBe(true)
+            for (target in LayoutBackendTarget.entries) {
+                expect(AestheticStylePolicy.supportsBackdropFilterBlur(comp, target)).toBe(target == LayoutBackendTarget.WEB)
+            }
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.WINDOWS)).toBe(true)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.ANDROID)).toBe(true)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.IPADOS)).toBe(true)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.WEB)).toBe(false)
+        }
+        for (btn in nonStyledButtons) {
+            expect(AestheticStylePolicy.isStandardButtonComponent(btn)).toBe(true)
+            expect(btn.acceptsTypographyComponentStyles).toBe(false)
+        }
+
+        // Standard system-themed non-Button controls & containers
+        for (comp in listOf(plainContainer, TextField(), CheckBox())) {
             expect(AestheticStylePolicy.isExplicitlyStyledComponent(comp)).toBe(false)
             expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.WINDOWS)).toBe(false)
             expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.ANDROID)).toBe(false)
             expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.IPADOS)).toBe(false)
             expect(AestheticStylePolicy.supportsExtendedVisualStyles(comp, LayoutBackendTarget.WEB)).toBe(true)
             for (target in LayoutBackendTarget.entries) {
-                expect(AestheticStylePolicy.supportsBackdropFilterBlur(comp, target)).toBe(false)
+                expect(AestheticStylePolicy.supportsBackdropFilterBlur(comp, target)).toBe(target == LayoutBackendTarget.WEB)
             }
             expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.WINDOWS)).toBe(true)
             expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.ANDROID)).toBe(true)
             expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.IOS)).toBe(true)
             expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.IPADOS)).toBe(true)
             expect(AestheticStylePolicy.usesSystemThemeControlAppearance(comp, LayoutBackendTarget.WEB)).toBe(false)
+        }
+
+        // Alien custom style engine host (StyleEngineMode.CUSTOM) enables ALL styles & BootstrapType on ALL components
+        val alienHost = Container().apply {
+            styleEngineMode = StyleEngineMode.CUSTOM
+        }
+        val alienCard = Card("Alien Card")
+        val alienBtn = Button("Alien Button")
+        val alienField = TextField()
+        alienHost.addChild(alienCard)
+        alienHost.addChild(alienBtn)
+        alienHost.addChild(alienField)
+        for (alienComp in listOf(alienHost, alienCard, alienBtn, alienField)) {
+            expect(alienComp.isHostedInCustomStyleEngine()).toBe(true)
+            for (target in LayoutBackendTarget.entries) {
+                expect(AestheticStylePolicy.supportsBootstrapColor(alienComp, target)).toBe(true)
+                expect(AestheticStylePolicy.supportsExtendedVisualStyles(alienComp, target)).toBe(true)
+                expect(AestheticStylePolicy.supportsBackdropFilterBlur(alienComp, target)).toBe(true)
+                expect(AestheticStylePolicy.usesSystemThemeControlAppearance(alienComp, target)).toBe(false)
+            }
         }
 
         // BootstrapType policy: Button hierarchy & Bootstrap non-control components -> true

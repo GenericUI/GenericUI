@@ -22,7 +22,7 @@ import com.nexustools.genericui.system.surface.SystemInteractiveSurfaceSpec
  * `runtimeAttributes["systemInteractiveSurfaceSpec"]`) strictly to [CursesSurfaceRenderHooks.renderInteractiveSurface],
  * with a pure-text `[Image: ...]` fallback when no pixel buffer is present.
  */
-class CursesImageNativeImpl(
+internal class CursesImageNativeImpl(
     val component: ImageView = ImageView(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

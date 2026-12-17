@@ -1782,6 +1782,7 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
             "-lole32",
             "-ldwmapi",
             "-luxtheme",
+            "-lmsimg32",
             "-static-libgcc",
             "-static-libstdc++",
             "-Wl,-Bstatic",
@@ -2136,7 +2137,8 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
         return desktopCtx to secondaryDesktopExes
     }
 
-    private fun resolveKonanTargetName(nativeTarget: Any): String {
+    @JvmName("resolveKonanTargetName")
+    internal fun resolveKonanTargetName(nativeTarget: Any): String {
         val gradleTargetName = (invokeNoArg(nativeTarget, "getName") as? String).orEmpty()
         return when (gradleTargetName) {
             "macosArm64" -> "macos_arm64"
@@ -2150,7 +2152,8 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
         }
     }
 
-    private fun ensurePosixAppResourcesObjectTask(
+    @JvmName("ensurePosixAppResourcesObjectTask")
+    internal fun ensurePosixAppResourcesObjectTask(
         project: Project,
         platformDirName: String,
         konanTargetName: String
@@ -2214,11 +2217,38 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
             try {
                 val binaries = invokeNoArg(iosTarget, "getBinaries")
                 if (binaries != null) {
-                    val configureAction = Action<Any> {
-                        val fw = this
+                    fun configureFrameworkBinary(fw: Any) {
                         fw.javaClass.methods.firstOrNull {
                             it.name == "setBaseName" && it.parameterCount == 1
                         }?.invoke(fw, frameworkBaseName)
+                        fw.javaClass.methods.firstOrNull {
+                            it.name == "setStatic" && it.parameterCount == 1 &&
+                                (it.parameterTypes[0] == Boolean::class.javaPrimitiveType ||
+                                    it.parameterTypes[0] == java.lang.Boolean::class.java)
+                        }?.invoke(fw, true)
+                        val buildTypeName = invokeNoArg(fw, "getBuildType")?.toString().orEmpty()
+                        val fwName = invokeNoArg(fw, "getName")?.toString().orEmpty()
+                        val isReleaseFramework = buildTypeName.equals("RELEASE", ignoreCase = true) ||
+                            fwName.contains("Release", ignoreCase = true)
+                        if (isReleaseFramework) {
+                            val releaseFlags = listOf(
+                                "-opt",
+                                "-Xadd-light-debug=disable",
+                                "-Xg-generate-debug-trampoline=disable",
+                                "-Xno-objc-generics"
+                            )
+                            val existingArgs = (invokeNoArg(fw, "getFreeCompilerArgs") as? List<*>)
+                                ?.mapNotNull { it as? String }
+                                .orEmpty()
+                            val mergedArgs = (existingArgs + releaseFlags).distinct()
+                            fw.javaClass.methods.firstOrNull {
+                                it.name == "setFreeCompilerArgs" && it.parameterCount == 1 &&
+                                    List::class.java.isAssignableFrom(it.parameterTypes[0])
+                            }?.invoke(fw, mergedArgs)
+                        }
+                    }
+                    val configureAction = Action<Any> {
+                        configureFrameworkBinary(this)
                     }
                     val findFw = binaries.javaClass.methods.firstOrNull {
                         it.name == "findFramework" && it.parameterCount == 1 && it.parameterTypes[0] == String::class.java
@@ -2258,9 +2288,7 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                                     fw.javaClass.methods.firstOrNull {
                                         it.name == "setCompilation" && it.parameterCount == 1
                                     }?.invoke(fw, ipadosComp)
-                                    fw.javaClass.methods.firstOrNull {
-                                        it.name == "setBaseName" && it.parameterCount == 1
-                                    }?.invoke(fw, frameworkBaseName)
+                                    configureFrameworkBinary(fw)
                                 }
                                 val existingNamed = (binaries as? Iterable<*>)?.filterNotNull()?.filter { bin ->
                                     val binName = try {
@@ -2934,18 +2962,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
             val vlcMacDir = File(buildDir, "generated/genericui/nativeBundle/vlc/macos")
             if (vlcMacDir.isDirectory) {
                 copyFilteredDirectoryContents(vlcMacDir, frameworksDir, setExecutableOnBinaries = true)
-                val opusFixSrc = File(vlcMacDir, "opus_fix_plugins")
-                if (opusFixSrc.isDirectory) {
-                    for (binDir in candidateBinDirs) {
-                        if (binDir.exists() || binDir.name.contains("Executable") || binDir.name.contains("Test")) {
-                            copyFilteredDirectoryContents(
-                                opusFixSrc,
-                                File(binDir, "opus_fix_plugins"),
-                                setExecutableOnBinaries = true
-                            )
-                        }
-                    }
-                }
             }
         }
         if (gpuEnabled) {
@@ -3386,12 +3402,27 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                         candidateSourceDirs
                     }
                     val isMacDist = distRelativePath.startsWith("dist/mac/")
+                    val isIosFamilyDist = distRelativePath.startsWith("dist/ios/") || distRelativePath.startsWith("dist/ipados/")
                     val isLinuxGtkDist = distRelativePath.startsWith("dist/linux-gtk/")
                     val isLinuxKdeDist = distRelativePath.startsWith("dist/linux-kde/")
                     val excludedExtensions = setOf("svg", "png", "ico", "icns", "rc", "res", "desktop", "plist", "cur")
                     val excludedNames = setOf("androidmanifest.xml", "info.plist", "cached-libraries.txt")
+                    fun isExcludedIosBundleArtifact(file: File): Boolean {
+                        if (!isIosFamilyDist) return false
+                        val lowerName = file.name.lowercase()
+                        val ext = file.extension.lowercase()
+                        if (lowerName == ".ds_store" || lowerName == "thumbs.db") return true
+                        if (lowerName.endsWith(".dsym") || lowerName.contains(".dsym/")) return true
+                        if (ext in setOf("scss", "sass", "icns", "bcsymbolmap", "map")) return true
+                        if (lowerName.endsWith("-resource-usage.txt") || lowerName == "genericui-linkmap.txt") return true
+                        if (lowerName.startsWith("bootstrap.") || lowerName == "genericui-theme.css" || lowerName == "genericui-resource-vars.css") return true
+                        return false
+                    }
                     fun isExcludedNonWebDistFile(file: File): Boolean {
                         val lowerName = file.name.lowercase()
+                        if (isIosFamilyDist) {
+                            return isExcludedIosBundleArtifact(file)
+                        }
                         if (lowerName.contains(".exe.old") || lowerName.endsWith(".dll.a") || lowerName in excludedNames) {
                             return true
                         }
@@ -3780,7 +3811,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                 candidateSourceDirs = macProdSources
             )
 
-            val macBuildDirProvider = project.layout.buildDirectory.asFile
             project.tasks.matching {
                 it.name.startsWith("link") && it.name.endsWith("ExecutableMacosArm64")
             }.configureEach {
@@ -3790,26 +3820,6 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                         if (isMediaExtensionEnabled(extension)) add("bundleGenericUiVlc")
                     }.mapNotNull { taskName -> project.tasks.findByName(taskName) }
                 })
-                doLast {
-                    if (name.startsWith("link") && isMediaExtensionEnabled(extension)) {
-                        val bDir = macBuildDirProvider.get()
-                        val opusFixSrc = File(bDir, "generated/genericui/nativeBundle/vlc/macos/opus_fix_plugins")
-                        if (opusFixSrc.isDirectory) {
-                            val targetBinDir = when {
-                                name.contains("jestRunner", ignoreCase = true) -> File(bDir, "bin/macosArm64/jestRunnerDebugExecutable")
-                                name.contains("Release") -> File(bDir, "bin/macosArm64/releaseExecutable")
-                                else -> File(bDir, "bin/macosArm64/debugExecutable")
-                            }
-                            if (targetBinDir.isDirectory) {
-                                copyFilteredDirectoryContents(
-                                    opusFixSrc,
-                                    File(targetBinDir, "opus_fix_plugins"),
-                                    setExecutableOnBinaries = true
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
 

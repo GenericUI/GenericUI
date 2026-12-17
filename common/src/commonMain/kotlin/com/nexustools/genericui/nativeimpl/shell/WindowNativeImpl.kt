@@ -4,6 +4,7 @@ import com.nexustools.genericui.core.AbstractContainerNativeImpl
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.enums.window.DisplayCutoutMode
 import com.nexustools.genericui.enums.window.WindowState
+import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.geometry.Point
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.resources.ResourceID
@@ -77,6 +78,7 @@ interface WindowNativeImpl<out W> : AbstractContainerNativeImpl<W> {
     fun setOnWindowMoved(listener: ((Int, Int) -> Unit)?) {}
     fun setOnWindowFocusChanged(listener: ((Boolean) -> Unit)?)
     fun setOnWindowCloseRequested(listener: (() -> Boolean)?)
+    fun setOnShortcutKeyDown(listener: ((KeyEvent) -> Boolean)?) {}
 
     fun configureAsToolModalWindow(
         ownerWindow: WindowNativeImpl<*>?,
@@ -92,4 +94,10 @@ interface WindowNativeImpl<out W> : AbstractContainerNativeImpl<W> {
      * Default: [TitleCapabilities] defaults; backends override with accurate platform values.
      */
     fun getTitleCapabilities(): TitleCapabilities = TitleCapabilities()
+
+    /**
+     * Returns the current native [WindowConfiguration] snapshot (including accurate pixel/dp dimensions,
+     * density scale, and smallestScreenWidthDp), or `null` if unavailable.
+     */
+    fun getCurrentWindowConfiguration(): WindowConfiguration? = null
 }

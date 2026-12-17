@@ -25,8 +25,8 @@ import com.nexustools.genericui.style.transition.CssTimingFunction
  */
 open class FragmentTabContainer(
     var fadeTransition: Boolean = true,
-    tabPosition: TabPosition = TabPosition.TOP,
-    tabBarStyle: TabBarStyle = TabBarStyle.TABS,
+    tabPosition: TabPosition? = null,
+    tabBarStyle: TabBarStyle? = null,
     var adaptiveTabPosition: Boolean = false,
     internal var hostWindow: Window? = null
 ) : AbstractContainer() {
@@ -34,9 +34,15 @@ open class FragmentTabContainer(
     val entries: List<FragmentTabEntry> get() = _entries
     val tabs: List<FragmentTabEntry> get() = _entries
 
-    var tabPosition: TabPosition = tabPosition
+    private var explicitTabPosition: TabPosition? = tabPosition
+    private var explicitTabBarStyle: TabBarStyle? = tabBarStyle
+
+    var tabPosition: TabPosition
+        get() = explicitTabPosition
+            ?: typedNative<TabContainerNativeImpl<*>>()?.defaultTabPosition
+            ?: TabPosition.TOP
         set(value) {
-            field = value
+            explicitTabPosition = value
             syncTabPositionClass(value)
             typedNative<TabContainerNativeImpl<*>>()?.setTabPositionNative(value)
         }
@@ -73,9 +79,12 @@ open class FragmentTabContainer(
         syncTabPositionClass(this.tabPosition)
     }
 
-    var tabBarStyle: TabBarStyle = tabBarStyle
+    var tabBarStyle: TabBarStyle
+        get() = explicitTabBarStyle
+            ?: typedNative<TabContainerNativeImpl<*>>()?.defaultTabBarStyle
+            ?: TabBarStyle.TABS
         set(value) {
-            field = value
+            explicitTabBarStyle = value
             typedNative<TabContainerNativeImpl<*>>()?.setTabBarStyleNative(value)
         }
 
@@ -298,9 +307,9 @@ open class FragmentTabContainer(
         removed.tab.ownerNotifyUpdated = null
         removed.tab.ownerRequestClose = null
         removed.fragment.performDestroy()
+        typedNative<TabContainerNativeImpl<*>>()?.removeTabNative(index)
         removeChild(removed.tab)
         removeChild(removed.hostContainer)
-        typedNative<TabContainerNativeImpl<*>>()?.removeTabNative(index)
         if (_entries.isNotEmpty() && selectedIndex >= _entries.size) {
             selectedIndex = _entries.size - 1
         }
@@ -408,8 +417,11 @@ open class FragmentTabContainer(
     override fun syncStateToNative() {
         super.syncStateToNative()
         val impl = typedNative<TabContainerNativeImpl<*>>() ?: return
-        impl.setTabPositionNative(tabPosition)
-        impl.setTabBarStyleNative(tabBarStyle)
+        val resolvedPosition = explicitTabPosition ?: impl.defaultTabPosition
+        val resolvedStyle = explicitTabBarStyle ?: impl.defaultTabBarStyle
+        syncTabPositionClass(resolvedPosition)
+        impl.setTabPositionNative(resolvedPosition)
+        impl.setTabBarStyleNative(resolvedStyle)
         impl.setFullWidthTabsNative(fullWidthTabs)
         _entries.forEachIndexed { idx, entry ->
             val contentImpl = entry.hostContainer.nativeImpl ?: entry.hostContainer.ensureNativeImpl() ?: return@forEachIndexed

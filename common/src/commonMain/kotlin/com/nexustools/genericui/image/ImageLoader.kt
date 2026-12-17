@@ -1,5 +1,3 @@
-@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
-
 package com.nexustools.genericui.image
 
 import com.nexustools.genericui.exception.GenericUiException
@@ -19,7 +17,7 @@ import com.nexustools.genericui.style.css.CssCustomCursor
 import com.nexustools.genericui.util.CacheDirectory
 import com.nexustools.genericui.util.WeakReference
 import com.nexustools.knode.KNode
-import kotlin.concurrent.atomics.AtomicInt
+import com.nexustools.knode.runtime.KNodePlatformLock
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.ceil
@@ -77,19 +75,10 @@ object ImageLoader {
 
     private val loaderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val loadSemaphore = Semaphore(MAX_CONCURRENT_ASYNC_LOADS)
-    private val weakRefLock = AtomicInt(0)
+    private val weakRefLock = KNodePlatformLock()
     private val weakImageReferences = LinkedHashMap<String, WeakReference<ImageBuffer>>()
 
-    private inline fun <T> withWeakRefLock(block: () -> T): T {
-        while (!weakRefLock.compareAndSet(0, 1)) {
-            // Short spin for thread-safe weak reference map access
-        }
-        try {
-            return block()
-        } finally {
-            weakRefLock.store(0)
-        }
-    }
+    private inline fun <T> withWeakRefLock(block: () -> T): T = weakRefLock.withLock(block)
 
     /**
      * Stores a [WeakReference] to [buffer] under [key] so in-memory image references automatically
@@ -632,7 +621,11 @@ object ImageLoader {
                             ?: ImageCacheManager.fetchAndCacheBytes(pathOrUrl)
                             ?: try {
                                 KNode.fs.readFile(pathOrUrl).await().toByteArray()
-                            } catch (_: Throwable) {
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (err: Error) {
+                                throw err
+                            } catch (_: Exception) {
                                 null
                             }
                     }
@@ -650,6 +643,10 @@ object ImageLoader {
                         }
                     }
                     return@withPermit decoded
+                }
+
+                if (!uri.isNullOrEmpty() && uri.startsWith("file:", ignoreCase = true)) {
+                    throw GenericUiException("Failed to load file image from $uri: file not found or unreadable")
                 }
 
                 val fallbackW = options.targetWidth ?: 64
@@ -724,6 +721,10 @@ object ImageLoader {
         source.memoryBuffer?.let { existing ->
             try {
                 onLoaded(applyPostDecodeOptions(existing.copy(), options))
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
             } catch (t: Throwable) {
                 onError(t)
             }
@@ -732,6 +733,10 @@ object ImageLoader {
         resolveMemoryBuffer(source.uriOrPath)?.let { memBuf ->
             try {
                 onLoaded(applyPostDecodeOptions(memBuf, options))
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
             } catch (t: Throwable) {
                 onError(t)
             }
@@ -746,6 +751,10 @@ object ImageLoader {
                 onLoaded = { decoded ->
                     try {
                         onLoaded(applyPostDecodeOptions(decoded, options))
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (err: Error) {
+                        throw err
                     } catch (t: Throwable) {
                         onError(t)
                     }
@@ -766,6 +775,10 @@ object ImageLoader {
             getWeakImageReference(weakCacheKey)?.let { weakHit ->
                 try {
                     onLoaded(weakHit)
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (err: Error) {
+                    throw err
                 } catch (t: Throwable) {
                     onError(t)
                 }
@@ -775,6 +788,10 @@ object ImageLoader {
                 try {
                     trackWeakImageReference(weakCacheKey, sizedHit)
                     onLoaded(sizedHit)
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (err: Error) {
+                    throw err
                 } catch (t: Throwable) {
                     onError(t)
                 }
@@ -786,6 +803,10 @@ object ImageLoader {
                         val res = applyPostDecodeOptions(memCached, options)
                         trackWeakImageReference(weakCacheKey, res)
                         onLoaded(res)
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (err: Error) {
+                        throw err
                     } catch (t: Throwable) {
                         onError(t)
                     }
@@ -800,6 +821,8 @@ object ImageLoader {
                 onLoaded(decoded)
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
+            } catch (err: Error) {
+                throw err
             } catch (t: Throwable) {
                 onError(t)
             }

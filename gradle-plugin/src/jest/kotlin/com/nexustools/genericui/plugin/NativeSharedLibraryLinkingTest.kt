@@ -660,6 +660,12 @@ val nativeSharedLibraryLinkingSuite: JestSuiteNode = jestSuite("NativeSharedLibr
         expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:tests", "mingw_x64", "windows")).toEqual("genericui-tests")
         expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.knode.jest:core", "macos_arm64", "macos")).toEqual("knode-jest")
 
+        // GenericUI cinterop companion klibs classify into their owning module group instead of cascading null
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:system-cinterop-linuxSecretAbi", "linux_arm64", "gtk")).toEqual("genericui")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui:desktop-cinterop-kdeAbi", "linux_arm64", "kde")).toEqual("genericui-kde")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui.extensions.media:media-cinterop-vlc", "macos_arm64", "macos")).toEqual("genericui-ext-media")
+        expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.nexustools.genericui.extensions.ui:dsl-cinterop-test", "macos_arm64", "macos")).toEqual("genericui-ext-dsl")
+
         // Platform klibs and consumer/third-party klibs stay uncached/null
         expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("org.jetbrains.kotlin.native.platform.AppKit", "macos_arm64", "macos")).toBeNull()
         expect(GenericUiNativeSharedLibraryCatalog.classifyKlibGroup("com.example:episode-caster-receiver", "macos_arm64", "macos")).toBeNull()
@@ -705,6 +711,89 @@ val nativeSharedLibraryLinkingSuite: JestSuiteNode = jestSuite("NativeSharedLibr
             expect(plan.groupsOrdered.map { it.groupId }).toEqual(listOf("klib", "genericui", "genericui-kde", "genericui-ext-media"))
             expect(plan.uncachedKlibs.map { it.uniqueName }).toEqual(listOf("com.example:app"))
             expect(plan.groupsOrdered.last().upstreamGroupIds).toEqual(listOf("klib", "genericui", "genericui-kde"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+
+    }
+
+
+    it("planSharedLibraries keeps genericui and extensions cached when knode module cinterops are present", timeoutMs = 60_000L) {
+
+        val tempDir = Files.createTempDirectory("genericui-cinterop-plan-test").toFile()
+        try {
+            val stdlib = writeFakeKlibDir(tempDir, "stdlib", "stdlib", emptyList())
+            val knodeCommon = writeFakeKlibDir(tempDir, "knode-common", "com.nexustools.knode\\:common", listOf("stdlib"))
+            val knodeSystem = writeFakeKlibDir(tempDir, "knode-system", "com.nexustools.knode\\:system", listOf("stdlib", "com.nexustools.knode:common"))
+            val knodeApple = writeFakeKlibDir(tempDir, "knode-apple", "com.nexustools.knode\\:apple", listOf("stdlib", "com.nexustools.knode:common", "com.nexustools.knode:system"))
+            val knodeDesktop = writeFakeKlibDir(tempDir, "knode-desktop", "com.nexustools.knode\\:desktop", listOf("stdlib", "com.nexustools.knode:common", "com.nexustools.knode:system"))
+
+            val fsCinterop = writeFakeKlibDir(tempDir, "fs-cinterop", "com.nexustools.knode.modules\\:fs-cinterop-fsevents", listOf("stdlib"))
+            val osCinterop = writeFakeKlibDir(tempDir, "os-cinterop", "com.nexustools.knode.modules\\:os-cinterop-appleos", listOf("stdlib"))
+            val tlsCinterop = writeFakeKlibDir(tempDir, "tls-cinterop", "com.nexustools.knode.modules\\:tls-cinterop-applenw", listOf("stdlib"))
+            val ttyCinterop = writeFakeKlibDir(tempDir, "tty-cinterop", "com.nexustools.knode.modules\\:tty-cinterop-posixtty", listOf("stdlib"))
+            val zlibCinterop = writeFakeKlibDir(tempDir, "zlib-cinterop", "com.nexustools.knode.modules\\:zlib-cinterop-applecompression", listOf("stdlib"))
+
+            val fsMod = writeFakeKlibDir(tempDir, "fs", "com.nexustools.knode.modules\\:fs", listOf("stdlib", "com.nexustools.knode:common", "com.nexustools.knode.modules:fs-cinterop-fsevents"))
+            val osMod = writeFakeKlibDir(tempDir, "os", "com.nexustools.knode.modules\\:os", listOf("stdlib", "com.nexustools.knode:common", "com.nexustools.knode.modules:os-cinterop-appleos"))
+            val tlsMod = writeFakeKlibDir(tempDir, "tls", "com.nexustools.knode.modules\\:tls", listOf("stdlib", "com.nexustools.knode:common", "com.nexustools.knode.modules:tls-cinterop-applenw"))
+            val ttyMod = writeFakeKlibDir(tempDir, "tty", "com.nexustools.knode.modules\\:tty", listOf("stdlib", "com.nexustools.knode:common", "com.nexustools.knode.modules:tty-cinterop-posixtty"))
+            val zlibMod = writeFakeKlibDir(tempDir, "zlib", "com.nexustools.knode.modules\\:zlib", listOf("stdlib", "com.nexustools.knode:common", "com.nexustools.knode.modules:zlib-cinterop-applecompression"))
+
+            val knodeDeps = listOf(
+                "stdlib",
+                "com.nexustools.knode:common",
+                "com.nexustools.knode:system",
+                "com.nexustools.knode:apple",
+                "com.nexustools.knode:desktop",
+                "com.nexustools.knode.modules:fs",
+                "com.nexustools.knode.modules:os",
+                "com.nexustools.knode.modules:tls",
+                "com.nexustools.knode.modules:tty",
+                "com.nexustools.knode.modules:zlib"
+            )
+            val guiCommon = writeFakeKlibDir(tempDir, "gui-common", "com.nexustools.genericui\\:common", knodeDeps)
+            val guiSystem = writeFakeKlibDir(tempDir, "gui-system", "com.nexustools.genericui\\:system", knodeDeps + "com.nexustools.genericui:common")
+            val guiApple = writeFakeKlibDir(tempDir, "gui-apple", "com.nexustools.genericui\\:apple", knodeDeps + listOf("com.nexustools.genericui:common", "com.nexustools.genericui:system"))
+            val guiDesktop = writeFakeKlibDir(tempDir, "gui-desktop", "com.nexustools.genericui\\:desktop", knodeDeps + listOf("com.nexustools.genericui:common", "com.nexustools.genericui:system", "com.nexustools.genericui:apple"))
+            val extMedia = writeFakeKlibDir(tempDir, "ext-media", "com.nexustools.genericui.extensions.media\\:media", listOf("stdlib", "com.nexustools.genericui:common", "com.nexustools.genericui:desktop"))
+            val extOverlay = writeFakeKlibDir(tempDir, "ext-overlay", "com.nexustools.genericui.extensions.ui\\:overlay", listOf("stdlib", "com.nexustools.genericui:common", "com.nexustools.genericui:desktop"))
+            val consumer = writeFakeKlibDir(tempDir, "consumer", "com.example\\:receiver", listOf("stdlib", "com.nexustools.genericui.extensions.media:media", "com.nexustools.genericui.extensions.ui:overlay"))
+
+            val plan = GenericUiNativeSharedLibraryCatalog.planSharedLibraries(
+                libraryFiles = listOf(
+                    consumer,
+                    extOverlay,
+                    extMedia,
+                    guiDesktop,
+                    guiApple,
+                    guiSystem,
+                    guiCommon,
+                    zlibMod,
+                    ttyMod,
+                    tlsMod,
+                    osMod,
+                    fsMod,
+                    zlibCinterop,
+                    ttyCinterop,
+                    tlsCinterop,
+                    osCinterop,
+                    fsCinterop,
+                    knodeDesktop,
+                    knodeApple,
+                    knodeSystem,
+                    knodeCommon,
+                    stdlib
+                ),
+                konanTargetName = "macos_arm64",
+                backendVariant = "macos"
+            )
+            val groupIds = plan.groupsOrdered.map { it.groupId }.toSet()
+            expect("genericui" in groupIds).toBe(true)
+            expect("genericui-macos" in groupIds).toBe(true)
+            expect("genericui-ext-media" in groupIds).toBe(true)
+            expect("genericui-ext-overlay" in groupIds).toBe(true)
+            expect(plan.uncachedKlibs.map { it.uniqueName }).toEqual(listOf("com.example:receiver"))
         } finally {
             tempDir.deleteRecursively()
         }

@@ -223,11 +223,10 @@ class BlinkRuleBucketMap(
             otherDescendantUniversalBucket.any { it.mediaMinWidthPx != -1 || it.mediaMaxWidthPx != -1 }
 
     val unconstrainedUniversalNeedsAncestorsLight: Boolean =
-        otherDescendantUniversalBucket.isNotEmpty() ||
-            directUniversalBucket.any { it.themeFilter != BlinkCompiledRule.THEME_ANY }
+        otherDescendantUniversalBucket.any { it.requiresFullAncestors }
 
     val unconstrainedUniversalNeedsAncestorsDark: Boolean =
-        otherDescendantUniversalBucket.isNotEmpty()
+        otherDescendantUniversalBucket.any { it.requiresFullAncestors }
 
     /**
      * Evaluates which rightmost subjects (or constraining ancestor selectors for descendant universal rules)

@@ -39,6 +39,7 @@ open class AdaptiveCardLayout(
     var isViewportKnown: Boolean = false
         private set
     private var lastDensityScale: Float = 0f
+    private var lastConfigReportedPoints: Boolean = false
 
     private var lastViewportWidthDp: Float = 1280f
     private var lastViewportHeightDp: Float = 800f
@@ -153,6 +154,9 @@ open class AdaptiveCardLayout(
         val removed = _contentItems.remove(component)
         cardContainer.removeChild(component)
         inlineContentStack.removeChild(component)
+        if (removed && component.parent == null) {
+            component.detachNativePeer()
+        }
         return removed
     }
 
@@ -163,6 +167,9 @@ open class AdaptiveCardLayout(
         for (item in _contentItems.toList()) {
             cardContainer.removeChild(item)
             inlineContentStack.removeChild(item)
+            if (item.parent == null) {
+                item.detachNativePeer()
+            }
         }
         _contentItems.clear()
         cardContainer.clearChildren()
@@ -194,10 +201,10 @@ open class AdaptiveCardLayout(
             }
             cardContainer.style.maxWidth = com.nexustools.genericui.style.css.CssLength.px(cardMaxWidthPx)
 
-            inlineContentStack.clearChildren()
+            inlineContentStack.clearChildrenPreservingNativePeers()
             for (item in _contentItems) {
                 if (item.parent != cardContainer) {
-                    (item.parent as? AbstractContainer)?.removeChild(item)
+                    (item.parent as? AbstractContainer)?.removeChildPreservingNativePeer(item)
                     cardContainer.addChild(item)
                 }
             }
@@ -215,10 +222,10 @@ open class AdaptiveCardLayout(
             }
             inlineContentStack.bootstrap.width = BootstrapWidth.W_100
 
-            cardContainer.clearChildren()
+            cardContainer.clearChildrenPreservingNativePeers()
             for (item in _contentItems) {
                 if (item.parent != inlineContentStack) {
-                    (item.parent as? AbstractContainer)?.removeChild(item)
+                    (item.parent as? AbstractContainer)?.removeChildPreservingNativePeer(item)
                     inlineContentStack.addChild(item)
                 }
             }
@@ -269,22 +276,48 @@ open class AdaptiveCardLayout(
     override fun onConfigurationChanged(config: WindowConfiguration) {
         super.onConfigurationChanged(config)
         lastDensityScale = config.densityScale.takeIf { it > 0f } ?: 1f
-        val widthDp = breakpointSpec.toDp(config.widthPx, lastDensityScale).toFloat()
-        val heightDp = breakpointSpec.toDp(config.heightPx, lastDensityScale).toFloat()
-        updateViewport(widthDp, heightDp, config.smallestScreenWidthDp)
+        lastConfigReportedPoints = (config.densityScale != 1f && config.widthPx == config.widthDp)
+        updateViewport(
+            viewportWidthDp = config.widthDp.toFloat(),
+            viewportHeightDp = config.heightDp.toFloat(),
+            smallestScreenWidthDp = config.smallestScreenWidthDp
+        )
     }
 
     override fun onResize(viewportWidth: Int, viewportHeight: Int) {
         super.onResize(viewportWidth, viewportHeight)
+        val activeFactory = host.resolveActiveFactory() ?: GenericUI.activeFactory
+        if (lastConfigReportedPoints || activeFactory?.backendTarget?.isIosFamily == true) {
+            val widthDp = viewportWidth.toFloat()
+            val heightDp = viewportHeight.toFloat()
+            updateViewport(widthDp, heightDp, min(viewportWidth, viewportHeight))
+            return
+        }
         val density = (
             if (isViewportKnown && lastDensityScale > 0f) {
                 lastDensityScale
             } else {
-                (host.resolveActiveFactory() ?: GenericUI.activeFactory)?.displayDensityScale ?: 1f
+                activeFactory?.displayDensityScale ?: 1f
             }
         ).coerceAtLeast(0.1f)
         val widthDp = breakpointSpec.toDp(viewportWidth, density).toFloat()
         val heightDp = breakpointSpec.toDp(viewportHeight, density).toFloat()
         updateViewport(widthDp, heightDp, min(widthDp.toInt(), heightDp.toInt()))
+    }
+
+    override fun dispose() {
+        if (isDisposed) return
+        for (item in _contentItems) {
+            if (item.parent == null) {
+                item.detachNativePeer()
+            }
+        }
+        if (cardContainer.parent == null) {
+            cardContainer.detachNativePeer()
+        }
+        if (inlineContentStack.parent == null) {
+            inlineContentStack.detachNativePeer()
+        }
+        super.dispose()
     }
 }

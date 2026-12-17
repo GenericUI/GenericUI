@@ -10,6 +10,7 @@ import com.nexustools.knode.buffer.KNodeBuffer
 import com.nexustools.knode.io.KNodeReadable
 import com.nexustools.knode.modules.stream.KNodeStream
 import java.io.File
+import java.io.IOException
 
 internal actual fun createCursesHostResourceResolver(): ResourceResolverNativeImpl =
     JvmCursesResourceResolverImpl()
@@ -24,8 +25,7 @@ private class JvmCursesResourceResolverImpl : DefaultResourceResolverNativeImpl(
         val roots = listOf(
             File("."),
             File("src/commonMain/resources"),
-            File("resources"),
-            File("../src/commonMain/resources")
+            File("resources")
         )
         for (rel in paths) {
             for (root in roots) {
@@ -60,7 +60,8 @@ private class JvmCursesResourceResolverImpl : DefaultResourceResolverNativeImpl(
                 if (stream != null) {
                     val bytes = try {
                         stream.use { it.readBytes() }
-                    } catch (_: Throwable) {
+                    } catch (ex: IOException) {
+                        System.err.println("[GenericUI] Failed to read classpath resource '$path': ${ex.message}")
                         null
                     }
                     if (bytes != null) return bytes
@@ -70,7 +71,11 @@ private class JvmCursesResourceResolverImpl : DefaultResourceResolverNativeImpl(
         findLocalResourceFile(resId)?.let { file ->
             val bytes = try {
                 file.readBytes()
-            } catch (_: Throwable) {
+            } catch (ex: IOException) {
+                System.err.println("[GenericUI] Failed to read local resource '${file.path}': ${ex.message}")
+                null
+            } catch (ex: SecurityException) {
+                System.err.println("[GenericUI] Denied reading local resource '${file.path}': ${ex.message}")
                 null
             }
             if (bytes != null) return bytes

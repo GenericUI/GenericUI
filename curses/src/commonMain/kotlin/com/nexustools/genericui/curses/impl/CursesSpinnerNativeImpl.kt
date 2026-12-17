@@ -9,7 +9,7 @@ import com.nexustools.genericui.nativeimpl.feedback.SpinnerNativeImpl
 /**
  * Pure-text Curses [SpinnerNativeImpl] rendering Braille/pulse spinner glyphs with optional label.
  */
-class CursesSpinnerNativeImpl(
+internal class CursesSpinnerNativeImpl(
     val component: Spinner = Spinner(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

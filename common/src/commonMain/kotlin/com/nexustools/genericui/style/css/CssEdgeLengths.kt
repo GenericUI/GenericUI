@@ -13,15 +13,39 @@ data class CssEdgeLengths(
     val left: CssLength = right
 ) : CssValue {
 
+    /**
+     * Returns `true` if any edge length depends on viewport dimensions.
+     */
+    fun dependsOnViewport(): Boolean =
+        top.dependsOnViewport() || right.dependsOnViewport() || bottom.dependsOnViewport() || left.dependsOnViewport()
+
+    /**
+     * Resolves all 4 edges to integer [EdgeInsets] using [ctx], overriding vertical/horizontal
+     * percentage bases with [referenceHeightPx] and [referenceWidthPx].
+     */
+    fun toEdgeInsets(
+        ctx: CssResolveContext,
+        referenceWidthPx: Float = ctx.referenceBasisPx ?: 0f,
+        referenceHeightPx: Float = ctx.referenceBasisPx ?: 0f
+    ): EdgeInsets {
+        val vertCtx = ctx.copy(referenceBasisPx = referenceHeightPx)
+        val horizCtx = ctx.copy(referenceBasisPx = referenceWidthPx)
+        return EdgeInsets(
+            top = (top.resolvePx(vertCtx) ?: 0f).roundToInt(),
+            right = (right.resolvePx(horizCtx) ?: 0f).roundToInt(),
+            bottom = (bottom.resolvePx(vertCtx) ?: 0f).roundToInt(),
+            left = (left.resolvePx(horizCtx) ?: 0f).roundToInt()
+        )
+    }
+
     fun toEdgeInsets(
         referenceWidthPx: Float = 0f,
         referenceHeightPx: Float = 0f,
         rootFontSizePx: Float = 16f
-    ): EdgeInsets = EdgeInsets(
-        top = (top.resolvePx(referenceHeightPx, rootFontSizePx) ?: 0f).roundToInt(),
-        right = (right.resolvePx(referenceWidthPx, rootFontSizePx) ?: 0f).roundToInt(),
-        bottom = (bottom.resolvePx(referenceHeightPx, rootFontSizePx) ?: 0f).roundToInt(),
-        left = (left.resolvePx(referenceWidthPx, rootFontSizePx) ?: 0f).roundToInt()
+    ): EdgeInsets = toEdgeInsets(
+        ctx = CssResolveContext(rootFontSizePx = rootFontSizePx),
+        referenceWidthPx = referenceWidthPx,
+        referenceHeightPx = referenceHeightPx
     )
 
     companion object {

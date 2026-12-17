@@ -401,4 +401,188 @@ val androidSvgAndLauncherIconSuite: JestSuiteNode = jestSuite("AndroidSvgAndLaun
         }
 
     }
+
+
+    it("shared application.icon defaults Android inset to 27% (18% legacy mipmap), explicit Android icon defaults to 16%, and explicit foregroundInsetPercent overrides both", timeoutMs = 60_000L) {
+        // 1. Config serialization preserves foregroundInsetPercentExplicitlySet and legacy strings
+        val defaultCfg = GenericUiAndroidLauncherIconConfig()
+        expect(defaultCfg.foregroundInsetPercent).toEqual(GenericUiAndroidLauncherIconConfig.DEFAULT_FOREGROUND_INSET_PERCENT)
+        expect(defaultCfg.foregroundInsetPercentExplicitlySet).toBe(false)
+        val roundTrippedDefault = GenericUiAndroidLauncherIconConfig.fromSerializedString(defaultCfg.toSerializedString())
+        expect(roundTrippedDefault.foregroundInsetPercent).toEqual(16)
+        expect(roundTrippedDefault.foregroundInsetPercentExplicitlySet).toBe(false)
+
+        val explicit16Cfg = GenericUiAndroidLauncherIconConfig().apply {
+            foregroundInsetPercent = 16
+        }
+        expect(explicit16Cfg.foregroundInsetPercentExplicitlySet).toBe(true)
+        val roundTrippedExplicit16 = GenericUiAndroidLauncherIconConfig.fromSerializedString(explicit16Cfg.toSerializedString())
+        expect(roundTrippedExplicit16.foregroundInsetPercent).toEqual(16)
+        expect(roundTrippedExplicit16.foregroundInsetPercentExplicitlySet).toBe(true)
+
+        val legacyDefault = GenericUiAndroidLauncherIconConfig.fromSerializedString(
+            "v1|enabled=true|source=null|backgroundColor=b64:I0ZGRkZGRg|foregroundInsetPercent=16|monochrome=true"
+        )
+        expect(legacyDefault.foregroundInsetPercent).toEqual(16)
+        expect(legacyDefault.foregroundInsetPercentExplicitlySet).toBe(false)
+        val legacyCustom = GenericUiAndroidLauncherIconConfig.fromSerializedString(
+            "v1|enabled=true|source=null|backgroundColor=b64:I0ZGRkZGRg|foregroundInsetPercent=22|monochrome=true"
+        )
+        expect(legacyCustom.foregroundInsetPercent).toEqual(22)
+        expect(legacyCustom.foregroundInsetPercentExplicitlySet).toBe(true)
+
+        val sharedSvgText = """
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+              <rect x="0" y="0" width="512" height="512" fill="#E11D48" />
+            </svg>
+        """.trimIndent()
+        val androidOnlySvgText = """
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+              <circle cx="54" cy="54" r="44" fill="#10B981" />
+            </svg>
+        """.trimIndent()
+        val androidWindowSvgText = """
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+              <rect x="16" y="16" width="76" height="76" rx="12" fill="#3B82F6" />
+            </svg>
+        """.trimIndent()
+
+        // 2. Shared application.icon -> androidIconExplicitlyProvided=false -> 27% adaptive inset, 0.46 monochrome scale, 18% legacy mipmap inset
+        val sharedProj = ProjectBuilder.builder().withName("shared-icon-android").build()
+        sharedProj.group = "com.example.sharedicon"
+        sharedProj.pluginManager.apply("com.nexustools.genericui")
+        val sharedIconFile = File(sharedProj.projectDir, "shared-icon.svg").apply { writeText(sharedSvgText) }
+        val sharedExt = sharedProj.extensions.getByType(GenericUiExtension::class.java)
+        sharedExt.application {
+            icon = "shared-icon.svg"
+        }
+        expect(GenericUiVariantResolver.resolve(sharedExt, GenericUiVariantScope.ANDROID).androidIconExplicitlyProvided).toBe(false)
+        expect(GenericUiVariantResolver.resolve(sharedExt, GenericUiVariantScope.WINDOWS).androidIconExplicitlyProvided).toBe(false)
+
+        val sharedTask = sharedProj.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
+        expect(sharedTask.androidIconExplicitlyProvided.get()).toBe(false)
+        sharedTask.compileResources()
+
+        val sharedAndroidRes = File(sharedTask.backendOutputDirectory.get().asFile, "android/res")
+        expect(File(sharedAndroidRes, "drawable/ic_launcher_foreground.xml").readText().contains("android:inset=\"27%\"")).toBe(true)
+        val sharedMonoXml = File(sharedAndroidRes, "drawable/ic_launcher_monochrome.xml").readText()
+        expect(sharedMonoXml.contains("android:scaleX=\"0.46\"")).toBe(true)
+        expect(sharedMonoXml.contains("android:scaleY=\"0.46\"")).toBe(true)
+
+        val expectedLegacySqBytes = GenericUiDefaultIconProvider.renderLauncherIconPngBytes(
+            sourceIconFile = sharedIconFile,
+            fallbackSvgText = sharedSvgText,
+            targetSize = 192,
+            backgroundColorHex = "#FFFFFF",
+            insetPercent = 18,
+            circularMask = false,
+            roundedSquareMask = true
+        )
+        val expectedLegacyRdBytes = GenericUiDefaultIconProvider.renderLauncherIconPngBytes(
+            sourceIconFile = sharedIconFile,
+            fallbackSvgText = sharedSvgText,
+            targetSize = 192,
+            backgroundColorHex = "#FFFFFF",
+            insetPercent = 18,
+            circularMask = true,
+            roundedSquareMask = false
+        )
+        expect(File(sharedAndroidRes, "mipmap-xxxhdpi/ic_launcher.png").readBytes().contentEquals(expectedLegacySqBytes)).toBe(true)
+        expect(File(sharedAndroidRes, "mipmap-xxxhdpi/ic_launcher_round.png").readBytes().contentEquals(expectedLegacyRdBytes)).toBe(true)
+
+        // Explicit foregroundInsetPercent overrides shared 27% default (including explicit 16% and custom 22% used verbatim on legacy mipmaps)
+        sharedExt.android {
+            launcherIcon {
+                foregroundInsetPercent = 22
+            }
+        }
+        sharedTask.compileResources()
+        expect(File(sharedAndroidRes, "drawable/ic_launcher_foreground.xml").readText().contains("android:inset=\"22%\"")).toBe(true)
+        val expectedExact22SqBytes = GenericUiDefaultIconProvider.renderLauncherIconPngBytes(
+            sourceIconFile = sharedIconFile,
+            fallbackSvgText = sharedSvgText,
+            targetSize = 192,
+            backgroundColorHex = "#FFFFFF",
+            insetPercent = 22,
+            circularMask = false,
+            roundedSquareMask = true
+        )
+        expect(File(sharedAndroidRes, "mipmap-xxxhdpi/ic_launcher.png").readBytes().contentEquals(expectedExact22SqBytes)).toBe(true)
+
+        // 3. Explicit android.launcherIcon.source defaults to 16% adaptive inset and can be overridden
+        val launcherSourceProj = ProjectBuilder.builder().withName("explicit-launcher-source").build()
+        launcherSourceProj.group = "com.example.launchersrc"
+        launcherSourceProj.pluginManager.apply("com.nexustools.genericui")
+        File(launcherSourceProj.projectDir, "shared-icon.svg").writeText(sharedSvgText)
+        File(launcherSourceProj.projectDir, "android-launcher.svg").writeText(androidOnlySvgText)
+        val launcherSourceExt = launcherSourceProj.extensions.getByType(GenericUiExtension::class.java)
+        launcherSourceExt.application {
+            icon = "shared-icon.svg"
+        }
+        launcherSourceExt.android {
+            launcherIcon {
+                source = "android-launcher.svg"
+            }
+        }
+        expect(GenericUiVariantResolver.resolve(launcherSourceExt, GenericUiVariantScope.ANDROID).androidIconExplicitlyProvided).toBe(true)
+        val launcherSourceTask = launcherSourceProj.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
+        expect(launcherSourceTask.androidIconExplicitlyProvided.get()).toBe(true)
+        launcherSourceTask.compileResources()
+
+        val launcherSourceRes = File(launcherSourceTask.backendOutputDirectory.get().asFile, "android/res")
+        expect(File(launcherSourceRes, "drawable/ic_launcher_foreground.xml").readText().contains("android:inset=\"16%\"")).toBe(true)
+        expect(File(launcherSourceRes, "drawable/ic_launcher_monochrome.xml").readText().contains("android:scaleX=\"0.68\"")).toBe(true)
+        expect(File(launcherSourceRes, "drawable/icon.xml").readText().contains("#FF10B981") ||
+            File(launcherSourceRes, "drawable/icon.xml").readText().contains("#10b981", ignoreCase = true)).toBe(true)
+
+        launcherSourceExt.android {
+            launcherIcon {
+                foregroundInsetPercent = 30
+            }
+        }
+        launcherSourceTask.compileResources()
+        expect(File(launcherSourceRes, "drawable/ic_launcher_foreground.xml").readText().contains("android:inset=\"30%\"")).toBe(true)
+
+        // 4. Explicit android { icon(...) } and android { window { icon = ... } } default to 16% and use the Android icon
+        val androidVariantProj = ProjectBuilder.builder().withName("explicit-android-variant-icon").build()
+        androidVariantProj.group = "com.example.androidvariant"
+        androidVariantProj.pluginManager.apply("com.nexustools.genericui")
+        File(androidVariantProj.projectDir, "shared-icon.svg").writeText(sharedSvgText)
+        File(androidVariantProj.projectDir, "android-variant.svg").writeText(androidOnlySvgText)
+        File(androidVariantProj.projectDir, "android-window.svg").writeText(androidWindowSvgText)
+        val androidVariantExt = androidVariantProj.extensions.getByType(GenericUiExtension::class.java)
+        androidVariantExt.application {
+            icon = "shared-icon.svg"
+        }
+        androidVariantExt.android {
+            icon("android-variant.svg")
+        }
+        expect(GenericUiVariantResolver.resolve(androidVariantExt, GenericUiVariantScope.ANDROID).androidIconExplicitlyProvided).toBe(true)
+        val androidVariantTask = androidVariantProj.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
+        expect(androidVariantTask.androidIconExplicitlyProvided.get()).toBe(true)
+        androidVariantTask.compileResources()
+
+        val androidVariantRes = File(androidVariantTask.backendOutputDirectory.get().asFile, "android/res")
+        expect(File(androidVariantRes, "drawable/ic_launcher_foreground.xml").readText().contains("android:inset=\"16%\"")).toBe(true)
+        expect(File(androidVariantRes, "drawable/icon.xml").readText().contains("#FF10B981") ||
+            File(androidVariantRes, "drawable/icon.xml").readText().contains("#10b981", ignoreCase = true)).toBe(true)
+
+        val androidWinProj = ProjectBuilder.builder().withName("explicit-android-window-icon").build()
+        androidWinProj.group = "com.example.androidwin"
+        androidWinProj.pluginManager.apply("com.nexustools.genericui")
+        File(androidWinProj.projectDir, "android-window.svg").writeText(androidWindowSvgText)
+        val androidWinExt = androidWinProj.extensions.getByType(GenericUiExtension::class.java)
+        androidWinExt.android {
+            window {
+                icon = "android-window.svg"
+            }
+        }
+        expect(GenericUiVariantResolver.resolve(androidWinExt, GenericUiVariantScope.ANDROID).androidIconExplicitlyProvided).toBe(true)
+        val androidWinTask = androidWinProj.tasks.getByName("compileGenericUiResources") as GenericUiResourceCompilerTask
+        androidWinTask.compileResources()
+        val androidWinRes = File(androidWinTask.backendOutputDirectory.get().asFile, "android/res")
+        expect(File(androidWinRes, "drawable/ic_launcher_foreground.xml").readText().contains("android:inset=\"16%\"")).toBe(true)
+        expect(File(androidWinRes, "drawable/icon.xml").readText().contains("#FF3B82F6") ||
+            File(androidWinRes, "drawable/icon.xml").readText().contains("#3b82f6", ignoreCase = true)).toBe(true)
+    }
 }

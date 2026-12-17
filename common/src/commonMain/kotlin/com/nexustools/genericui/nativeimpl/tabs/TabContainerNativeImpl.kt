@@ -15,6 +15,12 @@ import com.nexustools.genericui.core.NativeImpl
  * into the platform's native tab header component.
  */
 interface TabContainerNativeImpl<out W> : AbstractContainerNativeImpl<W> {
+    val defaultTabPosition: TabPosition
+        get() = TabPosition.TOP
+
+    val defaultTabBarStyle: TabBarStyle
+        get() = TabBarStyle.TABS
+
     val supportsNativeFadeTransition: Boolean
         get() = true
 

@@ -2,6 +2,8 @@ package com.nexustools.genericui.style.theme
 
 import com.nexustools.genericui.component.shell.IApplication
 import com.nexustools.genericui.enums.ui.ThemeMode
+import com.nexustools.genericui.threading.PlatformReentrantLock
+import com.nexustools.genericui.threading.withLock
 
 /**
  * Cross-platform system theme detector (`ThemeMode.AUTO` -> `ThemeMode.DARK` or `ThemeMode.LIGHT`)
@@ -17,28 +19,38 @@ object SystemThemeDetector {
     var onThemeConfigChangedHook: ((IApplication, ThemeConfig, ThemeMode) -> Unit)? = null
     var onStyleSheetChangedHook: ((IApplication) -> Unit)? = null
     var fallbackSystemTheme: ThemeMode = ThemeMode.DARK
+    private val listenersLock = PlatformReentrantLock()
     private val systemThemeListeners = mutableListOf<(ThemeMode) -> Unit>()
     private var isNotifying: Boolean = false
 
     fun addSystemThemeListener(listener: (ThemeMode) -> Unit) {
-        if (listener !in systemThemeListeners) {
-            systemThemeListeners.add(listener)
+        listenersLock.withLock {
+            if (listener !in systemThemeListeners) {
+                systemThemeListeners.add(listener)
+            }
         }
     }
 
     fun removeSystemThemeListener(listener: (ThemeMode) -> Unit) {
-        systemThemeListeners.remove(listener)
+        listenersLock.withLock {
+            systemThemeListeners.remove(listener)
+        }
     }
 
     fun notifySystemThemeChanged(detected: ThemeMode = detectSystemTheme()) {
-        if (isNotifying) return
-        isNotifying = true
+        val snapshot = listenersLock.withLock {
+            if (isNotifying) return
+            isNotifying = true
+            systemThemeListeners.toList()
+        }
         try {
-            for (listener in systemThemeListeners.toList()) {
+            for (listener in snapshot) {
                 listener(detected)
             }
         } finally {
-            isNotifying = false
+            listenersLock.withLock {
+                isNotifying = false
+            }
         }
     }
 
@@ -52,7 +64,11 @@ object SystemThemeDetector {
         }
         val detected = try {
             backendDetector?.invoke()
-        } catch (_: Throwable) {
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (err: Error) {
+            throw err
+        } catch (_: Exception) {
             null
         }
         return when (detected) {

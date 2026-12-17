@@ -510,9 +510,7 @@ val wave4ImageCodecsAndCacheSuite: JestSuiteNode = jestSuite("Wave4ImageCodecsAn
             }
             expect(threwUncachedSync).toBe(true)
 
-            val asyncPrefetched = kotlinx.coroutines.runBlocking {
-                ImageCacheManager.loadCachedOrFetchAsync(remoteUrl, copyResult = true)
-            }
+            val asyncPrefetched = ImageCacheManager.loadCachedOrFetchAsync(remoteUrl, copyResult = true)
             expect(asyncPrefetched != null).toBe(true)
             expect(asyncPrefetched?.width).toBe(4)
             expect(fetchCount).toBe(1)
@@ -525,9 +523,7 @@ val wave4ImageCodecsAndCacheSuite: JestSuiteNode = jestSuite("Wave4ImageCodecsAn
             expect(resizedHit?.width).toBe(4)
 
             // Load via async coroutine with activeNativeCodec = null
-            val asyncLoaded = kotlinx.coroutines.runBlocking {
-                ImageCacheManager.loadCachedOrFetchAsync("https://cdn.example.com/async_pic.png")
-            }
+            val asyncLoaded = ImageCacheManager.loadCachedOrFetchAsync("https://cdn.example.com/async_pic.png")
             expect(asyncLoaded?.width).toBe(4)
 
             // Put sized entry into strong cache and test evict() clearing both unsized and "@..." sized entries

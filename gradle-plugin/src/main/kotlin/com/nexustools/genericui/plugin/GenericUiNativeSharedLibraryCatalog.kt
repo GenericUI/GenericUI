@@ -59,14 +59,19 @@ open class GenericUiNativeSharedLibraryCatalog(
 
         // Classify GenericUI and NJS artifacts first so their short artifact names (e.g. "desktop")
         // are never claimed by upstream KNode heuristics.
-        if (uniqueName in GENERICUI_CORE_UNIQUE_NAMES) {
+        if (uniqueName in GENERICUI_CORE_UNIQUE_NAMES ||
+            uniqueName.startsWith("com.nexustools.genericui:common-cinterop-") ||
+            uniqueName.startsWith("com.nexustools.genericui:system-cinterop-")
+        ) {
             return KNodeSharedLibraryGroupPlan(
                 stem = CORE_GROUP_ID,
                 tierOrder = TIER_GENERICUI_CORE,
                 isCoreRuntime = false
             )
         }
-        if (uniqueName == "com.nexustools.genericui:apple") {
+        if (uniqueName == "com.nexustools.genericui:apple" ||
+            uniqueName.startsWith("com.nexustools.genericui:apple-cinterop-")
+        ) {
             return if (konanTarget.startsWith("macos")) {
                 KNodeSharedLibraryGroupPlan(
                     stem = CORE_GROUP_ID,
@@ -77,14 +82,18 @@ open class GenericUiNativeSharedLibraryCatalog(
                 null
             }
         }
-        if (uniqueName == "com.nexustools.genericui:desktop") {
+        if (uniqueName == "com.nexustools.genericui:desktop" ||
+            uniqueName.startsWith("com.nexustools.genericui:desktop-cinterop-")
+        ) {
             return KNodeSharedLibraryGroupPlan(
                 stem = backendGroupId(konanTarget, defaultBackendVariant),
                 tierOrder = TIER_GENERICUI_DESKTOP,
                 isCoreRuntime = false
             )
         }
-        if (uniqueName == "com.nexustools.genericui:curses") {
+        if (uniqueName == "com.nexustools.genericui:curses" ||
+            uniqueName.startsWith("com.nexustools.genericui:curses-cinterop-")
+        ) {
             return KNodeSharedLibraryGroupPlan(
                 stem = "genericui-curses",
                 tierOrder = TIER_GENERICUI_DESKTOP,
@@ -103,14 +112,18 @@ open class GenericUiNativeSharedLibraryCatalog(
                 tierOrder = TIER_NJS
             )
         }
-        if (uniqueName == "com.nexustools.genericui:tests") {
+        if (uniqueName == "com.nexustools.genericui:tests" ||
+            uniqueName.startsWith("com.nexustools.genericui:tests-cinterop-")
+        ) {
             return KNodeSharedLibraryGroupPlan(
                 stem = TESTS_GROUP_ID,
                 tierOrder = TIER_GENERICUI_TESTS,
                 isTestingFramework = true
             )
         }
-        if (uniqueName == "com.nexustools.genericui.extensions.ui:dsl") {
+        if (uniqueName == "com.nexustools.genericui.extensions.ui:dsl" ||
+            uniqueName.startsWith("com.nexustools.genericui.extensions.ui:dsl-cinterop-")
+        ) {
             return KNodeSharedLibraryGroupPlan(
                 stem = "genericui-ext-dsl",
                 tierOrder = TIER_GENERICUI_EXT_DSL,
@@ -121,7 +134,7 @@ open class GenericUiNativeSharedLibraryCatalog(
             val colonIdx = uniqueName.indexOf(':')
             if (colonIdx > 0 && colonIdx < uniqueName.length - 1) {
                 val groupPart = uniqueName.substring(0, colonIdx)
-                val artifactPart = uniqueName.substring(colonIdx + 1)
+                val artifactPart = uniqueName.substring(colonIdx + 1).substringBefore("-cinterop-")
                 val sub = groupPart.removePrefix("com.nexustools.genericui.extensions.")
                 val stem = when {
                     artifactPart == "dsl" && sub.contains('.') -> {

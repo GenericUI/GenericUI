@@ -342,6 +342,9 @@ open class HybridColumnLayout(
         if (existingIdx >= 0) {
             val old = registrations[existingIdx]
             detachFromParent(old.component)
+            if (old.component !== component) {
+                old.component.detachNativePeer()
+            }
             registrations[existingIdx] = entry
         } else {
             registrations.add(entry)
@@ -388,6 +391,7 @@ open class HybridColumnLayout(
         val removed = registrations.removeAt(idx)
         resetColumnFormatting(removed)
         detachFromParent(removed.component)
+        removed.component.detachNativePeer()
         if (activeTabColumnId == id) {
             activeTabColumnId = null
         }
@@ -403,6 +407,7 @@ open class HybridColumnLayout(
         for (reg in registrations) {
             resetColumnFormatting(reg)
             detachFromParent(reg.component)
+            reg.component.detachNativePeer()
         }
         registrations.clear()
         activeTabColumnId = null
@@ -516,10 +521,10 @@ open class HybridColumnLayout(
      */
     fun applyWindowConfiguration(config: WindowConfiguration) {
         lastWindowConfiguration = config
-        val widthDp = breakpointSpec.toDp(config.widthPx, config.densityScale)
-        val heightDp = breakpointSpec.toDp(config.heightPx, config.densityScale)
+        val widthDp = config.widthDp
+        val heightDp = config.heightDp
         val rawSmallest = config.smallestScreenWidthDp
-        val smallestDp = if (config.densityScale != 1.0f && rawSmallest == min(config.widthPx, config.heightPx)) {
+        val smallestDp = if (config.densityScale != 1.0f && config.widthPx != widthDp && rawSmallest == min(config.widthPx, config.heightPx)) {
             min(widthDp, heightDp)
         } else {
             rawSmallest
@@ -551,10 +556,13 @@ open class HybridColumnLayout(
     override fun onResize(viewportWidth: Int, viewportHeight: Int) {
         super.onResize(viewportWidth, viewportHeight)
         val cfg = lastWindowConfiguration
+        val activeFactory = host.resolveActiveFactory() ?: GenericUI.activeFactory
+        val reportedInPoints = (cfg != null && cfg.widthPx == cfg.widthDp) ||
+            activeFactory?.backendTarget?.isIosFamily == true
         val effectiveDensity = cfg?.densityScale?.takeIf { it > 0f }
-            ?: (host.resolveActiveFactory() ?: GenericUI.activeFactory)?.displayDensityScale?.takeIf { it > 0f }
+            ?: activeFactory?.displayDensityScale?.takeIf { it > 0f }
             ?: 1.0f
-        if (effectiveDensity != 1.0f) {
+        if (!reportedInPoints && effectiveDensity != 1.0f) {
             val wDp = breakpointSpec.toDp(viewportWidth, effectiveDensity)
             val hDp = breakpointSpec.toDp(viewportHeight, effectiveDensity)
             val rawSmallest = cfg?.smallestScreenWidthDp ?: 0
@@ -599,9 +607,9 @@ open class HybridColumnLayout(
             structureDirty = false
 
             // Detach all structural containers and column components before reassembling
-            columnsRow.clearChildren()
-            singleStack.clearChildren()
-            rightTabbedColumn.clearChildren()
+            columnsRow.clearChildrenPreservingNativePeers()
+            singleStack.clearChildrenPreservingNativePeers()
+            rightTabbedColumn.clearChildrenPreservingNativePeers()
             detachFromParent(headerSlot)
             detachFromParent(columnsRow)
             detachFromParent(singleStack)
@@ -1085,7 +1093,31 @@ open class HybridColumnLayout(
     }
 
     private fun detachFromParent(component: AbstractComponent) {
-        (component.parent as? AbstractContainer)?.removeChild(component)
+        (component.parent as? AbstractContainer)?.removeChildPreservingNativePeer(component)
+    }
+
+    override fun dispose() {
+        if (isDisposed) return
+        for (reg in registrations) {
+            if (reg.component.parent == null) {
+                reg.component.detachNativePeer()
+            }
+        }
+        val structuralSlots = arrayOf(
+            headerSlot,
+            columnsRow,
+            singleStack,
+            rightTabbedColumn,
+            topTabBar,
+            bottomNavBar,
+            bottomDockSlot
+        )
+        for (slot in structuralSlots) {
+            if (slot.parent == null) {
+                slot.detachNativePeer()
+            }
+        }
+        super.dispose()
     }
 
     private fun AbstractComponent.setFlexGrow(weight: Float) {

@@ -1,7 +1,11 @@
 package com.nexustools.genericui.component.fragment
 
 import com.nexustools.genericui.exception.FragmentNotRegisteredException
+import com.nexustools.genericui.threading.PlatformReentrantLock
+import com.nexustools.genericui.threading.withLock
+import kotlin.concurrent.Volatile
 import kotlin.reflect.KClass
+import kotlinx.coroutines.CancellationException
 
 /**
  * Multiplatform registry mapping [KClass] of [IFragment] implementations to factory functions so
@@ -12,6 +16,7 @@ import kotlin.reflect.KClass
  * instantiable through the optional platform [fallbackInstantiator] (e.g. JVM/Android constructor reflection).
  */
 object FragmentRegistry {
+    private val registryLock: PlatformReentrantLock = PlatformReentrantLock()
     private val factories = mutableMapOf<KClass<out IFragment>, (FragmentBundle?) -> IFragment>()
     private val metadataByClass = mutableMapOf<KClass<out IFragment>, FragmentMetadata>()
     private val fragmentIdByClass = mutableMapOf<KClass<out IFragment>, String>()
@@ -20,10 +25,20 @@ object FragmentRegistry {
     private val classByRoute = mutableMapOf<String, KClass<out IFragment>>()
 
     /** Optional platform fallback instantiator (e.g., JVM/Android constructor reflection). */
+    @Volatile
     var fallbackInstantiator: ((KClass<out IFragment>, FragmentBundle?) -> IFragment?)? = null
 
     /** Registers full [FragmentMetadata] for [fragmentClass]. */
     fun <T : IFragment> registerMetadata(
+        fragmentClass: KClass<T>,
+        metadata: FragmentMetadata
+    ) {
+        registryLock.withLock {
+            registerMetadataLocked(fragmentClass, metadata)
+        }
+    }
+
+    private fun <T : IFragment> registerMetadataLocked(
         fragmentClass: KClass<T>,
         metadata: FragmentMetadata
     ) {
@@ -54,7 +69,7 @@ object FragmentRegistry {
         val resolvedId = normalizedId.ifEmpty {
             metadataByClass[fragmentClass]?.fragmentId
                 ?: fragmentIdByClass[fragmentClass]
-                ?: resolveFragmentId(fragmentClass)
+                ?: resolveFragmentIdLocked(fragmentClass)
         }
         val normalizedDialog = if (metadata.isMainFragment) false else metadata.dialog
         metadataByClass[fragmentClass] = FragmentMetadata(
@@ -95,7 +110,9 @@ object FragmentRegistry {
         fragmentClass: KClass<T>,
         factory: (FragmentBundle?) -> T
     ) {
-        factories[fragmentClass] = factory
+        registryLock.withLock {
+            factories[fragmentClass] = factory
+        }
     }
 
     /** Registers a [factory] receiving the launch arguments for [fragmentClass], with optional metadata flags. */
@@ -107,21 +124,23 @@ object FragmentRegistry {
         isMainFragment: Boolean? = null,
         factory: (FragmentBundle?) -> T
     ) {
-        factories[fragmentClass] = factory
-        if (multipleWindows != null || dialog != null || label != null || isMainFragment != null) {
-            val existing = metadataByClass[fragmentClass]
-            val resolvedMain = isMainFragment ?: existing?.isMainFragment ?: false
-            registerMetadata(
-                fragmentClass = fragmentClass,
-                metadata = FragmentMetadata(
-                    fragmentId = existing?.fragmentId ?: fragmentIdByClass[fragmentClass] ?: resolveFragmentId(fragmentClass),
-                    route = existing?.route ?: routeByClass[fragmentClass].orEmpty(),
-                    label = label ?: existing?.label.orEmpty(),
-                    isMainFragment = resolvedMain,
-                    multipleWindows = multipleWindows ?: existing?.multipleWindows ?: false,
-                    dialog = if (resolvedMain) false else (dialog ?: existing?.dialog ?: false)
+        registryLock.withLock {
+            factories[fragmentClass] = factory
+            if (multipleWindows != null || dialog != null || label != null || isMainFragment != null) {
+                val existing = metadataByClass[fragmentClass]
+                val resolvedMain = isMainFragment ?: existing?.isMainFragment ?: false
+                registerMetadataLocked(
+                    fragmentClass = fragmentClass,
+                    metadata = FragmentMetadata(
+                        fragmentId = existing?.fragmentId ?: fragmentIdByClass[fragmentClass] ?: resolveFragmentIdLocked(fragmentClass),
+                        route = existing?.route ?: routeByClass[fragmentClass].orEmpty(),
+                        label = label ?: existing?.label.orEmpty(),
+                        isMainFragment = resolvedMain,
+                        multipleWindows = multipleWindows ?: existing?.multipleWindows ?: false,
+                        dialog = if (resolvedMain) false else (dialog ?: existing?.dialog ?: false)
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -132,8 +151,13 @@ object FragmentRegistry {
         route: String = "",
         factory: (FragmentBundle?) -> T
     ) {
-        registerMetadata(fragmentClass, fragmentId, route)
-        factories[fragmentClass] = factory
+        registryLock.withLock {
+            registerMetadataLocked(
+                fragmentClass = fragmentClass,
+                metadata = FragmentMetadata(fragmentId = fragmentId, route = route)
+            )
+            factories[fragmentClass] = factory
+        }
     }
 
     /** Registers [fragmentId], optional metadata, and [factory] for [fragmentClass]. */
@@ -147,16 +171,20 @@ object FragmentRegistry {
         isMainFragment: Boolean = false,
         factory: (FragmentBundle?) -> T
     ) {
-        registerMetadata(
-            fragmentClass = fragmentClass,
-            fragmentId = fragmentId,
-            route = route,
-            label = label,
-            isMainFragment = isMainFragment,
-            multipleWindows = multipleWindows,
-            dialog = dialog
-        )
-        factories[fragmentClass] = factory
+        registryLock.withLock {
+            registerMetadataLocked(
+                fragmentClass = fragmentClass,
+                metadata = FragmentMetadata(
+                    fragmentId = fragmentId,
+                    route = route,
+                    label = label,
+                    isMainFragment = isMainFragment,
+                    multipleWindows = multipleWindows,
+                    dialog = if (isMainFragment) false else dialog
+                )
+            )
+            factories[fragmentClass] = factory
+        }
     }
 
     /** Registers a no-argument [noArgFactory] for [fragmentClass]. */
@@ -223,39 +251,43 @@ object FragmentRegistry {
 
     /** Removes the registration and metadata for [fragmentClass], if any. */
     fun unregister(fragmentClass: KClass<out IFragment>) {
-        factories.remove(fragmentClass)
-        metadataByClass.remove(fragmentClass)
-        fragmentIdByClass.remove(fragmentClass)?.let { id ->
-            if (classByFragmentId[id] == fragmentClass) {
-                classByFragmentId.remove(id)
+        registryLock.withLock {
+            factories.remove(fragmentClass)
+            metadataByClass.remove(fragmentClass)
+            fragmentIdByClass.remove(fragmentClass)?.let { id ->
+                if (classByFragmentId[id] == fragmentClass) {
+                    classByFragmentId.remove(id)
+                }
             }
-        }
-        routeByClass.remove(fragmentClass)?.let { route ->
-            if (classByRoute[route] == fragmentClass) {
-                classByRoute.remove(route)
+            routeByClass.remove(fragmentClass)?.let { route ->
+                if (classByRoute[route] == fragmentClass) {
+                    classByRoute.remove(route)
+                }
             }
         }
     }
 
     /** Returns registered [FragmentMetadata] for [fragmentClass], or `null` if none was registered. */
     fun getMetadata(fragmentClass: KClass<out IFragment>): FragmentMetadata? =
-        metadataByClass[fragmentClass]
+        registryLock.withLock { metadataByClass[fragmentClass] }
 
     /** Looks up registered [FragmentMetadata] by canonical fragment ID, route, or unambiguous simple name. */
     fun getMetadataByIdOrRoute(query: String): FragmentMetadata? =
-        resolveAnyFragmentClass(query)?.let { metadataByClass[it] }
+        registryLock.withLock {
+            resolveAnyFragmentClassLocked(query)?.let { metadataByClass[it] }
+        }
 
     /** `true` if [fragmentClass] explicitly allows opening multiple concurrent windows (`multipleWindows = true`). */
     fun supportsMultipleWindows(fragmentClass: KClass<out IFragment>): Boolean =
-        metadataByClass[fragmentClass]?.multipleWindows == true
+        registryLock.withLock { metadataByClass[fragmentClass]?.multipleWindows == true }
 
     /** `true` if [fragmentClass] is a secondary fragment configured with `dialog = true`. */
     fun isDialogFragment(fragmentClass: KClass<out IFragment>): Boolean =
-        metadataByClass[fragmentClass]?.let { !it.isMainFragment && it.dialog } == true
+        registryLock.withLock { metadataByClass[fragmentClass]?.let { !it.isMainFragment && it.dialog } == true }
 
     /** `true` if [fragmentClass] has an explicit factory registration. */
     fun isRegistered(fragmentClass: KClass<out IFragment>): Boolean =
-        factories.containsKey(fragmentClass)
+        registryLock.withLock { factories.containsKey(fragmentClass) }
 
     /** `true` if [fragmentClass] is registered or a [fallbackInstantiator] is installed. */
     fun canInstantiate(fragmentClass: KClass<out IFragment>): Boolean =
@@ -265,22 +297,21 @@ object FragmentRegistry {
      * Resolves canonical fragment ID for [fragmentClass]: registered ID -> `qualifiedName` ->
      * `simpleName` -> `"Fragment"`.
      */
-    fun resolveFragmentId(fragmentClass: KClass<out IFragment>): String {
+    fun resolveFragmentId(fragmentClass: KClass<out IFragment>): String =
+        registryLock.withLock { resolveFragmentIdLocked(fragmentClass) }
+
+    private fun resolveFragmentIdLocked(fragmentClass: KClass<out IFragment>): String {
         fragmentIdByClass[fragmentClass]?.let { return it }
         val qualifiedFallback = resolveQualifiedNameFallback(fragmentClass)
         if (!qualifiedFallback.isNullOrBlank()) return qualifiedFallback
-        val simple = try {
-            fragmentClass.simpleName
-        } catch (_: Throwable) {
-            null
-        }
+        val simple = safeSimpleName(fragmentClass)
         if (!simple.isNullOrBlank()) return simple
         return "Fragment"
     }
 
     /** Resolves the registered route for [fragmentClass], or `null` if none was registered. */
     fun resolveRoute(fragmentClass: KClass<out IFragment>): String? =
-        routeByClass[fragmentClass]?.takeIf { it.isNotEmpty() }
+        registryLock.withLock { routeByClass[fragmentClass]?.takeIf { it.isNotEmpty() } }
 
     /**
      * Resolves a [Fragment] class matching [fragmentIdOrRoute] by:
@@ -291,9 +322,9 @@ object FragmentRegistry {
      */
     @Suppress("UNCHECKED_CAST")
     fun resolveFragmentClass(fragmentIdOrRoute: String): KClass<out Fragment>? =
-        resolveAnyFragmentClass(fragmentIdOrRoute) as? KClass<out Fragment>
+        registryLock.withLock { resolveAnyFragmentClassLocked(fragmentIdOrRoute) } as? KClass<out Fragment>
 
-    private fun resolveAnyFragmentClass(fragmentIdOrRoute: String): KClass<out IFragment>? {
+    private fun resolveAnyFragmentClassLocked(fragmentIdOrRoute: String): KClass<out IFragment>? {
         val query = fragmentIdOrRoute.trim()
         if (query.isEmpty()) return null
 
@@ -325,11 +356,7 @@ object FragmentRegistry {
             addAll(routeByClass.keys)
         }
         for (cls in knownClasses) {
-            val simple = try {
-                cls.simpleName
-            } catch (_: Throwable) {
-                null
-            }
+            val simple = safeSimpleName(cls)
             val qualified = resolveQualifiedNameFallback(cls)
             if (simple == query || qualified == query || (qualified != null && qualified.endsWith(dotSuffix))) {
                 suffixMatches.add(cls)
@@ -361,7 +388,7 @@ object FragmentRegistry {
      */
     @Suppress("UNCHECKED_CAST")
     fun <T : IFragment> instantiate(fragmentClass: KClass<T>, launchArgs: FragmentBundle? = null): T {
-        val registered = factories[fragmentClass]
+        val registered = registryLock.withLock { factories[fragmentClass] }
         if (registered != null) {
             return (registered(launchArgs) as T).also { it.arguments = launchArgs }
         }
@@ -370,11 +397,7 @@ object FragmentRegistry {
             return reflected.also { it.arguments = launchArgs }
         }
         val fragmentId = resolveFragmentId(fragmentClass)
-        val label = try {
-            fragmentClass.simpleName
-        } catch (_: Throwable) {
-            null
-        } ?: "Fragment"
+        val label = safeSimpleName(fragmentClass) ?: "Fragment"
         throw FragmentNotRegisteredException(
             fragmentId = fragmentId,
             message = "Fragment class '$label' (id '$fragmentId') is not registered in FragmentRegistry. " +
@@ -385,19 +408,30 @@ object FragmentRegistry {
 
     /** Removes all registrations and metadata (does not reset [fallbackInstantiator]). */
     fun clear() {
-        factories.clear()
-        metadataByClass.clear()
-        fragmentIdByClass.clear()
-        routeByClass.clear()
-        classByFragmentId.clear()
-        classByRoute.clear()
+        registryLock.withLock {
+            factories.clear()
+            metadataByClass.clear()
+            fragmentIdByClass.clear()
+            routeByClass.clear()
+            classByFragmentId.clear()
+            classByRoute.clear()
+        }
         FragmentLaunchCoordinator.resetForTests()
     }
+
+    private fun safeSimpleName(kClass: KClass<*>): String? =
+        try {
+            kClass.simpleName
+        } catch (t: Throwable) {
+            if (t is Error || t is CancellationException) throw t
+            null
+        }
 
     private fun resolveQualifiedNameFallback(fragmentClass: KClass<*>): String? {
         val raw = try {
             fragmentClass.toString()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t is Error || t is CancellationException) throw t
             null
         }?.trim().orEmpty()
         val trimmed = raw

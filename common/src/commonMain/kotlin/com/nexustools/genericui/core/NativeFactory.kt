@@ -68,6 +68,13 @@ interface NativeFactory {
         get() = false
 
     /**
+     * `true` when native peer realization, attachment, and disposal must execute synchronously on the
+     * UI thread rather than under component locks on the Logic thread.
+     */
+    val requiresUiThreadNativePeerLifecycle: Boolean
+        get() = false
+
+    /**
      * `true` when the active backend associates `<label>` elements with their target controls
      * natively via HTML `id` / `for` attributes (i.e. `:web`), rather than dispatching click-to-focus
      * in Kotlin.

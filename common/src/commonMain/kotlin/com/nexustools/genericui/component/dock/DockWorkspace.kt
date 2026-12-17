@@ -463,12 +463,19 @@ open class DockWorkspace(
      * Applies a [WindowConfiguration] snapshot to update viewport metrics and compact drawer layout.
      */
     fun applyWindowConfiguration(config: WindowConfiguration) {
-        updateViewportMetrics(
-            widthPx = config.widthPx,
-            heightPx = config.heightPx,
-            densityScale = config.densityScale,
-            smallestWidthDp = config.smallestScreenWidthDp
-        )
+        val safeDensity = if (config.densityScale > 0f) config.densityScale else 1.0f
+        isUpdatingViewportMetrics = true
+        try {
+            this.densityScale = safeDensity
+            this.viewportWidthPx = config.widthPx.coerceAtLeast(0)
+            this.viewportHeightPx = config.heightPx.coerceAtLeast(0)
+            this.viewportWidthDp = config.widthDp
+            this.viewportHeightDp = config.heightDp
+            this.smallestScreenWidthDp = config.smallestScreenWidthDp
+        } finally {
+            isUpdatingViewportMetrics = false
+        }
+        syncCompactDrawerLayout()
     }
 
     /**

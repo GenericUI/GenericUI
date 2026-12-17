@@ -11,5 +11,12 @@ enum class TabbedChromeMode {
     DESKTOP_BROWSER_TABS,
 
     /** Mobile Chrome/Firefox-style compact top bar with active tab title and `[N]` tab-count pill switcher. */
-    MOBILE_SWITCHER_PILL
+    MOBILE_SWITCHER_PILL,
+
+    /**
+     * Responsive hybrid browser chrome using dp viewport width:
+     * renders full Chromium desktop tabs + navbar when expanded (`widthDp >= breakpoint`) and
+     * a unified compact chrome bar (bottom on Apple mobile, top on Android) when collapsed.
+     */
+    HYBRID
 }

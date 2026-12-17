@@ -82,7 +82,7 @@ val preferenceStoreSuite: JestSuiteNode = jestSuite("PreferenceStoreTest") {
         expect(store.getString("username")).toEqual("taylor")
         expect(store.getInt("launch_count")).toEqual(17)
         expect(store.getLong("last_opened")).toEqual(1700000000000L)
-        expect(store.getFloat("master_volume")).toEqual(0.85f)
+        expect(kotlin.math.abs(store.getFloat("master_volume") - 0.85f) < 1e-6f).toBe(true)
         expect(store.getDouble("zoom_ratio")).toEqual(1.75)
         expect(store.getBoolean("first_run_completed")).toBe(true)
         expect(store.getStringSet("recent_workspaces")).toEqual(setOf("/work/a", "/work/b"))

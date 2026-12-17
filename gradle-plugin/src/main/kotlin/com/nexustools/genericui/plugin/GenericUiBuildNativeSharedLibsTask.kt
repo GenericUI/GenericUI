@@ -229,6 +229,11 @@ abstract class GenericUiBuildNativeSharedLibsTask : KNodeBuildNativeSharedLibsTa
                 ) {
                     append("linuxVariant=").append(variant).append('|')
                 }
+                if (GenericUiNativeSharedLibraryCatalog.isLinuxKonanTarget(target) &&
+                    group.klibs.any { isExcludedLinuxCinteropKlibForBackend(it.uniqueName, variant) }
+                ) {
+                    append("excludedCinteropInitBridgeV1|")
+                }
                 for (up in group.upstreamGroupIds) {
                     append("up:").append(up).append('=').append(groupFingerprints.getValue(up)).append('|')
                 }
@@ -360,6 +365,19 @@ abstract class GenericUiBuildNativeSharedLibsTask : KNodeBuildNativeSharedLibsTa
             }
         }
 
+        val extraLinkOptions = compileUncachedModuleResourceObjects(
+            uncachedKlibs = plan.uncachedKlibs,
+            cachedGroupIds = plan.groupsOrdered.mapTo(HashSet()) { it.groupId },
+            facadeOutDir = facadeOutDir,
+            konanTarget = target,
+            isWinTarget = isWinTarget,
+            isMacTarget = isMacTarget,
+            konanDataDir = konanDataDir,
+            konanProps = konanProps,
+            hostKonan = hostKonan,
+            extraLinkLibs = extraLinkLibs
+        )
+
         val manifestFile = cachedLibrariesManifestFile.get().asFile
         manifestFile.parentFile?.mkdirs()
         val manifestLines = buildList {
@@ -368,6 +386,9 @@ abstract class GenericUiBuildNativeSharedLibsTask : KNodeBuildNativeSharedLibsTa
             }
             for (extraImplib in extraLinkLibs.distinctBy { it.absolutePath }) {
                 add("${KNodeBuildNativeSharedLibsTask.EXTRA_LINK_LIB_MARKER}\t${extraImplib.absolutePath}")
+            }
+            for (extraOpt in extraLinkOptions.distinct()) {
+                add("${KNodeBuildNativeSharedLibsTask.EXTRA_LINK_LIB_MARKER}\t$extraOpt")
             }
         }
         manifestFile.writeText(
@@ -420,6 +441,96 @@ abstract class GenericUiBuildNativeSharedLibsTask : KNodeBuildNativeSharedLibsTa
                     }
             }
         }
+    }
+
+    private fun compileUncachedModuleResourceObjects(
+        uncachedKlibs: List<GenericUiNativeSharedLibraryCatalog.KlibManifestInfo>,
+        cachedGroupIds: Set<String>,
+        facadeOutDir: File,
+        konanTarget: String,
+        isWinTarget: Boolean,
+        isMacTarget: Boolean,
+        konanDataDir: File,
+        konanProps: Properties,
+        hostKonan: String,
+        extraLinkLibs: MutableList<File>
+    ): List<String> {
+        if (uncachedKlibs.isEmpty()) return emptyList()
+        val uncachedSources = uncachedKlibs.map { it.file }
+        val manifests = GenericUiModuleResourceManifestParser.readManifestsFromSources(uncachedSources)
+        if (manifests.isEmpty()) return emptyList()
+
+        val candidateGroupIds = linkedSetOf<String>()
+        for (manifest in manifests) {
+            for (entry in manifest.entries) {
+                val gid = entry.nativeLibraryGroupId.trim().ifEmpty { manifest.moduleGroupId.trim() }
+                if (gid.isNotEmpty() && !gid.equals("app", ignoreCase = true) && gid !in cachedGroupIds) {
+                    candidateGroupIds.add(gid)
+                }
+            }
+        }
+        if (candidateGroupIds.isEmpty()) return emptyList()
+
+        val clangExe = try {
+            val llvmHomeDir = resolveLlvmHomeDir(konanProps, File(konanDataDir, "dependencies"), hostKonan)
+            resolveLlvmTool(llvmHomeDir, "clang")
+        } catch (_: GradleException) {
+            null
+        }
+        val isLinuxTarget = GenericUiNativeSharedLibraryCatalog.isLinuxKonanTarget(konanTarget)
+        val extraLinuxExportOpts = mutableListOf<String>()
+
+        for (groupId in candidateGroupIds.sorted()) {
+            val payloads = GenericUiModuleResourceManifestParser.collectResourcePayloadsForGroup(
+                sources = uncachedSources,
+                targetGroupId = groupId
+            )
+            if (payloads.isEmpty()) continue
+            val flatGroup = GenericUiModuleResourceManifestParser.sanitizeFlatIdentifier(groupId)
+            val resEmbedDir = File(facadeOutDir, "uncached-module-resources/$flatGroup").apply { mkdirs() }
+            if (isWinTarget) {
+                val rcFile = File(resEmbedDir, "module_resources.rc")
+                rcFile.writeText(
+                    GenericUiNativeResourceEmbedder.generateWindowsRcSource(payloads, resEmbedDir),
+                    Charsets.UTF_8
+                )
+                val resObj = File(resEmbedDir, "module_resources.o")
+                val compiled = GenericUiNativeResourceEmbedder.compileWindowsRcToObject(
+                    rcFile = rcFile,
+                    objOut = resObj,
+                    includeDir = resEmbedDir,
+                    clangExecutable = clangExe
+                )
+                if (compiled && resObj.isFile && resObj.length() > 0L) {
+                    extraLinkLibs.add(resObj)
+                }
+            } else if (isMacTarget || isLinuxTarget) {
+                val lookupSymbol = GenericUiNativeResourceEmbedder.lookupSymbolForGroup(groupId)
+                val cFile = File(resEmbedDir, "module_resources.c")
+                cFile.writeText(
+                    GenericUiNativeResourceEmbedder.generatePosixResourceTableCSource(
+                        lookupSymbol = lookupSymbol,
+                        resources = payloads,
+                        includeMachOConstSection = isMacTarget
+                    ),
+                    Charsets.UTF_8
+                )
+                val resObj = File(resEmbedDir, "module_resources.o")
+                val compiled = GenericUiNativeResourceEmbedder.compileCSourceToObject(
+                    cFile = cFile,
+                    objOut = resObj,
+                    konanTargetName = konanTarget,
+                    clangExecutable = clangExe
+                )
+                if (compiled && resObj.isFile && resObj.length() > 0L) {
+                    extraLinkLibs.add(resObj)
+                    if (isLinuxTarget) {
+                        extraLinuxExportOpts.add("-Wl,--export-dynamic-symbol=$lookupSymbol")
+                    }
+                }
+            }
+        }
+        return extraLinuxExportOpts
     }
 
     private fun buildGroupIntoCache(
@@ -640,6 +751,19 @@ abstract class GenericUiBuildNativeSharedLibsTask : KNodeBuildNativeSharedLibsTa
                                     groupKlibs = listOf(klib),
                                     konanHomeDir = konanHomeDir,
                                     konanTarget = konanTarget
+                                )
+                                for (opt in klibOpts) {
+                                    add("-linker-option")
+                                    add(opt)
+                                }
+                            } else if (isMac && !isLinuxPerFilePartitioned && !useStaticStageA) {
+                                val klibOpts = normalizeDirectLdOptions(
+                                    collectGroupAndPlatformLinkerOpts(
+                                        groupKlibs = listOf(klib),
+                                        konanHomeDir = konanHomeDir,
+                                        konanTarget = konanTarget
+                                    ),
+                                    isMac = true
                                 )
                                 for (opt in klibOpts) {
                                     add("-linker-option")
@@ -880,6 +1004,9 @@ abstract class GenericUiBuildNativeSharedLibsTask : KNodeBuildNativeSharedLibsTa
                 } else {
                     File(persistentKlibDir, "stageABin/$fallbackStageAArtifactName")
                 }
+                val skipObjectsForBackendIsolation = isLinux &&
+                    isLinuxSingleBackendVariant &&
+                    isExcludedLinuxCinteropKlibForBackend(klib.uniqueName, backendVariant)
                 if (isStaticPlatform) {
                     if (!stageABin.isFile) {
                         throw GradleException(
@@ -900,7 +1027,18 @@ abstract class GenericUiBuildNativeSharedLibsTask : KNodeBuildNativeSharedLibsTa
                             "No cached Stage A object files found in ${persistentKlibDir.absolutePath}/objects"
                         )
                     }
-                    groupObjectFiles.addAll(cachedKlibObjs)
+                    if (!skipObjectsForBackendIsolation) {
+                        groupObjectFiles.addAll(cachedKlibObjs)
+                    } else {
+                        val initBridgeObj = buildLinuxDesktopInitBridgeObject(
+                            keptObjs = emptyList(),
+                            workDir = File(stagingDir, "init-bridges/${sanitizeFacadeDirName(klib.uniqueName)}").apply { mkdirs() },
+                            llvmHomeDir = llvmHomeDir,
+                            konanTarget = konanTarget,
+                            desktopUniqueName = klib.uniqueName
+                        )
+                        groupObjectFiles.add(initBridgeObj)
+                    }
                 }
 
                 val cachedWeakDef = File(persistentKlibDir, "weak_exports.def")
@@ -924,16 +1062,18 @@ abstract class GenericUiBuildNativeSharedLibsTask : KNodeBuildNativeSharedLibsTa
                 builtKlibStageAFacades[klib.uniqueName] = inGroupFacade
 
                 // Extract any bundled cinterop static archives / native objects inside the klib.
-                val extractedFromKlib = extractBundledKlibNativeBinaries(
-                    klibFile = klib.file,
-                    konanTarget = konanTarget,
-                    destDir = File(extractedNativeDir, "${klibIdx}_${sanitizeFacadeDirName(klib.uniqueName)}")
-                )
-                for (nat in extractedFromKlib) {
-                    if (nat.extension.equals("o", ignoreCase = true)) {
-                        groupObjectFiles.add(nat)
-                    } else {
-                        groupStaticArchives.add(nat)
+                if (!skipObjectsForBackendIsolation) {
+                    val extractedFromKlib = extractBundledKlibNativeBinaries(
+                        klibFile = klib.file,
+                        konanTarget = konanTarget,
+                        destDir = File(extractedNativeDir, "${klibIdx}_${sanitizeFacadeDirName(klib.uniqueName)}")
+                    )
+                    for (nat in extractedFromKlib) {
+                        if (nat.extension.equals("o", ignoreCase = true)) {
+                            groupObjectFiles.add(nat)
+                        } else {
+                            groupStaticArchives.add(nat)
+                        }
                     }
                 }
             }
@@ -2325,6 +2465,13 @@ abstract class GenericUiBuildNativeSharedLibsTask : KNodeBuildNativeSharedLibsTa
                 else -> null
             }
         }
+
+        internal fun isExcludedLinuxCinteropKlibForBackend(
+            uniqueName: String,
+            backendVariant: String
+        ): Boolean =
+            backendVariant.equals("gtk", ignoreCase = true) &&
+                uniqueName == "com.nexustools.genericui:desktop-cinterop-kdeAbi"
 
         internal fun verifyLinuxSharedLibrarySymbolIsolation(
             groupId: String,

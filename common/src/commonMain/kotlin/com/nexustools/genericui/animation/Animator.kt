@@ -10,6 +10,9 @@ import com.nexustools.genericui.nativeimpl.system.DefaultAnimationNativeImpl
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.transition.CssTimingFunction
 import com.nexustools.genericui.threading.GenericUiThreading
+import com.nexustools.genericui.threading.PlatformReentrantLock
+import com.nexustools.genericui.threading.withLock
+import kotlin.concurrent.Volatile
 import kotlin.math.roundToInt
 
 /**
@@ -49,10 +52,15 @@ object Animator {
 
     internal val fallbackScheduler: DefaultAnimationNativeImpl = DefaultAnimationNativeImpl()
 
+    private val schedulerLock: PlatformReentrantLock = PlatformReentrantLock()
+
+    @Volatile
     private var cachedFactory: NativeFactory? = null
+    @Volatile
     private var cachedFactoryScheduler: AnimationNativeImpl? = null
 
     /** Optional override scheduler for tests. */
+    @Volatile
     internal var customScheduler: AnimationNativeImpl? = null
 
     internal val activeScheduler: AnimationNativeImpl
@@ -63,10 +71,19 @@ object Animator {
             if (cachedFactory === factory && existing != null && !existing.isDisposed) {
                 return existing
             }
-            val created = factory.createAnimationScheduler()
-            cachedFactory = factory
-            cachedFactoryScheduler = created
-            return created
+            return schedulerLock.withLock {
+                customScheduler?.let { return@withLock it }
+                val currentFactory = GenericUI.activeFactory ?: return@withLock fallbackScheduler
+                val lockedExisting = cachedFactoryScheduler
+                if (cachedFactory === currentFactory && lockedExisting != null && !lockedExisting.isDisposed) {
+                    lockedExisting
+                } else {
+                    val created = currentFactory.createAnimationScheduler()
+                    cachedFactory = currentFactory
+                    cachedFactoryScheduler = created
+                    created
+                }
+            }
         }
 
     private inline fun runOnLogicIfNeeded(crossinline block: () -> Unit) {
@@ -219,4 +236,30 @@ object Animator {
 
     fun flushAll(): Int =
         activeScheduler.flushAll()
+
+    internal fun onFactoryChanged(newFactory: NativeFactory?) {
+        val toDispose = schedulerLock.withLock {
+            if (cachedFactory === newFactory) {
+                null
+            } else {
+                val prev = cachedFactoryScheduler
+                cachedFactory = null
+                cachedFactoryScheduler = null
+                prev
+            }
+        }
+        toDispose?.dispose()
+    }
+
+    internal fun resetForTests() {
+        val toDispose = schedulerLock.withLock {
+            val prev = cachedFactoryScheduler
+            cachedFactory = null
+            cachedFactoryScheduler = null
+            customScheduler = null
+            prev
+        }
+        toDispose?.dispose()
+        fallbackScheduler.cancelAllAnimations()
+    }
 }

@@ -21,18 +21,24 @@ import com.nexustools.knode.io.KNodeReadable
 object Resources {
     val activeTable: ResourceTable = ResourceTable()
 
-    val GENERICUI: ResourceID
-        get() = Resource.style.genericui
-    val BOOTSTRAP: ResourceID
-        get() = Resource.style.bootstrap_min
-    val BOOTSTRAP_JS: ResourceID
-        get() = Resource.raw.bootstrap_bundle_min
-    val BOOTSTRAP_ICONS: ResourceID
-        get() = Resource.style.bootstrap_icons_min
-    val GENERICUI_NAMESPACE: ResourceID
-        get() = Resource.xml.genericui_namespace
-    val LOADING_IMAGE: ResourceID
-        get() = Resource.drawable.loading
+    val GENERICUI: ResourceID by lazy {
+        Resource.style.genericui.also { ensureGenericUiRegistered(it) }
+    }
+    val BOOTSTRAP: ResourceID by lazy {
+        Resource.style.bootstrap_min.also { ensureBootstrapRegistered(it) }
+    }
+    val BOOTSTRAP_JS: ResourceID by lazy {
+        Resource.raw.bootstrap_bundle_min.also { activeTable.registerResourceId(it) }
+    }
+    val BOOTSTRAP_ICONS: ResourceID by lazy {
+        Resource.style.bootstrap_icons_min.also { ensureBootstrapIconsRegistered(it) }
+    }
+    val GENERICUI_NAMESPACE: ResourceID by lazy {
+        Resource.xml.genericui_namespace.also { activeTable.registerResourceId(it) }
+    }
+    val LOADING_IMAGE: ResourceID by lazy {
+        Resource.drawable.loading.also { ensureLoadingImageRegistered(it) }
+    }
 
     private var cachedCoreDefaultStyleSheet: CssStyleSheet? = null
 
@@ -55,80 +61,98 @@ object Resources {
         return resolved
     }
 
-    private val genericUiStyleSheet: PrecompiledStyleSheet = object : PrecompiledStyleSheet {
-        override val name: String = "genericui"
-        override val sourcePath: String = "gui/genericui.css"
-        override val cssResourcePath: String = "gui/genericui.css"
-        override val styleSheet: CssStyleSheet
-            get() = coreDefaultStyleSheet()
-        override val rawCss: String = ""
+    private val genericUiStyleSheet: PrecompiledStyleSheet by lazy {
+        object : PrecompiledStyleSheet {
+            override val name: String = "genericui"
+            override val sourcePath: String = "gui/genericui.css"
+            override val cssResourcePath: String = "gui/genericui.css"
+            override val styleSheet: CssStyleSheet
+                get() = coreDefaultStyleSheet()
+            override val rawCss: String = ""
+        }
     }
 
-    private val bootstrapStyleSheet: PrecompiledStyleSheet = object : PrecompiledStyleSheet {
-        override val name: String = "bootstrap"
-        override val sourcePath: String = "gui/bootstrap.min.css"
-        override val cssResourcePath: String = "gui/bootstrap.min.css"
-        override val styleSheet: CssStyleSheet = CssStyleSheet.empty()
-        override val rawCss: String = ""
+    private val bootstrapStyleSheet: PrecompiledStyleSheet by lazy {
+        object : PrecompiledStyleSheet {
+            override val name: String = "bootstrap"
+            override val sourcePath: String = "gui/bootstrap.min.css"
+            override val cssResourcePath: String = "gui/bootstrap.min.css"
+            override val styleSheet: CssStyleSheet = CssStyleSheet.empty()
+            override val rawCss: String = ""
+        }
     }
 
-    private val bootstrapIconsStyleSheet: PrecompiledStyleSheet = object : PrecompiledStyleSheet {
-        override val name: String = "bootstrap_icons"
-        override val sourcePath: String = "gui/bootstrap-icons.min.css"
-        override val cssResourcePath: String = "gui/bootstrap-icons.min.css"
-        override val styleSheet: CssStyleSheet = CssStyleSheet.empty()
-        override val rawCss: String = ""
+    private val bootstrapIconsStyleSheet: PrecompiledStyleSheet by lazy {
+        object : PrecompiledStyleSheet {
+            override val name: String = "bootstrap_icons"
+            override val sourcePath: String = "gui/bootstrap-icons.min.css"
+            override val cssResourcePath: String = "gui/bootstrap-icons.min.css"
+            override val styleSheet: CssStyleSheet = CssStyleSheet.empty()
+            override val rawCss: String = ""
+        }
     }
 
-    init {
-        ensureBuiltInResourcesRegistered()
-    }
-
-    fun ensureBuiltInResourcesRegistered() {
-        GeneratedResourceRegistry.ensureInitialized(activeTable)
-        if (activeTable.getStyleSheet(GENERICUI) == null && StyleSheetRegistry.resolveByResourceId(GENERICUI) == null) {
-            activeTable.registerStyleSheet(GENERICUI, genericUiStyleSheet)
+    private fun ensureGenericUiRegistered(genericUiId: ResourceID) {
+        if (activeTable.getStyleSheet(genericUiId) == null && StyleSheetRegistry.resolveByResourceId(genericUiId) == null) {
+            activeTable.registerStyleSheet(genericUiId, genericUiStyleSheet)
         }
         if (StyleSheetRegistry.resolveByPath("gui/genericui.css") == null) {
-            val targetSheet = activeTable.getStyleSheet(GENERICUI) ?: genericUiStyleSheet
-            StyleSheetRegistry.register("genericui.css", "gui/genericui.css", GENERICUI, targetSheet)
-            StyleSheetRegistry.register("gui/genericui.css", "gui/genericui.css", GENERICUI, targetSheet)
-            StyleSheetRegistry.register("gui/styles/genericui.css", "gui/styles/genericui.css", GENERICUI, targetSheet)
-            StyleSheetRegistry.register("genericui", "styles/genericui.css", GENERICUI, targetSheet)
+            val targetSheet = activeTable.getStyleSheet(genericUiId) ?: genericUiStyleSheet
+            StyleSheetRegistry.register("genericui.css", "gui/genericui.css", genericUiId, targetSheet)
+            StyleSheetRegistry.register("gui/genericui.css", "gui/genericui.css", genericUiId, targetSheet)
+            StyleSheetRegistry.register("gui/styles/genericui.css", "gui/styles/genericui.css", genericUiId, targetSheet)
+            StyleSheetRegistry.register("genericui", "styles/genericui.css", genericUiId, targetSheet)
         }
-        if (activeTable.getStyleSheet(BOOTSTRAP) == null && StyleSheetRegistry.resolveByResourceId(BOOTSTRAP) == null) {
-            activeTable.registerStyleSheet(BOOTSTRAP, bootstrapStyleSheet)
+    }
+
+    private fun ensureBootstrapRegistered(bootstrapId: ResourceID) {
+        if (activeTable.getStyleSheet(bootstrapId) == null && StyleSheetRegistry.resolveByResourceId(bootstrapId) == null) {
+            activeTable.registerStyleSheet(bootstrapId, bootstrapStyleSheet)
         }
         if (StyleSheetRegistry.resolveByPath("gui/bootstrap.min.css") == null) {
-            val targetSheet = activeTable.getStyleSheet(BOOTSTRAP) ?: bootstrapStyleSheet
-            StyleSheetRegistry.register("bootstrap", "gui/bootstrap.min.css", BOOTSTRAP, targetSheet)
-            StyleSheetRegistry.register("bootstrap.min", "gui/bootstrap.min.css", BOOTSTRAP, targetSheet)
-            StyleSheetRegistry.register("gui/bootstrap.min.css", "gui/bootstrap.min.css", BOOTSTRAP, targetSheet)
-            StyleSheetRegistry.register("gui/styles/bootstrap.min.css", "gui/styles/bootstrap.min.css", BOOTSTRAP, targetSheet)
+            val targetSheet = activeTable.getStyleSheet(bootstrapId) ?: bootstrapStyleSheet
+            StyleSheetRegistry.register("bootstrap", "gui/bootstrap.min.css", bootstrapId, targetSheet)
+            StyleSheetRegistry.register("bootstrap.min", "gui/bootstrap.min.css", bootstrapId, targetSheet)
+            StyleSheetRegistry.register("gui/bootstrap.min.css", "gui/bootstrap.min.css", bootstrapId, targetSheet)
+            StyleSheetRegistry.register("gui/styles/bootstrap.min.css", "gui/styles/bootstrap.min.css", bootstrapId, targetSheet)
         }
-        if (activeTable.getStyleSheet(BOOTSTRAP_ICONS) == null && StyleSheetRegistry.resolveByResourceId(BOOTSTRAP_ICONS) == null) {
-            activeTable.registerStyleSheet(BOOTSTRAP_ICONS, bootstrapIconsStyleSheet)
+    }
+
+    private fun ensureBootstrapIconsRegistered(bootstrapIconsId: ResourceID) {
+        if (activeTable.getStyleSheet(bootstrapIconsId) == null && StyleSheetRegistry.resolveByResourceId(bootstrapIconsId) == null) {
+            activeTable.registerStyleSheet(bootstrapIconsId, bootstrapIconsStyleSheet)
         }
         if (StyleSheetRegistry.resolveByPath("gui/bootstrap-icons.min.css") == null) {
-            val targetSheet = activeTable.getStyleSheet(BOOTSTRAP_ICONS) ?: bootstrapIconsStyleSheet
-            StyleSheetRegistry.register("bootstrap-icons", "gui/bootstrap-icons.min.css", BOOTSTRAP_ICONS, targetSheet)
-            StyleSheetRegistry.register("bootstrap_icons", "gui/bootstrap-icons.min.css", BOOTSTRAP_ICONS, targetSheet)
-            StyleSheetRegistry.register("bootstrap-icons.min", "gui/bootstrap-icons.min.css", BOOTSTRAP_ICONS, targetSheet)
-            StyleSheetRegistry.register("gui/bootstrap-icons.min.css", "gui/bootstrap-icons.min.css", BOOTSTRAP_ICONS, targetSheet)
-            StyleSheetRegistry.register("gui/styles/bootstrap-icons.min.css", "gui/styles/bootstrap-icons.min.css", BOOTSTRAP_ICONS, targetSheet)
+            val targetSheet = activeTable.getStyleSheet(bootstrapIconsId) ?: bootstrapIconsStyleSheet
+            StyleSheetRegistry.register("bootstrap-icons", "gui/bootstrap-icons.min.css", bootstrapIconsId, targetSheet)
+            StyleSheetRegistry.register("bootstrap_icons", "gui/bootstrap-icons.min.css", bootstrapIconsId, targetSheet)
+            StyleSheetRegistry.register("bootstrap-icons.min", "gui/bootstrap-icons.min.css", bootstrapIconsId, targetSheet)
+            StyleSheetRegistry.register("gui/bootstrap-icons.min.css", "gui/bootstrap-icons.min.css", bootstrapIconsId, targetSheet)
+            StyleSheetRegistry.register("gui/styles/bootstrap-icons.min.css", "gui/styles/bootstrap-icons.min.css", bootstrapIconsId, targetSheet)
         }
-        activeTable.registerResourceId(BOOTSTRAP_JS)
-        activeTable.registerResourceId(GENERICUI_NAMESPACE)
-        if (activeTable.getDrawable(LOADING_IMAGE) == null) {
+    }
+
+    private fun ensureLoadingImageRegistered(loadingId: ResourceID) {
+        if (activeTable.getDrawable(loadingId) == null) {
             activeTable.registerDrawable(
                 DrawableResource(
-                    resId = LOADING_IMAGE,
+                    resId = loadingId,
                     format = "svg",
                     viewBoxWidth = 48f,
                     viewBoxHeight = 48f
                 )
             )
         }
+    }
+
+    fun ensureBuiltInResourcesRegistered() {
+        GeneratedResourceRegistry.ensureInitialized(activeTable)
+        ensureGenericUiRegistered(GENERICUI)
+        ensureBootstrapRegistered(BOOTSTRAP)
+        ensureBootstrapIconsRegistered(BOOTSTRAP_ICONS)
+        activeTable.registerResourceId(BOOTSTRAP_JS)
+        activeTable.registerResourceId(GENERICUI_NAMESPACE)
+        ensureLoadingImageRegistered(LOADING_IMAGE)
     }
 
     fun getString(resId: ResourceID): String = ResourceResolver.getString(resId)

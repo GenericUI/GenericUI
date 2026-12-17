@@ -96,31 +96,32 @@ open class StyledTextField(
         val impl = typedNative<StyledTextInputNativeImpl<*>>() ?: return
         val forceAll = visualsSyncedForImpl !== impl
         val base = resolveBaseVisualSpec()
-        if (forceAll || base != lastSyncedBaseVisuals) {
-            lastSyncedBaseVisuals = base
-            impl.setBaseVisuals(base)
-        }
         val hover = resolveHoverVisualSpec()
-        if (forceAll || hover != lastSyncedHoverVisuals) {
-            lastSyncedHoverVisuals = hover
-            impl.setHoverVisuals(hover)
-        }
         val focus = resolveFocusVisualSpec()
-        if (forceAll || focus != lastSyncedFocusVisuals) {
-            lastSyncedFocusVisuals = focus
-            impl.setFocusVisuals(focus)
-        }
         val active = resolveActiveVisualSpec()
-        if (forceAll || active != lastSyncedActiveVisuals) {
-            lastSyncedActiveVisuals = active
-            impl.setActiveVisuals(active)
-        }
         val disabled = resolveDisabledVisualSpec()
-        if (forceAll || disabled != lastSyncedDisabledVisuals) {
-            lastSyncedDisabledVisuals = disabled
-            impl.setDisabledVisuals(disabled)
-        }
+        val updateBase = forceAll || base != lastSyncedBaseVisuals
+        val updateHover = forceAll || hover != lastSyncedHoverVisuals
+        val updateFocus = forceAll || focus != lastSyncedFocusVisuals
+        val updateActive = forceAll || active != lastSyncedActiveVisuals
+        val updateDisabled = forceAll || disabled != lastSyncedDisabledVisuals
         visualsSyncedForImpl = impl
+        if (!updateBase && !updateHover && !updateFocus && !updateActive && !updateDisabled) {
+            return
+        }
+        if (updateBase) lastSyncedBaseVisuals = base
+        if (updateHover) lastSyncedHoverVisuals = hover
+        if (updateFocus) lastSyncedFocusVisuals = focus
+        if (updateActive) lastSyncedActiveVisuals = active
+        if (updateDisabled) lastSyncedDisabledVisuals = disabled
+        runOnNativeUi { native ->
+            val target = native as? StyledTextInputNativeImpl<*> ?: return@runOnNativeUi
+            if (updateBase) target.setBaseVisuals(base)
+            if (updateHover) target.setHoverVisuals(hover)
+            if (updateFocus) target.setFocusVisuals(focus)
+            if (updateActive) target.setActiveVisuals(active)
+            if (updateDisabled) target.setDisabledVisuals(disabled)
+        }
     }
 
     internal override fun onComputedStyleChanged(previous: ComputedStyle?, current: ComputedStyle) {

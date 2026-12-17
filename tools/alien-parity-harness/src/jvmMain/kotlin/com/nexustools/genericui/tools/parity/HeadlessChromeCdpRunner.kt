@@ -164,8 +164,9 @@ class HeadlessChromeCdpRunner(
 
             try {
                 loadFuture.get(timeoutSeconds, TimeUnit.SECONDS)
-            } catch (_: Throwable) {
-                // Proceed to capture if page still partially loaded before loadEventFired
+            } catch (e: Exception) {
+                if (e is InterruptedException) Thread.currentThread().interrupt()
+                System.err.println("[HeadlessChromeCdpRunner] Page.loadEventFired wait interrupted/timed out: ${e.message}")
             }
             if (settleMs > 0) Thread.sleep(settleMs)
 
@@ -174,7 +175,9 @@ class HeadlessChromeCdpRunner(
                     "DOMSnapshot.captureSnapshot",
                     """{"computedStyles":["display","color","background-color"],"includeDOMRects":true}"""
                 )
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                if (e is InterruptedException) Thread.currentThread().interrupt()
+                System.err.println("[HeadlessChromeCdpRunner] DOMSnapshot.captureSnapshot failed: ${e.message}")
                 ""
             }
             val domSnapshotOk = snapshotJson.contains("\"documents\"")
@@ -230,9 +233,21 @@ class HeadlessChromeCdpRunner(
                 domSnapshotCaptured = domSnapshotOk
             )
         } finally {
-            try { wsClient?.close() } catch (_: Throwable) {}
-            try { process?.destroyForcibly() } catch (_: Throwable) {}
-            try { userDataDir.deleteRecursively() } catch (_: Throwable) {}
+            try {
+                wsClient?.close()
+            } catch (e: Exception) {
+                System.err.println("[HeadlessChromeCdpRunner] Cleanup warning (wsClient): ${e.message}")
+            }
+            try {
+                process?.destroyForcibly()
+            } catch (e: Exception) {
+                System.err.println("[HeadlessChromeCdpRunner] Cleanup warning (process): ${e.message}")
+            }
+            try {
+                userDataDir.deleteRecursively()
+            } catch (e: Exception) {
+                System.err.println("[HeadlessChromeCdpRunner] Cleanup warning (userDataDir): ${e.message}")
+            }
         }
     }
 
@@ -476,7 +491,8 @@ class HeadlessChromeCdpRunner(
         override fun close() {
             try {
                 ws.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(2, TimeUnit.SECONDS)
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                if (e is InterruptedException) Thread.currentThread().interrupt()
                 ws.abort()
             }
         }

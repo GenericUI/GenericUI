@@ -2,6 +2,7 @@ package com.nexustools.genericui.nativeimpl.lazy
 
 import com.nexustools.genericui.core.AbstractContainerNativeImpl
 import com.nexustools.genericui.core.NativeImpl
+import com.nexustools.genericui.geometry.EdgeInsets
 
 interface LazyGridNativeImpl<out W> : AbstractContainerNativeImpl<W> {
     fun setColumns(columns: Int)
@@ -19,4 +20,6 @@ interface LazyGridNativeImpl<out W> : AbstractContainerNativeImpl<W> {
         totalContentExtentPx: Float
     ) {}
     fun setOnViewportScrollChanged(listener: ((scrollOffsetPx: Float, viewportExtentPx: Float) -> Unit)?) {}
+    fun setScrollContentInsets(insets: EdgeInsets) {}
+    fun getScrollContentInsets(): EdgeInsets = EdgeInsets.ZERO
 }

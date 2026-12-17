@@ -34,14 +34,14 @@ open class CheckBox(
     var label: String = label
         set(value) {
             field = value
-            typedNative<CheckboxNativeImpl<*>>()?.setLabel(value)
+            runOnNativeUi { (it as? CheckboxNativeImpl<*>)?.setLabel(value) }
         }
 
     var isChecked: Boolean = checked
         set(value) {
             if (field == value) return
             field = value
-            typedNative<CheckboxNativeImpl<*>>()?.setChecked(value)
+            runOnNativeUi { (it as? CheckboxNativeImpl<*>)?.setChecked(value) }
         }
 
     var onCheckedChanged: ((Boolean) -> Unit)? = null

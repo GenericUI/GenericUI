@@ -17,7 +17,8 @@ data class HybridBreakpointSpec(
     val mediumBreakpointDp: Int = 600,
     val expandedNavigationBreakpointDp: Int = 840,
     val columnBreakpointDp: Int = 900,
-    val extraWideBreakpointDp: Int = 1200
+    val extraWideBreakpointDp: Int = 1200,
+    val webColumnBreakpointDp: Int = 768
 ) {
     /**
      * Computes `viewportWidthDp` from raw pixels and density scale.
@@ -77,7 +78,7 @@ data class HybridBreakpointSpec(
             return isTablet(smallestScreenWidthDp) && isLandscape
         }
         if (backendTarget == BackendTarget.Web) {
-            return viewportWidthDp >= 768
+            return viewportWidthDp >= webColumnBreakpointDp
         }
         if (viewportWidthDp >= columnBreakpointDp) {
             return true
@@ -97,16 +98,12 @@ data class HybridBreakpointSpec(
     fun shouldUseWideColumns(
         config: WindowConfiguration,
         backendTarget: BackendTarget? = null
-    ): Boolean {
-        val widthDp = toDp(config.widthPx, config.densityScale)
-        val heightDp = toDp(config.heightPx, config.densityScale)
-        return shouldUseWideColumns(
-            viewportWidthDp = widthDp,
-            viewportHeightDp = heightDp,
-            smallestScreenWidthDp = config.smallestScreenWidthDp,
-            backendTarget = backendTarget
-        )
-    }
+    ): Boolean = shouldUseWideColumns(
+        viewportWidthDp = config.widthDp,
+        viewportHeightDp = config.heightDp,
+        smallestScreenWidthDp = config.smallestScreenWidthDp,
+        backendTarget = backendTarget
+    )
 
     companion object {
         val DEFAULT = HybridBreakpointSpec()

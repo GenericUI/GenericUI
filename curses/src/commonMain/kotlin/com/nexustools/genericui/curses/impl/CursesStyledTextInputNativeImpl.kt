@@ -4,6 +4,7 @@ import com.nexustools.genericui.component.form.styled.StyledTextField
 import com.nexustools.genericui.curses.core.CursesBaseNativeImpl
 import com.nexustools.genericui.curses.core.CursesWidgetHandle
 import com.nexustools.genericui.curses.terminal.CursesScreenBuffer
+import com.nexustools.genericui.event.InputFocusManager
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.nativeimpl.form.StyledTextInputNativeImpl
 import com.nexustools.genericui.style.css.StyledVisualSpec
@@ -12,7 +13,7 @@ import com.nexustools.genericui.style.css.StyledVisualSpec
  * Pure-text Curses [StyledTextInputNativeImpl] supporting `:hover` / `:focus` / `:active` / `:disabled`
  * [StyledVisualSpec] colors alongside full keyboard text editing.
  */
-class CursesStyledTextInputNativeImpl(
+internal class CursesStyledTextInputNativeImpl(
     val component: StyledTextField = StyledTextField(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(
@@ -44,6 +45,13 @@ class CursesStyledTextInputNativeImpl(
 
     init {
         nativeWidget.isFocusable = true
+        nativeWidget.isEditableTextInput = !readOnlyState
+        nativeWidget.onFocusChanged = { focused ->
+            InputFocusManager.setEditableInputFocused(
+                focused && !readOnlyState && nativeWidget.isEnabled,
+                this
+            )
+        }
         nativeWidget.textContent = valueState
         nativeWidget.attributes["value"] = valueState
         nativeWidget.onMeasurePreferredSize = { availCols, _ ->
@@ -179,6 +187,33 @@ class CursesStyledTextInputNativeImpl(
 
     override fun setReadOnly(readOnly: Boolean) {
         readOnlyState = readOnly
+        nativeWidget.isEditableTextInput = !readOnly
+        InputFocusManager.setEditableInputFocused(
+            isFocusedState() && !readOnly && nativeWidget.isEnabled,
+            this
+        )
+    }
+
+    override fun setFocusedState(focused: Boolean) {
+        super<CursesBaseNativeImpl>.setFocusedState(focused)
+        InputFocusManager.setEditableInputFocused(
+            isFocusedState() && !readOnlyState && nativeWidget.isEnabled,
+            this
+        )
+    }
+
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        InputFocusManager.setEditableInputFocused(
+            isFocusedState() && !readOnlyState && enabled,
+            this
+        )
+    }
+
+    override fun dispose() {
+        InputFocusManager.setEditableInputFocused(false, this)
+        nativeWidget.onFocusChanged = null
+        super.dispose()
     }
 
     override fun setPasswordMode(password: Boolean) {

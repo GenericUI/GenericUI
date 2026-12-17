@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
  * Pure-text Curses [RangeSliderNativeImpl] rendering `[━━●───] 50` with arrow/Home/End/PgUp/PgDn
  * and mouse track click adjustments.
  */
-class CursesRangeSliderNativeImpl(
+internal class CursesRangeSliderNativeImpl(
     val component: Slider = Slider(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

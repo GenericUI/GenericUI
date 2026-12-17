@@ -60,10 +60,6 @@ abstract class GenericUiNativeBundleTask : DefaultTask() {
     @get:Optional
     abstract val distDirectories: ConfigurableFileCollection
 
-    @get:Input
-    val opusFixPluginSourceDigest: String
-        get() = GenericUiVlcOpusFixPluginSource.C_SOURCE.hashCode().toString()
-
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 

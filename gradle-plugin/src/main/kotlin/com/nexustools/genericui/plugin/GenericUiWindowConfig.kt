@@ -15,6 +15,7 @@ open class GenericUiWindowConfig {
     var alwaysOnTop: Boolean? = null
     var aspectRatio: Double? = null
     var icon: String? = null
+    var silhouetteIcon: String? = null
 
     /** Sets both [width] and [height] in pixels. */
     fun size(width: Int, height: Int) {

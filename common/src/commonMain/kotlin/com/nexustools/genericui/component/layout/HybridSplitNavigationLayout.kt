@@ -175,6 +175,16 @@ open class HybridSplitNavigationLayout(
                 }
             }
         }
+
+        override fun dispose() {
+            for (entry in sections.values) {
+                val sectionContent = entry.content ?: continue
+                if (!children.contains(sectionContent)) {
+                    sectionContent.detachNativePeer()
+                }
+            }
+            super.dispose()
+        }
     }
     val bottomNavigationBar: BottomNavigationBar = BottomNavigationBar()
 
@@ -514,7 +524,7 @@ open class HybridSplitNavigationLayout(
 
         if (contentHost.children.size != 1 || contentHost.children.firstOrNull() !== sectionContent) {
             val previousChildren = contentHost.children.toList()
-            contentHost.clearChildren()
+            contentHost.clearChildrenPreservingNativePeers()
             for (prev in previousChildren) {
                 if (prev !== sectionContent && sections.values.any { it.content === prev }) {
                     prev.parent = contentHost
@@ -626,11 +636,9 @@ open class HybridSplitNavigationLayout(
      * Applies a [WindowConfiguration] snapshot to update [inColumnMode] via [breakpointSpec].
      */
     fun applyWindowConfiguration(config: WindowConfiguration) {
-        val widthDp = breakpointSpec.toDp(config.widthPx, config.densityScale)
-        val heightDp = breakpointSpec.toDp(config.heightPx, config.densityScale)
         updateViewport(
-            viewportWidthDp = widthDp,
-            viewportHeightDp = heightDp,
+            viewportWidthDp = config.widthDp,
+            viewportHeightDp = config.heightDp,
             smallestScreenWidthDp = config.smallestScreenWidthDp
         )
     }

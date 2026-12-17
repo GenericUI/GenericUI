@@ -170,6 +170,8 @@ open class AdaptiveNavigationScaffoldLayout(
         navigationRail.removeChild(removed.railButton)
         if (contentHost.children.contains(removed.content)) {
             contentHost.removeChild(removed.content)
+        } else if (removed.content.parent == null) {
+            removed.content.detachNativePeer()
         }
         syncBottomNavigationItems()
 
@@ -196,7 +198,7 @@ open class AdaptiveNavigationScaffoldLayout(
         selectedDestinationId = id
 
         if (contentHost.children.size != 1 || contentHost.children.firstOrNull() !== entry.content) {
-            contentHost.clearChildren()
+            contentHost.clearChildrenPreservingNativePeers()
             contentHost.addChild(entry.content)
         }
 
@@ -231,11 +233,9 @@ open class AdaptiveNavigationScaffoldLayout(
      * Applies a [WindowConfiguration] snapshot to morph navigation chrome via [breakpointSpec].
      */
     fun applyWindowConfiguration(config: WindowConfiguration) {
-        val widthDp = breakpointSpec.toDp(config.widthPx, config.densityScale)
-        val heightDp = breakpointSpec.toDp(config.heightPx, config.densityScale)
         updateViewport(
-            viewportWidthDp = widthDp,
-            viewportHeightDp = heightDp,
+            viewportWidthDp = config.widthDp,
+            viewportHeightDp = config.heightDp,
             smallestScreenWidthDp = config.smallestScreenWidthDp
         )
     }
@@ -327,5 +327,15 @@ open class AdaptiveNavigationScaffoldLayout(
                 suppressNavCallbacks = false
             }
         }
+    }
+
+    override fun dispose() {
+        if (isDisposed) return
+        for (entry in destinations.values) {
+            if (entry.content.parent == null) {
+                entry.content.detachNativePeer()
+            }
+        }
+        super.dispose()
     }
 }

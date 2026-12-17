@@ -49,11 +49,13 @@ open class StyledContainer(
     private var lastSyncedVisualSpec: StyledVisualSpec? = null
 
     protected fun syncVisualsToNative() {
-        val impl = typedNative<StyledContainerNativeImpl<*>>() ?: return
+        if (typedNative<StyledContainerNativeImpl<*>>() == null) return
         val spec = resolveVisualSpec()
         if (spec == lastSyncedVisualSpec) return
         lastSyncedVisualSpec = spec
-        impl.setStyledVisuals(spec)
+        runOnNativeUi { native ->
+            (native as? StyledContainerNativeImpl<*>)?.setStyledVisuals(spec)
+        }
     }
 
     internal override fun onComputedStyleChanged(previous: ComputedStyle?, current: ComputedStyle) {

@@ -14,6 +14,7 @@ import com.nexustools.genericui.component.typography.Label
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.core.NativeImpl
+import com.nexustools.genericui.enums.bootstrap.ResponsiveBreakpoint
 import com.nexustools.genericui.enums.dock.DockGroupMode
 import com.nexustools.genericui.enums.dock.DockPosition
 import com.nexustools.genericui.enums.dock.StudioWindowMode
@@ -119,8 +120,9 @@ private open class W8LContainerNative(prefix: String) : W8LBaseNative(prefix), C
     override fun clearChildrenNative() {}
 }
 
-private class W8LayoutFactory : NativeFactory {
+private class W8LayoutFactory(
     override val backendTarget: BackendTarget = BackendTarget.Swing
+) : NativeFactory {
     override val supportsMultipleWindows: Boolean = true
     override val supportsToolModalWindows: Boolean = true
     private fun unused(): Nothing = throw UnsupportedOperationException("unused")
@@ -496,6 +498,151 @@ val wave8HybridLayoutsAndDockWorkspaceSuite: JestSuiteNode = jestSuite("Wave8Hyb
         } finally {
             dock.dispose()
             win.dispose()
+            GenericUI.activeFactory = prevFactory
+        }
+    }
+
+    test("all 11 responsive layouts honor widthDp and heightDp without double-dividing iOS or iPadOS point configs") {
+        val prevFactory = GenericUI.activeFactory
+        val iosPhoneCfg = WindowConfiguration(
+            widthPx = 402,
+            heightPx = 874,
+            smallestScreenWidthDp = 402,
+            densityScale = 3.0f,
+            widthDp = 402,
+            heightDp = 874
+        )
+        val ipadLandscapeCfg = WindowConfiguration(
+            widthPx = 1024,
+            heightPx = 768,
+            smallestScreenWidthDp = 768,
+            densityScale = 2.0f,
+            widthDp = 1024,
+            heightDp = 768
+        )
+        val iosFactory = W8LayoutFactory(BackendTarget.IOS)
+        val ipadFactory = W8LayoutFactory(BackendTarget.IPadOS)
+
+        try {
+            // 1. HybridBreakpointSpec
+            expect(HybridBreakpointSpec.DEFAULT.shouldUseWideColumns(iosPhoneCfg, BackendTarget.IOS)).toBe(false)
+            expect(HybridBreakpointSpec.DEFAULT.shouldUseWideColumns(ipadLandscapeCfg, BackendTarget.IPadOS)).toBe(true)
+            expect(HybridBreakpointSpec.DEFAULT.shouldUseWideColumns(ipadLandscapeCfg, null)).toBe(true)
+
+            // 2. DockWorkspace
+            GenericUI.activeFactory = iosFactory
+            val dock = DockWorkspace()
+            dock.applyWindowConfiguration(iosPhoneCfg)
+            expect(dock.viewportWidthDp).toBe(402)
+            expect(dock.viewportHeightDp).toBe(874)
+            expect(dock.isCompactDrawerMode).toBe(true)
+            GenericUI.activeFactory = ipadFactory
+            dock.applyWindowConfiguration(ipadLandscapeCfg)
+            expect(dock.viewportWidthDp).toBe(1024)
+            expect(dock.viewportHeightDp).toBe(768)
+            expect(dock.isCompactDrawerMode).toBe(false)
+            dock.dispose()
+
+            // 3. AdaptiveCardLayout
+            GenericUI.activeFactory = iosFactory
+            val card = AdaptiveCardLayout()
+            card.onConfigurationChanged(iosPhoneCfg)
+            expect(card.isCardActive).toBe(false)
+            GenericUI.activeFactory = ipadFactory
+            card.onConfigurationChanged(ipadLandscapeCfg)
+            expect(card.isCardActive).toBe(true)
+            card.dispose()
+
+            // 4. AdaptiveNavigationScaffoldLayout
+            GenericUI.activeFactory = iosFactory
+            val scaffold = AdaptiveNavigationScaffoldLayout()
+            scaffold.applyWindowConfiguration(iosPhoneCfg)
+            expect(scaffold.activeNavigationKind).toBe("BOTTOM_NAV")
+            GenericUI.activeFactory = ipadFactory
+            scaffold.applyWindowConfiguration(ipadLandscapeCfg)
+            expect(scaffold.activeNavigationKind).toBe("SIDEBAR")
+            scaffold.dispose()
+
+            // 5. AspectRatioLayout
+            GenericUI.activeFactory = iosFactory
+            val aspect = AspectRatioLayout()
+            aspect.onConfigurationChanged(iosPhoneCfg)
+            expect(aspect.viewportWidthDp).toBe(402f)
+            expect(aspect.viewportHeightDp).toBe(874f)
+            GenericUI.activeFactory = ipadFactory
+            aspect.onConfigurationChanged(ipadLandscapeCfg)
+            expect(aspect.viewportWidthDp).toBe(1024f)
+            expect(aspect.viewportHeightDp).toBe(768f)
+
+            // 6. CollapsibleBottomDockLayout
+            GenericUI.activeFactory = iosFactory
+            val bottomDock = CollapsibleBottomDockLayout()
+            bottomDock.applyWindowConfiguration(iosPhoneCfg)
+            expect(bottomDock.isWideViewport).toBe(false)
+            GenericUI.activeFactory = ipadFactory
+            bottomDock.applyWindowConfiguration(ipadLandscapeCfg)
+            expect(bottomDock.isWideViewport).toBe(true)
+
+            // 7. ColumnLayout
+            GenericUI.activeFactory = iosFactory
+            val columnLayout = ColumnLayout()
+            columnLayout.onConfigurationChanged(iosPhoneCfg)
+            expect(columnLayout.activeBreakpoint).toBe(ResponsiveBreakpoint.XS)
+            GenericUI.activeFactory = ipadFactory
+            columnLayout.onConfigurationChanged(ipadLandscapeCfg)
+            expect(columnLayout.activeBreakpoint).toBe(ResponsiveBreakpoint.LG)
+
+            // 8. HybridColumnLayout
+            GenericUI.activeFactory = iosFactory
+            val hybridCol = HybridColumnLayout().apply {
+                addColumn("c1", "First", component = Label("One"))
+                addColumn("c2", "Second", component = Label("Two"))
+            }
+            hybridCol.applyWindowConfiguration(iosPhoneCfg)
+            expect(hybridCol.viewportWidthDp).toBe(402)
+            expect(hybridCol.viewportHeightDp).toBe(874)
+            expect(hybridCol.smallestScreenWidthDp).toBe(402)
+            expect(hybridCol.isWideColumnMode).toBe(false)
+            GenericUI.activeFactory = ipadFactory
+            hybridCol.applyWindowConfiguration(ipadLandscapeCfg)
+            expect(hybridCol.viewportWidthDp).toBe(1024)
+            expect(hybridCol.viewportHeightDp).toBe(768)
+            expect(hybridCol.smallestScreenWidthDp).toBe(768)
+            expect(hybridCol.isWideColumnMode).toBe(true)
+
+            // 9. HybridSplitNavigationLayout
+            GenericUI.activeFactory = iosFactory
+            val splitNav = HybridSplitNavigationLayout().apply {
+                addSection("s1", "Home", content = Label("Home"))
+            }
+            splitNav.applyWindowConfiguration(iosPhoneCfg)
+            expect(splitNav.inColumnMode).toBe(false)
+            GenericUI.activeFactory = ipadFactory
+            splitNav.applyWindowConfiguration(ipadLandscapeCfg)
+            expect(splitNav.inColumnMode).toBe(true)
+
+            // 10. ResponsiveBentoGridLayout
+            GenericUI.activeFactory = iosFactory
+            val bento = ResponsiveBentoGridLayout().apply {
+                addCard(id = "card1", colXs = 12, colMd = 6, colLg = 4, colXl = 3, component = Label("C1"))
+            }
+            bento.applyWindowConfiguration(iosPhoneCfg)
+            expect(bento.isSingleColumnFeed).toBe(true)
+            expect(bento.activeColumnsForItem("card1")).toBe(12)
+            GenericUI.activeFactory = ipadFactory
+            bento.applyWindowConfiguration(ipadLandscapeCfg)
+            expect(bento.isSingleColumnFeed).toBe(false)
+            expect(bento.activeColumnsForItem("card1")).toBe(4)
+
+            // 11. ResponsiveMasterDetailLayout
+            GenericUI.activeFactory = iosFactory
+            val masterDetail = ResponsiveMasterDetailLayout()
+            masterDetail.applyWindowConfiguration(iosPhoneCfg)
+            expect(masterDetail.isSideBySideMode).toBe(false)
+            GenericUI.activeFactory = ipadFactory
+            masterDetail.applyWindowConfiguration(ipadLandscapeCfg)
+            expect(masterDetail.isSideBySideMode).toBe(true)
+        } finally {
             GenericUI.activeFactory = prevFactory
         }
     }

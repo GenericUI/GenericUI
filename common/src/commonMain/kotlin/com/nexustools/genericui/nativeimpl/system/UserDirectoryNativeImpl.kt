@@ -9,6 +9,7 @@ import com.nexustools.knode.loop.KNodeEventLoop
 import com.nexustools.knode.model.KNodeFsWriteStreamOptions
 import com.nexustools.knode.modules.stream.KNodeStream
 import com.nexustools.knode.promise.KNodePromise
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -51,7 +52,11 @@ interface UserDirectoryNativeImpl : Disposable {
         if (usesFileSystemBasePath) {
             return try {
                 KNode.fs.readFile(resolveFilePath(fileName)).await()
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
+            } catch (_: Exception) {
                 null
             }
         }
@@ -69,7 +74,11 @@ interface UserDirectoryNativeImpl : Disposable {
                     KNode.fs.writeFile(path, buffer).await()
                 }
                 true
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
+            } catch (_: Exception) {
                 false
             }
         }
@@ -90,7 +99,11 @@ interface UserDirectoryNativeImpl : Disposable {
             return try {
                 KNode.fs.access(path).await()
                 KNode.fs.createReadStream(path)
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Error) {
+                throw err
+            } catch (_: Exception) {
                 null
             }
         }

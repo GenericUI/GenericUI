@@ -9,7 +9,7 @@ import com.nexustools.genericui.nativeimpl.layout.ScrollViewNativeImpl
  * Pure-text Curses [ScrollViewNativeImpl] with vertical scrollbar (`▲█░▼`),
  * mouse wheel scrolling, and `Up`/`Down`/`PageUp`/`PageDown`/`Home`/`End` key support.
  */
-class CursesScrollViewNativeImpl(
+internal class CursesScrollViewNativeImpl(
     val component: ScrollView = ScrollView(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

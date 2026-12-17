@@ -1,6 +1,9 @@
 package com.nexustools.genericui.system.style
 
 import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.threading.PlatformReentrantLock
+import com.nexustools.genericui.threading.withLock
+import kotlin.concurrent.Volatile
 
 /**
  * Blink-style `MatchedPropertiesCache` caching resolved [ComputedStyle] instances across
@@ -9,19 +12,23 @@ import com.nexustools.genericui.style.css.ComputedStyle
  */
 object BlinkMatchedPropertiesCache {
     private const val MAX_ENTRIES = 2048
+    private val cacheLock: PlatformReentrantLock = PlatformReentrantLock()
     private val cache = linkedMapOf<String, ComputedStyle>()
 
+    @Volatile
     var epoch: Long = 1L
         private set
 
+    @Volatile
     var hitCount: Long = 0L
         private set
 
+    @Volatile
     var missCount: Long = 0L
         private set
 
     val size: Int
-        get() = cache.size
+        get() = cacheLock.withLock { cache.size }
 
     fun buildKey(
         sheetId: Int,
@@ -48,30 +55,34 @@ object BlinkMatchedPropertiesCache {
         }
     }
 
-    fun get(key: String): ComputedStyle? {
+    fun get(key: String): ComputedStyle? = cacheLock.withLock {
         val found = cache[key]
         if (found != null) {
             hitCount++
         } else {
             missCount++
         }
-        return found
+        found
     }
 
     fun put(key: String, style: ComputedStyle) {
-        if (cache.size >= MAX_ENTRIES) {
-            val firstKey = cache.keys.firstOrNull()
-            if (firstKey != null) {
-                cache.remove(firstKey)
+        cacheLock.withLock {
+            if (cache.size >= MAX_ENTRIES) {
+                val firstKey = cache.keys.firstOrNull()
+                if (firstKey != null) {
+                    cache.remove(firstKey)
+                }
             }
+            cache[key] = style
         }
-        cache[key] = style
     }
 
     fun invalidateAll() {
-        epoch++
-        hitCount = 0L
-        missCount = 0L
-        cache.clear()
+        cacheLock.withLock {
+            epoch++
+            hitCount = 0L
+            missCount = 0L
+            cache.clear()
+        }
     }
 }

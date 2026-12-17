@@ -194,7 +194,7 @@ val wave11SassWebResourcesAndSwingSuite: JestSuiteNode = jestSuite("Wave11 Sass,
         }
     }
 
-    it("GenericUiPackageSwingJarTask, GenericUiResourceCompilerTask, GenericUiDesktopResourceTask, and GenericUiVlcBundler cover includedBuild JARs, Apple/Web/Android translations, and VLC discovery/Opus-fix compilation", timeoutMs = 60_000L) {
+    it("GenericUiPackageSwingJarTask, GenericUiResourceCompilerTask, GenericUiDesktopResourceTask, and GenericUiVlcBundler cover includedBuild JARs, Apple/Web/Android translations, and VLC discovery", timeoutMs = 60_000L) {
         val tempDir = Files.createTempDirectory("wave11_swing_res_vlc_").toFile()
         try {
             // 1) GenericUiPackageSwingJarTask: resolveRuntimeJars with ModuleComponentIdentifier + ProjectComponentIdentifier + includedBuilds
@@ -327,7 +327,7 @@ val wave11SassWebResourcesAndSwingSuite: JestSuiteNode = jestSuite("Wave11 Sass,
             )
             expect(File(appleOut, "Assets.xcassets/AppIcon.appiconset/Contents.json").readText().contains("1024x1024")).toBe(true)
 
-            // 3) GenericUiVlcBundler: envOverrideForTesting (VLC_PATH, PATH), findWindows/Macos/LinuxVlcDirectory, stageLinuxOpusFixPlugins with hostLinuxCompiler & compileCProcessRunnerForTesting
+            // 3) GenericUiVlcBundler: envOverrideForTesting (VLC_PATH, PATH), findWindows/Macos/LinuxVlcDirectory
             val winVlc = File(tempDir, "vlc-win").apply { mkdirs() }
             File(winVlc, "libvlc.dll").writeBytes(byteArrayOf(1))
             File(winVlc, "libvlccore.dll").writeBytes(byteArrayOf(1))
@@ -351,48 +351,6 @@ val wave11SassWebResourcesAndSwingSuite: JestSuiteNode = jestSuite("Wave11 Sass,
                 expect(GenericUiVlcBundler.findLinuxVlcDirectory(linVlc.parentFile, searchSystem = false)?.canonicalPath).toEqual(linVlc.canonicalPath)
             } finally {
                 GenericUiVlcBundler.envOverrideForTesting = null
-            }
-
-            // stageLinuxOpusFixPlugins with konan clang + linux toolchain + compileCProcessRunnerForTesting
-            val fakeKonanDeps = File(tempDir, "konan-deps").apply { mkdirs() }
-            val llvmBin = File(fakeKonanDeps, "llvm-16/bin").apply { mkdirs() }
-            val clangExe = File(llvmBin, "clang").apply {
-                writeBytes(byteArrayOf(1))
-                setExecutable(true, false)
-            }
-            File(llvmBin, "clang.exe").apply {
-                writeBytes(byteArrayOf(1))
-                setExecutable(true, false)
-            }
-            expect(clangExe.isFile).toBe(true)
-            val gccX64 = File(fakeKonanDeps, "x86_64-unknown-linux-gnu-gcc-9/x86_64-unknown-linux-gnu/sysroot/usr/include").apply {
-                mkdirs()
-            }
-            expect(gccX64.isDirectory).toBe(true)
-
-            GenericUiVlcBundler.konanDepsDirOverrideForTesting = fakeKonanDeps
-            GenericUiVlcBundler.hostOsOverrideForTesting = "Linux"
-            GenericUiVlcBundler.hostArchOverrideForTesting = "amd64"
-            var compileCalls = 0
-            GenericUiVlcBundler.compileCProcessRunnerForTesting = { _, outTarget ->
-                compileCalls++
-                outTarget.parentFile?.mkdirs()
-                outTarget.writeBytes(byteArrayOf(0x7F.toByte(), 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()))
-                true
-            }
-            try {
-                val linStageOut = File(tempDir, "vlc-lin-stage").apply { mkdirs() }
-                GenericUiVlcBundler::class.java
-                    .getDeclaredMethod("stageLinuxOpusFixPlugins", File::class.java)
-                    .apply { isAccessible = true }
-                    .invoke(GenericUiVlcBundler, linStageOut)
-                expect(compileCalls > 0).toBe(true)
-                expect(File(linStageOut, "plugins/codec/libgenericui_opus_fix_x64_plugin.so").isFile).toBe(true)
-            } finally {
-                GenericUiVlcBundler.konanDepsDirOverrideForTesting = null
-                GenericUiVlcBundler.hostOsOverrideForTesting = null
-                GenericUiVlcBundler.hostArchOverrideForTesting = null
-                GenericUiVlcBundler.compileCProcessRunnerForTesting = null
             }
 
             // 4) GenericUiDesktopResourceTask: findClangPreprocessorExecutable & findWindresExecutable

@@ -1,6 +1,9 @@
 package com.nexustools.genericui.style.theme
 
 import com.nexustools.genericui.style.css.CssStyleSheet
+import com.nexustools.genericui.threading.PlatformReentrantLock
+import com.nexustools.genericui.threading.withLock
+import kotlin.concurrent.Volatile
 
 /**
  * Runtime registry for compiled consumer/extension theme stylesheets (`theme.scss`).
@@ -19,13 +22,17 @@ object ThemeStyleSheetRegistry {
         val sequence: Long
     )
 
+    private val registryLock: PlatformReentrantLock = PlatformReentrantLock()
     private val entriesByModuleId = linkedMapOf<String, RegisteredThemeEntry>()
     private var nextSequence: Long = 0L
 
+    @Volatile
     internal var registryVersion: Long = 0L
         private set
 
+    @Volatile
     internal var onThemeStyleSheetsChanged: (() -> Unit)? = null
+    @Volatile
     internal var onBackendThemeStyleSheetsChanged: (() -> Unit)? = null
 
     /**
@@ -36,16 +43,18 @@ object ThemeStyleSheetRegistry {
         styleSheet: CssStyleSheet,
         layerOrder: Int = inferLayerOrder(moduleId)
     ) {
-        val key = moduleId.trim().ifEmpty { "app:theme" }
-        val existing = entriesByModuleId[key]
-        val seq = existing?.sequence ?: nextSequence++
-        entriesByModuleId[key] = RegisteredThemeEntry(
-            moduleId = key,
-            styleSheet = styleSheet,
-            layerOrder = layerOrder,
-            sequence = seq
-        )
-        registryVersion++
+        registryLock.withLock {
+            val key = moduleId.trim().ifEmpty { "app:theme" }
+            val existing = entriesByModuleId[key]
+            val seq = existing?.sequence ?: nextSequence++
+            entriesByModuleId[key] = RegisteredThemeEntry(
+                moduleId = key,
+                styleSheet = styleSheet,
+                layerOrder = layerOrder,
+                sequence = seq
+            )
+            registryVersion++
+        }
         onThemeStyleSheetsChanged?.invoke()
         onBackendThemeStyleSheetsChanged?.invoke()
     }
@@ -54,10 +63,15 @@ object ThemeStyleSheetRegistry {
      * Removes a previously registered compiled theme stylesheet by [moduleId].
      */
     fun unregisterCompiledThemeStyleSheet(moduleId: String): Boolean {
-        val key = moduleId.trim()
-        val removed = entriesByModuleId.remove(key) != null
+        val removed = registryLock.withLock {
+            val key = moduleId.trim()
+            val didRemove = entriesByModuleId.remove(key) != null
+            if (didRemove) {
+                registryVersion++
+            }
+            didRemove
+        }
         if (removed) {
-            registryVersion++
             onThemeStyleSheetsChanged?.invoke()
             onBackendThemeStyleSheetsChanged?.invoke()
         }
@@ -67,26 +81,37 @@ object ThemeStyleSheetRegistry {
     /**
      * Returns all registered compiled theme stylesheets in deterministic cascade order.
      */
-    fun getCompiledThemeStyleSheets(): List<CssStyleSheet> =
+    fun getCompiledThemeStyleSheets(): List<CssStyleSheet> = registryLock.withLock {
         entriesByModuleId.values
             .sortedWith(compareBy<RegisteredThemeEntry> { it.layerOrder }.thenBy { it.sequence })
             .map { it.styleSheet }
+    }
 
-    fun getCompiledThemeEntries(): List<Pair<String, CssStyleSheet>> =
+    fun getCompiledThemeEntries(): List<Pair<String, CssStyleSheet>> = registryLock.withLock {
         entriesByModuleId.values
             .sortedWith(compareBy<RegisteredThemeEntry> { it.layerOrder }.thenBy { it.sequence })
             .map { it.moduleId to it.styleSheet }
+    }
 
-    internal fun getCompiledThemeLayers(): List<Pair<Int, CssStyleSheet>> =
+    internal fun getCompiledThemeLayers(): List<Pair<Int, CssStyleSheet>> = registryLock.withLock {
         entriesByModuleId.values
             .sortedWith(compareBy<RegisteredThemeEntry> { it.layerOrder }.thenBy { it.sequence })
             .map { it.layerOrder to it.styleSheet }
+    }
 
     fun clear() {
-        if (entriesByModuleId.isEmpty()) return
-        entriesByModuleId.clear()
-        registryVersion++
-        onThemeStyleSheetsChanged?.invoke()
+        val hadEntries = registryLock.withLock {
+            if (entriesByModuleId.isEmpty()) {
+                false
+            } else {
+                entriesByModuleId.clear()
+                registryVersion++
+                true
+            }
+        }
+        if (hadEntries) {
+            onThemeStyleSheetsChanged?.invoke()
+        }
     }
 
     internal fun inferLayerOrder(moduleId: String): Int {

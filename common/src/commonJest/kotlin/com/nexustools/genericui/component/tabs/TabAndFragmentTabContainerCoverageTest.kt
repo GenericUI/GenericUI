@@ -177,7 +177,9 @@ private class TabCovTabPeer(closable: Boolean) : TabCovStubNativeImpl("tab"), Ta
 }
 
 private class TabCovContainerTabPeer(
-    override val supportsNativeFadeTransition: Boolean = false
+    override val supportsNativeFadeTransition: Boolean = false,
+    override val defaultTabPosition: TabPosition = TabPosition.TOP,
+    override val defaultTabBarStyle: TabBarStyle = TabBarStyle.TABS
 ) : TabCovStubNativeImpl("tab-container"), TabContainerNativeImpl<Any> {
     var tabPos: TabPosition = TabPosition.TOP
     var barStyle: TabBarStyle = TabBarStyle.TABS
@@ -214,7 +216,9 @@ private class TabCovContainerTabPeer(
 }
 
 private class TabCovFactory(
-    private val supportsNativeFade: Boolean = false
+    private val supportsNativeFade: Boolean = false,
+    private val defaultTabPosition: TabPosition = TabPosition.TOP,
+    private val defaultTabBarStyle: TabBarStyle = TabBarStyle.TABS
 ) : NativeFactory {
     override val backendTarget: BackendTarget = BackendTarget.Swing
     val createdTabContainers = mutableListOf<TabCovContainerTabPeer>()
@@ -253,7 +257,11 @@ private class TabCovFactory(
     override fun createTab(closable: Boolean): TabNativeImpl<*> =
         TabCovTabPeer(closable).also { createdTabs.add(it) }
     override fun createTabContainer(): TabContainerNativeImpl<*> =
-        TabCovContainerTabPeer(supportsNativeFade).also { createdTabContainers.add(it) }
+        TabCovContainerTabPeer(
+            supportsNativeFadeTransition = supportsNativeFade,
+            defaultTabPosition = defaultTabPosition,
+            defaultTabBarStyle = defaultTabBarStyle
+        ).also { createdTabContainers.add(it) }
     override fun createNavbar(): NavbarNativeImpl<*> = unsupported()
     override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unsupported()
     override fun createProgressBar(): ProgressBarNativeImpl<*> = unsupported()
@@ -589,5 +597,62 @@ val tabAndFragmentTabContainerCoverageSuite: JestSuiteNode = jestSuite("TabAndFr
         val peer = factory.createdTabs.single()
         peer.closeListener?.invoke()
         expect(closeCount).toEqual(1)
+    }
+
+    it("adoptsBackendDefaultTabPositionAndTabBarStyleUnlessExplicitlyOverridden") {
+        val bottomFactory = TabCovFactory(
+            defaultTabPosition = TabPosition.BOTTOM,
+            defaultTabBarStyle = TabBarStyle.PILLS
+        )
+        val host = TabCovMountHost(bottomFactory)
+
+        // Default constructor (tabPosition = null, tabBarStyle = null) adopts backend defaults on attach
+        val defaultTabs = TabContainer()
+        val defaultFragTabs = FragmentTabContainer()
+        // Pre-mount fallback before native impl attaches
+        expect(defaultTabs.tabPosition).toEqual(TabPosition.TOP)
+        expect(defaultTabs.tabBarStyle).toEqual(TabBarStyle.TABS)
+
+        // Explicit constructor override preserves TOP/TABS even on a BOTTOM/PILLS backend
+        val explicitTabs = TabContainer(
+            tabPosition = TabPosition.TOP,
+            tabBarStyle = TabBarStyle.TABS
+        )
+        val explicitFragTabs = FragmentTabContainer(
+            tabPosition = TabPosition.TOP,
+            tabBarStyle = TabBarStyle.TABS
+        )
+
+        host.addChild(defaultTabs)
+        host.addChild(defaultFragTabs)
+        host.addChild(explicitTabs)
+        host.addChild(explicitFragTabs)
+        host.ensureNativeImpl()
+
+        expect(defaultTabs.tabPosition).toEqual(TabPosition.BOTTOM)
+        expect(defaultTabs.isTabsOnBottom).toBe(true)
+        expect(defaultTabs.tabBarStyle).toEqual(TabBarStyle.PILLS)
+        expect(defaultTabs.hasClass(TabPosition.BOTTOM.cssClass)).toBe(true)
+
+        expect(defaultFragTabs.tabPosition).toEqual(TabPosition.BOTTOM)
+        expect(defaultFragTabs.tabBarStyle).toEqual(TabBarStyle.PILLS)
+
+        expect(explicitTabs.tabPosition).toEqual(TabPosition.TOP)
+        expect(explicitTabs.isTabsOnTop).toBe(true)
+        expect(explicitTabs.tabBarStyle).toEqual(TabBarStyle.TABS)
+
+        expect(explicitFragTabs.tabPosition).toEqual(TabPosition.TOP)
+        expect(explicitFragTabs.tabBarStyle).toEqual(TabBarStyle.TABS)
+
+        val peers = bottomFactory.createdTabContainers
+        expect(peers.size).toEqual(4)
+        expect(peers[0].tabPos).toEqual(TabPosition.BOTTOM)
+        expect(peers[0].barStyle).toEqual(TabBarStyle.PILLS)
+        expect(peers[1].tabPos).toEqual(TabPosition.BOTTOM)
+        expect(peers[1].barStyle).toEqual(TabBarStyle.PILLS)
+        expect(peers[2].tabPos).toEqual(TabPosition.TOP)
+        expect(peers[2].barStyle).toEqual(TabBarStyle.TABS)
+        expect(peers[3].tabPos).toEqual(TabPosition.TOP)
+        expect(peers[3].barStyle).toEqual(TabBarStyle.TABS)
     }
 }

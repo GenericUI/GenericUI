@@ -44,26 +44,26 @@ open class TextField(
         set(newVal) {
             if (field == newVal) return
             field = newVal
-            typedNative<TextInputNativeImpl<*>>()?.setValue(newVal)
+            runOnNativeUi { (it as? TextInputNativeImpl<*>)?.setValue(newVal) }
         }
 
     override var placeholder: String = placeholder
         set(newVal) {
             field = newVal
-            typedNative<TextInputNativeImpl<*>>()?.setPlaceholder(newVal)
+            runOnNativeUi { (it as? TextInputNativeImpl<*>)?.setPlaceholder(newVal) }
         }
 
     override var label: String? = label
         set(newVal) {
             if (field == newVal) return
             field = newVal
-            typedNative<TextInputNativeImpl<*>>()?.setLabel(newVal?.takeIf { it.isNotEmpty() })
+            runOnNativeUi { (it as? TextInputNativeImpl<*>)?.setLabel(newVal?.takeIf { s -> s.isNotEmpty() }) }
         }
 
     override var isReadOnly: Boolean = false
         set(newVal) {
             field = newVal
-            typedNative<TextInputNativeImpl<*>>()?.setReadOnly(newVal)
+            runOnNativeUi { (it as? TextInputNativeImpl<*>)?.setReadOnly(newVal) }
         }
 
     override var isEnabled: Boolean
@@ -75,13 +75,13 @@ open class TextField(
     override var onValueChanged: ((String) -> Unit)? = null
         set(newVal) {
             field = newVal
-            typedNative<TextInputNativeImpl<*>>()?.let { bindOnValueChangedListener(it) }
+            runOnNativeUi { (it as? TextInputNativeImpl<*>)?.let { inputImpl -> bindOnValueChangedListener(inputImpl) } }
         }
 
     override var onSubmit: ((String) -> Unit)? = null
         set(newVal) {
             field = newVal
-            typedNative<TextInputNativeImpl<*>>()?.setOnSubmit(field)
+            runOnNativeUi { (it as? TextInputNativeImpl<*>)?.setOnSubmit(newVal) }
         }
 
     protected override fun createNativeImpl(factory: NativeFactory): TextInputNativeImpl<*> =

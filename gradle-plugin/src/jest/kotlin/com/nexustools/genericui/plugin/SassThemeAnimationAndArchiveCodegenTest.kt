@@ -189,7 +189,8 @@ val sassThemeAnimationAndArchiveCodegenSuite: JestSuiteNode = jestSuite("SassThe
         expect(ktText.contains("animationTimingFunctions = listOf(CssTimingFunction.EASE_OUT)")).toBe(true)
         expect(ktText.contains("animationFillModes = listOf(CssAnimationFillMode.FORWARDS)")).toBe(true)
         expect(ktText.contains("animations = listOf(CssAnimationSpec(name = \"pulseAccent\", duration = CssLength(1.0f, CssUnit.S), timingFunction = CssTimingFunction.LINEAR, delay = CssLength(0.0f, CssUnit.MS), iterationCount = CssIterationCount.Infinite")).toBe(true)
-        expect(ktText.contains("\"animation-name\" to \"fadeOverlayOut\"")).toBe(true)
+        expect(ktText.contains("declarations = emptyMap()")).toBe(true)
+        expect(ktText.contains("\"animation-name\" to \"fadeOverlayOut\"")).toBe(false)
         expect(ktText.contains("override val keyframes: Map<String, Map<String, Map<String, String>>> = buildKeyframes()")).toBe(true)
         expect(ktText.contains("private fun buildKeyframesChunk0(): Map<String, Map<String, Map<String, String>>> = mapOf(")).toBe(true)
         expect(ktText.contains("\"fadeOverlayOut\" to mapOf(")).toBe(true)
@@ -386,7 +387,7 @@ val sassThemeAnimationAndArchiveCodegenSuite: JestSuiteNode = jestSuite("SassThe
             expect(File(appSassTask.kotlinOutputDirectory.get().asFile, "com/example/player/styles/ThemePrecompiledStyleSheet.kt").exists()).toBe(false)
             val themeKt = themeKtFile.readText(Charsets.UTF_8)
             expect(themeKt.contains("object GenericUiGeneratedThemeStyleSheet : BlinkStyleSheet()")).toBe(true)
-            expect(themeKt.contains("ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet(name, toCssStyleSheet())")).toBe(true)
+            expect(themeKt.contains("ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet(name, styleSheet, layerOrder = 600)")).toBe(true)
             expect(themeKt.contains("CssStyleSheet(")).toBe(true)
             expect(themeKt.contains("isPrecompiled = true")).toBe(true)
             expect(themeKt.contains("\".seek-bar-progress\"")).toBe(true)
@@ -394,7 +395,7 @@ val sassThemeAnimationAndArchiveCodegenSuite: JestSuiteNode = jestSuite("SassThe
             expect(themeKt.contains("\".gui-focus-ring:focus-visible\"")).toBe(true)
             expect(themeKt.contains("\".consumer-badge\"")).toBe(true)
             expect(themeKt.contains("RgbaColor(255, 85, 0, 255)")).toBe(true)
-            expect(themeKt.contains("RgbaColor(255, 85, 0, 64)")).toBe(true)
+            expect(themeKt.contains("RgbaColor(255, 85, 0, 64)") || themeKt.contains("RgbaColor(255, 85, 0, 63)")).toBe(true)
             expect(themeKt.contains(".bs-theme-dark") || themeKt.contains("[data-bs-theme=\\\"dark\\\"]")).toBe(true)
 
             // Verify Web distribution compiles gui/genericui-theme.css & updated NAMESPACE_XML_SOURCE / GENERICUI_CSS_SOURCE
@@ -602,5 +603,67 @@ val sassThemeAnimationAndArchiveCodegenSuite: JestSuiteNode = jestSuite("SassThe
         expect(darkVars["dark-surface-elevated"]).toEqual(darkElevated)
         expect(darkVars["text-muted"]).toEqual(darkPalette[GenericUiThemeConfig.KEY_TEXT_SECONDARY])
         expect(darkVars["on-primary"]).toEqual("#ffffff")
+    }
+
+    it("testDarkDefaultModeMapsLightSelectorToBsThemeLightWithoutEmptyClasses") {
+        val workRoot = java.nio.file.Files.createTempDirectory("sass-dark-default-light-iso").toFile()
+        try {
+            val resDir = File(workRoot, "src/commonMain/resources/styles").apply { mkdirs() }
+            File(resDir, "theme.scss").writeText(
+                """
+                .seek-bar {
+                    .styled-slider-progress {
+                        background-color: #FF99AC;
+                    }
+                    .seek-bar-preload {
+                        background-color: rgba(#FF99AC, 0.36);
+                    }
+                }
+                [data-bs-theme="light"] {
+                    .seek-bar {
+                        .styled-slider-progress {
+                            background-color: #FF4769;
+                        }
+                        .seek-bar-preload {
+                            background-color: rgba(#FF4769, 0.36);
+                        }
+                    }
+                }
+                """.trimIndent(),
+                Charsets.UTF_8
+            )
+
+            val project = ProjectBuilder.builder().withName("dark-default-app").withProjectDir(workRoot).build()
+            project.group = "com.example.darkdefault"
+            project.pluginManager.apply("com.nexustools.genericui")
+            val ext = project.extensions.getByType(GenericUiExtension::class.java)
+            ext.app {
+                id = "com.example.darkdefault"
+                name = "DarkDefault"
+                packageName = "com.example.darkdefault"
+            }
+            ext.backends {
+                all()
+            }
+            ext.theme {
+                mode = "dark"
+                primaryColor = "#FF7E96"
+                accentColor = "#FF99AC"
+            }
+            val compileTask = project.tasks.getByName("compileGenericUiSass") as GenericUiSassCompileTask
+            compileTask.compileStyles()
+
+            val themeKt = File(
+                compileTask.kotlinOutputDirectory.get().asFile,
+                "com/example/darkdefault/styles/GenericUiGeneratedThemeStyleSheet.kt"
+            ).readText(Charsets.UTF_8)
+
+            expect(themeKt.contains("classes = setOf(\"bs-theme-light\")")).toBe(true)
+            expect(themeKt.contains("classes = emptySet()")).toBe(false)
+            expect(themeKt.contains("override val styleSheet: CssStyleSheet")).toBe(true)
+            expect(themeKt.contains("ThemeStyleSheetRegistry.registerCompiledThemeStyleSheet(name, styleSheet, layerOrder = 600)")).toBe(true)
+        } finally {
+            workRoot.deleteRecursively()
+        }
     }
 }

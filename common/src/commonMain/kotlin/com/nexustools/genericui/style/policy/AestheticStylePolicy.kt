@@ -8,6 +8,7 @@ import com.nexustools.genericui.component.feedback.Alert
 import com.nexustools.genericui.component.feedback.Banner
 import com.nexustools.genericui.component.feedback.Toast
 import com.nexustools.genericui.component.form.styled.StyledSlider
+import com.nexustools.genericui.component.form.styled.StyledTextArea
 import com.nexustools.genericui.component.form.styled.StyledTextField
 import com.nexustools.genericui.component.layout.LayoutBackendTarget
 import com.nexustools.genericui.component.layout.styled.StyledContainer
@@ -25,26 +26,28 @@ import com.nexustools.genericui.enums.system.BackendTarget
  * Policy defining visual styling tiers across GenericUI components and backends:
  *
  * 1. **Explicitly Styled Components** ([StyledContainer], [StyledButton], [StyledComponent],
- *    [Composite], [StyledSlider], [Card], [Badge], [Alert], [Banner], [Toast], [Jumbotron],
- *    [Well]):
+ *    [Composite], [StyledSlider], [StyledTextField], [StyledTextArea]):
  *    - Support full custom backgrounds, alpha translucency, gradients, borders, corner radii, shadows,
- *      and focus rings across all 9 backends.
- *    - `backdrop-filter` / `backdropBlurPx` is supported across all 9 backends (`WEB`, `ANDROID`,
- *      `IOS`, `IPADOS`, `WINDOWS`, `MACOS`, `GTK`, `KDE`, `SWING`) on explicitly styled surfaces
- *      ([StyledContainer], [StyledButton], [StyledComponent], [Composite], [StyledSlider]).
- * 2. **Bootstrap-Specific Non-Control Classes** ([Badge], [Alert], [Banner], [Toast], [Card],
- *    [ListGroup], [ListGroupItem], [Jumbotron], [Well]):
- *    - Support semantic `BootstrapType` coloring across all backends including system backends.
- * 3. **Standard System-Themed Controls** (`Button`, `Container`, `TextField`, `Select`, `CheckBox`, etc.):
+ *      and focus rings across all 10 backends.
+ *    - `backdrop-filter` / `backdropBlurPx` is supported across all backends (`WEB`, `ANDROID`,
+ *      `IOS`, `IPADOS`, `WINDOWS`, `MACOS`, `GTK`, `KDE`, `SWING`, `CURSES`) on explicitly styled
+ *      surfaces.
+ * 2. **Bootstrap-Specific Non-Control Classes & Native `Button` Hierarchy**:
+ *    - [Badge], [Alert], [Banner], [Toast], [Card], [ListGroup], [ListGroupItem], [Jumbotron],
+ *      [Well], and standard [Button] subclasses (`Button`, `IconButton`, `ToggleButton`,
+ *      `FloatingActionButton`) are **native-first** on system backends: they ignore unsupported
+ *      aesthetic-only CSS overrides (`backgroundColor`, `borderRadius`, `boxShadow`, etc.) and color
+ *      solely via semantic `BootstrapType` using native OS APIs (e.g. macOS `NSBezelStyleGlass` +
+ *      `bezelColor`/`tintProminence`, iOS/iPadOS `UIButtonConfiguration` glass/prominentGlass &
+ *      `UIGlassEffect`, GTK4 CSS classes, KDE `QPalette`, Android Material tinting).
+ * 3. **Standard System-Themed Controls & Containers** (`Container`, `DropdownButton`,
+ *    `SplitDropdownButton`, `ProgressBar`, `Spinner`, `TextField`, `Select`, `CheckBox`, etc.):
  *    - On Desktop and Mobile backends, use the host OS / system theme appearance (supporting Dark, Light,
  *      and Auto themes) while still obeying layout CSS (`width`, `height`, `flex`, `margin`, `padding`,
- *      `display`, `position`, `gap`, `overflow`).
- *    - Among control components, ONLY [Button] and its subclasses ([Button], `IconButton`,
- *      `ToggleButton`, `FloatingActionButton`, [StyledButton]) support `BootstrapType` on system
- *      backends; all other controls (`DropdownButton`, `SplitDropdownButton`, `ProgressBar`,
- *      `Spinner`, [StyledSlider], [Composite], `Slider`, `RangeSlider`, `CheckBox`, etc.) return
- *      `false` for `BootstrapType` on system backends.
- *    - On Web (`WEB`) and custom style engines (`ALIEN`), all components support full CSS/Bootstrap styling.
+ *      `display`, `position`, `gap`, `overflow`), and return `false` for `BootstrapType` on system
+ *      backends.
+ *    - On Web (`WEB`) and custom style engines (`StyleEngineMode.CUSTOM` / `:extensions:ui:alien`),
+ *      **all** components support full CSS/Bootstrap styling and `backdrop-filter`.
  */
 object AestheticStylePolicy {
 
@@ -84,15 +87,7 @@ object AestheticStylePolicy {
         "styledtextfield",
         "styled-textfield",
         "styledtextarea",
-        "styled-textarea",
-        "card",
-        "badge",
-        "alert",
-        "alert-dismissible",
-        "banner",
-        "toast",
-        "jumbotron",
-        "well"
+        "styled-textarea"
     )
 
     private val BOOTSTRAP_NON_CONTROL_TOKENS = setOf(
@@ -178,7 +173,7 @@ object AestheticStylePolicy {
     /**
      * Returns `true` if [component] belongs to the explicitly styled component tier
      * ([StyledContainer], [StyledButton], [StyledComponent], [Composite], [StyledSlider],
-     * [Card], [Badge], [Alert], [Banner], [Toast], [Jumbotron], [Well]).
+     * [StyledTextField], [StyledTextArea]).
      */
     fun isExplicitlyStyledComponent(component: AbstractComponent): Boolean =
         component is StyledContainer ||
@@ -187,13 +182,7 @@ object AestheticStylePolicy {
             component is Composite ||
             component is StyledSlider ||
             component is StyledTextField ||
-            component is Card ||
-            component is Badge ||
-            component is Alert ||
-            component is Banner ||
-            component is Toast ||
-            component is Jumbotron ||
-            component is Well ||
+            component is StyledTextArea ||
             isExplicitlyStyledTagOrPrefix(component.htmlTag, component.componentClassPrefix)
 
     /**
@@ -294,12 +283,15 @@ object AestheticStylePolicy {
 
     /**
      * Returns `true` when [component] supports extended visual styling (gradients, custom borders,
-     * corner radii, shadows, custom backgrounds) on [backendTarget].
+     * corner radii, shadows, custom backgrounds) on [backendTarget], preserving full styling on
+     * `WEB` and custom style engines (`StyleEngineMode.CUSTOM` / `ALIEN`).
      */
     fun supportsExtendedVisualStyles(
         component: AbstractComponent,
         backendTarget: LayoutBackendTarget
-    ): Boolean = backendTarget == LayoutBackendTarget.WEB || isExplicitlyStyledComponent(component)
+    ): Boolean = backendTarget == LayoutBackendTarget.WEB ||
+        component.isHostedInCustomStyleEngine() ||
+        isExplicitlyStyledComponent(component)
 
     fun supportsExtendedVisualStyles(
         component: AbstractComponent,
@@ -319,18 +311,24 @@ object AestheticStylePolicy {
 
     /**
      * Returns `true` when [component] supports `backdrop-filter` on [backendTarget]:
-     * both [StyledContainer] and [StyledButton] across all 9 backends
-     * (`WEB`, `ANDROID`, `IOS`, `IPADOS`, `WINDOWS`, `MACOS`, `GTK`, `KDE`, `SWING`).
+     * on `WEB`, inside custom style engines (`StyleEngineMode.CUSTOM` / `ALIEN`), or on
+     * explicitly styled surfaces ([StyledContainer], [StyledButton], [StyledComponent],
+     * [Composite], [StyledSlider], [StyledTextField], [StyledTextArea]) across all backends.
      */
     fun supportsBackdropFilterBlur(
         component: AbstractComponent,
         backendTarget: LayoutBackendTarget
     ): Boolean {
+        if (backendTarget == LayoutBackendTarget.WEB || component.isHostedInCustomStyleEngine()) {
+            return true
+        }
         if (component is StyledContainer ||
             component is StyledButton ||
             component is StyledComponent ||
             component is Composite ||
-            component is StyledTextField
+            component is StyledSlider ||
+            component is StyledTextField ||
+            component is StyledTextArea
         ) return true
         val normalizedTag = normalizeTagToken(component.htmlTag)
         if (normalizedTag in STYLED_BACKDROP_TAG_TOKENS) return true
@@ -349,7 +347,9 @@ object AestheticStylePolicy {
     fun usesSystemThemeControlAppearance(
         component: AbstractComponent,
         backendTarget: LayoutBackendTarget
-    ): Boolean = backendTarget != LayoutBackendTarget.WEB && !isExplicitlyStyledComponent(component)
+    ): Boolean = backendTarget != LayoutBackendTarget.WEB &&
+        !component.isHostedInCustomStyleEngine() &&
+        !isExplicitlyStyledComponent(component)
 
     fun usesSystemThemeControlAppearance(
         component: AbstractComponent,

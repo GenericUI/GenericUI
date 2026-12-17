@@ -74,7 +74,7 @@ open class ImageView(
         } finally {
             suppressNativeSourceUrlSync = false
         }
-        typedNative<ImageNativeImpl<*>>()?.setSourceResource(resId)
+        runOnNativeUi { (it as? ImageNativeImpl<*>)?.setSourceResource(resId) }
     }
 
     var sourceUrl: String? = sourceUrl
@@ -92,12 +92,12 @@ open class ImageView(
                     if (resolved != null) {
                         rawImageBuffer = resolved
                         imageBuffer = resolved
-                        typedNative<ImageNativeImpl<*>>()?.setImageBuffer(resolved)
+                        runOnNativeUi { (it as? ImageNativeImpl<*>)?.setImageBuffer(resolved) }
                         return
                     }
                 }
                 if (value != null || resourceId == null) {
-                    typedNative<ImageNativeImpl<*>>()?.setSourceUrl(value)
+                    runOnNativeUi { (it as? ImageNativeImpl<*>)?.setSourceUrl(value) }
                 }
             }
         }
@@ -111,7 +111,7 @@ open class ImageView(
             field = value
             if (!suppressNativePlaceholderSync) {
                 placeholderResourceId = null
-                typedNative<ImageNativeImpl<*>>()?.setPlaceholderUrl(value)
+                runOnNativeUi { (it as? ImageNativeImpl<*>)?.setPlaceholderUrl(value) }
             }
         }
 
@@ -131,7 +131,7 @@ open class ImageView(
         } finally {
             suppressNativePlaceholderSync = false
         }
-        typedNative<ImageNativeImpl<*>>()?.setPlaceholderResource(resId)
+        runOnNativeUi { (it as? ImageNativeImpl<*>)?.setPlaceholderResource(resId) }
     }
 
     /**
@@ -156,7 +156,7 @@ open class ImageView(
     var antialiasing: Boolean = true
         set(value) {
             field = value
-            typedNative<ImageNativeImpl<*>>()?.setAntialiasing(value)
+            runOnNativeUi { (it as? ImageNativeImpl<*>)?.setAntialiasing(value) }
         }
 
     /**
@@ -168,26 +168,26 @@ open class ImageView(
     var fallbackText: String? = null
         set(value) {
             field = value
-            typedNative<ImageNativeImpl<*>>()?.setFallbackText(value)
+            runOnNativeUi { (it as? ImageNativeImpl<*>)?.setFallbackText(value) }
         }
 
     var objectFit: ObjectFit = objectFit
         set(value) {
             field = value
-            typedNative<ImageNativeImpl<*>>()?.setObjectFit(value)
+            runOnNativeUi { (it as? ImageNativeImpl<*>)?.setObjectFit(value) }
         }
 
     var tintColor: RgbaColor? = null
         set(value) {
             field = value
-            typedNative<ImageNativeImpl<*>>()?.setTintColor(value)
+            runOnNativeUi { (it as? ImageNativeImpl<*>)?.setTintColor(value) }
             refreshProcessedImageBuffer()
         }
 
     var tintMode: ImageTintMode = ImageTintMode.NONE
         set(value) {
             field = value
-            typedNative<ImageNativeImpl<*>>()?.setTintMode(value)
+            runOnNativeUi { (it as? ImageNativeImpl<*>)?.setTintMode(value) }
             refreshProcessedImageBuffer()
         }
 
@@ -204,20 +204,20 @@ open class ImageView(
         get() = style.filter ?: computedStyle?.filter
         set(value) {
             style.filter = value
-            typedNative<ImageNativeImpl<*>>()?.setCssFilter(value)
+            runOnNativeUi { (it as? ImageNativeImpl<*>)?.setCssFilter(value) }
             refreshProcessedImageBuffer()
         }
 
     var onLoad: (() -> Unit)? = null
         set(value) {
             field = value
-            typedNative<ImageNativeImpl<*>>()?.setOnLoad(value)
+            runOnNativeUi { (it as? ImageNativeImpl<*>)?.setOnLoad(value) }
         }
 
     var onError: (() -> Unit)? = null
         set(value) {
             field = value
-            typedNative<ImageNativeImpl<*>>()?.setOnError(value)
+            runOnNativeUi { (it as? ImageNativeImpl<*>)?.setOnError(value) }
         }
 
     var imageBuffer: ImageBuffer? = null
@@ -240,7 +240,8 @@ open class ImageView(
 
     override fun onThemeChanged() {
         super.onThemeChanged()
-        typedNative<ImageNativeImpl<*>>()?.setTintMode(tintMode)
+        val currentTintMode = tintMode
+        runOnNativeUi { (it as? ImageNativeImpl<*>)?.setTintMode(currentTintMode) }
         refreshProcessedImageBuffer()
     }
 
@@ -265,14 +266,14 @@ open class ImageView(
         } finally {
             suppressNativeSourceUrlSync = false
         }
-        typedNative<ImageNativeImpl<*>>()?.setImageBuffer(processed)
+        runOnNativeUi { (it as? ImageNativeImpl<*>)?.setImageBuffer(processed) }
     }
 
     internal override fun onComputedStyleChanged(previous: ComputedStyle?, current: ComputedStyle) {
         val effectiveFilter = style.filter ?: current.filter
         if (effectiveFilter != lastAppliedFilter) {
             lastAppliedFilter = effectiveFilter
-            typedNative<ImageNativeImpl<*>>()?.setCssFilter(effectiveFilter)
+            runOnNativeUi { (it as? ImageNativeImpl<*>)?.setCssFilter(effectiveFilter) }
             refreshProcessedImageBuffer()
         }
     }

@@ -284,7 +284,9 @@ private class W6FTFactory(
         override fun getDisabledVisuals(): StyledVisualSpec? = ds
     }
     override fun createBookContainer(): BookContainerNativeImpl<*> = unused()
-    override fun createScrollView(): ScrollViewNativeImpl<*> = unused()
+    override fun createScrollView(): ScrollViewNativeImpl<*> = object : W6FTContainerNative("scroll"), ScrollViewNativeImpl<Any> {
+        override fun scrollToBottom() {}
+    }
     override fun createDivider(): DividerNativeImpl<*> = unused()
     override fun createText(tagName: String, classPrefix: String): TextNativeImpl<*> = object : W6FTBaseNative(classPrefix), TextNativeImpl<Any> {
         private var t = ""
@@ -528,10 +530,13 @@ val wave6FragmentAndTabbedCoverageSuite: JestSuiteNode = jestSuite("Wave6Fragmen
 
             sys.dispose()
         } finally {
-            win.dispose()
-            FragmentLaunchCoordinator.resetForTests()
-            FragmentRegistry.clear()
-            GenericUI.activeFactory = prevFactory
+            try {
+                win.dispose()
+                FragmentLaunchCoordinator.resetForTests()
+                FragmentRegistry.clear()
+            } finally {
+                GenericUI.activeFactory = prevFactory
+            }
         }
     }
 
@@ -638,8 +643,11 @@ val wave6FragmentAndTabbedCoverageSuite: JestSuiteNode = jestSuite("Wave6Fragmen
                 expect(closedCount >= 1).toBe(true)
             }
         } finally {
-            win.dispose()
-            GenericUI.activeFactory = prevFactory
+            try {
+                win.dispose()
+            } finally {
+                GenericUI.activeFactory = prevFactory
+            }
         }
     }
 }

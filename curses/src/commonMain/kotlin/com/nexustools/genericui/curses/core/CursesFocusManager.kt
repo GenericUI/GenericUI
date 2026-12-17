@@ -1,5 +1,7 @@
 package com.nexustools.genericui.curses.core
 
+import com.nexustools.genericui.event.InputFocusManager
+
 /**
  * Manages keyboard and pointer focus traversal (`Tab`, `Shift+Tab`, directional arrow keys,
  * and click hit-testing) across a [CursesWidgetHandle] hierarchy.
@@ -8,6 +10,14 @@ class CursesFocusManager {
 
     var focusedHandle: CursesWidgetHandle? = null
         private set
+
+    internal fun isEditableTextInputHandle(handle: CursesWidgetHandle?): Boolean {
+        if (handle == null || !handle.isEnabled) return false
+        if (handle.isEditableTextInput) return true
+        if (handle.onFocusChanged != null) return false
+        val tag = handle.tag.lowercase()
+        return tag.contains("input") || tag.contains("textarea") || tag.contains("textfield")
+    }
 
     fun collectFocusable(root: CursesWidgetHandle): List<CursesWidgetHandle> {
         val raw = mutableListOf<CursesWidgetHandle>()
@@ -29,25 +39,35 @@ class CursesFocusManager {
     fun focus(handle: CursesWidgetHandle?): Boolean {
         val target = handle?.takeIf { it.isVisible && it.isEnabled && it.isFocusable }
         val prev = focusedHandle
-        if (prev === target) return target != null
+        if (prev === target) {
+            val trackFallbackToken = target != null && target.onFocusChanged == null && isEditableTextInputHandle(target)
+            InputFocusManager.setEditableInputFocused(trackFallbackToken, this)
+            return target != null
+        }
         prev?.let {
             it.isFocused = false
+            it.onFocusChanged?.invoke(false)
             it.invalidate()
         }
         focusedHandle = target
         target?.let {
             it.isFocused = true
+            it.onFocusChanged?.invoke(true)
             it.invalidate()
         }
+        val trackFallbackToken = target != null && target.onFocusChanged == null && isEditableTextInputHandle(target)
+        InputFocusManager.setEditableInputFocused(trackFallbackToken, this)
         return target != null
     }
 
     fun clearFocus() {
         focusedHandle?.let {
             it.isFocused = false
+            it.onFocusChanged?.invoke(false)
             it.invalidate()
         }
         focusedHandle = null
+        InputFocusManager.setEditableInputFocused(false, this)
     }
 
     fun focusNext(root: CursesWidgetHandle): CursesWidgetHandle? {

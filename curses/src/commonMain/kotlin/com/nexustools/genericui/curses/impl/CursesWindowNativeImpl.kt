@@ -8,6 +8,7 @@ import com.nexustools.genericui.curses.core.CursesWidgetHandle
 import com.nexustools.genericui.curses.terminal.CursesScreenBuffer
 import com.nexustools.genericui.enums.window.DisplayCutoutMode
 import com.nexustools.genericui.enums.window.WindowState
+import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.geometry.Point
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.nativeimpl.shell.MenuBarNativeImpl
@@ -20,7 +21,7 @@ import com.nexustools.genericui.window.WindowConfiguration
  * Pure-text Curses terminal [WindowNativeImpl] rendering window frame, [TitleBar], embedded [MenuBar],
  * [Navbar], child tree, and [BottomNavigationBar] into a [CursesScreenBuffer].
  */
-class CursesWindowNativeImpl(
+internal class CursesWindowNativeImpl(
     val component: Window = Window(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(
@@ -56,6 +57,7 @@ class CursesWindowNativeImpl(
     private var onMovedListener: ((Int, Int) -> Unit)? = null
     private var onFocusChangedListener: ((Boolean) -> Unit)? = null
     private var onCloseRequestedListener: (() -> Boolean)? = null
+    private var onShortcutKeyDownListener: ((KeyEvent) -> Boolean)? = null
 
     init {
         nativeWidget.titleText = titleState
@@ -308,6 +310,8 @@ class CursesWindowNativeImpl(
     }
 
     override fun dispose() {
+        onShortcutKeyDownListener = null
+        nativeWidget.onShortcutKeyDown = null
         CursesLauncher.unregisterRootHandle(nativeWidget)
         super.dispose()
     }
@@ -331,6 +335,14 @@ class CursesWindowNativeImpl(
     override fun setOnWindowCloseRequested(listener: (() -> Boolean)?) {
         onCloseRequestedListener = listener
     }
+
+    override fun setOnShortcutKeyDown(listener: ((KeyEvent) -> Boolean)?) {
+        onShortcutKeyDownListener = listener
+        nativeWidget.onShortcutKeyDown = listener
+    }
+
+    fun dispatchShortcutKeyDown(event: KeyEvent): Boolean =
+        onShortcutKeyDownListener?.invoke(event) ?: false
 
     override fun getTitleCapabilities(): TitleCapabilities = TitleCapabilities(
         isSupported = true,

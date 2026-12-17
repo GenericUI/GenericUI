@@ -552,6 +552,17 @@ object WebViewExtensionContributor : GenericUiExtensionContributor {
         )
     }
 
+    override fun contributeAppleMobile(context: ExtensionBuildContext): AppleMobileExtensionContribution? {
+        if (WEBVIEW_MODULE_PATH !in context.enabledExtensionModulePaths) return null
+        return AppleMobileExtensionContribution(
+            infoPlistEntries = mapOf(
+                "NSAppTransportSecurity" to mapOf(
+                    "NSAllowsArbitraryLoadsInWebContent" to true
+                )
+            )
+        )
+    }
+
     internal fun buildDesktopRuntimePropertyCalls(
         backendScope: GenericUiVariantScope,
         genPkg: String,

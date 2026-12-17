@@ -7,25 +7,19 @@ import java.nio.file.LinkOption
 import java.nio.file.Paths
 
 /**
- * Parameterizable LibVLC native runtime & Opus-fix C plugin compilation engine invoked by
+ * Parameterizable LibVLC native runtime staging engine invoked by
  * [GenericUiNativeBundleTask] (`bundleKind = "vlc"`).
  */
 object GenericUiVlcBundler {
 
-    internal var konanDepsDirOverrideForTesting: File? = null
     internal var hostOsOverrideForTesting: String? = null
-    internal var hostArchOverrideForTesting: String? = null
     internal var envOverrideForTesting: ((String) -> String?)? = null
-    internal var compileCProcessRunnerForTesting: ((List<String>, File) -> Boolean)? = null
 
     private fun effectiveEnv(name: String): String? =
         envOverrideForTesting?.invoke(name) ?: System.getenv(name)
 
     private fun effectiveOsName(): String =
         hostOsOverrideForTesting ?: System.getProperty("os.name").orEmpty()
-
-    private fun effectiveOsArch(): String =
-        hostArchOverrideForTesting ?: System.getProperty("os.arch").orEmpty()
 
     private val ESSENTIAL_VLC_PLUGIN_SUBDIRS: Set<String> = setOf(
         "access",
@@ -133,31 +127,19 @@ object GenericUiVlcBundler {
 
         val winValid = winDir == null || (
             File(winDir, "libvlc.dll").isFile &&
-                File(winDir, "libvlccore.dll").isFile &&
-                (!canCompileWindowsOpusFixDll() || (
-                    File(winDir, "plugins/codec/${GenericUiVlcOpusFixPluginSource.PLUGIN_STEM}.dll").isFile &&
-                        File(winDir, "opus_fix_plugins/${GenericUiVlcOpusFixPluginSource.PLUGIN_STEM}.dll").isFile
-                    ))
+                File(winDir, "libvlccore.dll").isFile
             )
         val macValid = macDir == null || (
             Files.isRegularFile(File(macDir, "libvlc.5.dylib").toPath(), LinkOption.NOFOLLOW_LINKS) &&
                 File(macDir, "libvlc.dylib").exists() &&
                 Files.isRegularFile(File(macDir, "libvlccore.9.dylib").toPath(), LinkOption.NOFOLLOW_LINKS) &&
-                File(macDir, "libvlccore.dylib").exists() &&
-                (!isMacHost() || (
-                    File(macDir, "plugins/${GenericUiVlcOpusFixPluginSource.PLUGIN_STEM}.dylib").isFile &&
-                        File(macDir, "opus_fix_plugins/${GenericUiVlcOpusFixPluginSource.PLUGIN_STEM}.dylib").isFile
-                    ))
+                File(macDir, "libvlccore.dylib").exists()
             )
         val linuxValid = linuxDir == null || (
             File(linuxDir, "libvlc.so.5").isFile &&
                 File(linuxDir, "libvlc.so").exists() &&
                 File(linuxDir, "libvlccore.so.9").isFile &&
-                File(linuxDir, "libvlccore.so").exists() &&
-                expectedLinuxOpusFixPluginNames().all { pluginName ->
-                    File(linuxDir, "plugins/codec/$pluginName").isFile &&
-                        File(linuxDir, "opus_fix_plugins/$pluginName").isFile
-                }
+                File(linuxDir, "libvlccore.so").exists()
             )
         val hasAtLeastOneHostDir = requested.all { p ->
             when (p) {
@@ -286,7 +268,6 @@ object GenericUiVlcBundler {
         } else {
             dstPluginsDir.mkdirs()
         }
-        stageWindowsOpusFixPlugin(winOutDir)
     }
 
     internal fun stageMacosVlc(
@@ -328,7 +309,6 @@ object GenericUiVlcBundler {
         } else {
             dstPluginsDir.mkdirs()
         }
-        stageMacosOpusFixPlugin(macOutDir)
     }
 
     internal fun stageLinuxVlc(
@@ -370,7 +350,6 @@ object GenericUiVlcBundler {
         } else {
             dstPluginsDir.mkdirs()
         }
-        stageLinuxOpusFixPlugins(linuxOutDir)
     }
 
     private fun isEssentialVlcPluginSubdir(dirName: String): Boolean {
@@ -609,28 +588,6 @@ object GenericUiVlcBundler {
         }
     }
 
-    private fun findMinGwGccExecutable(): File? {
-        val konanDeps = findKonanDependenciesDir()
-        if (konanDeps != null && konanDeps.isDirectory) {
-            val mingwDirs = konanDeps.listFiles { f ->
-                f.isDirectory && f.name.startsWith("msys2-mingw-w64-x86_64")
-            }?.sortedByDescending { it.name }.orEmpty()
-            for (dir in mingwDirs) {
-                val gcc = File(dir, "bin/gcc.exe")
-                if (gcc.isFile) return gcc
-            }
-        }
-        val pathEnv = effectiveEnv("PATH").orEmpty()
-        for (entry in pathEnv.split(File.pathSeparator)) {
-            if (entry.isBlank()) continue
-            for (name in listOf("x86_64-w64-mingw32-gcc.exe", "x86_64-w64-mingw32-gcc", "gcc.exe")) {
-                val candidate = File(entry.trim(), name)
-                if (candidate.isFile) return candidate
-            }
-        }
-        return null
-    }
-
     private fun isWindowsHost(): Boolean =
         effectiveOsName().lowercase().contains("win")
 
@@ -641,307 +598,4 @@ object GenericUiVlcBundler {
 
     private fun isLinuxHost(): Boolean =
         effectiveOsName().lowercase().contains("linux")
-
-    private fun findRunnableOnPath(vararg names: String): File? {
-        val pathEnv = effectiveEnv("PATH").orEmpty()
-        for (entry in pathEnv.split(File.pathSeparator)) {
-            val trimmed = entry.trim()
-            if (trimmed.isEmpty()) continue
-            for (name in names) {
-                val candidate = File(trimmed, name)
-                if (candidate.isFile && candidate.canExecute()) {
-                    return candidate
-                }
-            }
-        }
-        return null
-    }
-
-    private fun findKonanDependenciesDir(): File? {
-        konanDepsDirOverrideForTesting?.let { return it.takeIf { d -> d.isDirectory } }
-        val userHome = System.getProperty("user.home").orEmpty()
-        return File(userHome, ".konan/dependencies").takeIf { it.isDirectory }
-    }
-
-    private fun findKonanLlvmClangExecutable(): File? {
-        val deps = findKonanDependenciesDir() ?: return null
-        val exeName = if (isWindowsHost()) "clang.exe" else "clang"
-        val llvmDirs = deps.listFiles { f ->
-            f.isDirectory && f.name.startsWith("llvm-")
-        }?.sortedByDescending { it.name }.orEmpty()
-        for (dir in llvmDirs) {
-            val clang = File(dir, "bin/$exeName")
-            if (clang.isFile && clang.canExecute()) return clang
-        }
-        return null
-    }
-
-    private fun findKonanMinGwSysrootDir(): File? {
-        val deps = findKonanDependenciesDir() ?: return null
-        return deps.listFiles { f ->
-            f.isDirectory &&
-                f.name.startsWith("msys2-mingw-w64-x86_64") &&
-                File(f, "x86_64-w64-mingw32/include").isDirectory &&
-                File(f, "x86_64-w64-mingw32/lib").isDirectory
-        }?.sortedByDescending { it.name }?.firstOrNull()
-    }
-
-    private fun findKonanLinuxGccToolchainDir(archPrefix: String): File? {
-        val deps = findKonanDependenciesDir() ?: return null
-        return deps.listFiles { f ->
-            f.isDirectory &&
-                f.name.startsWith("$archPrefix-unknown-linux-gnu-gcc") &&
-                File(f, "$archPrefix-unknown-linux-gnu/sysroot/usr/include").isDirectory
-        }?.sortedByDescending { it.name }?.firstOrNull()
-    }
-
-    private fun findRunnableMinGwGcc(): File? {
-        if (isWindowsHost()) {
-            return findMinGwGccExecutable()
-        }
-        return findRunnableOnPath("x86_64-w64-mingw32-gcc")
-    }
-
-    private fun findRunnableHostLinuxCompiler(): File? {
-        if (!isLinuxHost()) return null
-        return listOf("/usr/bin/gcc", "/usr/local/bin/gcc", "/usr/bin/clang", "/usr/local/bin/clang")
-            .map(::File)
-            .firstOrNull { it.isFile && it.canExecute() }
-            ?: findRunnableOnPath("gcc", "clang")
-    }
-
-    internal fun canCompileWindowsOpusFixDll(): Boolean =
-        findRunnableMinGwGcc() != null ||
-            (findKonanLlvmClangExecutable() != null && findKonanMinGwSysrootDir() != null)
-
-    internal fun expectedLinuxOpusFixPluginNames(): List<String> {
-        val clang = findKonanLlvmClangExecutable()
-        val hasX64Sysroot = clang != null && findKonanLinuxGccToolchainDir("x86_64") != null
-        val hasArm64Sysroot = clang != null && findKonanLinuxGccToolchainDir("aarch64") != null
-        val hostLinuxCompiler = findRunnableHostLinuxCompiler()
-        val hostArch = effectiveOsArch().lowercase()
-        val names = mutableListOf<String>()
-        if (hasX64Sysroot || (hostLinuxCompiler != null && (hostArch.contains("amd64") || hostArch.contains("x86_64")))) {
-            names.add("libgenericui_opus_fix_x64_plugin.so")
-        }
-        if (hasArm64Sysroot || (hostLinuxCompiler != null && (hostArch.contains("aarch64") || hostArch.contains("arm64")))) {
-            names.add("libgenericui_opus_fix_arm64_plugin.so")
-        }
-        return names
-    }
-
-    private fun compileCWithProcess(
-        command: List<String>,
-        targetFile: File,
-        extraPathDir: File? = null
-    ): Boolean {
-        targetFile.parentFile?.mkdirs()
-        GenericUiSymlinkPreservingCopy.deletePathNoFollow(targetFile.toPath())
-        val ok = try {
-            val overrideRunner = compileCProcessRunnerForTesting
-            if (overrideRunner != null) {
-                overrideRunner(command, targetFile) && targetFile.isFile && targetFile.length() > 0L
-            } else {
-                val pb = ProcessBuilder(command).redirectErrorStream(true)
-                if (extraPathDir != null) {
-                    pb.environment()["PATH"] = "${extraPathDir.absolutePath}${File.pathSeparator}${System.getenv("PATH").orEmpty()}"
-                }
-                val proc = pb.start()
-                proc.inputStream.bufferedReader(Charsets.UTF_8).readText()
-                proc.waitFor() == 0 && targetFile.isFile && targetFile.length() > 0L
-            }
-        } catch (_: Throwable) {
-            false
-        }
-        if (!ok) {
-            try {
-                targetFile.delete()
-            } catch (_: Throwable) {
-                // Ignore temp file cleanup error.
-            }
-        }
-        return ok
-    }
-
-    private fun publishOpusFixPluginCopies(
-        compiledSource: File,
-        vararg destinationFiles: File
-    ) {
-        for (dest in destinationFiles) {
-            dest.parentFile?.mkdirs()
-            GenericUiSymlinkPreservingCopy.copyRegularFileNoFollowDst(
-                src = compiledSource,
-                dst = dest,
-                setExecutableOnBinaries = true
-            )
-        }
-    }
-
-    private fun stageMacosOpusFixPlugin(macOutDir: File) {
-        if (!isMacHost()) return
-        val pluginFileName = "${GenericUiVlcOpusFixPluginSource.PLUGIN_STEM}.dylib"
-        val dstPluginsFile = File(macOutDir, "plugins/$pluginFileName")
-        val dstStandaloneFile = File(macOutDir, "opus_fix_plugins/$pluginFileName")
-        val srcFile = File(macOutDir, ".genericui_opus_fix.c")
-        val tmpOut = File(macOutDir, ".${pluginFileName}.tmp")
-        srcFile.writeText(GenericUiVlcOpusFixPluginSource.C_SOURCE, Charsets.UTF_8)
-        try {
-            val clang = File("/usr/bin/xcrun").takeIf { it.isFile }?.let { "xcrun" }
-            val baseArgs = if (clang != null) {
-                listOf("xcrun", "clang")
-            } else {
-                listOfNotNull(findKonanLlvmClangExecutable()?.absolutePath ?: findRunnableOnPath("clang")?.absolutePath)
-            }
-            if (baseArgs.isEmpty()) return
-
-            val universalArgs = baseArgs + listOf(
-                "-arch", "arm64", "-arch", "x86_64",
-                "-dynamiclib", "-O2", "-std=c11",
-                "-install_name", "@rpath/$pluginFileName",
-                srcFile.absolutePath, "-o", tmpOut.absolutePath
-            )
-            val hostArch = effectiveOsArch().lowercase().let {
-                if (it.contains("aarch64") || it.contains("arm64")) "arm64" else "x86_64"
-            }
-            val singleArchArgs = baseArgs + listOf(
-                "-arch", hostArch,
-                "-dynamiclib", "-O2", "-std=c11",
-                "-install_name", "@rpath/$pluginFileName",
-                srcFile.absolutePath, "-o", tmpOut.absolutePath
-            )
-            if (compileCWithProcess(universalArgs, tmpOut) || compileCWithProcess(singleArchArgs, tmpOut)) {
-                publishOpusFixPluginCopies(tmpOut, dstPluginsFile, dstStandaloneFile)
-            }
-        } finally {
-            tmpOut.delete()
-            srcFile.delete()
-        }
-    }
-
-    private fun stageWindowsOpusFixPlugin(winOutDir: File) {
-        val pluginFileName = "${GenericUiVlcOpusFixPluginSource.PLUGIN_STEM}.dll"
-        val dstCodecFile = File(winOutDir, "plugins/codec/$pluginFileName")
-        val dstStandaloneFile = File(winOutDir, "opus_fix_plugins/$pluginFileName")
-        val srcFile = File(winOutDir, ".genericui_opus_fix.c")
-        val tmpOut = File(winOutDir, ".${pluginFileName}.tmp")
-        srcFile.writeText(GenericUiVlcOpusFixPluginSource.C_SOURCE, Charsets.UTF_8)
-        try {
-            var compiled = false
-            val mingwGcc = findRunnableMinGwGcc()
-            if (mingwGcc != null) {
-                compiled = compileCWithProcess(
-                    command = listOf(
-                        mingwGcc.absolutePath,
-                        "-shared", "-O2", "-std=c11", "-s", "-static-libgcc",
-                        srcFile.absolutePath, "-o", tmpOut.absolutePath
-                    ),
-                    targetFile = tmpOut,
-                    extraPathDir = mingwGcc.parentFile
-                )
-            }
-            if (!compiled) {
-                val clang = findKonanLlvmClangExecutable()
-                val sysroot = findKonanMinGwSysrootDir()
-                if (clang != null && sysroot != null) {
-                    compiled = compileCWithProcess(
-                        command = listOf(
-                            clang.absolutePath,
-                            "--target=x86_64-w64-mingw32",
-                            "--sysroot=${sysroot.absolutePath}",
-                            "-isystem", File(sysroot, "x86_64-w64-mingw32/include").absolutePath,
-                            "-L", File(sysroot, "x86_64-w64-mingw32/lib").absolutePath,
-                            "-fuse-ld=lld",
-                            "-shared", "-O2", "-std=c11",
-                            srcFile.absolutePath, "-o", tmpOut.absolutePath,
-                            "-lkernel32"
-                        ),
-                        targetFile = tmpOut
-                    )
-                }
-            }
-            if (compiled) {
-                publishOpusFixPluginCopies(tmpOut, dstCodecFile, dstStandaloneFile)
-            }
-        } finally {
-            tmpOut.delete()
-            srcFile.delete()
-        }
-    }
-
-    private fun stageLinuxOpusFixPlugins(linuxOutDir: File) {
-        val srcFile = File(linuxOutDir, ".genericui_opus_fix.c")
-        srcFile.writeText(GenericUiVlcOpusFixPluginSource.C_SOURCE, Charsets.UTF_8)
-        val konanClang = findKonanLlvmClangExecutable()
-        val hostLinuxCompiler = findRunnableHostLinuxCompiler()
-        val hostArch = effectiveOsArch().lowercase()
-
-        val targets = listOf(
-            Triple(
-                "libgenericui_opus_fix_x64_plugin.so",
-                "x86_64",
-                hostLinuxCompiler != null && (hostArch.contains("amd64") || hostArch.contains("x86_64"))
-            ),
-            Triple(
-                "libgenericui_opus_fix_arm64_plugin.so",
-                "aarch64",
-                hostLinuxCompiler != null && (hostArch.contains("aarch64") || hostArch.contains("arm64"))
-            )
-        )
-
-        try {
-            for ((fileName, archPrefix, allowNativeHostCompiler) in targets) {
-                val tmpOut = File(linuxOutDir, ".${fileName}.tmp")
-                var compiled = false
-                val toolchainDir = if (konanClang != null) findKonanLinuxGccToolchainDir(archPrefix) else null
-                if (konanClang != null && toolchainDir != null) {
-                    val targetTriple = "$archPrefix-unknown-linux-gnu"
-                    val sysrootDir = File(toolchainDir, "$targetTriple/sysroot")
-                    val basePrefix = listOf(
-                        konanClang.absolutePath,
-                        "--target=$targetTriple",
-                        "--sysroot=${sysrootDir.absolutePath}",
-                        "--gcc-toolchain=${toolchainDir.absolutePath}",
-                        "-fuse-ld=lld"
-                    )
-                    val baseSuffix = listOf(
-                        "-Wl,-S",
-                        "-shared", "-fPIC", "-O2", "-std=c11",
-                        srcFile.absolutePath, "-o", tmpOut.absolutePath,
-                        "-ldl", "-lpthread"
-                    )
-                    compiled = compileCWithProcess(
-                        command = basePrefix + baseSuffix,
-                        targetFile = tmpOut
-                    )
-                    if (!compiled) {
-                        compiled = compileCWithProcess(
-                            command = basePrefix + "-nostartfiles" + baseSuffix,
-                            targetFile = tmpOut
-                        )
-                    }
-                }
-                if (!compiled && allowNativeHostCompiler && hostLinuxCompiler != null) {
-                    compiled = compileCWithProcess(
-                        command = listOf(
-                            hostLinuxCompiler.absolutePath,
-                            "-shared", "-fPIC", "-O2", "-std=c11", "-s",
-                            srcFile.absolutePath, "-o", tmpOut.absolutePath,
-                            "-ldl", "-lpthread"
-                        ),
-                        targetFile = tmpOut
-                    )
-                }
-                if (compiled) {
-                    publishOpusFixPluginCopies(
-                        tmpOut,
-                        File(linuxOutDir, "plugins/codec/$fileName"),
-                        File(linuxOutDir, "opus_fix_plugins/$fileName")
-                    )
-                }
-                tmpOut.delete()
-            }
-        } finally {
-            srcFile.delete()
-        }
-    }
 }

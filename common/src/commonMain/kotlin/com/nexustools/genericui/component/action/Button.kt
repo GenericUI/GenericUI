@@ -127,14 +127,27 @@ open class Button(
         this.iconRes = iconRes
     }
 
-    private fun syncIconToNative(impl: ButtonNativeImpl<*>? = typedNative<ButtonNativeImpl<*>>()) {
-        if (impl == null) return
-        impl.setTintImageToTheme(tintImageToTheme)
+    private fun syncIconToNative(impl: ButtonNativeImpl<*>? = null) {
+        val tint = tintImageToTheme
         val resId = iconRes ?: image?.resourceId
-        if (resId != null) {
-            impl.setIconResource(resId)
-        } else {
-            impl.setIcon(icon ?: image?.sourceUrl)
+        val resolvedIcon = icon ?: image?.sourceUrl
+        if (impl != null) {
+            impl.setTintImageToTheme(tint)
+            if (resId != null) {
+                impl.setIconResource(resId)
+            } else {
+                impl.setIcon(resolvedIcon)
+            }
+            return
+        }
+        runOnNativeUi { native ->
+            val btn = native as? ButtonNativeImpl<*> ?: return@runOnNativeUi
+            btn.setTintImageToTheme(tint)
+            if (resId != null) {
+                btn.setIconResource(resId)
+            } else {
+                btn.setIcon(resolvedIcon)
+            }
         }
     }
 
@@ -247,7 +260,7 @@ open class Button(
             if (field != value) {
                 field = value
                 notifyParentCacheDirty()
-                typedNative<ButtonNativeImpl<*>>()?.setText(value)
+                runOnNativeUi { (it as? ButtonNativeImpl<*>)?.setText(value) }
             }
         }
 
@@ -260,7 +273,7 @@ open class Button(
                 }
                 notifyParentCacheDirty()
                 if (iconRes == null) {
-                    typedNative<ButtonNativeImpl<*>>()?.setIcon(value)
+                    runOnNativeUi { (it as? ButtonNativeImpl<*>)?.setIcon(value) }
                 }
                 onButtonVisualContentChanged()
             }

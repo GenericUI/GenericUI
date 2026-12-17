@@ -54,6 +54,7 @@ open class Fragment : Container("fragment"), IFragment {
 
     private var explicitApplication: IApplication? = null
     private var fallbackPreferenceStore: PreferenceStore? = null
+    private var lifecycleListeners: MutableList<(FragmentState) -> Unit>? = null
 
     override var application: IApplication?
         get() = explicitApplication ?: resolveAttachedApplication()
@@ -501,6 +502,43 @@ open class Fragment : Container("fragment"), IFragment {
         }
     }
 
+    override fun addLifecycleListener(listener: (FragmentState) -> Unit): com.nexustools.genericui.core.Disposable {
+        lifecycleListenerLock.withLock {
+            val list = lifecycleListeners ?: mutableListOf<(FragmentState) -> Unit>().also { lifecycleListeners = it }
+            list.add(listener)
+        }
+        return object : com.nexustools.genericui.core.Disposable {
+            override var isDisposed: Boolean = false
+                private set
+            override fun dispose() {
+                if (isDisposed) return
+                isDisposed = true
+                lifecycleListenerLock.withLock {
+                    val list = lifecycleListeners ?: return@withLock
+                    list.remove(listener)
+                    if (list.isEmpty()) {
+                        lifecycleListeners = null
+                    }
+                }
+            }
+        }
+    }
+
+    private fun notifyLifecycleListeners(newState: FragmentState, clearAfter: Boolean = false) {
+        val snapshot = lifecycleListenerLock.withLock {
+            val list = lifecycleListeners ?: return@withLock null
+            val copy = list.toList()
+            if (clearAfter) {
+                list.clear()
+                lifecycleListeners = null
+            }
+            copy
+        } ?: return
+        for (listener in snapshot) {
+            listener(newState)
+        }
+    }
+
     internal fun performCreate(savedState: FragmentBundle? = null) {
         if (state == FragmentState.INITIALIZED || state == FragmentState.DESTROYED) {
             state = FragmentState.CREATED
@@ -517,6 +555,7 @@ open class Fragment : Container("fragment"), IFragment {
             if (savedState != null) {
                 onRestoreInstanceState(savedState)
             }
+            notifyLifecycleListeners(state)
         }
     }
 
@@ -527,6 +566,7 @@ open class Fragment : Container("fragment"), IFragment {
         if (state == FragmentState.CREATED || state == FragmentState.STOPPED) {
             state = FragmentState.STARTED
             onStart()
+            notifyLifecycleListeners(state)
         }
     }
 
@@ -538,6 +578,7 @@ open class Fragment : Container("fragment"), IFragment {
             state = FragmentState.RESUMED
             syncChromeToAttachedWindow()
             onResume()
+            notifyLifecycleListeners(state)
         }
     }
 
@@ -545,6 +586,7 @@ open class Fragment : Container("fragment"), IFragment {
         if (state == FragmentState.RESUMED) {
             state = FragmentState.PAUSED
             onPause()
+            notifyLifecycleListeners(state)
         }
     }
 
@@ -555,6 +597,7 @@ open class Fragment : Container("fragment"), IFragment {
         if (state == FragmentState.PAUSED || state == FragmentState.STARTED) {
             state = FragmentState.STOPPED
             onStop()
+            notifyLifecycleListeners(state)
         }
     }
 
@@ -568,6 +611,7 @@ open class Fragment : Container("fragment"), IFragment {
         if (state != FragmentState.DESTROYED && state != FragmentState.INITIALIZED) {
             state = FragmentState.DESTROYED
             onDestroy()
+            notifyLifecycleListeners(state, clearAfter = true)
         }
         dispose()
     }
@@ -576,7 +620,12 @@ open class Fragment : Container("fragment"), IFragment {
         clearAllTimers()
         fallbackPreferenceStore?.dispose()
         fallbackPreferenceStore = null
+        notifyLifecycleListeners(FragmentState.DESTROYED, clearAfter = true)
         super.dispose()
+    }
+
+    private companion object {
+        val lifecycleListenerLock = com.nexustools.knode.runtime.KNodePlatformLock()
     }
 
     /** Reified convenience for [canOpenAdditionalWindow]. */

@@ -69,10 +69,10 @@ open class GenericUiExtension {
     val systemCommon: GenericUiVariantConfig = GenericUiVariantConfig(GenericUiVariantScope.SYSTEM_COMMON)
 
     /** Variant scope configuration for [GenericUiVariantScope.APPLE_COMMON]. */
-    val appleCommon: GenericUiVariantConfig = GenericUiVariantConfig(GenericUiVariantScope.APPLE_COMMON)
+    val appleCommon: GenericUiAppleConfig = GenericUiAppleConfig(GenericUiVariantScope.APPLE_COMMON)
 
     /** Alias for [appleCommon]. */
-    val apple: GenericUiVariantConfig
+    val apple: GenericUiAppleConfig
         get() = appleCommon
 
     /** Variant scope configuration for [GenericUiVariantScope.JVM_COMMON]. */
@@ -96,16 +96,16 @@ open class GenericUiExtension {
     val mobileCommon: GenericUiVariantConfig = GenericUiVariantConfig(GenericUiVariantScope.MOBILE_COMMON)
 
     /** Variant scope configuration for [GenericUiVariantScope.IOS_COMMON]. */
-    val iosCommon: GenericUiVariantConfig = GenericUiVariantConfig(GenericUiVariantScope.IOS_COMMON)
+    val iosCommon: GenericUiAppleConfig = GenericUiAppleConfig(GenericUiVariantScope.IOS_COMMON)
 
     /** Variant scope configuration for [GenericUiVariantScope.WINDOWS]. */
     val windows: GenericUiVariantConfig = GenericUiVariantConfig(GenericUiVariantScope.WINDOWS)
 
     /** Variant scope configuration for [GenericUiVariantScope.MACOS]. */
-    val macos: GenericUiVariantConfig = GenericUiVariantConfig(GenericUiVariantScope.MACOS)
+    val macos: GenericUiAppleConfig = GenericUiAppleConfig(GenericUiVariantScope.MACOS)
 
     /** Alias for [macos]. */
-    val mac: GenericUiVariantConfig
+    val mac: GenericUiAppleConfig
         get() = macos
 
     /** Variant scope configuration for [GenericUiVariantScope.GTK]. */
@@ -124,13 +124,13 @@ open class GenericUiExtension {
     val android: GenericUiAndroidConfig = GenericUiAndroidConfig()
 
     /** Variant scope configuration for [GenericUiVariantScope.IOS]. */
-    val ios: GenericUiVariantConfig = GenericUiVariantConfig(GenericUiVariantScope.IOS)
+    val ios: GenericUiAppleConfig = GenericUiAppleConfig(GenericUiVariantScope.IOS)
 
     /** Variant scope configuration for [GenericUiVariantScope.IPADOS]. */
-    val ipados: GenericUiVariantConfig = GenericUiVariantConfig(GenericUiVariantScope.IPADOS)
+    val ipados: GenericUiAppleConfig = GenericUiAppleConfig(GenericUiVariantScope.IPADOS)
 
     /** Alias for [ipados]. */
-    val ipad: GenericUiVariantConfig
+    val ipad: GenericUiAppleConfig
         get() = ipados
 
     /** Variant scope configuration for [GenericUiVariantScope.WEB]. */
@@ -154,6 +154,14 @@ open class GenericUiExtension {
     /** Desktop client build configuration, Windows/macOS/Linux application icons, window settings, and app metadata. */
     val desktop: GenericUiDesktopConfig
         get() = application.desktop
+
+    /** Shared monochrome silhouette icon path used for macOS tray template icons and Android adaptive `<monochrome>` fallback. */
+    var silhouetteIcon: String
+        get() = application.silhouetteIcon
+        set(value) {
+            application.silhouetteIcon = value
+            onConfiguredCallback?.invoke()
+        }
 
     /** W3C / MDN Progressive Web App (PWA) Web App Manifest (`manifest.webmanifest`) configuration for the Web target. */
     val webManifest: GenericUiWebManifestConfig
@@ -373,6 +381,12 @@ open class GenericUiExtension {
         onConfiguredCallback?.invoke()
     }
 
+    /** Sets the monochrome silhouette icon path (`String`, `File`, etc.). */
+    fun silhouetteIcon(path: Any?) {
+        application.silhouetteIcon(path)
+        onConfiguredCallback?.invoke()
+    }
+
     /** Sets the Windows desktop executable & titlebar icon path (`.ico`). */
     fun windowsIcon(path: Any?) {
         application.windowsIcon(path)
@@ -478,7 +492,8 @@ open class GenericUiExtension {
         common: String = application.desktop.icon,
         apple: String = application.desktop.appleIcon,
         ios: String = application.desktop.iosIcon,
-        ipados: String = application.desktop.ipadosIcon
+        ipados: String = application.desktop.ipadosIcon,
+        silhouette: String = application.desktop.silhouetteIcon
     ) {
         application.icons(
             windows = windows,
@@ -488,7 +503,8 @@ open class GenericUiExtension {
             common = common,
             apple = apple,
             ios = ios,
-            ipados = ipados
+            ipados = ipados,
+            silhouette = silhouette
         )
         onConfiguredCallback?.invoke()
     }
@@ -722,13 +738,13 @@ open class GenericUiExtension {
     }
 
     /** Configures the `appleCommon` scope (`genericui { appleCommon { ... } }`). */
-    fun appleCommon(action: Action<in GenericUiVariantConfig>) {
+    fun appleCommon(action: Action<in GenericUiAppleConfig>) {
         action.execute(appleCommon)
         onConfiguredCallback?.invoke()
     }
 
     /** Alias for [appleCommon] (`genericui { apple { ... } }`). */
-    fun apple(action: Action<in GenericUiVariantConfig>) {
+    fun apple(action: Action<in GenericUiAppleConfig>) {
         appleCommon(action)
     }
 
@@ -770,7 +786,7 @@ open class GenericUiExtension {
     }
 
     /** Configures the `iosCommon` scope (`genericui { iosCommon { ... } }`). */
-    fun iosCommon(action: Action<in GenericUiVariantConfig>) {
+    fun iosCommon(action: Action<in GenericUiAppleConfig>) {
         action.execute(iosCommon)
         onConfiguredCallback?.invoke()
     }
@@ -782,13 +798,13 @@ open class GenericUiExtension {
     }
 
     /** Configures the `macos` scope (`genericui { macos { ... } }`). */
-    fun macos(action: Action<in GenericUiVariantConfig>) {
+    fun macos(action: Action<in GenericUiAppleConfig>) {
         action.execute(macos)
         onConfiguredCallback?.invoke()
     }
 
     /** Alias for [macos] (`genericui { mac { ... } }`). */
-    fun mac(action: Action<in GenericUiVariantConfig>) {
+    fun mac(action: Action<in GenericUiAppleConfig>) {
         action.execute(macos)
         onConfiguredCallback?.invoke()
     }
@@ -824,20 +840,33 @@ open class GenericUiExtension {
     }
 
     /** Configures the `ios` scope (`genericui { ios { ... } }`). */
-    fun ios(action: Action<in GenericUiVariantConfig>) {
+    fun ios(action: Action<in GenericUiAppleConfig>) {
         action.execute(ios)
         onConfiguredCallback?.invoke()
     }
 
     /** Configures the `ipados` scope (`genericui { ipados { ... } }`). */
-    fun ipados(action: Action<in GenericUiVariantConfig>) {
+    fun ipados(action: Action<in GenericUiAppleConfig>) {
         action.execute(ipados)
         onConfiguredCallback?.invoke()
     }
 
     /** Alias for [ipados] (`genericui { ipad { ... } }`). */
-    fun ipad(action: Action<in GenericUiVariantConfig>) {
+    fun ipad(action: Action<in GenericUiAppleConfig>) {
         ipados(action)
+    }
+
+    /** Resolves merged [GenericUiAppleOptimizationConfig] along the Apple specificity chain for [scope]. */
+    fun resolveAppleOptimization(scope: GenericUiVariantScope): GenericUiAppleOptimizationConfig {
+        var merged = appleCommon.optimizationConfig.copyConfig()
+        when (scope) {
+            GenericUiVariantScope.MACOS -> merged = merged.mergeWith(macos.optimizationConfig)
+            GenericUiVariantScope.IOS_COMMON -> merged = merged.mergeWith(iosCommon.optimizationConfig)
+            GenericUiVariantScope.IOS -> merged = merged.mergeWith(iosCommon.optimizationConfig).mergeWith(ios.optimizationConfig)
+            GenericUiVariantScope.IPADOS -> merged = merged.mergeWith(iosCommon.optimizationConfig).mergeWith(ipados.optimizationConfig)
+            else -> {}
+        }
+        return merged
     }
 
     /** Configures the `web` scope (`genericui { web { ... } }`). */

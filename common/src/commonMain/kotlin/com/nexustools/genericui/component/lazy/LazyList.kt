@@ -6,6 +6,7 @@ import com.nexustools.genericui.core.AbstractContainer
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.enums.ui.Orientation
+import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.nativeimpl.lazy.LazyListNativeImpl
 import com.nexustools.genericui.threading.GenericUiThreading
 import com.nexustools.genericui.threading.PlatformReentrantLock
@@ -33,6 +34,15 @@ open class LazyList(
         set(value) {
             field = value
             typedNative<LazyListNativeImpl<*>>()?.setOrientation(value)
+        }
+
+    var scrollContentInsets: EdgeInsets = EdgeInsets.ZERO
+        set(value) {
+            if (field == value) return
+            field = value
+            runOnNativeUi { impl ->
+                (impl as? LazyListNativeImpl<*>)?.setScrollContentInsets(value)
+            }
         }
 
     val viewHolderPool: ViewHolderPool = ViewHolderPool()
@@ -105,14 +115,10 @@ open class LazyList(
     }
 
     private fun clearCachedItemHolders() {
-        val snapshot = try {
-            ArrayList(cachedItemHolders.values)
-        } catch (_: Throwable) {
-            emptyList()
-        }
+        val snapshot = ArrayList(cachedItemHolders.values)
         cachedItemHolders.clear()
         for (holder in snapshot) {
-            holder?.itemView?.dispose()
+            holder.itemView.dispose()
         }
     }
 
@@ -367,11 +373,7 @@ open class LazyList(
             // Ensure activeHolders remain ordered by ascending item index without detaching/re-attaching
             // already-mounted child views (which would cause DOM churn and scroll jumps on :web).
             if (activeHolders.size > 1) {
-                val entrySnapshot = try {
-                    activeHolders.entries.map { it.key to it.value }
-                } catch (_: Throwable) {
-                    emptyList()
-                }
+                val entrySnapshot = activeHolders.entries.map { it.key to it.value }
                 val sortedEntries = entrySnapshot.sortedBy { it.first }
                 var orderChanged = false
                 var idx = 0
@@ -441,11 +443,7 @@ open class LazyList(
 
     protected override fun propagateInheritedFocusableToExtraChildren(ancestorAllowsFocus: Boolean) {
         val cachedSnapshot = lazyStateLock.withLock {
-            try {
-                ArrayList(cachedItemHolders.values)
-            } catch (_: Throwable) {
-                emptyList()
-            }
+            ArrayList(cachedItemHolders.values)
         }
         for (holder in cachedSnapshot) {
             holder.itemView.updateInheritedFocusable(ancestorAllowsFocus)
@@ -478,16 +476,19 @@ open class LazyList(
         bindHolderForIndex(index)
     }
 
+    private fun countActiveKeysBefore(index: Int): Int {
+        var count = 0
+        for (key in activeHolders.keys) {
+            if (key < index) count++
+        }
+        return count
+    }
+
     private fun bindHolderForIndex(index: Int): ViewHolder {
         val currentAdapter = adapter
         val cached = if (currentAdapter == null && itemUnloader == null) cachedItemHolders.remove(index) else null
         if (cached != null) {
-            val insertPos = try {
-                @Suppress("UNCHECKED_CAST")
-                (activeHolders.keys.toTypedArray() as Array<Int?>).count { it != null && it < index }
-            } catch (_: Throwable) {
-                0
-            }
+            val insertPos = countActiveKeysBefore(index)
             activeHolders[index] = cached
             addChild(cached.itemView, insertPos)
             cached.itemView.recomputeInheritedFocusableFromParent()
@@ -508,12 +509,7 @@ open class LazyList(
             }
         }
         holder.itemView.setAttribute("data-lazy-index", index.toString())
-        val insertPos = try {
-            @Suppress("UNCHECKED_CAST")
-            (activeHolders.keys.toTypedArray() as Array<Int?>).count { it != null && it < index }
-        } catch (_: Throwable) {
-            0
-        }
+        val insertPos = countActiveKeysBefore(index)
         activeHolders[index] = holder
         currentItemKeys?.getOrNull(index)?.let { activeKeyByIndex[index] = it }
         holder.itemView.parent = this
@@ -528,7 +524,11 @@ open class LazyList(
         activeKeyByIndex.remove(index)
         adapter?.onUnbindViewHolder(holder, index)
         itemUnloader?.invoke(index, holder.itemView)
-        removeChild(holder.itemView)
+        if (adapter != null || itemUnloader == null) {
+            removeChildPreservingNativePeer(holder.itemView)
+        } else {
+            removeChild(holder.itemView)
+        }
         if (adapter != null) {
             viewHolderPool.release(holder)
         } else if (itemUnloader == null) {
@@ -548,11 +548,7 @@ open class LazyList(
         lazyStateLock.withLock {
             lastSyncedItemCount = -1
             viewportTracker.unloadAll { idx -> unloadItemAtIndex(idx) }
-            val remaining = try {
-                ArrayList<Int?>(activeHolders.keys).filterNotNull()
-            } catch (_: Throwable) {
-                emptyList()
-            }
+            val remaining = activeHolders.keys.toList()
             for (idx in remaining) {
                 unloadItemAtIndex(idx)
             }
@@ -600,6 +596,7 @@ open class LazyList(
         lazyStateLock.withLock {
             lastSyncedItemCount = -1
             impl.setOrientation(orientation)
+            impl.setScrollContentInsets(scrollContentInsets)
             impl.setEstimatedItemExtent(estimatedItemExtentPx, viewportTracker.overscanItems)
             impl.setOnItemExtentMeasured { index, extentPx ->
                 recordMeasuredItemExtent(index, extentPx)
@@ -625,6 +622,24 @@ open class LazyList(
                 val targetIdx = if (total > 0) pending.coerceIn(0, total - 1) else pending.coerceAtLeast(0)
                 impl.scrollToIndex(targetIdx)
             }
+        }
+    }
+
+    internal override fun detachNativePeer() {
+        runNativePeerLifecycleOnUiIfRequired {
+            val holdersToDetach = lazyStateLock.withLock {
+                val out = ArrayList<ViewHolder>(activeHolders.size + cachedItemHolders.size)
+                out.addAll(activeHolders.values)
+                out.addAll(cachedItemHolders.values)
+                out
+            }
+            for (holder in holdersToDetach) {
+                holder.itemView.detachNativePeer()
+            }
+            lazyStateLock.withLock {
+                viewHolderPool.detachAllNativePeers()
+            }
+            super.detachNativePeer()
         }
     }
 

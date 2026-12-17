@@ -765,9 +765,10 @@ val wave6ExtensionRegistryAndPluginSuite: JestSuiteNode = jestSuite("Wave6 Exten
             // assembleMacosAppBundle (missing primaryExe -> placeholder MachO + Info.plist + helper .app + VLC + GPU + icns)
             File(bDir, "generated/genericui/desktop-resources/macos").mkdirs()
             File(bDir, "generated/genericui/desktop-resources/macos/icon.icns").writeBytes(byteArrayOf(1, 2, 3, 4))
-            File(bDir, "generated/genericui/nativeBundle/vlc/macos/opus_fix_plugins").mkdirs()
-            File(bDir, "generated/genericui/nativeBundle/vlc/macos/opus_fix_plugins/fix.dylib").writeBytes(byteArrayOf(1, 2))
-            File(bDir, "generated/genericui/nativeBundle/vlc/macos/libvlc.5.dylib").writeBytes(byteArrayOf(1, 2))
+            File(bDir, "generated/genericui/nativeBundle/vlc/macos/libvlc.5.dylib").apply {
+                parentFile?.mkdirs()
+                writeBytes(byteArrayOf(1, 2))
+            }
             File(bDir, "generated/genericui/nativeBundle/gpu/macos").mkdirs()
             File(bDir, "generated/genericui/nativeBundle/gpu/macos/MoltenVK_icd.json").writeText("{}")
             File(bDir, "generated/genericui/nativeBundle/gpu/macos/libMoltenVK.dylib").writeBytes(byteArrayOf(1, 2))

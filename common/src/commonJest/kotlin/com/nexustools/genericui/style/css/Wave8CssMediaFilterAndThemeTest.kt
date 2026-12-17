@@ -252,6 +252,30 @@ val wave8CssMediaFilterAndThemeSuite: JestSuiteNode = jestSuite("Wave8CssMediaFi
         expect(blended.r in 120..135).toBe(true)
         expect(ThemeConfig.contrastRatio(RgbaColor(255, 255, 255), RgbaColor(0, 0, 0)) > 20.0).toBe(true)
         expect(ThemeConfig.autoContrastForeground(RgbaColor(200, 200, 200, 100), darkBackdrop = true)).toEqual(RgbaColor(255, 255, 255))
+
+        // autoContrastForeground & wcagContrastForeground always maximize WCAG contrast ratio
+        val contrastSamples = listOf(
+            RgbaColor.fromHex("#B8C6EE") to false,
+            RgbaColor.fromHex("#A9AAB5") to true,
+            RgbaColor.fromHex("#4EA889") to true,
+            RgbaColor.fromHex("#F2B8B5") to true,
+            RgbaColor.fromHex("#FFB74D") to true,
+            RgbaColor.fromHex("#0D6EFD") to false,
+            RgbaColor(37, 99, 235, 90) to true,
+            RgbaColor(200, 200, 200, 100) to true
+        )
+        for ((bg, darkBackdrop) in contrastSamples) {
+            val backdrop = if (darkBackdrop) RgbaColor(18, 20, 26) else RgbaColor(255, 255, 255)
+            val effectiveBg = if (bg.a < 255) ThemeConfig.compositeOver(bg, backdrop) else bg
+            val autoFg = ThemeConfig.autoContrastForeground(bg, darkBackdrop = darkBackdrop)
+            val wcagFg = ThemeConfig.wcagContrastForeground(bg, darkBackdrop = darkBackdrop)
+            val autoDarkContrast = ThemeConfig.contrastRatio(RgbaColor(33, 37, 41), effectiveBg)
+            val autoWhiteContrast = ThemeConfig.contrastRatio(RgbaColor.WHITE, effectiveBg)
+            expect(autoFg).toEqual(if (autoDarkContrast > autoWhiteContrast) RgbaColor(33, 37, 41) else RgbaColor.WHITE)
+
+            val wcagDarkContrast = ThemeConfig.contrastRatio(RgbaColor(18, 18, 18), effectiveBg)
+            expect(wcagFg).toEqual(if (wcagDarkContrast > autoWhiteContrast) RgbaColor(18, 18, 18) else RgbaColor.WHITE)
+        }
     }
 
     test("CssStyleSheet invalidation, media buckets, node/class resolution, cascade, and comments") {

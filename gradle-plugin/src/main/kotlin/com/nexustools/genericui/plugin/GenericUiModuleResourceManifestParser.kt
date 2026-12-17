@@ -489,7 +489,7 @@ object GenericUiModuleResourceManifestParser {
                 return "gui/ext/ui/$extSegment"
             }
         }
-        return if (moduleByte in 0x60..0x7D) "gui/ext" else "gui"
+        return if (moduleByte in 0x20..0x7D) "gui/ext" else "gui"
     }
 
     private fun directoryNameForType(type: String): String = when (type.uppercase(Locale.US)) {

@@ -171,10 +171,10 @@ object DataUrlCodec {
         }
         return try {
             Base64.decode(compact)
-        } catch (_: Throwable) {
+        } catch (_: IllegalArgumentException) {
             try {
                 Base64.UrlSafe.decode(compact)
-            } catch (_: Throwable) {
+            } catch (_: IllegalArgumentException) {
                 null
             }
         }

@@ -8,7 +8,6 @@ import com.nexustools.genericui.style.color.BootstrapColorPalette
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.mapper.BootstrapStyleSnapshot
 import com.nexustools.genericui.style.theme.ThemeConfig
-import kotlin.math.abs
 
 /**
  * Canonical Bootstrap and shell semantic surface resolver shared across backends.
@@ -322,11 +321,17 @@ object SemanticSurfaceStyleResolver {
         (0.299 * color.r + 0.587 * color.g + 0.114 * color.b) / 255.0
 
     fun ensureReadableTextOn(preferred: RgbaColor?, background: RgbaColor): RgbaColor {
-        val bgLum = relativeLuminance(background)
-        if (preferred != null && abs(relativeLuminance(preferred) - bgLum) >= 0.35) {
-            return preferred
+        val darkFallback = RgbaColor(24, 28, 34, 255)
+        val lightFallback = RgbaColor(246, 248, 252, 255)
+        val darkContrast = ThemeConfig.contrastRatio(darkFallback, background)
+        val lightContrast = ThemeConfig.contrastRatio(lightFallback, background)
+        if (preferred != null) {
+            val prefContrast = ThemeConfig.contrastRatio(preferred, background)
+            if (prefContrast >= 4.5 || prefContrast >= maxOf(darkContrast, lightContrast)) {
+                return preferred
+            }
         }
-        return if (bgLum >= 0.54) RgbaColor(24, 28, 34, 255) else RgbaColor(246, 248, 252, 255)
+        return if (darkContrast > lightContrast) darkFallback else lightFallback
     }
 
     private fun resolveRadiusOrDefault(borderRadius: BorderRadiusStyle?, defaultPx: Float): Float =

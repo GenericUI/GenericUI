@@ -1,7 +1,9 @@
 package com.nexustools.genericui.component.shell
 
+import com.nexustools.genericui.component.composite.Composite
 import com.nexustools.genericui.component.dialog.DialogWindow
 import com.nexustools.genericui.component.dock.PanelWindow
+import com.nexustools.genericui.component.form.styled.StyledSlider
 import com.nexustools.genericui.component.fragment.FragmentBundle
 import com.nexustools.genericui.component.fragment.FragmentContainer
 import com.nexustools.genericui.component.fragment.FragmentRegistry
@@ -16,17 +18,25 @@ import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.enums.window.DisplayCutoutMode
 import com.nexustools.genericui.enums.window.WindowState
+import com.nexustools.genericui.event.InputFocusManager
+import com.nexustools.genericui.event.KeyEvent
+import com.nexustools.genericui.event.KeyShortcut
+import com.nexustools.genericui.event.KeyShortcutRegistry
+import com.nexustools.genericui.event.PopupMouseCaptureManager
 import com.nexustools.genericui.exception.MultipleWindowsUnsupportedException
 import com.nexustools.genericui.exception.NativeUninitializedException
 import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 import com.nexustools.genericui.style.css.CssStyleSheet
+import com.nexustools.genericui.threading.GenericUiThreading
 import com.nexustools.genericui.window.IWindow
 import com.nexustools.genericui.window.TitleBar
 import com.nexustools.genericui.window.TitleCapabilities
 import com.nexustools.genericui.window.WindowAspectRatioHelper
 import com.nexustools.genericui.window.WindowConfiguration
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.math.roundToInt
 import kotlin.reflect.KClass
 
 /**
@@ -46,7 +56,7 @@ import kotlin.reflect.KClass
  */
 open class Window(
     title: String = "GenericUI",
-    initialSize: Size = Size(1280, 800)
+    initialSize: Size? = null
 ) : AbstractContainer("window"), IWindow {
     init {
         htmlTag = "genericui:window"
@@ -108,8 +118,8 @@ open class Window(
     private var windowIconResState: com.nexustools.genericui.resources.ResourceID? = null
     private var positionXState: Int = 0
     private var positionYState: Int = 0
-    private var sizeState: Size = initialSize
-    internal var lastWindowedNormalSize: Size = initialSize
+    private var sizeState: Size = initialSize ?: DEFAULT_INITIAL_SIZE
+    internal var lastWindowedNormalSize: Size = initialSize ?: DEFAULT_INITIAL_SIZE
         private set
     internal var lastWindowedNormalPositionX: Int = 0
         private set
@@ -119,7 +129,7 @@ open class Window(
         private set
     internal var hasExplicitPosition: Boolean = false
         private set
-    internal var hasExplicitSize: Boolean = (initialSize != DEFAULT_INITIAL_SIZE)
+    internal var hasExplicitSize: Boolean = (initialSize != null)
         private set
     internal var hasExplicitFullscreen: Boolean = false
         private set
@@ -171,6 +181,13 @@ open class Window(
     private var lastObservedWindowState: WindowState = WindowState.NORMAL
     private var onFocusListener: ((Boolean) -> Unit)? = null
     private var onCloseRequestedListener: (() -> Boolean)? = null
+
+    var enableSystemFullscreenShortcuts: Boolean = true
+
+    val isApplePlatform: Boolean
+        get() = (ExplicitFactory ?: resolveActiveFactory() ?: GenericUI.activeFactory)?.backendTarget?.isApple
+            ?: (Application.findApplicationForWindow(this) ?: Application.current)?.isApple
+            ?: com.nexustools.genericui.style.css.resolveHostDefaultBackendTarget().isApple
 
     private val _attachedPanelWindows = mutableListOf<PanelWindow>()
     val attachedPanelWindows: List<PanelWindow>
@@ -342,26 +359,77 @@ open class Window(
     private fun shouldRestoreWindowedGeometryOnFullscreenExit(): Boolean =
         !isMobileBackendActive() || hasExplicitSize || aspectRatioState != null
 
+    internal fun currentWindowConfigurationForDispatch(
+        implOverride: WindowNativeImpl<*>? = winImpl
+    ): WindowConfiguration? {
+        val isFs = fullscreenState || windowStateVal == WindowState.FULLSCREEN
+        if (implOverride != null) {
+            val nativeCfg = implOverride.getCurrentWindowConfiguration()
+            if (nativeCfg != null) {
+                val resolved = if (windowStateVal != nativeCfg.windowState || isFs != nativeCfg.isFullscreen) {
+                    nativeCfg.copy(windowState = windowStateVal, isFullscreen = isFs)
+                } else {
+                    nativeCfg
+                }
+                if (resolved.widthPx > 0 && resolved.heightPx > 0) {
+                    return resolved
+                }
+            }
+            if (sizeState.width > 0 && sizeState.height > 0) {
+                return WindowConfiguration(
+                    widthPx = sizeState.width,
+                    heightPx = sizeState.height,
+                    windowState = windowStateVal,
+                    isFullscreen = isFs
+                )
+            }
+            return null
+        }
+        if (isMobileBackendActive() && !hasExplicitSize) {
+            return null
+        }
+        if (sizeState.width > 0 && sizeState.height > 0) {
+            return WindowConfiguration(
+                widthPx = sizeState.width,
+                heightPx = sizeState.height,
+                windowState = windowStateVal,
+                isFullscreen = isFs
+            )
+        }
+        return null
+    }
+
     protected override fun createNativeImpl(factory: NativeFactory): WindowNativeImpl<*> =
         factory.createWindow()
 
     protected override fun resolveInitialNativeVisibility(): Boolean = windowVisibleState
 
     protected override fun onAttachNative(impl: NativeImpl<*>) {
+        val wImpl = impl as? WindowNativeImpl<*>
+        if (wImpl != null) {
+            wImpl.setTitle(titleState)
+            windowIconResState?.let { wImpl.setWindowIconResource(it) }
+                ?: windowIconState?.let { wImpl.setWindowIcon(it) }
+            minWindowSizeState?.let { wImpl.setMinWindowSize(it) }
+            wImpl.setUndecorated(undecoratedState)
+            wImpl.setAlwaysOnTop(alwaysOnTopState)
+        }
         super.onAttachNative(impl)
-        val wImpl = impl as? WindowNativeImpl<*> ?: return
-        wImpl.setTitle(titleState)
-        windowIconResState?.let { wImpl.setWindowIconResource(it) }
-            ?: windowIconState?.let { wImpl.setWindowIcon(it) }
-        minWindowSizeState?.let { wImpl.setMinWindowSize(it) }
-        wImpl.setUndecorated(undecoratedState)
-        wImpl.setAlwaysOnTop(alwaysOnTopState)
+        if (wImpl == null) return
         val isWindowedNormal = !fullscreenState && fullscreenElement == null && windowStateVal == WindowState.NORMAL
         wImpl.setAspectRatio(if (isWindowedNormal) aspectRatioState else null)
         if (hasExplicitPosition || hasLastWindowedNormalPosition) {
             wImpl.setWindowPosition(positionXState, positionYState)
         }
-        wImpl.setWindowSize(sizeState)
+        if (!isMobileBackendActive() || hasExplicitSize) {
+            wImpl.setWindowSize(sizeState)
+        } else {
+            val nativeSize = wImpl.getWindowSize()
+            if (nativeSize.width > 0 && nativeSize.height > 0) {
+                sizeState = nativeSize
+                lastWindowedNormalSize = nativeSize
+            }
+        }
         if (windowVisibleState && (fullscreenState || fullscreenElement != null)) {
             val target = fullscreenElement ?: contentContainer ?: this
             val elImpl = if (target === this) wImpl else target.ensureNativeImpl()
@@ -375,6 +443,12 @@ open class Window(
             wImpl.setWindowState(nonFullscreenState)
         }
         installNativeWindowResizeForwarder(wImpl)
+        if (isMobileBackendActive() && !hasExplicitSize) {
+            currentWindowConfigurationForDispatch(wImpl)?.let { cfg ->
+                fragmentContainer?.onResize(cfg.widthDp, cfg.heightDp)
+                fragmentContainer?.onConfigurationChanged(cfg)
+            }
+        }
         wImpl.setOnWindowMoved { x, y ->
             if (!windowVisibleState) return@setOnWindowMoved
             positionXState = x
@@ -395,6 +469,9 @@ open class Window(
             dispatchWindowFocusChanged(focused)
         }
         wImpl.setOnWindowCloseRequested(onCloseRequestedListener)
+        wImpl.setOnShortcutKeyDown { event ->
+            dispatchShortcutKeyDown(event)
+        }
         for (panelWin in _attachedPanelWindows.toList()) {
             panelWin.syncToolModalAttachmentToNative()
         }
@@ -524,7 +601,20 @@ open class Window(
                 } finally {
                     isApplyingAspectRatioClamp = false
                 }
-                effectiveConfig = config.copy(widthPx = targetRestoreSize.width, heightPx = targetRestoreSize.height)
+                effectiveConfig = config.copy(
+                    widthPx = targetRestoreSize.width,
+                    heightPx = targetRestoreSize.height,
+                    widthDp = if (config.densityScale > 0f && config.densityScale != 1f) {
+                        (targetRestoreSize.width / config.densityScale).roundToInt().coerceAtLeast(1)
+                    } else {
+                        targetRestoreSize.width
+                    },
+                    heightDp = if (config.densityScale > 0f && config.densityScale != 1f) {
+                        (targetRestoreSize.height / config.densityScale).roundToInt().coerceAtLeast(1)
+                    } else {
+                        targetRestoreSize.height
+                    }
+                )
             } else if (
                 isWindowedNormal &&
                 ratio != null &&
@@ -549,7 +639,20 @@ open class Window(
                     } finally {
                         isApplyingAspectRatioClamp = false
                     }
-                    effectiveConfig = config.copy(widthPx = clamped.width, heightPx = clamped.height)
+                    effectiveConfig = config.copy(
+                        widthPx = clamped.width,
+                        heightPx = clamped.height,
+                        widthDp = if (config.densityScale > 0f && config.densityScale != 1f) {
+                            (clamped.width / config.densityScale).roundToInt().coerceAtLeast(1)
+                        } else {
+                            clamped.width
+                        },
+                        heightDp = if (config.densityScale > 0f && config.densityScale != 1f) {
+                            (clamped.height / config.densityScale).roundToInt().coerceAtLeast(1)
+                        } else {
+                            clamped.height
+                        }
+                    )
                 } else {
                     lastIssuedAspectClampSize = null
                     sizeState = incomingSize
@@ -571,7 +674,7 @@ open class Window(
                     onPersistentWindowStateChanged?.invoke(false)
                 }
             }
-            fragmentContainer?.onResize(effectiveConfig.widthPx, effectiveConfig.heightPx)
+            fragmentContainer?.onResize(effectiveConfig.widthDp, effectiveConfig.heightDp)
             fragmentContainer?.onConfigurationChanged(effectiveConfig)
             dispatchObservedWindowState(effectiveConfig.windowState)
             onResizeListener?.invoke(effectiveConfig)
@@ -1252,7 +1355,10 @@ open class Window(
     fun getBottomNavigationBar(): BottomNavigationBar? = bottomNavigationBar
 
     override fun setContent(container: Container) {
-        contentContainer?.let { removeChild(it) }
+        val replacingDifferent = contentContainer !== container
+        if (replacingDifferent) {
+            contentContainer?.let { removeChild(it) }
+        }
         if (container is com.nexustools.genericui.component.fragment.Fragment) {
             container.htmlTag = "genericui:fragment"
         } else {
@@ -1270,22 +1376,17 @@ open class Window(
                 sizeState = currentSize
             }
         }
-        addChild(container)
+        if (container.parent !== this) {
+            addChild(container)
+        }
         titleBarInstructions?.let { tb ->
             val sheet = resolveActiveTitleBarStyleSheet()
             if (sheet != null) {
                 propagateActiveStyleSheetToTitleBar(tb, sheet, forceRootApply = false)
             }
         }
-        if (sizeState.width > 0 && sizeState.height > 0) {
-            val isFs = fullscreenState || windowStateVal == WindowState.FULLSCREEN
-            val cfg = WindowConfiguration(
-                widthPx = sizeState.width,
-                heightPx = sizeState.height,
-                windowState = windowStateVal,
-                isFullscreen = isFs
-            )
-            fragmentContainer?.onResize(sizeState.width, sizeState.height)
+        currentWindowConfigurationForDispatch()?.let { cfg ->
+            fragmentContainer?.onResize(cfg.widthDp, cfg.heightDp)
             fragmentContainer?.onConfigurationChanged(cfg)
         }
     }
@@ -1377,6 +1478,19 @@ open class Window(
         installNativeWindowResizeForwarder(impl)
         titleBarInstructions?.setHostEmbedsComponents(titleCapabilities.canEmbedComponentsInTitleBar)
         fragmentContainer?.ensureActiveFragmentStartedAndResumed()
+        if (isMobileBackendActive()) {
+            if (!hasExplicitSize) {
+                val nativeSize = impl.getWindowSize()
+                if (nativeSize.width > 0 && nativeSize.height > 0) {
+                    sizeState = nativeSize
+                    lastWindowedNormalSize = nativeSize
+                }
+            }
+            currentWindowConfigurationForDispatch(impl)?.let { cfg ->
+                fragmentContainer?.onResize(cfg.widthDp, cfg.heightDp)
+                fragmentContainer?.onConfigurationChanged(cfg)
+            }
+        }
         if (windowVisibleState && (fullscreenState || fullscreenElement != null)) {
             val target = fullscreenElement ?: contentContainer ?: this
             val elImpl = if (target === this) impl else target.ensureNativeImpl()
@@ -1415,32 +1529,369 @@ open class Window(
         winImpl?.setVisible(false)
     }
 
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    fun dispatchShortcutKeyDown(
+        event: KeyEvent,
+        isApplePlatform: Boolean = this.isApplePlatform
+    ): Boolean {
+        if (event.isPropagationStopped) return true
+        if (isDisposed || !isEnabled) return false
+
+        val isTextInputFocused = event.isTargetTextInput || InputFocusManager.isTypingInTextInput
+        if (!isTextInputFocused && isFocusedSliderHandlingKey(event)) {
+            return false
+        }
+
+        val registries = collectShortcutRegistries()
+        for (registry in registries) {
+            val binding = registry.findMatch(
+                event = event,
+                isApplePlatform = isApplePlatform,
+                isTextInputFocused = isTextInputFocused
+            ) ?: continue
+            if (!GenericUiThreading.isSplitThreadingEnabled || GenericUiThreading.isOnLogicThread()) {
+                if (binding.action(event)) {
+                    event.stopPropagation()
+                    event.preventDefault()
+                    return true
+                }
+            } else {
+                val outcome = AtomicInt(SHORTCUT_OUTCOME_PENDING)
+                GenericUiThreading.runOnLogic {
+                    val handled = binding.action(event)
+                    outcome.store(if (handled) SHORTCUT_OUTCOME_HANDLED else SHORTCUT_OUTCOME_DECLINED)
+                }
+                if (outcome.load() != SHORTCUT_OUTCOME_DECLINED) {
+                    event.stopPropagation()
+                    event.preventDefault()
+                    return true
+                }
+            }
+        }
+
+        if (!event.isRepeat) {
+            val attachedMenuMatch = menuBar?.let {
+                findMatchingMenuItem(it, event, isApplePlatform, isTextInputFocused)
+            }
+            val appMenuMatch = attachedMenuMatch ?: resolveHostApplicationMenu()?.let {
+                findMatchingMenuItem(it, event, isApplePlatform, isTextInputFocused)
+            }
+            if (appMenuMatch != null) {
+                event.stopPropagation()
+                event.preventDefault()
+                dispatchShortcutOnLogic {
+                    PopupMouseCaptureManager.withApprovedClickDispatch {
+                        appMenuMatch.triggerClick()
+                    }
+                }
+                return true
+            }
+        }
+
+        if (enableSystemFullscreenShortcuts && !event.isRepeat) {
+            val toggleMatch = if (isApplePlatform) {
+                FN_FULLSCREEN_SHORTCUT.matches(event, isApplePlatform) ||
+                    CTRL_CMD_FULLSCREEN_SHORTCUT.matches(event, isApplePlatform)
+            } else {
+                F11_FULLSCREEN_SHORTCUT.matches(event, isApplePlatform) ||
+                    (!isTextInputFocused && ALT_ENTER_FULLSCREEN_SHORTCUT.matches(event, isApplePlatform))
+            }
+            if (toggleMatch) {
+                event.stopPropagation()
+                event.preventDefault()
+                dispatchShortcutOnLogic {
+                    toggleSystemFullscreen()
+                }
+                return true
+            }
+            if (!isTextInputFocused &&
+                isEffectivelyFullscreen() &&
+                ESCAPE_FULLSCREEN_SHORTCUT.matches(event, isApplePlatform)
+            ) {
+                event.stopPropagation()
+                event.preventDefault()
+                dispatchShortcutOnLogic {
+                    exitSystemFullscreen()
+                }
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private inline fun dispatchShortcutOnLogic(crossinline block: () -> Unit) {
+        if (!GenericUiThreading.isSplitThreadingEnabled || GenericUiThreading.isOnLogicThread()) {
+            block()
+        } else {
+            GenericUiThreading.runOnLogic { block() }
+        }
+    }
+
+    private fun isFocusedSliderHandlingKey(event: KeyEvent): Boolean =
+        StyledSlider.resolveFocusedSliderForNavigationKey(event)?.let { isComponentOwnedByThisWindow(it) } == true
+
+    private fun isComponentOwnedByThisWindow(component: AbstractComponent): Boolean {
+        var cur: AbstractComponent? = component
+        while (cur != null) {
+            if (cur === this) return true
+            if (cur is com.nexustools.genericui.component.fragment.Fragment) {
+                val owner = cur.attachedWindow ?: (cur.hostingWindow as? Window)
+                if (owner != null) return owner === this
+            }
+            if (cur is FragmentContainer) {
+                val owner = cur.hostWindow
+                if (owner != null) return owner === this
+            }
+            if (cur is Window) return false
+            cur = cur.parent
+        }
+        return false
+    }
+
+    private fun buildFocusChainToWindow(focused: AbstractComponent): List<AbstractComponent> {
+        val chain = ArrayList<AbstractComponent>(8)
+        var cur: AbstractComponent? = focused
+        while (cur != null) {
+            chain.add(cur)
+            if (cur === this) break
+            cur = cur.parent
+        }
+        return chain
+    }
+
+    private fun isListedInParentChildren(node: AbstractComponent): Boolean {
+        val p = node.parent ?: return false
+        return when (p) {
+            is AbstractContainer -> p.children.any { it === node }
+            is Composite -> p.internalCompositeChildren().any { it === node }
+            else -> false
+        }
+    }
+
+    private fun collectShortcutRegistries(): List<KeyShortcutRegistry> {
+        val registries = ArrayList<KeyShortcutRegistry>(4)
+        fun addRegistry(reg: KeyShortcutRegistry?) {
+            if (reg != null && registries.none { it === reg }) {
+                registries.add(reg)
+            }
+        }
+
+        val focused = InputFocusManager.focusedComponent?.takeIf { isComponentOwnedByThisWindow(it) }
+        val focusChain = if (focused != null) buildFocusChainToWindow(focused) else emptyList()
+        val focusSet = if (focusChain.isNotEmpty()) focusChain.toHashSet() else emptySet()
+
+        if (focusChain.isNotEmpty()) {
+            var detachedIndex = -1
+            for (i in focusChain.indices) {
+                val node = focusChain[i]
+                if (node === this) break
+                if (!isListedInParentChildren(node)) {
+                    detachedIndex = i
+                }
+            }
+            if (detachedIndex >= 0 && focusChain.all { it.isVisible && it.isEnabled && !it.isDisposed }) {
+                for (i in 0..detachedIndex) {
+                    addRegistry(focusChain[i].peekShortcuts())
+                }
+            }
+        }
+
+        fun walkSubtreePostOrder(node: AbstractComponent) {
+            if (!node.isVisible || !node.isEnabled || node.isDisposed) return
+            val childList: List<AbstractComponent>? = when (node) {
+                is AbstractContainer -> node.children
+                is Composite -> node.internalCompositeChildren()
+                else -> null
+            }
+            if (childList != null && childList.isNotEmpty()) {
+                var focusedChild: AbstractComponent? = null
+                if (focusSet.isNotEmpty()) {
+                    for (child in childList) {
+                        if (child in focusSet) {
+                            focusedChild = child
+                            break
+                        }
+                    }
+                }
+                if (focusedChild != null) {
+                    walkSubtreePostOrder(focusedChild)
+                }
+                for (i in childList.lastIndex downTo 0) {
+                    val child = childList[i]
+                    if (child !== focusedChild) {
+                        walkSubtreePostOrder(child)
+                    }
+                }
+            }
+            if (node !== this) {
+                addRegistry(node.peekShortcuts())
+            }
+        }
+
+        walkSubtreePostOrder(this)
+
+        titleBarInstructions?.let { tb ->
+            val tbComps = tb.leadingComponents + tb.centerComponents + tb.trailingComponents
+            for (i in tbComps.lastIndex downTo 0) {
+                walkSubtreePostOrder(tbComps[i])
+            }
+        }
+
+        fragmentContainer?.currentFragment?.let { frag ->
+            if (frag.isVisible && frag.isEnabled && !frag.isDisposed) {
+                addRegistry(frag.peekShortcuts())
+            }
+        }
+
+        addRegistry(peekShortcuts())
+        return registries
+    }
+
+    private fun resolveHostApplicationMenu(): Menu? {
+        val app = (Application.findApplicationForWindow(this) as? Application) ?: Application.current
+        return app?.systemApplicationMenu?.internalMenu()
+    }
+
+    private fun findMatchingMenuItem(
+        container: AbstractContainer,
+        event: KeyEvent,
+        isApplePlatform: Boolean,
+        isTextInputFocused: Boolean
+    ): MenuItem? {
+        if (!container.isVisible || !container.isEnabled || container.isDisposed) return null
+        for (child in container.children) {
+            if (!child.isVisible || !child.isEnabled || child.isDisposed) continue
+            when (child) {
+                is MenuItem -> {
+                    val shortcut = child.getShortcut() ?: continue
+                    val hasModifier = shortcut.ctrlOrCmd || shortcut.ctrl || shortcut.meta || shortcut.alt || shortcut.fn
+                    if (isTextInputFocused && !hasModifier) continue
+                    if (shortcut.matches(event, isApplePlatform)) {
+                        return child
+                    }
+                }
+                is AbstractContainer -> {
+                    val nested = findMatchingMenuItem(child, event, isApplePlatform, isTextInputFocused)
+                    if (nested != null) return nested
+                }
+            }
+        }
+        return null
+    }
+
+    private fun isEffectivelyFullscreen(): Boolean =
+        isFullscreen() || (fragmentContainer?.currentFragment?.isFullscreen() == true)
+
+    private fun toggleSystemFullscreen() {
+        setSystemFullscreen(!isEffectivelyFullscreen())
+    }
+
+    private fun exitSystemFullscreen() {
+        setSystemFullscreen(false)
+    }
+
+    private fun setSystemFullscreen(fullscreen: Boolean) {
+        val currentFrag = fragmentContainer?.currentFragment
+        if (!fullscreen) {
+            val fsElement = fullscreenElement
+            if (fsElement != null && fsElement !== this && fsElement !== currentFrag && fsElement !== contentContainer) {
+                fsElement.exitFullscreen()
+                if (currentFrag != null && currentFrag.isFullscreen()) {
+                    currentFrag.setFullscreen(false)
+                }
+                return
+            }
+        }
+        if (currentFrag != null) {
+            currentFrag.setFullscreen(fullscreen)
+        } else {
+            setFullscreen(fullscreen)
+        }
+    }
+
     override fun triggerKeyDown(ev: com.nexustools.genericui.event.KeyEvent) {
-        super.triggerKeyDown(ev)
-        dispatchKeyDownToDescendants(this, ev)
+        if (ev.isPropagationStopped || !isEnabled || isDisposed) return
+        val visited = HashSet<AbstractComponent>()
+        val focused = InputFocusManager.focusedComponent?.takeIf { isComponentOwnedByThisWindow(it) }
+        var cur: AbstractComponent? = focused
+        while (cur != null && !ev.isPropagationStopped) {
+            if (cur.isVisible && cur.isEnabled && !cur.isDisposed && visited.add(cur)) {
+                when {
+                    cur === this -> super.triggerKeyDown(ev)
+                    cur is Composite -> cur.triggerSelfKeyDown(ev)
+                    else -> cur.triggerKeyDown(ev)
+                }
+            }
+            if (cur === this) break
+            cur = cur.parent
+        }
+        if (ev.isPropagationStopped) return
+        if (visited.add(this)) {
+            super.triggerKeyDown(ev)
+        }
+        if (!ev.isPropagationStopped) {
+            dispatchKeyDownToDescendants(this, ev, visited)
+        }
     }
 
     override fun triggerKeyUp(ev: com.nexustools.genericui.event.KeyEvent) {
-        super.triggerKeyUp(ev)
-        dispatchKeyUpToDescendants(this, ev)
+        if (ev.isPropagationStopped || !isEnabled || isDisposed) return
+        val visited = HashSet<AbstractComponent>()
+        val focused = InputFocusManager.focusedComponent?.takeIf { isComponentOwnedByThisWindow(it) }
+        var cur: AbstractComponent? = focused
+        while (cur != null && !ev.isPropagationStopped) {
+            if (cur.isVisible && cur.isEnabled && !cur.isDisposed && visited.add(cur)) {
+                when {
+                    cur === this -> super.triggerKeyUp(ev)
+                    cur is Composite -> cur.triggerSelfKeyUp(ev)
+                    else -> cur.triggerKeyUp(ev)
+                }
+            }
+            if (cur === this) break
+            cur = cur.parent
+        }
+        if (ev.isPropagationStopped) return
+        if (visited.add(this)) {
+            super.triggerKeyUp(ev)
+        }
+        if (!ev.isPropagationStopped) {
+            dispatchKeyUpToDescendants(this, ev, visited)
+        }
     }
 
-    private fun dispatchKeyDownToDescendants(parent: AbstractContainer, ev: com.nexustools.genericui.event.KeyEvent) {
+    private fun dispatchKeyDownToDescendants(
+        parent: AbstractContainer,
+        ev: com.nexustools.genericui.event.KeyEvent,
+        visited: MutableSet<AbstractComponent>
+    ) {
         for (child in parent.children.toList()) {
+            if (ev.isPropagationStopped) return
             if (!child.isVisible || !child.isEnabled || child.isDisposed) continue
-            child.triggerKeyDown(ev)
+            if (visited.add(child)) {
+                child.triggerKeyDown(ev)
+            }
+            if (ev.isPropagationStopped) return
             if (child is AbstractContainer) {
-                dispatchKeyDownToDescendants(child, ev)
+                dispatchKeyDownToDescendants(child, ev, visited)
             }
         }
     }
 
-    private fun dispatchKeyUpToDescendants(parent: AbstractContainer, ev: com.nexustools.genericui.event.KeyEvent) {
+    private fun dispatchKeyUpToDescendants(
+        parent: AbstractContainer,
+        ev: com.nexustools.genericui.event.KeyEvent,
+        visited: MutableSet<AbstractComponent>
+    ) {
         for (child in parent.children.toList()) {
+            if (ev.isPropagationStopped) return
             if (!child.isVisible || !child.isEnabled || child.isDisposed) continue
-            child.triggerKeyUp(ev)
+            if (visited.add(child)) {
+                child.triggerKeyUp(ev)
+            }
+            if (ev.isPropagationStopped) return
             if (child is AbstractContainer) {
-                dispatchKeyUpToDescendants(child, ev)
+                dispatchKeyUpToDescendants(child, ev, visited)
             }
         }
     }
@@ -1488,12 +1939,36 @@ open class Window(
     }
 
     override fun dispose() {
+        winImpl?.setOnShortcutKeyDown(null)
         isWindowShown = false
         realizedFactory = null
         unregisterShownWindow(this)
+        val ownedTitleBarComponents = attachedTitleBarComponents.filter { it.parent === this }
         titleBarInstructions?.onHostInstructionsChanged = null
         titleBarInstructions?.onInstructionsChanged = null
         detachStaleTitleBarComponents(emptySet())
+        for (comp in ownedTitleBarComponents) {
+            comp.detachNativePeer()
+        }
+        val ownedNavBar = navBar?.takeIf { it.parent === this }
+        val ownedBottomNavBar = bottomNavigationBar?.takeIf { it.parent === this }
+        val ownedMenuBar = menuBar?.takeIf { it.parent === this }
+        ownedNavBar?.let {
+            it.detachNativePeer()
+            it.parent = null
+        }
+        ownedBottomNavBar?.let {
+            it.detachNativePeer()
+            it.parent = null
+        }
+        ownedMenuBar?.let {
+            it.detachNativePeer()
+            it.parent = null
+        }
+        navBar = null
+        bottomNavigationBar = null
+        menuBar = null
+        titleBarInstructions = null
         onTitleBarChangedListeners.clear()
         lastTitleBarPropagatedStyleSheet = null
         lastSyncedTitleBarSignature = null
@@ -1565,6 +2040,14 @@ open class Window(
 
     companion object {
         internal val DEFAULT_INITIAL_SIZE = Size(1280, 800)
+        private const val SHORTCUT_OUTCOME_PENDING: Int = 0
+        private const val SHORTCUT_OUTCOME_HANDLED: Int = 1
+        private const val SHORTCUT_OUTCOME_DECLINED: Int = 2
+        private val FN_FULLSCREEN_SHORTCUT = KeyShortcut.fn("f")
+        private val CTRL_CMD_FULLSCREEN_SHORTCUT = KeyShortcut(key = "f", ctrlOrCmd = false, ctrl = true, meta = true)
+        private val F11_FULLSCREEN_SHORTCUT = KeyShortcut.bare("F11")
+        private val ALT_ENTER_FULLSCREEN_SHORTCUT = KeyShortcut.alt("Enter")
+        private val ESCAPE_FULLSCREEN_SHORTCUT = KeyShortcut.bare("Escape")
         private var nextFrontOrderSeq: Long = 0L
         private var nextWinIdSeq: Long = 0L
         private val shownWindows = mutableSetOf<Window>()

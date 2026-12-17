@@ -1,5 +1,3 @@
-@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
-
 package com.nexustools.genericui.image.cache
 
 import com.nexustools.genericui.core.GenericUI
@@ -15,7 +13,7 @@ import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.util.CacheDirectory
 import com.nexustools.genericui.util.WeakReference
 import com.nexustools.knode.buffer.KNodeBuffer
-import kotlin.concurrent.atomics.AtomicInt
+import com.nexustools.knode.runtime.KNodePlatformLock
 
 /**
  * Cross-platform URL and resource image cache manager backed by the OS [CacheDirectory]
@@ -38,7 +36,7 @@ object ImageCacheManager {
      */
     var localResourceReaderHook: ((uriOrPath: String) -> ByteArray?)? = null
 
-    private val lockState = AtomicInt(0)
+    private val lockState = KNodePlatformLock()
     private var activeAppName: String = GenericUI.applicationName
     private var backingCacheDirectory: CacheDirectory =
         CacheDirectory(appName = activeAppName, subdirectory = IMAGE_CACHE_SUBDIRECTORY)
@@ -48,16 +46,7 @@ object ImageCacheManager {
     private var strongMemoryBytes: Int = 0
     private val cacheEntries = LinkedHashMap<String, ImageCacheEntry>()
 
-    private inline fun <T> withLock(block: () -> T): T {
-        while (!lockState.compareAndSet(0, 1)) {
-            // Short spin for thread-safe cache access across coroutine workers
-        }
-        try {
-            return block()
-        } finally {
-            lockState.store(0)
-        }
-    }
+    private inline fun <T> withLock(block: () -> T): T = lockState.withLock(block)
 
     private fun pruneClearedMemoryReferencesUnlocked(): Int {
         var removed = 0

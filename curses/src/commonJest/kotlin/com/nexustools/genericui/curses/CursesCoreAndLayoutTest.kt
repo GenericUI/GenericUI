@@ -8,14 +8,22 @@ import com.nexustools.genericui.curses.core.CursesLayoutController
 import com.nexustools.genericui.curses.core.CursesNativeFactory
 import com.nexustools.genericui.curses.core.CursesNativeImplHooks
 import com.nexustools.genericui.curses.core.CursesWidgetHandle
+import com.nexustools.genericui.curses.impl.CursesButtonNativeImpl
+import com.nexustools.genericui.curses.impl.CursesCheckboxNativeImpl
+import com.nexustools.genericui.curses.impl.CursesContainerNativeImpl
 import com.nexustools.genericui.curses.impl.CursesContextMenuNativeImpl
 import com.nexustools.genericui.curses.impl.CursesImplInstaller
+import com.nexustools.genericui.curses.impl.CursesProgressBarNativeImpl
+import com.nexustools.genericui.curses.impl.CursesTextNativeImpl
 import com.nexustools.genericui.curses.terminal.CursesColorDepth
 import com.nexustools.genericui.curses.terminal.CursesColorQuantizer
 import com.nexustools.genericui.curses.terminal.CursesHeadlessTerminalDriver
 import com.nexustools.genericui.curses.terminal.CursesInputEvent
+import com.nexustools.genericui.enums.bootstrap.BootstrapType
+import com.nexustools.genericui.enums.bootstrap.FlexDirection
 import com.nexustools.genericui.enums.bootstrap.FontWeight
 import com.nexustools.genericui.enums.bootstrap.OverflowBehavior
+import com.nexustools.genericui.enums.css.CssDisplay
 import com.nexustools.genericui.enums.css.CssFontStyle
 import com.nexustools.genericui.enums.css.CssTextDecoration
 import com.nexustools.genericui.enums.system.BackendTarget
@@ -89,6 +97,31 @@ val cursesCoreAndLayoutSuite: JestSuiteNode = jestSuite("CursesCoreAndLayoutTest
             zIndex = 12
         )
         impl.applyComputedStyle(computed)
+        // Non-styled buttons ignore aesthetic skinning and typography CSS overrides outside Alien.
+        expect(handle.fgColorRgb).toBe(-1)
+        expect(handle.bgColorRgb).toBe(-1)
+        expect(handle.borderColorRgb).toBe(-1)
+        expect(handle.accentColorRgb).toBe(-1)
+        expect(handle.focusRingColorRgb).toBe(-1)
+        expect(handle.fontBold).toBe(false)
+        expect(handle.fontItalic).toBe(false)
+        expect(handle.textUnderline).toBe(false)
+        expect(handle.zIndex).toBe(12)
+
+        // Explicitly Styled* widgets and Alien subtrees (data-style-engine="custom") accept full styles.
+        val styledHandle = CursesWidgetHandle("genericui:styled-component", "styled-component")
+        val styledImpl = CursesBaseNativeImpl(styledHandle)
+        styledImpl.applyComputedStyle(computed)
+        expect(styledHandle.fgColorRgb).toBe(CursesColorQuantizer.rgb(200, 100, 50))
+        expect(styledHandle.bgColorRgb).toBe(CursesColorQuantizer.rgb(10, 20, 30))
+        expect(styledHandle.borderColorRgb).toBe(CursesColorQuantizer.rgb(100, 150, 200))
+        expect(styledHandle.accentColorRgb).toBe(CursesColorQuantizer.rgb(50, 200, 150))
+        expect(styledHandle.focusRingColorRgb).toBe(CursesColorQuantizer.rgb(255, 220, 40))
+        expect(styledHandle.fontBold).toBe(true)
+        expect(styledHandle.fontItalic).toBe(true)
+        expect(styledHandle.textUnderline).toBe(true)
+
+        impl.setAttribute("data-style-engine", "custom")
         expect(handle.fgColorRgb).toBe(CursesColorQuantizer.rgb(200, 100, 50))
         expect(handle.bgColorRgb).toBe(CursesColorQuantizer.rgb(10, 20, 30))
         expect(handle.borderColorRgb).toBe(CursesColorQuantizer.rgb(100, 150, 200))
@@ -97,7 +130,7 @@ val cursesCoreAndLayoutSuite: JestSuiteNode = jestSuite("CursesCoreAndLayoutTest
         expect(handle.fontBold).toBe(true)
         expect(handle.fontItalic).toBe(true)
         expect(handle.textUnderline).toBe(true)
-        expect(handle.zIndex).toBe(12)
+        impl.setAttribute("data-style-engine", null)
 
         impl.applyComponentStyle(ComponentStyle())
         impl.applyComponentBootstrap(ComponentBootstrap())
@@ -195,9 +228,11 @@ val cursesCoreAndLayoutSuite: JestSuiteNode = jestSuite("CursesCoreAndLayoutTest
         val win = CursesWidgetHandle("genericui:window", "window").apply {
             runtimeAttributes["windowHeaderRows"] = 1
             runtimeAttributes["windowFooterRows"] = 1
-            inlineStyleProps["display"] = "flex"
-            inlineStyleProps["flex-direction"] = "column"
-            inlineStyleProps["gap"] = "16px"
+            computedStyle = ComputedStyle(
+                display = CssDisplay.FLEX,
+                flexDirection = FlexDirection.COLUMN,
+                gap = CssLength.px(16)
+            )
         }
         val btn = CursesWidgetHandle("button", "btn").apply { textContent = "Save" }
         val txt = CursesWidgetHandle("span", "text").apply { textContent = "Hello" }
@@ -350,5 +385,67 @@ val cursesCoreAndLayoutSuite: JestSuiteNode = jestSuite("CursesCoreAndLayoutTest
         expect(tray.isDisposed).toBe(true)
 
         CursesLauncher.resetRuntimeState()
+    }
+
+    it("cursesEnforcesNativeFirstStyleAndBootstrapColorPolicy") {
+        val css = ComputedStyle(
+            textColor = RgbaColor(210, 90, 60, 255),
+            backgroundColor = RgbaColor(20, 40, 60, 255),
+            borderColor = RgbaColor(90, 130, 170, 255),
+            accentColor = RgbaColor(40, 180, 120, 255),
+            focusRingColor = RgbaColor(240, 200, 50, 255),
+            fontWeight = FontWeight.BOLD,
+            fontStyle = CssFontStyle.ITALIC,
+            textDecoration = CssTextDecoration.UNDERLINE
+        )
+
+        val button = CursesButtonNativeImpl("btn")
+        expect(button.allowsAestheticStyleSkinning()).toBe(false)
+        expect(button.allowsTypographyStyleOverrides()).toBe(false)
+        expect(button.allowsBootstrapSemanticColors()).toBe(true)
+        button.applyComputedStyle(css)
+        expect(button.nativeWidget.bgColorRgb).toBe(-1)
+        expect(button.nativeWidget.fgColorRgb).toBe(-1)
+
+        val card = CursesContainerNativeImpl("card", "genericui:card")
+        expect(card.allowsAestheticStyleSkinning()).toBe(false)
+        expect(card.allowsBootstrapSemanticColors()).toBe(true)
+        card.applyComputedStyle(css)
+        expect(card.nativeWidget.bgColorRgb).toBe(-1)
+        card.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.INFO })
+        expect(card.effectiveSemanticBootstrapType()).toBe(BootstrapType.INFO)
+        expect(card.resolveSemanticSurface(darkMode = true)).toBeNotNull()
+
+        val badge = CursesTextNativeImpl("badge", "badge")
+        expect(badge.allowsAestheticStyleSkinning()).toBe(false)
+        expect(badge.allowsTypographyStyleOverrides()).toBe(false)
+        expect(badge.allowsBootstrapSemanticColors()).toBe(true)
+        badge.applyComputedStyle(css)
+        expect(badge.nativeWidget.bgColorRgb).toBe(-1)
+        expect(badge.nativeWidget.fgColorRgb).toBe(-1)
+
+        val plainText = CursesTextNativeImpl("p", "")
+        expect(plainText.allowsAestheticStyleSkinning()).toBe(false)
+        expect(plainText.allowsTypographyStyleOverrides()).toBe(true)
+        expect(plainText.allowsBootstrapSemanticColors()).toBe(false)
+        plainText.applyComputedStyle(css)
+        expect(plainText.nativeWidget.bgColorRgb).toBe(-1)
+        expect(plainText.nativeWidget.fgColorRgb).toBe(CursesColorQuantizer.rgb(210, 90, 60))
+        expect(plainText.nativeWidget.fontBold).toBe(true)
+
+        val checkbox = CursesCheckboxNativeImpl()
+        val progressBar = CursesProgressBarNativeImpl()
+        val plainContainer = CursesContainerNativeImpl("vstack", "div")
+        expect(checkbox.allowsBootstrapSemanticColors()).toBe(false)
+        expect(progressBar.allowsBootstrapSemanticColors()).toBe(false)
+        expect(plainContainer.allowsBootstrapSemanticColors()).toBe(false)
+        checkbox.applyComponentBootstrap(ComponentBootstrap().apply { type = BootstrapType.DANGER })
+        expect(checkbox.effectiveSemanticBootstrapType()).toBeNull()
+
+        checkbox.setAttribute("data-style-engine", "custom")
+        expect(checkbox.allowsAestheticStyleSkinning()).toBe(true)
+        expect(checkbox.allowsTypographyStyleOverrides()).toBe(true)
+        expect(checkbox.allowsBootstrapSemanticColors()).toBe(true)
+        expect(checkbox.effectiveSemanticBootstrapType()).toBe(BootstrapType.DANGER)
     }
 }

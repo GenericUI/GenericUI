@@ -353,14 +353,16 @@ object ModuleResGenerator {
         extensionsRootDir: File? = null
     ): Int {
         val normalizedKey = "${category.trim().lowercase()}:${extension.trim().lowercase()}"
+        val minExtByte = 0x20
+        val maxExtByte = 0x7D
+        val span = (maxExtByte - minExtByte) + 1
         fun fnvOffset(key: String): Int {
             var hash = 0x811C9DC5.toInt()
             for (ch in key) {
                 hash = hash xor ch.code
                 hash *= 0x01000193
             }
-            val span = (0x7D - 0x60) + 1
-            return 0x60 + ((hash and 0x7FFF_FFFF) % span)
+            return minExtByte + ((hash and 0x7FFF_FFFF) % span)
         }
         val root = extensionsRootDir ?: return fnvOffset(normalizedKey)
         if (!root.isDirectory) return fnvOffset(normalizedKey)
@@ -386,9 +388,14 @@ object ModuleResGenerator {
         for (key in allKeys) {
             var candidate = fnvOffset(key)
             var attempts = 0
-            while (candidate in used && attempts < 30) {
-                candidate = 0x60 + (((candidate - 0x60) + 1) % 30)
+            while (candidate in used && attempts < span) {
+                candidate = minExtByte + (((candidate - minExtByte) + 1) % span)
                 attempts++
+            }
+            if (candidate in used) {
+                throw org.gradle.api.GradleException(
+                    "Exhausted extension moduleByte space (0x20..0x7D) while assigning $key"
+                )
             }
             used.add(candidate)
             assigned[key] = candidate
@@ -1010,7 +1017,7 @@ subprojects {
         inputs.property("moduleGroupId", moduleGroupId)
         inputs.property("scopePrefix", scopePrefix)
         inputs.property("packageName", packageName)
-        inputs.property("generatorVersion", "v5-zero-bake-nested-r")
+        inputs.property("generatorVersion", "v6-zero-bake-wide-module-byte")
         outputs.dir(ktGenDir)
         outputs.dir(metaGenDir)
 
@@ -1267,6 +1274,7 @@ subprojects {
             val manifestFile = modProj.layout.buildDirectory
                 .file("generated/genericui/module-resources/resources/META-INF/genericui/module-resources/$scopeId.json")
                 .get().asFile
+            inputs.file(manifestFile).optional()
             dependsOn(modProj.tasks.matching { it.name == "generateModuleResources" })
             val isCommon = projPath == ":common"
             val parts = projPath.trimStart(':').split(':').filter { it.isNotEmpty() }
@@ -1292,7 +1300,7 @@ subprojects {
             )
         }
         inputs.file(pluginJarFileProp)
-        inputs.property("precompilerVersion", "v2-system-blink")
+        inputs.property("precompilerVersion", "v3-system-blink-wide-module-byte")
         outputs.dir(systemStylesKtDir)
 
         val outProvider = systemStylesKtDir

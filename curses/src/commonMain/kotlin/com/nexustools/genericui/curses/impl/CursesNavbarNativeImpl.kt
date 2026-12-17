@@ -10,7 +10,7 @@ import com.nexustools.genericui.nativeimpl.navigation.NavbarNativeImpl
 /**
  * Pure-text Curses [NavbarNativeImpl] rendering the brand title and horizontally arranged navigation items.
  */
-class CursesNavbarNativeImpl(
+internal class CursesNavbarNativeImpl(
     val component: Navbar = Navbar(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

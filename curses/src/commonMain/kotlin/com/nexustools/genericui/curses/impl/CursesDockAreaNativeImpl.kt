@@ -9,7 +9,7 @@ import com.nexustools.genericui.nativeimpl.dock.DockAreaNativeImpl
 /**
  * Pure-text Curses [DockAreaNativeImpl] managing a collapsible dock region at [DockPosition].
  */
-class CursesDockAreaNativeImpl(
+internal class CursesDockAreaNativeImpl(
     val component: DockArea = DockArea(DockPosition.RIGHT),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

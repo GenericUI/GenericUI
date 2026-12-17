@@ -177,7 +177,9 @@ object LibPngCodec {
 
         val decompressed = try {
             inflateZlib(compressedIdat, width * height * 4 + height * 2)
-        } catch (_: Throwable) {
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Exception) {
             null
         } ?: return out
         if (decompressed.isEmpty()) return out

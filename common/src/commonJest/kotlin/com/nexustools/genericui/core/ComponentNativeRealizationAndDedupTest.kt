@@ -77,6 +77,8 @@ import com.nexustools.genericui.nativeimpl.tabs.TabNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.MarkdownViewNativeImpl
 import com.nexustools.genericui.nativeimpl.typography.TextNativeImpl
 import com.nexustools.genericui.style.css.ComputedStyle
+import com.nexustools.genericui.threading.DefaultUiThreadDispatcherNativeImpl
+import com.nexustools.genericui.threading.GenericUiThreading
 import com.nexustools.genericui.window.TitleBar
 import com.nexustools.genericui.window.WindowConfiguration
 import com.nexustools.knode.jest.dsl.JestSuite
@@ -145,7 +147,11 @@ private class RecordingTextNativeImpl(prefix: String) :
     CnrRecordingNativeImpl(prefix), TextNativeImpl<Any> {
     private var textValue = ""
     private var maxLinesValue: Int? = null
-    override fun setText(text: String) { textValue = text }
+    var lastSetTextOnUiThread: Boolean? = null
+    override fun setText(text: String) {
+        textValue = text
+        lastSetTextOnUiThread = GenericUiThreading.isOnUiThread()
+    }
     override fun getText(): String = textValue
     override fun setMaxLines(maxLines: Int?) { maxLinesValue = maxLines }
     override fun getMaxLines(): Int? = maxLinesValue
@@ -376,5 +382,144 @@ val componentNativeRealizationAndDedupSuite: JestSuiteNode = jestSuite("Componen
 
         window.dispose()
 
+    }
+
+    it("runOnNativeUiRoutesNonUiNonLogicBackgroundThreadToUiThreadWhenSplitThreadingEnabled") {
+        val previousDispatcher = GenericUiThreading.customDispatcherOverride
+        val workerDispatcher = object : DefaultUiThreadDispatcherNativeImpl(isSplitThreadingEnabled = true) {
+            var simulatingBackgroundWorker: Boolean = false
+            override fun isOnUiThread(): Boolean = !simulatingBackgroundWorker && super.isOnUiThread()
+            override fun isOnLogicThread(): Boolean = !simulatingBackgroundWorker && super.isOnLogicThread()
+            override fun dispatchToUi(block: () -> Unit) {
+                enqueueUiTask(block)
+                if (!simulatingBackgroundWorker && logicExecutionDepth == 0) {
+                    drainUiQueue()
+                }
+            }
+        }
+        GenericUiThreading.customDispatcherOverride = workerDispatcher
+        var window: Window? = null
+        try {
+            val factory = RecordingNativeFactory()
+            GenericUI.initialize(factory)
+
+            val label = Label("Initial")
+            val root = Container().apply { addChild(label) }
+            window = Window("Worker Routing").apply {
+                setContent(root)
+                show(factory)
+            }
+            val textImpl = label.nativeImpl as RecordingTextNativeImpl
+            expect(textImpl.getText()).toEqual("Initial")
+
+            // Simulate a background worker (e.g., Dispatchers.Default / KNode worker):
+            // neither on UI thread nor on Logic thread.
+            workerDispatcher.simulatingBackgroundWorker = true
+            expect(GenericUiThreading.isOnUiThread()).toBe(false)
+            expect(GenericUiThreading.isOnLogicThread()).toBe(false)
+
+            label.text = "WorkerUpdate"
+            // Mutation must be queued to UI thread rather than executed inline on the worker thread.
+            expect(textImpl.getText()).toEqual("Initial")
+
+            workerDispatcher.simulatingBackgroundWorker = false
+            GenericUiThreading.flushAllQueues()
+            expect(textImpl.getText()).toEqual("WorkerUpdate")
+            expect(textImpl.lastSetTextOnUiThread).toBe(true)
+        } finally {
+            workerDispatcher.simulatingBackgroundWorker = false
+            window?.dispose()
+            GenericUiThreading.customDispatcherOverride = previousDispatcher
+        }
+    }
+
+    it("removeChildAndClearChildrenDisposeDetachedPeersAndAllowCleanReattach") {
+        val factory = RecordingNativeFactory()
+        GenericUI.initialize(factory)
+
+        val window = Window("Detach Reattach")
+        val parentA = Container("parent-a")
+        val parentB = Container("parent-b")
+        val wrapper = Container("wrapper")
+        val leaf = Button("Move Me")
+        wrapper.addChild(leaf)
+        parentA.addChild(wrapper)
+
+        val root = Container("root").apply {
+            addChild(parentA)
+            addChild(parentB)
+        }
+        window.setContent(root)
+        window.show(factory)
+
+        val wrapperImpl1 = wrapper.nativeImpl as RecordingContainerNativeImpl
+        val leafImpl1 = leaf.nativeImpl as RecordingButtonNativeImpl
+        expect(wrapperImpl1.isDisposed).toBe(false)
+        expect(leafImpl1.isDisposed).toBe(false)
+
+        // Removing wrapper disposes wrapper & leaf native peers and clears nativeImpl so re-attach works
+        expect(parentA.removeChild(wrapper)).toBe(true)
+        expect(wrapperImpl1.isDisposed).toBe(true)
+        expect(leafImpl1.isDisposed).toBe(true)
+        expect(wrapper.nativeImpl).toBeNull()
+        expect(leaf.nativeImpl).toBeNull()
+        expect(wrapper.isDisposed).toBe(false)
+        expect(leaf.isDisposed).toBe(false)
+
+        // Re-attaching wrapper to parentB cleanly creates fresh native peers
+        parentB.addChild(wrapper)
+        val wrapperImpl2 = wrapper.nativeImpl as? RecordingContainerNativeImpl
+        val leafImpl2 = leaf.nativeImpl as? RecordingButtonNativeImpl
+        expect(wrapperImpl2).toBeNotNull()
+        expect(leafImpl2).toBeNotNull()
+        expect(wrapperImpl2 !== wrapperImpl1).toBe(true)
+        expect(leafImpl2 !== leafImpl1).toBe(true)
+        expect(wrapperImpl2?.isDisposed).toBe(false)
+        expect(leafImpl2?.isDisposed).toBe(false)
+
+        // clearChildren disposes detached peers cleanly too
+        parentB.clearChildren()
+        expect(wrapperImpl2?.isDisposed).toBe(true)
+        expect(leafImpl2?.isDisposed).toBe(true)
+        expect(wrapper.nativeImpl).toBeNull()
+        expect(leaf.nativeImpl).toBeNull()
+
+        window.dispose()
+    }
+
+    it("addChildReparentingPreservesLiveNativePeersWithoutDisposalOrReallocation") {
+        val factory = RecordingNativeFactory()
+        GenericUI.initialize(factory)
+
+        val window = Window("Reparent Preserve")
+        val parentA = Container("parent-a")
+        val parentB = Container("parent-b")
+        val wrapper = Container("wrapper")
+        val leaf = Button("Persistent Leaf")
+        wrapper.addChild(leaf)
+        parentA.addChild(wrapper)
+
+        val root = Container("root").apply {
+            addChild(parentA)
+            addChild(parentB)
+        }
+        window.setContent(root)
+        window.show(factory)
+
+        val wrapperImpl = wrapper.nativeImpl as RecordingContainerNativeImpl
+        val leafImpl = leaf.nativeImpl as RecordingButtonNativeImpl
+        expect(wrapperImpl.isDisposed).toBe(false)
+        expect(leafImpl.isDisposed).toBe(false)
+
+        // Reparenting via addChild onto another container preserves realized native peers
+        parentB.addChild(wrapper)
+        expect(wrapper.parent === parentB).toBe(true)
+        expect(parentA.children.isEmpty()).toBe(true)
+        expect(wrapper.nativeImpl === wrapperImpl).toBe(true)
+        expect(leaf.nativeImpl === leafImpl).toBe(true)
+        expect(wrapperImpl.isDisposed).toBe(false)
+        expect(leafImpl.isDisposed).toBe(false)
+
+        window.dispose()
     }
 }

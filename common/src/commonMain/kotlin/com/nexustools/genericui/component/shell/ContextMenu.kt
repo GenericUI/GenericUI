@@ -7,6 +7,7 @@ import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.event.KeyShortcut
 import com.nexustools.genericui.exception.NativeUninitializedException
 import com.nexustools.genericui.nativeimpl.shell.ContextMenuNativeImpl
+import com.nexustools.genericui.threading.GenericUiThreading
 
 class ContextMenu : AbstractContainer("dropdown-menu") {
     init {
@@ -70,13 +71,22 @@ class ContextMenu : AbstractContainer("dropdown-menu") {
         lastShownX = x
         lastShownY = y
         lastAnchor = anchor
-        val impl = ensureNativeImpl() as? ContextMenuNativeImpl<*>
-            ?: throw NativeUninitializedException("ContextMenu", "showAt")
-        impl.showAt(anchor?.nativeImpl, x, y)
+        val presentOnUi: () -> Unit = {
+            if (isShowing && !isDisposed) {
+                val impl = ensureNativeImpl() as? ContextMenuNativeImpl<*>
+                    ?: throw NativeUninitializedException("ContextMenu", "showAt")
+                impl.showAt(anchor?.nativeImpl, x, y)
+            }
+        }
+        if (!GenericUiThreading.isOnUiThread() && GenericUiThreading.isSplitThreadingEnabled) {
+            GenericUiThreading.runOnUi(presentOnUi)
+        } else {
+            presentOnUi()
+        }
     }
 
     fun hide() {
         isShowing = false
-        typedNative<ContextMenuNativeImpl<*>>()?.hide()
+        runOnNativeUi { (it as? ContextMenuNativeImpl<*>)?.hide() }
     }
 }

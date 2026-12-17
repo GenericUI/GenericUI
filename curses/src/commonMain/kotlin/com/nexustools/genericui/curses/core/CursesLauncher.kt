@@ -11,6 +11,7 @@ import com.nexustools.genericui.curses.terminal.CursesTerminalDriver
 import com.nexustools.genericui.curses.terminal.PlatformCursesDriverFactory
 import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.event.PointerEvent
+import com.nexustools.genericui.event.PopupMouseCaptureManager
 import com.nexustools.genericui.event.WheelEvent
 import com.nexustools.genericui.threading.GenericUiThreading
 import com.nexustools.knode.loop.KNodeEventLoop
@@ -31,6 +32,7 @@ object CursesLauncher {
     private val rootHandles = mutableListOf<CursesWidgetHandle>()
     private var relayoutRequested: Boolean = true
     private var repaintRequested: Boolean = true
+    private var hoveredHandle: CursesWidgetHandle? = null
 
     val layoutController: CursesLayoutController = CursesLayoutController()
     val focusManager: CursesFocusManager = CursesFocusManager()
@@ -74,6 +76,7 @@ object CursesLauncher {
         relayoutRequested = true
         repaintRequested = true
         focusManager.clearFocus()
+        hoveredHandle = null
         rootHandles.clear()
         activeRootHandle = null
     }
@@ -226,33 +229,41 @@ object CursesLauncher {
                     return
                 }
                 val focused = focusManager.focusedHandle
-                val keyEvent = KeyEvent(
-                    key = event.key,
+                val target = focused ?: root
+                val normalizedKey = KeyEvent.normalizeKeyName(event.key).ifEmpty { event.key }
+                val keyDownEvent = KeyEvent(
+                    key = normalizedKey,
                     code = event.code,
                     shiftKey = event.shift,
                     ctrlKey = event.ctrl,
                     altKey = event.alt,
                     metaKey = event.meta,
-                    isTargetTextInput = focused?.tag?.lowercase()?.let {
-                        it.contains("input") || it.contains("textarea") || it.contains("textfield")
-                    } == true
+                    isTargetTextInput = focusManager.isEditableTextInputHandle(focused)
                 )
+                if (root?.onShortcutKeyDown?.invoke(keyDownEvent) == true) {
+                    requestRepaint()
+                    return
+                }
+                val keyUpEvent = keyDownEvent.copy()
 
-                var cur = focused ?: root
+                val keyDownStopped = if (target != null) dispatchKeyDown(target, keyDownEvent) else false
+
+                var cur = target
                 var handled = false
-                while (cur != null && !handled) {
-                    if (cur.isEnabled && cur.isVisible) {
-                        cur.onKeyDown?.invoke(keyEvent)
-                        if (cur.onKeyEvent?.invoke(event) == true) {
+                if (!keyDownStopped) {
+                    while (cur != null && !handled) {
+                        if (cur.isEnabled && cur.isVisible && cur.onKeyEvent?.invoke(event) == true) {
                             handled = true
+                        } else {
+                            cur = cur.parent
                         }
-                        cur.onKeyUp?.invoke(keyEvent)
                     }
-                    cur = cur.parent
                 }
 
-                if (!handled && root != null) {
-                    when (event.key) {
+                val keyUpStopped = if (target != null) dispatchKeyUp(target, keyUpEvent) else false
+
+                if (!handled && !keyDownStopped && root != null) {
+                    when (normalizedKey) {
                         "Tab" -> {
                             if (event.shift) focusManager.focusPrevious(root) else focusManager.focusNext(root)
                             requestRepaint()
@@ -274,13 +285,14 @@ object CursesLauncher {
                             requestRepaint()
                         }
                         "Enter", " " -> {
-                            if (focused != null && !keyEvent.isTargetTextInput) {
-                                focused.onClick?.invoke()
+                            if (focused != null && !keyDownEvent.isTargetTextInput) {
+                                dispatchClick(focused)
                                 requestRepaint()
                             }
                         }
+                        else -> if (keyDownStopped || keyUpStopped) requestRepaint()
                     }
-                } else if (handled) {
+                } else if (handled || keyDownStopped || keyUpStopped) {
                     requestRepaint()
                 }
             }
@@ -302,8 +314,6 @@ object CursesLauncher {
                     ctrlKey = event.ctrl,
                     altKey = event.alt
                 )
-                val localX = event.x - hit.cellX
-                val localY = event.y - hit.cellY
 
                 var cur: CursesWidgetHandle? = hit
                 var handled = false
@@ -319,27 +329,37 @@ object CursesLauncher {
                     CursesInputEvent.MouseAction.PRESS -> {
                         focusManager.handleMouseFocus(root, event.x, event.y)
                         hit.isActivePressed = true
-                        hit.onPointerDown?.invoke(pointerEvent)
+                        dispatchPointerDown(hit, pointerEvent)
                         if (event.button == 2) {
-                            hit.onContextMenu?.invoke(pointerEvent)
+                            dispatchContextMenu(hit, pointerEvent.copy())
                         }
                         requestRepaint()
                     }
                     CursesInputEvent.MouseAction.RELEASE -> {
                         val wasPressed = hit.isActivePressed
                         hit.isActivePressed = false
-                        hit.onPointerUp?.invoke(pointerEvent)
+                        dispatchPointerUp(hit, pointerEvent)
                         if (wasPressed && event.button == 0) {
-                            hit.onClick?.invoke()
+                            dispatchClick(hit)
                         }
                         requestRepaint()
                     }
                     CursesInputEvent.MouseAction.MOVE, CursesInputEvent.MouseAction.DRAG -> {
-                        hit.onPointerMove?.invoke(pointerEvent)
+                        if (hoveredHandle !== hit) {
+                            hoveredHandle?.let { prev ->
+                                prev.isHovered = false
+                                dispatchPointerLeave(prev, pointerEvent.copy())
+                            }
+                            hoveredHandle = hit
+                            hit.isHovered = true
+                            dispatchPointerEnter(hit, pointerEvent.copy())
+                        }
+                        dispatchPointerMove(hit, pointerEvent)
                     }
                     CursesInputEvent.MouseAction.WHEEL_UP, CursesInputEvent.MouseAction.WHEEL_DOWN -> {
                         val deltaY = if (event.action == CursesInputEvent.MouseAction.WHEEL_UP) -1f else 1f
-                        hit.onWheel?.invoke(
+                        dispatchWheel(
+                            hit,
                             WheelEvent(
                                 x = px,
                                 y = py,
@@ -354,6 +374,114 @@ object CursesLauncher {
                     }
                 }
             }
+        }
+    }
+
+    internal fun dispatchPointerDown(target: CursesWidgetHandle, event: PointerEvent): Boolean {
+        if (!target.isEnabled || !target.isVisible) return event.isPropagationStopped
+        if (PopupMouseCaptureManager.interceptPointerDown(event.x, event.y, target)) {
+            return event.isPropagationStopped
+        }
+        return bubbleStoppable(target, { event.isPropagationStopped }) { cur ->
+            cur.onPointerDown?.invoke(event)
+        }
+    }
+
+    internal fun dispatchPointerMove(target: CursesWidgetHandle, event: PointerEvent): Boolean {
+        if (!target.isEnabled || !target.isVisible) return event.isPropagationStopped
+        return bubbleStoppable(target, { event.isPropagationStopped }) { cur ->
+            cur.onPointerMove?.invoke(event)
+        }
+    }
+
+    internal fun dispatchPointerUp(target: CursesWidgetHandle, event: PointerEvent): Boolean {
+        if (!target.isEnabled || !target.isVisible) return event.isPropagationStopped
+        if (PopupMouseCaptureManager.interceptPointerUp(event.x, event.y, target)) {
+            return event.isPropagationStopped
+        }
+        return bubbleStoppable(target, { event.isPropagationStopped }) { cur ->
+            cur.onPointerUp?.invoke(event)
+        }
+    }
+
+    internal fun dispatchClick(target: CursesWidgetHandle) {
+        if (!target.isEnabled || !target.isVisible) return
+        if (PopupMouseCaptureManager.interceptClick(Float.NaN, Float.NaN, target)) return
+        bubbleSimple(target) { cur -> cur.onClick?.invoke() }
+    }
+
+    internal fun dispatchDoubleClick(target: CursesWidgetHandle) {
+        if (!target.isEnabled || !target.isVisible) return
+        bubbleSimple(target) { cur -> cur.onDoubleClick?.invoke() }
+    }
+
+    internal fun dispatchContextMenu(target: CursesWidgetHandle, event: PointerEvent): Boolean {
+        if (!target.isEnabled || !target.isVisible) return event.isPropagationStopped
+        return bubbleStoppable(target, { event.isPropagationStopped }) { cur ->
+            cur.onContextMenu?.invoke(event)
+        }
+    }
+
+    internal fun dispatchWheel(target: CursesWidgetHandle, event: WheelEvent): Boolean {
+        if (!target.isEnabled || !target.isVisible) return event.isPropagationStopped
+        return bubbleStoppable(target, { event.isPropagationStopped }) { cur ->
+            cur.onWheel?.invoke(event)
+        }
+    }
+
+    internal fun dispatchKeyDown(target: CursesWidgetHandle, event: KeyEvent): Boolean {
+        if (!target.isEnabled || !target.isVisible) return event.isPropagationStopped
+        return bubbleStoppable(target, { event.isPropagationStopped }) { cur ->
+            cur.onKeyDown?.invoke(event)
+        }
+    }
+
+    internal fun dispatchKeyUp(target: CursesWidgetHandle, event: KeyEvent): Boolean {
+        if (!target.isEnabled || !target.isVisible) return event.isPropagationStopped
+        return bubbleStoppable(target, { event.isPropagationStopped }) { cur ->
+            cur.onKeyUp?.invoke(event)
+        }
+    }
+
+    internal fun dispatchPointerEnter(target: CursesWidgetHandle, event: PointerEvent) {
+        if (target.isEnabled && target.isVisible) {
+            target.onPointerEnter?.invoke(event)
+        }
+    }
+
+    internal fun dispatchPointerLeave(target: CursesWidgetHandle, event: PointerEvent) {
+        if (target.isEnabled && target.isVisible) {
+            target.onPointerLeave?.invoke(event)
+        }
+    }
+
+    private inline fun bubbleStoppable(
+        target: CursesWidgetHandle,
+        isStopped: () -> Boolean,
+        invoke: (CursesWidgetHandle) -> Unit
+    ): Boolean {
+        if (isStopped()) return true
+        var cur: CursesWidgetHandle? = target
+        while (cur != null) {
+            if (cur.isEnabled && cur.isVisible) {
+                invoke(cur)
+                if (isStopped()) break
+            }
+            cur = cur.parent
+        }
+        return isStopped()
+    }
+
+    private inline fun bubbleSimple(
+        target: CursesWidgetHandle,
+        invoke: (CursesWidgetHandle) -> Unit
+    ) {
+        var cur: CursesWidgetHandle? = target
+        while (cur != null) {
+            if (cur.isEnabled && cur.isVisible) {
+                invoke(cur)
+            }
+            cur = cur.parent
         }
     }
 }

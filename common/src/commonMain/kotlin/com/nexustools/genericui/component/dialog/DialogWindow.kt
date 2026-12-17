@@ -28,6 +28,7 @@ import com.nexustools.genericui.geometry.Rect
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.nativeimpl.dialog.DialogWindowNativeImpl
 import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
+import com.nexustools.genericui.threading.GenericUiThreading
 import com.nexustools.genericui.window.IWindow
 import com.nexustools.genericui.window.TitleBar
 import com.nexustools.genericui.window.TitleCapabilities
@@ -70,10 +71,15 @@ open class DialogWindow(
     var title: String = title
         set(value) {
             field = value
-            typedNative<DialogWindowNativeImpl<*>>()?.setTitle(value)
+            runOnNativeUi { (it as? DialogWindowNativeImpl<*>)?.setTitle(value) }
         }
 
-    override fun getTitle(): String = typedNative<DialogWindowNativeImpl<*>>()?.getTitle() ?: title
+    override fun getTitle(): String =
+        if (!GenericUiThreading.isOnUiThread() && GenericUiThreading.isSplitThreadingEnabled) {
+            title
+        } else {
+            typedNative<DialogWindowNativeImpl<*>>()?.getTitle() ?: title
+        }
 
     override fun setTitle(title: String) {
         this.title = title
@@ -149,7 +155,7 @@ open class DialogWindow(
         windowBoundsState = Rect(windowBoundsState.x, windowBoundsState.y, size.width, size.height)
         style.width = com.nexustools.genericui.style.css.CssLength.px(size.width)
         style.height = com.nexustools.genericui.style.css.CssLength.px(size.height)
-        typedNative<DialogWindowNativeImpl<*>>()?.setBounds(windowBoundsState.x, windowBoundsState.y, size.width, size.height)
+        runOnNativeUi { (it as? DialogWindowNativeImpl<*>)?.setBounds(windowBoundsState.x, windowBoundsState.y, size.width, size.height) }
         onResizeListener?.invoke(
             WindowConfiguration(
                 widthPx = size.width,
@@ -190,7 +196,7 @@ open class DialogWindow(
             windowBoundsState = value
             style.width = com.nexustools.genericui.style.css.CssLength.px(value.width)
             style.height = com.nexustools.genericui.style.css.CssLength.px(value.height)
-            typedNative<DialogWindowNativeImpl<*>>()?.setBounds(value.x, value.y, value.width, value.height)
+            runOnNativeUi { (it as? DialogWindowNativeImpl<*>)?.setBounds(value.x, value.y, value.width, value.height) }
             if (sizeChanged) {
                 onResizeListener?.invoke(
                     WindowConfiguration(
@@ -226,13 +232,13 @@ open class DialogWindow(
     override var isClosable: Boolean = true
         set(value) {
             field = value
-            typedNative<DialogWindowNativeImpl<*>>()?.setClosable(value)
+            runOnNativeUi { (it as? DialogWindowNativeImpl<*>)?.setClosable(value) }
         }
 
     var dismissOnBackdropClick: Boolean = true
         set(value) {
             field = value
-            typedNative<DialogWindowNativeImpl<*>>()?.setDismissOnBackdropClick(value)
+            runOnNativeUi { (it as? DialogWindowNativeImpl<*>)?.setDismissOnBackdropClick(value) }
         }
     override val isMinimizable: Boolean = false
     override val isMaximizable: Boolean = false
@@ -241,7 +247,7 @@ open class DialogWindow(
     override var isModal: Boolean = modal
         set(value) {
             field = value
-            typedNative<DialogWindowNativeImpl<*>>()?.setModal(value)
+            runOnNativeUi { (it as? DialogWindowNativeImpl<*>)?.setModal(value) }
         }
 
     override val isToolWindow: Boolean = false
@@ -250,7 +256,7 @@ open class DialogWindow(
     var presentationStyle: DialogPresentationStyle = presentationStyle
         set(value) {
             field = value
-            typedNative<DialogWindowNativeImpl<*>>()?.setPresentationStyle(value)
+            runOnNativeUi { (it as? DialogWindowNativeImpl<*>)?.setPresentationStyle(value) }
         }
 
     @get:JvmName("isFullscreenProperty")
@@ -258,7 +264,7 @@ open class DialogWindow(
     var isFullscreen: Boolean = false
         set(value) {
             field = value
-            typedNative<DialogWindowNativeImpl<*>>()?.setFullscreen(value)
+            runOnNativeUi { (it as? DialogWindowNativeImpl<*>)?.setFullscreen(value) }
         }
 
     override fun isFullscreen(): Boolean = isFullscreen
@@ -468,25 +474,34 @@ open class DialogWindow(
         }
         nativeCloseDispatched = false
         isWindowShown = true
-        isVisible = true
         isWindowFocused = true
-        if (resolvedFactory.isStyleSheetEngineEnabled) {
-            Application.current?.applyActiveStyleSheetsTo(this, refreshThemeDependents = false)
+        val presentOnUi: () -> Unit = {
+            if (isWindowShown && !nativeCloseDispatched && !isDisposed) {
+                isVisible = true
+                if (resolvedFactory.isStyleSheetEngineEnabled) {
+                    Application.current?.applyActiveStyleSheetsTo(this, refreshThemeDependents = false)
+                }
+                val impl = ensureNativeImpl() as? DialogWindowNativeImpl<*>
+                    ?: throw NativeUninitializedException(targetName, "open")
+                syncTitleBarComponents()
+                val ownerNative = if (resolvedOwner?.isWindowShown == true) {
+                    resolvedOwner.ensureNativeImpl() as? WindowNativeImpl<*>
+                } else {
+                    null
+                }
+                if (hasExplicitSize) {
+                    impl.setBounds(windowBoundsState.x, windowBoundsState.y, windowBoundsState.width, windowBoundsState.height)
+                }
+                impl.showDialog(ownerNative)
+                fragmentContainer?.ensureActiveFragmentStartedAndResumed()
+                onFocusListener?.invoke(true)
+            }
         }
-        val impl = ensureNativeImpl() as? DialogWindowNativeImpl<*>
-            ?: throw NativeUninitializedException(targetName, "open")
-        syncTitleBarComponents()
-        val ownerNative = if (resolvedOwner?.isWindowShown == true) {
-            resolvedOwner.ensureNativeImpl() as? WindowNativeImpl<*>
+        if (!GenericUiThreading.isOnUiThread() && GenericUiThreading.isSplitThreadingEnabled) {
+            GenericUiThreading.runOnUi(presentOnUi)
         } else {
-            null
+            presentOnUi()
         }
-        if (hasExplicitSize) {
-            impl.setBounds(windowBoundsState.x, windowBoundsState.y, windowBoundsState.width, windowBoundsState.height)
-        }
-        impl.showDialog(ownerNative)
-        fragmentContainer?.ensureActiveFragmentStartedAndResumed()
-        onFocusListener?.invoke(true)
     }
 
     override fun addChild(child: AbstractComponent, index: Int) {
@@ -496,9 +511,6 @@ open class DialogWindow(
             index
         }
         super.addChild(child, resolvedIndex)
-        if (isWindowShown && (resolveActiveFactory() ?: GenericUI.activeFactory)?.isStyleSheetEngineEnabled != false) {
-            Application.current?.applyActiveStyleSheetsTo(child)
-        }
     }
 
     override fun show(factory: NativeFactory?) {
@@ -509,10 +521,9 @@ open class DialogWindow(
     }
 
     override fun hide() {
-        val impl = typedNative<DialogWindowNativeImpl<*>>()
-        if (impl != null && !nativeCloseDispatched) {
+        if (nativeImpl != null && !nativeCloseDispatched) {
             nativeCloseDispatched = true
-            impl.closeDialog()
+            runOnNativeUi { (it as? DialogWindowNativeImpl<*>)?.closeDialog() }
         }
         currentOwnerWindow?.unregisterAttachedDialogWindow(this)
         isVisible = false
@@ -526,10 +537,9 @@ open class DialogWindow(
     override fun close() {
         if (isHandlingClose) return
         if (onCloseRequestedListener?.invoke() == false) return
-        val impl = typedNative<DialogWindowNativeImpl<*>>()
-        if (impl != null && !nativeCloseDispatched) {
+        if (nativeImpl != null && !nativeCloseDispatched) {
             nativeCloseDispatched = true
-            impl.closeDialog()
+            runOnNativeUi { (it as? DialogWindowNativeImpl<*>)?.closeDialog() }
         }
         finalizeDialogClose()
     }
@@ -541,10 +551,9 @@ open class DialogWindow(
         }
         isHandlingClose = true
         try {
-            val impl = typedNative<DialogWindowNativeImpl<*>>()
-            if (impl != null && !nativeCloseDispatched) {
+            if (nativeImpl != null && !nativeCloseDispatched) {
                 nativeCloseDispatched = true
-                impl.closeDialog()
+                runOnNativeUi { (it as? DialogWindowNativeImpl<*>)?.closeDialog() }
             }
             currentOwnerWindow?.unregisterAttachedDialogWindow(this)
             currentOwnerWindow = null
@@ -660,19 +669,24 @@ open class DialogWindow(
     override fun syncStateToNative() {
         super.syncStateToNative()
         val impl = typedNative<DialogWindowNativeImpl<*>>() ?: return
-        impl.setTitle(title)
-        impl.setModal(isModal)
-        impl.setClosable(isClosable)
-        impl.setDismissOnBackdropClick(dismissOnBackdropClick)
-        impl.setPresentationStyle(presentationStyle)
-        impl.setFullscreen(isFullscreen)
-        if (hasExplicitSize) {
-            impl.setBounds(windowBoundsState.x, windowBoundsState.y, windowBoundsState.width, windowBoundsState.height)
+        impl.beginBatchAttach()
+        try {
+            impl.setTitle(title)
+            impl.setModal(isModal)
+            impl.setClosable(isClosable)
+            impl.setDismissOnBackdropClick(dismissOnBackdropClick)
+            impl.setPresentationStyle(presentationStyle)
+            impl.setFullscreen(isFullscreen)
+            if (hasExplicitSize) {
+                impl.setBounds(windowBoundsState.x, windowBoundsState.y, windowBoundsState.width, windowBoundsState.height)
+            }
+            impl.setOnDialogClosed {
+                finalizeDialogClose()
+            }
+            syncTitleBarComponents()
+        } finally {
+            impl.endBatchAttach()
         }
-        impl.setOnDialogClosed {
-            finalizeDialogClose()
-        }
-        syncTitleBarComponents()
     }
 
     companion object {

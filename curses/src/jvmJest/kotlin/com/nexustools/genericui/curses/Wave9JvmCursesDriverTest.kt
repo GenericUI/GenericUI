@@ -3,32 +3,19 @@ package com.nexustools.genericui.curses
 import com.nexustools.genericui.curses.terminal.CursesColorDepth
 import com.nexustools.genericui.curses.terminal.CursesInputEvent
 import com.nexustools.genericui.curses.terminal.JvmCursesTerminalDriver
+import com.nexustools.genericui.curses.terminal.JvmNativeTerminalBridge
 import com.nexustools.knode.jest.dsl.JestSuite
 import com.nexustools.knode.jest.dsl.JestSuiteNode
 import com.nexustools.knode.jest.dsl.expect
 import com.nexustools.knode.jest.dsl.jestSuite
+import com.nexustools.knode.runtime.KNodeProcess
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
-import java.io.InputStream
-import java.io.OutputStream
-import java.nio.charset.StandardCharsets
-
-private class FakeSttyProcess(
-    private val stdoutText: String,
-    private val code: Int
-) : Process() {
-    override fun getOutputStream(): OutputStream = ByteArrayOutputStream()
-    override fun getInputStream(): InputStream = ByteArrayInputStream(stdoutText.toByteArray(StandardCharsets.UTF_8))
-    override fun getErrorStream(): InputStream = ByteArrayInputStream(ByteArray(0))
-    override fun waitFor(): Int = code
-    override fun exitValue(): Int = code
-    override fun destroy() {}
-}
 
 @JestSuite
 val wave9JvmCursesDriverSuite: JestSuiteNode = jestSuite("Wave9JvmCursesDriverTest") {
 
-    it("covers JvmCursesTerminalDriver color depth branches, stty raw/restore, terminalSize, and interrupted pollInput", timeoutMs = 10_000L) {
+    it("covers JvmCursesTerminalDriver color depth branches, native raw/restore, terminalSize, SIGWINCH, and interrupted pollInput", timeoutMs = 10_000L) {
         // 1. Color depth variants
         val truecolorDriver = JvmCursesTerminalDriver(
             input = ByteArrayInputStream(ByteArray(0)),
@@ -72,10 +59,10 @@ val wave9JvmCursesDriverSuite: JestSuiteNode = jestSuite("Wave9JvmCursesDriverTe
         )
         expect(fallbackColorDriver.colorDepth).toEqual(CursesColorDepth.TRUECOLOR)
 
-        // 2. Non-Windows console + stty raw mode, restoreMode, terminalSize, and Resize event
-        val sttyCalls = mutableListOf<List<String>>()
-        var sttySizeReply = "36 110"
-        var sttyExitCode = 0
+        // 2. Console + native bridge raw mode, restoreMode, terminalSize, SIGWINCH resize, and fallback
+        var rawEnteredCount = 0
+        var rawRestoredCount = 0
+        var queriedSize: Pair<Int, Int>? = 110 to 36
         val linuxDriver = JvmCursesTerminalDriver(
             input = ByteArrayInputStream(ByteArray(0)),
             outputStream = ByteArrayOutputStream(),
@@ -88,41 +75,57 @@ val wave9JvmCursesDriverSuite: JestSuiteNode = jestSuite("Wave9JvmCursesDriverTe
                 }
             },
             hasConsoleProvider = { true },
-            processStarter = { cmd ->
-                sttyCalls.add(cmd)
-                val out = if (cmd.contains("size")) sttySizeReply else "saved-stty-state"
-                FakeSttyProcess(out, sttyExitCode)
+            nativeTerminalBridge = object : JvmNativeTerminalBridge {
+                override fun queryTerminalSize(): Pair<Int, Int>? = queriedSize
+                override fun enterRawMode(): Boolean {
+                    rawEnteredCount++
+                    return true
+                }
+                override fun restoreRawMode(): Boolean {
+                    rawRestoredCount++
+                    return true
+                }
             }
         )
         linuxDriver.enableRawMode()
-        expect(sttyCalls.any { it.contains("-g") }).toBe(true)
-        expect(sttyCalls.any { it.contains("raw") }).toBe(true)
+        expect(rawEnteredCount).toEqual(1)
 
         expect(linuxDriver.terminalSize()).toEqual(110 to 36)
         val resizeEvents = linuxDriver.pollInput(timeoutMs = 0)
         expect(resizeEvents.any { it == CursesInputEvent.Resize(110, 36) }).toBe(true)
 
-        // Non-zero stty exit code falls back to COLUMNS / LINES
-        sttyExitCode = 1
+        // SIGWINCH triggers immediate size refresh on next pollInput
+        queriedSize = 132 to 44
+        KNodeProcess.emit("SIGWINCH")
+        val sigwinchResize = linuxDriver.pollInput(timeoutMs = 0)
+        expect(sigwinchResize.any { it == CursesInputEvent.Resize(132, 44) }).toBe(true)
+
+        // Null native size falls back cleanly to COLUMNS / LINES
+        queriedSize = null
         expect(linuxDriver.terminalSize()).toEqual(90 to 30)
 
-        // Throwing processStarter falls back safely
-        val throwingDriver = JvmCursesTerminalDriver(
+        // Unavailable native bridge falls back safely
+        val fallbackDriver = JvmCursesTerminalDriver(
             input = ByteArrayInputStream(ByteArray(0)),
             outputStream = ByteArrayOutputStream(),
             osNameProvider = { "Linux" },
             hasConsoleProvider = { true },
-            processStarter = { throw RuntimeException("stty missing") }
+            nativeTerminalBridge = object : JvmNativeTerminalBridge {
+                override fun queryTerminalSize(): Pair<Int, Int>? = null
+                override fun enterRawMode(): Boolean = false
+                override fun restoreRawMode(): Boolean = false
+            }
         )
-        throwingDriver.enableRawMode()
-        expect(throwingDriver.terminalSize()).toEqual(80 to 24)
-        throwingDriver.restoreMode()
+        fallbackDriver.enableRawMode()
+        expect(fallbackDriver.terminalSize()).toEqual(80 to 24)
+        fallbackDriver.restoreMode()
+        fallbackDriver.close()
 
-        sttyExitCode = 0
         linuxDriver.restoreMode()
-        expect(sttyCalls.any { it.contains("saved-stty-state") }).toBe(true)
+        expect(rawRestoredCount).toEqual(1)
+        linuxDriver.close()
 
-        // 3. pollInput sleep + InterruptedException catch
+        // 3. pollInput wait + InterruptedException catch
         val interruptDriver = JvmCursesTerminalDriver(
             input = ByteArrayInputStream(ByteArray(0)),
             outputStream = ByteArrayOutputStream()
@@ -131,5 +134,6 @@ val wave9JvmCursesDriverSuite: JestSuiteNode = jestSuite("Wave9JvmCursesDriverTe
         val interruptedEvents = interruptDriver.pollInput(timeoutMs = 20)
         expect(interruptedEvents.isEmpty()).toBe(true)
         Thread.interrupted()
+        interruptDriver.close()
     }
 }

@@ -81,7 +81,8 @@ import com.nexustools.knode.jest.dsl.jestSuite
 
 private class StyleCovNativeContainerImpl(
     prefix: String,
-    private val enableNativeTransitions: Boolean = false
+    private val enableNativeTransitions: Boolean = false,
+    private val cancelPreviousSynchronously: Boolean = false
 ) : ContainerNativeImpl<Any> {
     override val nativeWidget: Any = prefix
     override val componentClassPrefix: String = prefix
@@ -117,6 +118,11 @@ private class StyleCovNativeContainerImpl(
         onComplete: () -> Unit
     ): Boolean {
         nativeTransitionCalls.add(property)
+        if (cancelPreviousSynchronously && pendingComplete.isNotEmpty()) {
+            val previous = pendingComplete.toList()
+            pendingComplete.clear()
+            previous.forEach { it() }
+        }
         pendingComplete.add(onComplete)
         return enableNativeTransitions
     }
@@ -201,7 +207,8 @@ private class StyleCovWindowNativeImpl : WindowNativeImpl<Any> {
 }
 
 private class StyleCovFactory(
-    private val enableNativeTransitions: Boolean = false
+    private val enableNativeTransitions: Boolean = false,
+    private val cancelPreviousSynchronously: Boolean = false
 ) : NativeFactory {
     val createdContainers = mutableListOf<StyleCovNativeContainerImpl>()
     private fun unsupported(): Nothing = throw UnsupportedOperationException("Unused")
@@ -220,7 +227,11 @@ private class StyleCovFactory(
     override fun createDockWindow(): DockWindowNativeImpl<*> = unsupported()
     override fun createToolPalette(): ToolPaletteNativeImpl<*> = unsupported()
     override fun createContainer(classPrefix: String): ContainerNativeImpl<*> =
-        StyleCovNativeContainerImpl(classPrefix, enableNativeTransitions).also { createdContainers.add(it) }
+        StyleCovNativeContainerImpl(
+            prefix = classPrefix,
+            enableNativeTransitions = enableNativeTransitions,
+            cancelPreviousSynchronously = cancelPreviousSynchronously
+        ).also { createdContainers.add(it) }
     override fun createStyledContainer(classPrefix: String, tagName: String): StyledContainerNativeImpl<*> = unsupported()
     override fun createBookContainer(): BookContainerNativeImpl<*> = unsupported()
     override fun createScrollView(): ScrollViewNativeImpl<*> = unsupported()
@@ -774,5 +785,41 @@ val cssStyleSheetComponentStyleBlurTransitionCoverageSuite: JestSuiteNode = jest
 
         win.close()
         win2.close()
+    }
+
+    it("nativeTransitionReversalWithSynchronousCancelCallbackKeepsReplacementActive") {
+        val syncReversalFactory = StyleCovFactory(
+            enableNativeTransitions = true,
+            cancelPreviousSynchronously = true
+        )
+        GenericUI.initialize(syncReversalFactory)
+        val box = Container()
+        val win = Window("SyncReversalWin").apply { setContent(box) }
+        win.show(syncReversalFactory)
+
+        val opacitySpecs = listOf(
+            CssTransitionSpec(CssTransitionProperty.Property(CssProperty.OPACITY), CssLength.ms(200f), CssTimingFunction.EASE)
+        )
+        val visibleStyle = ComputedStyle(opacity = 1f, transitions = opacitySpecs)
+        val hiddenStyle = ComputedStyle(opacity = 0f, transitions = opacitySpecs)
+
+        var finishedCount = 0
+        box.transitionController.onTransitionFinished = { finishedCount++ }
+        box.transitionController.onStyleChanged(visibleStyle, hiddenStyle)
+        expect(box.transitionController.hasActiveNativeTransition("opacity")).toBe(true)
+        expect(finishedCount).toEqual(0)
+
+        // Immediate reversal triggers previous onComplete synchronously while starting new transition
+        box.transitionController.onStyleChanged(hiddenStyle, visibleStyle)
+        expect(finishedCount).toEqual(0)
+        expect(box.transitionController.hasActiveNativeTransition("opacity")).toBe(true)
+        expect(box.transitionController.isTransitioning).toBe(true)
+
+        // Completing replacement transition invokes onTransitionFinished cleanly once
+        syncReversalFactory.createdContainers.last().fireAllNativeCompletions()
+        expect(finishedCount).toEqual(1)
+        expect(box.transitionController.isTransitioning).toBe(false)
+
+        win.close()
     }
 }

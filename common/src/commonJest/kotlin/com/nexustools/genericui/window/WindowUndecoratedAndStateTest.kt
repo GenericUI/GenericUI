@@ -21,6 +21,8 @@ import com.nexustools.genericui.component.form.RangeSlider
 import com.nexustools.genericui.component.form.Select
 import com.nexustools.genericui.component.form.Slider
 import com.nexustools.genericui.component.form.styled.StyledSlider
+import com.nexustools.genericui.component.form.styled.StyledTextArea
+import com.nexustools.genericui.component.form.styled.StyledTextField
 import com.nexustools.genericui.component.form.Switch
 import com.nexustools.genericui.component.form.TextField
 import com.nexustools.genericui.component.fragment.Fragment
@@ -43,6 +45,7 @@ import com.nexustools.genericui.component.tabs.TabContainer
 import com.nexustools.genericui.component.typography.Badge
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.style.policy.AestheticStylePolicy
+import com.nexustools.genericui.style.policy.StyleEngineMode
 import com.nexustools.genericui.window.WindowChromePreference
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.core.NativeImpl
@@ -610,6 +613,8 @@ val windowUndecoratedAndStateSuite: JestSuiteNode = jestSuite("WindowUndecorated
         val styledComponent = StyledComponent()
         val compositeControl = object : Composite("custom-composite") {}
         val styledSlider = StyledSlider()
+        val styledTextField = StyledTextField()
+        val styledTextArea = StyledTextArea()
         val card = Card("Card")
         val badge = Badge("New")
         val alert = Alert("Heads up")
@@ -659,8 +664,22 @@ val windowUndecoratedAndStateSuite: JestSuiteNode = jestSuite("WindowUndecorated
         )
         for (nonControl in bootstrapNonControls) {
             expect(AestheticStylePolicy.isBootstrapSpecificNonControlComponent(nonControl)).toBe(true)
+            expect(AestheticStylePolicy.isExplicitlyStyledComponent(nonControl)).toBe(false)
             expect(AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(nonControl)).toBe(true)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(nonControl, LayoutBackendTarget.MACOS)).toBe(false)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(nonControl, LayoutBackendTarget.IOS)).toBe(false)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(nonControl, LayoutBackendTarget.WEB)).toBe(true)
+            expect(AestheticStylePolicy.usesSystemThemeControlAppearance(nonControl, LayoutBackendTarget.MACOS)).toBe(true)
             expect(AestheticStylePolicy.isStandardButtonComponent(nonControl)).toBe(false)
+        }
+
+        // Non-styled Button subclasses ignore aesthetic CSS while keeping BootstrapType
+        for (nativeBtn in listOf(btn, iconBtn, toggleBtn, fabBtn)) {
+            expect(AestheticStylePolicy.isExplicitlyStyledComponent(nativeBtn)).toBe(false)
+            expect(nativeBtn.acceptsAestheticSkinComponentStyles).toBe(false)
+            expect(AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(nativeBtn)).toBe(true)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(nativeBtn, LayoutBackendTarget.WINDOWS)).toBe(false)
+            expect(AestheticStylePolicy.supportsExtendedVisualStyles(nativeBtn, LayoutBackendTarget.WEB)).toBe(true)
         }
 
         expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("span", "badge")).toBe(true)
@@ -675,11 +694,25 @@ val windowUndecoratedAndStateSuite: JestSuiteNode = jestSuite("WindowUndecorated
         expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("span", "label")).toBe(false)
         expect(AestheticStylePolicy.isBootstrapSpecificNonControlTagOrPrefix("genericui:styled-slider", "styled-slider")).toBe(false)
 
-        val nonBootstrapStyledSurfaces = listOf(styledContainer, styledComponent, compositeControl, styledSlider)
+        val nonBootstrapStyledSurfaces = listOf(
+            styledContainer,
+            styledComponent,
+            compositeControl,
+            styledSlider,
+            styledTextField,
+            styledTextArea
+        )
         for (surface in nonBootstrapStyledSurfaces) {
             expect(AestheticStylePolicy.isExplicitlyStyledComponent(surface)).toBe(true)
             expect(AestheticStylePolicy.supportsBootstrapColorOnSystemBackend(surface)).toBe(false)
+            expect(AestheticStylePolicy.supportsBackdropFilterBlur(surface, LayoutBackendTarget.MACOS)).toBe(true)
         }
+
+        // Alien custom style engine enables all styles & BootstrapType on all components
+        val alienSurface = Card("Alien").apply { styleEngineMode = StyleEngineMode.CUSTOM }
+        expect(AestheticStylePolicy.supportsExtendedVisualStyles(alienSurface, LayoutBackendTarget.WINDOWS)).toBe(true)
+        expect(AestheticStylePolicy.supportsBackdropFilterBlur(alienSurface, LayoutBackendTarget.WINDOWS)).toBe(true)
+        expect(AestheticStylePolicy.usesSystemThemeControlAppearance(alienSurface, LayoutBackendTarget.WINDOWS)).toBe(false)
 
         val nonButtonControlsAndContainers = listOf(
             dropdownBtn,

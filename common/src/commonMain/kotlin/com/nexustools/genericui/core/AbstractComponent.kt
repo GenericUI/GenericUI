@@ -4,10 +4,12 @@ import com.nexustools.genericui.component.composite.Composite
 import com.nexustools.genericui.component.shell.ContextMenu
 import com.nexustools.genericui.enums.bootstrap.*
 import com.nexustools.genericui.enums.system.BackendTarget
+import com.nexustools.genericui.enums.ui.GlassSurfaceStyle
 import com.nexustools.genericui.enums.ui.ThemeMode
 import com.nexustools.genericui.enums.window.DisplayCutoutMode
 import com.nexustools.genericui.event.InputFocusManager
 import com.nexustools.genericui.event.KeyEvent
+import com.nexustools.genericui.event.KeyShortcutRegistry
 import com.nexustools.genericui.event.PointerDragManager
 import com.nexustools.genericui.event.PointerDragSession
 import com.nexustools.genericui.event.PointerEvent
@@ -79,7 +81,9 @@ abstract class AbstractComponent(
         cachedSelectorClasses?.let { return it }
         val classes = LinkedHashSet<String>()
         classes.addAll(styleSnapshot.customClasses)
-        classes.addAll(bootstrap.toEnumClassSet(componentClassPrefix))
+        componentBootstrapState?.let {
+            classes.addAll(it.toEnumClassSet(componentClassPrefix))
+        }
         if (componentClassPrefix.isNotBlank()) {
             for (prefixTok in splitClassTokens(componentClassPrefix)) {
                 classes.add(prefixTok)
@@ -221,7 +225,7 @@ abstract class AbstractComponent(
             if (field == normalized) return
             field = normalized
             invalidateCachedSheetBaseStyle()
-            nativeImpl?.setAttribute("data-genericui-tag", normalized)
+            runOnNativeUi { it.setAttribute("data-genericui-tag", normalized) }
             val sheet = lastAppliedStyleSheet
             if (sheet != null) {
                 applyStyleSheet(sheet, lastStyleSheetViewportWidthPx)
@@ -232,7 +236,7 @@ abstract class AbstractComponent(
             if (field == value) return
             field = value
             invalidateCachedSheetBaseStyle()
-            nativeImpl?.setAttribute("id", value)
+            runOnNativeUi { it.setAttribute("id", value) }
         }
     var parent: AbstractComponent? = null
         internal set(value) {
@@ -257,7 +261,7 @@ abstract class AbstractComponent(
     internal var nativeImplInitialized: Boolean = false
 
     private val nativeRealizeLock: PlatformReentrantLock = PlatformReentrantLock()
-    private val attributesLock: PlatformReentrantLock = PlatformReentrantLock()
+    private val componentStateLock: PlatformReentrantLock = PlatformReentrantLock()
     private var inInitialEnsureAttach: Boolean = false
 
     open val activeFactory: NativeFactory?
@@ -359,29 +363,82 @@ abstract class AbstractComponent(
                 removeAttribute("data-window-chrome-role")
             }
         }
+
+    var glassSurfaceStyle: GlassSurfaceStyle = GlassSurfaceStyle.NONE
+        set(value) {
+            if (field == value) return
+            field = value
+            syncGlassSurfaceAppearanceToNative()
+        }
+
+    var glassSurfaceCornerRadiusPx: Float? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            syncGlassSurfaceAppearanceToNative()
+        }
+
+    var isFloatingGlassChrome: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            syncGlassSurfaceAppearanceToNative()
+        }
+
+    private fun syncGlassSurfaceAppearanceToNative() {
+        runOnNativeUi {
+            it.setGlassSurfaceAppearance(
+                style = glassSurfaceStyle,
+                cornerRadiusPx = glassSurfaceCornerRadiusPx,
+                isFloatingChrome = isFloatingGlassChrome
+            )
+        }
+    }
     private var opacityState: Float = 1.0f
     private var tooltipTextState: String? = null
-    private val customAttributesState: MutableMap<String, String> = linkedMapOf()
+    private var customAttributesState: MutableMap<String, String>? = null
+    @Volatile
+    internal var computedStyleGeneration: Long = 0L
+        private set
+    private var computedStyleFrameSeq: Long = 0L
     private var computedStyleState: ComputedStyle? = null
     private var steadyComputedStyleState: ComputedStyle? = null
-    val transitionController: CssTransitionController = CssTransitionController(this)
-    private val activeAnimationsLock = PlatformReentrantLock()
-    private val activeAnimations = mutableSetOf<com.nexustools.genericui.animation.AnimationHandle>()
+    @Volatile
+    private var transitionControllerState: CssTransitionController? = null
+    val transitionController: CssTransitionController
+        get() = transitionControllerState ?: componentStateLock.withLock {
+            transitionControllerState ?: CssTransitionController(this).also {
+                transitionControllerState = it
+            }
+        }
+    @Volatile
+    private var shortcutsRegistryState: KeyShortcutRegistry? = null
+    val shortcuts: KeyShortcutRegistry
+        get() = shortcutsRegistryState ?: componentStateLock.withLock {
+            shortcutsRegistryState ?: KeyShortcutRegistry().also {
+                shortcutsRegistryState = it
+            }
+        }
+    private var activeAnimations: MutableSet<com.nexustools.genericui.animation.AnimationHandle>? = null
+
+    internal fun peekTransitionController(): CssTransitionController? = transitionControllerState
+
+    fun peekShortcuts(): KeyShortcutRegistry? = shortcutsRegistryState
 
     val isTransitioning: Boolean
-        get() = transitionController.isTransitioning
+        get() = transitionControllerState?.isTransitioning == true
 
     private var styleSnapshot: BootstrapStyleSnapshot = BootstrapStyleSnapshot(componentPrefix = componentClassPrefix)
 
-    private val componentStyleInstance: ComponentStyle = ComponentStyle(
-        onChange = { onComponentStyleChanged() },
-        onPropertyChange = { prop -> onSingleInlineStylePropertyMutated(prop) }
-    )
+    @Volatile
+    private var componentStyleState: ComponentStyle? = null
 
-    private val componentBootstrapInstance: ComponentBootstrap = ComponentBootstrap(
-        owner = this,
-        onChange = { onComponentBootstrapChanged(it) }
-    )
+    @Volatile
+    private var componentBootstrapState: ComponentBootstrap? = null
+
+    internal fun peekComponentStyle(): ComponentStyle? = componentStyleState
+
+    internal fun peekComponentBootstrap(): ComponentBootstrap? = componentBootstrapState
 
     open val acceptsTypographyComponentStyles: Boolean
         get() = com.nexustools.genericui.style.policy.AestheticStylePolicy.isExplicitlyStyledComponent(this)
@@ -425,14 +482,15 @@ abstract class AbstractComponent(
     internal fun effectiveComponentStyle(
         filterSystem: Boolean = shouldFilterAestheticStylesForSystemBackend()
     ): ComponentStyle {
+        val currentStyle = style
         return if (filterSystem) {
-            componentStyleInstance.copyFilteredForSystemComponent(
+            currentStyle.copyFilteredForSystemComponent(
                 allowTypography = acceptsTypographyComponentStyles,
                 allowAestheticSkin = acceptsAestheticSkinComponentStyles,
                 allowFilter = acceptsCssFilterComponentStyles
             )
         } else {
-            componentStyleInstance
+            currentStyle
         }
     }
 
@@ -550,8 +608,11 @@ abstract class AbstractComponent(
      * component's visual content changed (forcing a re-render on the next animation frame).
      */
     fun invalidateRenderCache() {
-        (this as? AbstractContainer)?.renderCache?.markDirty()
-        (parent as? AbstractContainer)?.markRenderCacheDirty()
+        if (this is AbstractContainer) {
+            markRenderCacheDirty()
+        } else {
+            (parent as? AbstractContainer)?.markRenderCacheDirty()
+        }
     }
 
     internal fun notifyParentCacheDirty() {
@@ -570,7 +631,7 @@ abstract class AbstractComponent(
      * [Composite]) recursively on all child components by [deltaMs] milliseconds.
      */
     fun stepTransitions(deltaMs: Float) {
-        transitionController.step(deltaMs)
+        transitionControllerState?.step(deltaMs)
         if (this is AbstractContainer) {
             for (child in children) {
                 child.stepTransitions(deltaMs)
@@ -587,7 +648,7 @@ abstract class AbstractComponent(
      * Immediately completes any active CSS transitions on this component and its children.
      */
     fun finishTransitions() {
-        transitionController.finishAllTransitions()
+        transitionControllerState?.finishAllTransitions()
         if (this is AbstractContainer) {
             for (child in children) {
                 child.finishTransitions()
@@ -622,26 +683,36 @@ abstract class AbstractComponent(
             onUpdate = onUpdate,
             onComplete = { cancelled ->
                 finishedEarly = true
-                activeAnimationsLock.withLock { activeAnimations.remove(handle) }
+                componentStateLock.withLock { activeAnimations?.remove(handle) }
                 onComplete?.invoke(cancelled)
             }
         )
         if (!finishedEarly && handle.isRunning) {
-            activeAnimationsLock.withLock { activeAnimations.add(handle) }
+            componentStateLock.withLock {
+                val active = activeAnimations ?: mutableSetOf<com.nexustools.genericui.animation.AnimationHandle>().also {
+                    activeAnimations = it
+                }
+                active.add(handle)
+            }
         }
         return handle
     }
 
     fun cancelAnimations() {
-        val snapshot = activeAnimationsLock.withLock {
-            val copy = activeAnimations.toList()
-            activeAnimations.clear()
-            copy
+        val snapshot = componentStateLock.withLock {
+            val active = activeAnimations
+            if (active == null || active.isEmpty()) {
+                emptyList()
+            } else {
+                val copy = active.toList()
+                active.clear()
+                copy
+            }
         }
         for (handle in snapshot) {
             handle.cancel()
         }
-        transitionController.cancelAllTransitions(disposing = false)
+        transitionControllerState?.cancelAllTransitions(disposing = false)
     }
 
     // Event listeners
@@ -845,13 +916,13 @@ abstract class AbstractComponent(
         }
 
     open fun triggerKeyDown(ev: KeyEvent) {
-        if (!isEnabled) return
+        if (!isEnabled || ev.isPropagationStopped) return
         if (InputFocusManager.shouldIgnoreShortcutKeyEvent(ev, this)) return
         onKeyDown?.invoke(ev)
     }
 
     open fun triggerKeyUp(ev: KeyEvent) {
-        if (!isEnabled) return
+        if (!isEnabled || ev.isPropagationStopped) return
         if (InputFocusManager.shouldIgnoreShortcutKeyEvent(ev, this)) return
         onKeyUp?.invoke(ev)
     }
@@ -957,12 +1028,22 @@ abstract class AbstractComponent(
 
     protected inline fun runOnNativeUi(crossinline block: (NativeImpl<*>) -> Unit) {
         val impl = nativeImpl ?: return
-        if (GenericUiThreading.isOnLogicThread() && GenericUiThreading.isSplitThreadingEnabled) {
+        if (!GenericUiThreading.isOnUiThread() && GenericUiThreading.isSplitThreadingEnabled) {
             GenericUiThreading.runOnUi {
                 block(impl)
             }
         } else {
             block(impl)
+        }
+    }
+
+    internal inline fun <T> runNativePeerLifecycleOnUiIfRequired(crossinline block: () -> T): T {
+        val requiresUi = (resolveActiveFactory() ?: GenericUI.activeFactory)
+            ?.requiresUiThreadNativePeerLifecycle == true
+        return if (requiresUi && GenericUiThreading.isSplitThreadingEnabled && !GenericUiThreading.isOnUiThread()) {
+            GenericUiThreading.runOnUiSync { block() }
+        } else {
+            block()
         }
     }
 
@@ -985,38 +1066,44 @@ abstract class AbstractComponent(
         val fastExisting = nativeImpl
         if (fastExisting != null && nativeImplInitialized) return fastExisting
 
-        return nativeRealizeLock.withLock {
-            if (!visibleState) return@withLock null
-            val existing = nativeImpl
-            if (existing != null) {
-                return@withLock existing
-            }
+        return runNativePeerLifecycleOnUiIfRequired {
+            nativeRealizeLock.withLock {
+                if (!visibleState) return@withLock null
+                val existing = nativeImpl
+                if (existing != null) {
+                    return@withLock existing
+                }
 
-            val factory = resolveActiveFactory() ?: return@withLock null
-            val created = createNativeImpl(factory)
-            nativeImplInitialized = false
-            nativeImpl = created
-            inInitialEnsureAttach = true
-            created.beginBatchAttach()
-            try {
-                onAttachNative(created)
-                syncStateToNative()
-                nativeImplInitialized = true
-            } catch (t: Throwable) {
-                if (nativeImpl === created) {
-                    nativeImpl = null
-                    nativeImplInitialized = false
-                }
+                val factory = resolveActiveFactory() ?: return@withLock null
+                val created = createNativeImpl(factory)
+                nativeImplInitialized = false
+                nativeImpl = created
+                inInitialEnsureAttach = true
+                created.beginBatchAttach()
                 try {
-                    created.dispose()
-                } catch (_: Throwable) {
+                    onAttachNative(created)
+                    syncStateToNative()
+                    nativeImplInitialized = true
+                } catch (t: Throwable) {
+                    if (nativeImpl === created) {
+                        nativeImpl = null
+                        nativeImplInitialized = false
+                    }
+                    try {
+                        created.dispose()
+                    } catch (disposeErr: Throwable) {
+                        if (disposeErr is Error || disposeErr is kotlinx.coroutines.CancellationException) {
+                            throw disposeErr
+                        }
+                        t.addSuppressed(disposeErr)
+                    }
+                    throw t
+                } finally {
+                    inInitialEnsureAttach = false
+                    created.endBatchAttach()
                 }
-                throw t
-            } finally {
-                inInitialEnsureAttach = false
-                created.endBatchAttach()
+                created
             }
-            created
         }
     }
 
@@ -1051,29 +1138,43 @@ abstract class AbstractComponent(
         impl.setTooltipText(tooltipTextState)
         impl.setAttribute("data-genericui-tag", htmlTag)
         id?.let { impl.setAttribute("id", it) }
-        val attrSnapshot = attributesLock.withLock {
-            customAttributesState.entries.map { it.key to it.value }
+        val attrSnapshot = componentStateLock.withLock {
+            customAttributesState?.entries?.map { it.key to it.value } ?: emptyList()
         }
         for ((attrKey, attrVal) in attrSnapshot) {
             impl.setAttribute(attrKey, attrVal)
         }
         val filterSystem = shouldFilterAestheticStylesForSystemBackend()
         computedStyleState?.let {
+            val ctrl = transitionControllerState
+            val baseComputed = if (ctrl != null && ctrl.hasActiveSoftwareTransition("opacity")) {
+                it.copy(opacity = ctrl.currentFrameState.opacity)
+            } else {
+                it
+            }
             val effectiveComputed = if (filterSystem) {
-                it.copyFilteredForSystemComponent(
+                baseComputed.copyFilteredForSystemComponent(
                     allowTypography = acceptsTypographyComponentStyles,
                     allowAestheticSkin = acceptsAestheticSkinComponentStyles,
                     allowFilter = acceptsCssFilterComponentStyles
                 )
             } else {
-                it
+                baseComputed
             }
             impl.applyComputedStyle(effectiveComputed)
         }
-        if (!componentStyleInstance.isEmpty()) {
+        val compStyle = componentStyleState
+        if (compStyle != null && !compStyle.isEmpty()) {
             impl.applyComponentStyle(effectiveComponentStyle())
         }
-        impl.applyComponentBootstrap(componentBootstrapInstance)
+        componentBootstrapState?.let {
+            impl.applyComponentBootstrap(it)
+        }
+        impl.setGlassSurfaceAppearance(
+            style = glassSurfaceStyle,
+            cornerRadiusPx = glassSurfaceCornerRadiusPx,
+            isFloatingChrome = isFloatingGlassChrome
+        )
         impl.setOnClick(buildEffectiveClickListener())
         impl.setOnDoubleClick(onDoubleClick)
         impl.setOnContextMenu(buildEffectiveContextMenuListener())
@@ -1264,7 +1365,12 @@ abstract class AbstractComponent(
     // ComponentBootstrap API
     @get:kotlin.jvm.JvmName("obtainComponentBootstrap")
     val bootstrap: ComponentBootstrap
-        get() = componentBootstrapInstance
+        get() = componentBootstrapState ?: componentStateLock.withLock {
+            componentBootstrapState ?: ComponentBootstrap(
+                owner = this,
+                onChange = { onComponentBootstrapChanged(it) }
+            ).also { componentBootstrapState = it }
+        }
 
     // Visibility, State & Geometry
     open var isVisible: Boolean
@@ -1484,17 +1590,29 @@ abstract class AbstractComponent(
     internal fun currentOpacityInternal(): Float = opacityState
 
     val animatedOpacity: Float
-        get() = if (transitionController.hasActiveSoftwareTransition("opacity")) {
-            transitionController.currentFrameState.opacity
-        } else {
-            opacityState
+        get() {
+            val ctrl = transitionControllerState
+            return if (ctrl != null && ctrl.hasActiveSoftwareTransition("opacity")) {
+                ctrl.currentFrameState.opacity
+            } else {
+                opacityState
+            }
         }
 
     internal fun applyAnimatedOpacityForTransition(value: Float) {
         val clamped = value.coerceIn(0f, 1f)
-        val base = computedStyleState ?: ComputedStyle.EMPTY
+        val (expectedGen, frameSeq, nativeComputed) = componentStateLock.withLock {
+            val nextSeq = ++computedStyleFrameSeq
+            val base = computedStyleState ?: ComputedStyle.EMPTY
+            Triple(computedStyleGeneration, nextSeq, base.copy(opacity = clamped))
+        }
         runOnNativeUi {
-            it.applyComputedStyle(base.copy(opacity = clamped))
+            val stillCurrent = componentStateLock.withLock {
+                computedStyleGeneration == expectedGen && computedStyleFrameSeq == frameSeq
+            }
+            if (stillCurrent) {
+                it.applyComputedStyle(nativeComputed)
+            }
         }
         onComponentOpacityChanged()
     }
@@ -1527,21 +1645,27 @@ abstract class AbstractComponent(
                 windowDragRegionState = value.equals("true", ignoreCase = true)
             }
         }
-        val changed = attributesLock.withLock {
-            if (customAttributesState[name] == value) {
+        val changed = componentStateLock.withLock {
+            val attrs = customAttributesState ?: linkedMapOf<String, String>().also { customAttributesState = it }
+            if (attrs[name] == value) {
                 false
             } else {
-                customAttributesState[name] = value
+                attrs[name] = value
                 true
             }
         }
         if (!changed) return
         runOnNativeUi { it.setAttribute(name, value) }
+        if (name == "data-style-engine") {
+            resyncEffectiveStylesForStyleEngineChange()
+        }
     }
 
-    fun getAttribute(name: String): String? = attributesLock.withLock { customAttributesState[name] }
+    fun getAttribute(name: String): String? = componentStateLock.withLock { customAttributesState?.get(name) }
 
-    fun getAttributes(): Map<String, String> = attributesLock.withLock { customAttributesState.toMap() }
+    fun getAttributes(): Map<String, String> = componentStateLock.withLock {
+        customAttributesState?.toMap() ?: emptyMap()
+    }
 
     fun removeAttribute(name: String) {
         when (name) {
@@ -1550,10 +1674,40 @@ abstract class AbstractComponent(
             "data-window-drag-region" -> windowDragRegionState = false
             "data-window-chrome-role" -> windowChromeRoleState = null
         }
-        attributesLock.withLock {
-            customAttributesState.remove(name)
+        componentStateLock.withLock {
+            customAttributesState?.remove(name)
         }
         runOnNativeUi { it.setAttribute(name, null) }
+        if (name == "data-style-engine") {
+            resyncEffectiveStylesForStyleEngineChange()
+        }
+    }
+
+    private fun resyncEffectiveStylesForStyleEngineChange() {
+        runOnNativeUi { impl ->
+            computedStyleState?.let { base ->
+                val filterSystem = shouldFilterAestheticStylesForSystemBackend()
+                val effectiveComputed = if (filterSystem) {
+                    base.copyFilteredForSystemComponent(
+                        allowTypography = acceptsTypographyComponentStyles,
+                        allowAestheticSkin = acceptsAestheticSkinComponentStyles,
+                        allowFilter = acceptsCssFilterComponentStyles
+                    )
+                } else {
+                    base
+                }
+                impl.applyComputedStyle(effectiveComputed)
+            }
+            val compStyle = componentStyleState
+            if (compStyle != null && !compStyle.isEmpty()) {
+                impl.applyComponentStyle(effectiveComponentStyle())
+            }
+        }
+        if (this is AbstractContainer) {
+            for (child in children) {
+                child.resyncEffectiveStylesForStyleEngineChange()
+            }
+        }
     }
 
     fun getBounds(): Rect = nativeImpl?.getBounds() ?: Rect.ZERO
@@ -1582,6 +1736,11 @@ abstract class AbstractComponent(
         }
         lastAppliedEnabledForComputedStyle = enabledState
         steadyComputedStyleState = style
+        val (gen, seq) = componentStateLock.withLock {
+            val nextGen = ++computedStyleGeneration
+            val nextSeq = ++computedStyleFrameSeq
+            nextGen to nextSeq
+        }
         val transitionPreviousForController = if (suppressTransitions) null else previousSteady
         val transitionPreviousForHook = if (suppressTransitions) null else previousDisplay
         val effectiveTransitions = style.resolveEffectiveTransitions()
@@ -1590,24 +1749,39 @@ abstract class AbstractComponent(
         ) {
             transitionController.updateTransitionSpecs(effectiveTransitions)
         }
-        transitionController.onStyleChanged(transitionPreviousForController, style)
+        transitionControllerState?.onStyleChanged(transitionPreviousForController, style)
         val animatedStyle = systemCssAnimationHook?.invoke(this, transitionPreviousForHook, style, lastAppliedStyleSheet)
         val resolvedStyle = animatedStyle ?: style
-        computedStyleState = resolvedStyle
         val effectiveForState = if (!enabledState && resolvedStyle.disabledStyle != null) {
             resolvedStyle.mergeWith(resolvedStyle.disabledStyle)
         } else {
             resolvedStyle
         }
-        opacityState = effectiveForState.opacity.coerceIn(0f, 1f)
-        val softwareOpacityAnimating = transitionController.hasActiveSoftwareTransition("opacity")
-        val nativeComputed = if (softwareOpacityAnimating) {
-            resolvedStyle.copy(opacity = transitionController.currentFrameState.opacity)
-        } else {
-            resolvedStyle
+        val shouldDispatchNative = componentStateLock.withLock {
+            if (computedStyleGeneration == gen && computedStyleFrameSeq == seq) {
+                computedStyleState = resolvedStyle
+                opacityState = effectiveForState.opacity.coerceIn(0f, 1f)
+                true
+            } else {
+                false
+            }
         }
-        runOnNativeUi {
-            it.applyComputedStyle(nativeComputed)
+        if (shouldDispatchNative) {
+            val ctrl = transitionControllerState
+            val softwareOpacityAnimating = ctrl != null && ctrl.hasActiveSoftwareTransition("opacity")
+            val nativeComputed = if (softwareOpacityAnimating) {
+                resolvedStyle.copy(opacity = ctrl.currentFrameState.opacity)
+            } else {
+                resolvedStyle
+            }
+            runOnNativeUi {
+                val stillCurrent = componentStateLock.withLock {
+                    computedStyleGeneration == gen && computedStyleFrameSeq == seq
+                }
+                if (stillCurrent) {
+                    it.applyComputedStyle(nativeComputed)
+                }
+            }
         }
         if (!suppressVisualResyncOnComputedStyleChange) {
             onComputedStyleChanged(previousDisplay, resolvedStyle)
@@ -1616,12 +1790,26 @@ abstract class AbstractComponent(
 
     internal open fun onComputedStyleChanged(previous: ComputedStyle?, current: ComputedStyle) {}
 
-    internal fun applyCssAnimationFrameInternal(animatedStyle: ComputedStyle) {
-        computedStyleState = animatedStyle
-        val effectiveAlpha = animatedStyle.opacity.coerceIn(0f, 1f)
-        opacityState = effectiveAlpha
+    internal fun applyCssAnimationFrameInternal(
+        animatedStyle: ComputedStyle,
+        expectedGeneration: Long = computedStyleGeneration
+    ) {
+        val frameSeq = componentStateLock.withLock {
+            if (expectedGeneration != computedStyleGeneration) {
+                return
+            }
+            val nextSeq = ++computedStyleFrameSeq
+            computedStyleState = animatedStyle
+            opacityState = animatedStyle.opacity.coerceIn(0f, 1f)
+            nextSeq
+        }
         runOnNativeUi {
-            it.applyComputedStyle(animatedStyle)
+            val stillCurrent = componentStateLock.withLock {
+                computedStyleGeneration == expectedGeneration && computedStyleFrameSeq == frameSeq
+            }
+            if (stillCurrent) {
+                it.applyComputedStyle(animatedStyle)
+            }
         }
         onComponentOpacityChanged()
         notifyParentCacheDirty()
@@ -1632,7 +1820,12 @@ abstract class AbstractComponent(
 
     @get:kotlin.jvm.JvmName("obtainComponentStyle")
     val style: ComponentStyle
-        get() = componentStyleInstance
+        get() = componentStyleState ?: componentStateLock.withLock {
+            componentStyleState ?: ComponentStyle(
+                onChange = { onComponentStyleChanged() },
+                onPropertyChange = { prop -> onSingleInlineStylePropertyMutated(prop) }
+            ).also { componentStyleState = it }
+        }
 
     /**
      * Resolves the effective [ComputedStyle] for this component's current interactive state
@@ -1703,11 +1896,11 @@ abstract class AbstractComponent(
         } else {
             rawResolved
         }
-        val effectiveStyle = effectiveComponentStyle(filterSystem)
-        val effective = if (effectiveStyle.isEmpty()) {
+        val compStyle = componentStyleState
+        val effective = if (compStyle == null || compStyle.isEmpty()) {
             resolved
         } else {
-            effectiveStyle.toComputedStyle(resolved)
+            effectiveComponentStyle(filterSystem).toComputedStyle(resolved)
         }
         applyResolvedSheetComputedStyle(effective, isInitialStyleSheet = isInitialStyleSheet)
     }
@@ -2198,23 +2391,45 @@ abstract class AbstractComponent(
         onDragEnd = onDragEnd
     )
 
-    override fun dispose() {
-        fullscreenDelegateSubscription?.dispose()
-        fullscreenDelegateSubscription = null
-        fullscreenListeners.clear()
-        if (PointerDragManager.isDragging(this)) {
-            PointerDragManager.cancelActiveDrag()
+    internal open fun detachNativePeer() {
+        runNativePeerLifecycleOnUiIfRequired {
+            if (this is Composite) {
+                for (compChild in internalCompositeChildren()) {
+                    compChild.detachNativePeer()
+                }
+            }
+            val implToDispose = nativeRealizeLock.withLock {
+                val impl = nativeImpl ?: return@runNativePeerLifecycleOnUiIfRequired
+                nativeImplInitialized = false
+                nativeImpl = null
+                impl
+            }
+            if (!implToDispose.isDisposed) {
+                implToDispose.dispose()
+            }
         }
-        PopupMouseCaptureManager.unregisterPopup(this)
-        InputFocusManager.onComponentFocusChanged(this, false)
-        clearAllTimers()
-        cancelAnimations()
-        transitionController.cancelAllTransitions(disposing = true)
-        systemCssAnimationDisposeHook?.invoke(this)
-        nativeRealizeLock.withLock {
-            nativeImplInitialized = false
-            nativeImpl?.dispose()
-            nativeImpl = null
+    }
+
+    override fun dispose() {
+        runNativePeerLifecycleOnUiIfRequired {
+            fullscreenDelegateSubscription?.dispose()
+            fullscreenDelegateSubscription = null
+            fullscreenListeners.clear()
+            if (PointerDragManager.isDragging(this)) {
+                PointerDragManager.cancelActiveDrag()
+            }
+            PopupMouseCaptureManager.unregisterPopup(this)
+            InputFocusManager.onComponentFocusChanged(this, false)
+            shortcutsRegistryState?.clear()
+            clearAllTimers()
+            cancelAnimations()
+            transitionControllerState?.cancelAllTransitions(disposing = true)
+            systemCssAnimationDisposeHook?.invoke(this)
+            nativeRealizeLock.withLock {
+                nativeImplInitialized = false
+                nativeImpl?.dispose()
+                nativeImpl = null
+            }
         }
     }
 

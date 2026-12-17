@@ -99,6 +99,7 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         kjestExtension.enabled.set(rawEnabled)
         kjestExtension.taskPrefix.set(prefix)
         kjestExtension.sourceSetTreeName.convention("jest")
+        kjestExtension.allowedSourceSetTreeSuffixes.convention(listOf("JestElectricRunner"))
         kjestExtension.allowLegacyTestSourceSets.convention(allowLegacy)
         kjestExtension.enforceAntiCheat.convention(testingCfg.enforceAntiCheat)
         kjestExtension.timeoutMs.convention(perTestMs)
@@ -172,6 +173,7 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 kjestExt.enabled.set(rawEnabled)
                 kjestExt.taskPrefix.set(if (guiExt.testing.enableRawJestTasks) "jest" else GENERICUI_JEST_TASK_PREFIX)
                 kjestExt.sourceSetTreeName.set("jest")
+                kjestExt.allowedSourceSetTreeSuffixes.set(listOf("JestElectricRunner"))
                 kjestExt.allowLegacyTestSourceSets.set(
                     GenericUiMultiplatformConfigurator.resolveAllowLegacyTestSourceSets(project, guiExt)
                 )
@@ -374,6 +376,9 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 resolveStylesKotlinPackageName(project, extension)
             })
             minify.set(project.provider { extension.styles.minify })
+            minifyWebCss.set(project.provider { extension.styles.minify || isProductionTaskRequested(project) })
+            emitSourceMaps.set(project.provider { !isProductionTaskRequested(project) })
+            allowedBackendMask.set(project.provider { computeAllowedBackendStyleMask(extension.backends) })
             includeBootstrapVariables.set(project.provider { extension.styles.includeBootstrapVariables })
             consumerApplicationMode.set(project.provider { !isGenericUiLibraryModule(project) })
             themeColor.set(project.provider {
@@ -473,14 +478,13 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 }.orEmpty()
             })
             macosTrayIconPath.set(project.provider {
-                val desktopPaths = extension.extensions
-                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
-                val keys = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
-                    .collectMacosTrayIconOptionKeys(desktopPaths, project.projectDir)
-                extension.extensions.syncAllExtensionOptions()
-                keys.firstNotNullOfOrNull { key ->
-                    extension.extensions.extensionOptions[key]?.trim()?.takeIf { it.isNotEmpty() }
-                } ?: extension.application.desktop.macosTrayIcon.trim()
+                resolveEffectiveMacosTrayIconPathStatic(extension)
+            })
+            silhouetteIconPath.set(project.provider {
+                GenericUiVariantResolver.resolveEffectiveSilhouetteIconPath(
+                    extension,
+                    GenericUiVariantScope.ANDROID
+                ).orEmpty()
             })
             macIconPath.set(project.provider {
                 val resolved = GenericUiVariantResolver.resolve(extension, GenericUiVariantScope.MACOS)
@@ -503,8 +507,25 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
             ipadosIconExplicitlyProvided.set(project.provider {
                 GenericUiVariantResolver.resolve(extension, GenericUiVariantScope.IPADOS).appleIconExplicitlyProvided
             })
+            androidIconPath.set(project.provider {
+                val resolved = resolveAndroidVariant(project, extension)
+                if (resolved.androidIconExplicitlyProvided) resolved.iconPath.orEmpty() else ""
+            })
+            androidIconExplicitlyProvided.set(project.provider {
+                resolveAndroidVariant(project, extension).androidIconExplicitlyProvided
+            })
             androidLauncherIconConfig.set(project.provider {
-                extension.android.launcherIconConfig.toSerializedString()
+                val baseConfig = GenericUiAndroidLauncherIconConfig.fromSerializedString(
+                    extension.android.launcherIconConfig.toSerializedString()
+                )
+                val androidSilhouette = GenericUiVariantResolver.resolveEffectiveSilhouetteIconPath(
+                    extension,
+                    GenericUiVariantScope.ANDROID
+                )
+                if (!androidSilhouette.isNullOrBlank() || !baseConfig.monochromeSource.isNullOrBlank()) {
+                    baseConfig.monochrome = true
+                }
+                baseConfig.toSerializedString()
             })
             androidSvgConverterVersion.set(project.provider {
                 extension.android.svgConverterVersion
@@ -512,6 +533,15 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
             failOnSvgConversionWarnings.set(project.provider {
                 extension.android.failOnSvgConversionWarnings
             })
+            treeShakableRegistry.set(project.provider {
+                val explicitValues = listOfNotNull(
+                    extension.android.optimizationConfig.pruneUnreferencedResources,
+                    extension.ios.optimizationConfig.pruneUnreferencedResources,
+                    extension.ipados.optimizationConfig.pruneUnreferencedResources
+                )
+                explicitValues.isEmpty() || explicitValues.any { it }
+            })
+            keepResources.set(project.provider { collectAllKeepResources(extension) })
             kotlinOutputDirectory.set(project.layout.buildDirectory.dir("generated/genericui/resources/kotlin/commonMain"))
             backendOutputDirectory.set(project.layout.buildDirectory.dir("generated/genericui/resources/backends"))
         }
@@ -1016,7 +1046,9 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
             frameworkSearchSubdirRelease.set("releaseFramework")
             iconPath.set(project.provider { resolveIosVariant(project, extension).iconPath ?: "" })
             fallbackIconPath.set(project.provider {
-                extension.application.desktop.icon.trim().ifEmpty { extension.resources.icon.trim() }
+                extension.application.desktop.icon.trim()
+                    .ifEmpty { extension.android.launcherIconConfig.source?.trim().orEmpty() }
+                    .ifEmpty { extension.resources.icon.trim() }
             })
             appleIconExplicitlyProvided.set(project.provider {
                 resolveIosVariant(project, extension).appleIconExplicitlyProvided
@@ -1025,6 +1057,12 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 extension.extensions.enabledExtensionModulePathsForTarget(GenericUiVariantScope.IOS)
             })
             extensionOptions.set(project.provider { buildPluginExtensionOptionsStatic(extension) })
+            pureUiKitHost.set(project.provider { extension.resolveAppleOptimization(GenericUiVariantScope.IOS).pureUiKitHost })
+            stripSymbols.set(project.provider { extension.resolveAppleOptimization(GenericUiVariantScope.IOS).effectiveStripSymbols(true) })
+            deadStrip.set(project.provider { extension.resolveAppleOptimization(GenericUiVariantScope.IOS).effectiveDeadStrip(true) })
+            stripDebugData.set(project.provider { extension.resolveAppleOptimization(GenericUiVariantScope.IOS).effectiveStripDebugData(true) })
+            pruneUnreferencedResources.set(project.provider { extension.resolveAppleOptimization(GenericUiVariantScope.IOS).effectivePruneUnreferencedResources(true) })
+            keepResources.set(project.provider { extension.resolveAppleOptimization(GenericUiVariantScope.IOS).keepResources.toList() })
             outputDirectory.set(project.layout.buildDirectory.dir("genericui/iosApp"))
         }
 
@@ -1061,7 +1099,9 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
             })
             iconPath.set(project.provider { resolveIpadosVariant(project, extension).iconPath ?: "" })
             fallbackIconPath.set(project.provider {
-                extension.application.desktop.icon.trim().ifEmpty { extension.resources.icon.trim() }
+                extension.application.desktop.icon.trim()
+                    .ifEmpty { extension.android.launcherIconConfig.source?.trim().orEmpty() }
+                    .ifEmpty { extension.resources.icon.trim() }
             })
             appleIconExplicitlyProvided.set(project.provider {
                 resolveIpadosVariant(project, extension).appleIconExplicitlyProvided
@@ -1070,6 +1110,12 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 extension.extensions.enabledExtensionModulePathsForTarget(GenericUiVariantScope.IPADOS)
             })
             extensionOptions.set(project.provider { buildPluginExtensionOptionsStatic(extension) })
+            pureUiKitHost.set(project.provider { extension.resolveAppleOptimization(GenericUiVariantScope.IPADOS).pureUiKitHost })
+            stripSymbols.set(project.provider { extension.resolveAppleOptimization(GenericUiVariantScope.IPADOS).effectiveStripSymbols(true) })
+            deadStrip.set(project.provider { extension.resolveAppleOptimization(GenericUiVariantScope.IPADOS).effectiveDeadStrip(true) })
+            stripDebugData.set(project.provider { extension.resolveAppleOptimization(GenericUiVariantScope.IPADOS).effectiveStripDebugData(true) })
+            pruneUnreferencedResources.set(project.provider { extension.resolveAppleOptimization(GenericUiVariantScope.IPADOS).effectivePruneUnreferencedResources(true) })
+            keepResources.set(project.provider { extension.resolveAppleOptimization(GenericUiVariantScope.IPADOS).keepResources.toList() })
             outputDirectory.set(project.layout.buildDirectory.dir("genericui/ipadosApp"))
         }
 
@@ -1195,14 +1241,7 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                     .distinct()
             })
             macosTrayIconPath.set(project.provider {
-                val desktopPaths = extension.extensions
-                    .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
-                val keys = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
-                    .collectMacosTrayIconOptionKeys(desktopPaths, project.projectDir)
-                extension.extensions.syncAllExtensionOptions()
-                keys.firstNotNullOfOrNull { key ->
-                    extension.extensions.extensionOptions[key]?.trim()?.takeIf { it.isNotEmpty() }
-                } ?: extension.application.desktop.macosTrayIcon.trim()
+                resolveEffectiveMacosTrayIconPathStatic(extension)
             })
             trayIconOptionKeys.set(project.provider {
                 val desktopPaths = extension.extensions
@@ -1390,6 +1429,30 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 (libs.isEmpty() && cmakes.isEmpty()) ||
                     (libs.all { it.pageSize16Kb } && cmakes.all { it.pageSize16Kb })
             })
+            val isProduction = variant.equals("production", ignoreCase = true) || variant.equals("release", ignoreCase = true)
+            task.minifyEnabled.set(project.provider { extension.android.resolveOptimization(variant).effectiveMinify(isProduction) })
+            task.shrinkResources.set(project.provider { extension.android.resolveOptimization(variant).effectiveShrinkResources(isProduction) })
+            task.optimizeAapt2.set(project.provider { extension.android.resolveOptimization(variant).effectiveOptimizeAapt2(isProduction) })
+            task.stripDebugData.set(project.provider { extension.android.resolveOptimization(variant).effectiveStripDebugData(isProduction) })
+            task.pruneUnreferencedResources.set(project.provider { extension.android.resolveOptimization(variant).effectivePruneUnreferencedResources(isProduction) })
+            task.convertPngToWebp.set(project.provider { extension.android.resolveOptimization(variant).convertPngToWebp })
+            task.locales.set(project.provider {
+                val optLocales = extension.android.resolveOptimization(variant).locales
+                val baseLocales = extension.android.manifestConfig.locales
+                val varLocales = extension.android.variants[variant]?.manifestConfig?.locales.orEmpty()
+                (optLocales + baseLocales + varLocales).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            })
+            task.targetDensities.set(project.provider { extension.android.resolveOptimization(variant).targetDensities.toList() })
+            task.keepResources.set(project.provider { extension.android.resolveOptimization(variant).keepResources.toList() })
+            task.proguardFiles.set(project.provider { extension.android.resolveOptimization(variant).proguardFiles.toList() })
+            val abiSuffix = if (abi.isBlank()) variant else "$variant-$abi"
+            val reportRel = if (abi.isBlank() && isProduction) {
+                "reports/genericui/android-resource-usage.txt"
+            } else {
+                "reports/genericui/android-resource-usage-$abiSuffix.txt"
+            }
+            task.resourceUsageReportFile.set(project.layout.buildDirectory.file(reportRel))
+            task.r8MappingOutputFile.set(project.layout.buildDirectory.file("reports/genericui/android-r8-mapping-$abiSuffix.txt"))
             task.outputDirectory.set(project.layout.buildDirectory.dir(outputRelPath))
             if (secondaryOutputRelPath != null) {
                 task.secondaryOutputDirectory.set(project.layout.buildDirectory.dir(secondaryOutputRelPath))
@@ -3409,6 +3472,23 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
         const val BASE_GROUP: String = "com.nexustools.genericui"
         const val DEFAULT_VERSION: String = "0.1.0-SNAPSHOT"
 
+        internal fun resolveEffectiveMacosTrayIconPathStatic(extension: GenericUiExtension): String {
+            val desktopPaths = extension.extensions
+                .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
+            val rootHint = extension.extensions.projectRootDirHint
+            val keys = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
+                .collectMacosTrayIconOptionKeys(desktopPaths, rootHint)
+            extension.extensions.syncAllExtensionOptions()
+            return keys.firstNotNullOfOrNull { key ->
+                extension.extensions.extensionOptions[key]?.trim()?.takeIf { it.isNotEmpty() }
+            } ?: extension.application.desktop.macosTrayIcon.trim().ifEmpty {
+                GenericUiVariantResolver.resolveEffectiveSilhouetteIconPath(
+                    extension,
+                    GenericUiVariantScope.MACOS
+                ).orEmpty()
+            }
+        }
+
         internal fun buildPluginExtensionOptionsStatic(extension: GenericUiExtension): Map<String, String> {
             val knodeExt = extension.knode
             knodeExt.syncActiveKNodeExtensionsTo(extension.extensions)
@@ -3442,10 +3522,15 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 .enabledExtensionModulePathsForTarget(GenericUiVariantScope.DESKTOP_COMMON).toSet()
             val registry = com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
             val rootHint = extension.extensions.projectRootDirHint
-            if (extension.application.desktop.macosTrayIcon.isNotBlank()) {
-                val trayValue = extension.application.desktop.macosTrayIcon.trim()
+            val effectiveTrayIcon = extension.application.desktop.macosTrayIcon.trim().ifEmpty {
+                GenericUiVariantResolver.resolveEffectiveSilhouetteIconPath(
+                    extension,
+                    GenericUiVariantScope.MACOS
+                ).orEmpty()
+            }
+            if (effectiveTrayIcon.isNotEmpty()) {
                 for (key in registry.collectMacosTrayIconOptionKeys(desktopModules, rootHint)) {
-                    merged.putIfAbsent(key, trayValue)
+                    merged.putIfAbsent(key, effectiveTrayIcon)
                 }
             }
             if (extension.application.desktop.macLocalNetworkUsageDescription.isNotBlank()) {
@@ -3762,6 +3847,7 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 collectSpiThemeScssChunks(project, extension)
             })
             task.buildVariant.set(variant)
+            task.stripDebugData.set(variant.equals("production", ignoreCase = true) || variant.equals("release", ignoreCase = true))
             task.outputDirectory.set(project.layout.buildDirectory.dir(outputRelPath))
             task.outputs.upToDateWhen { false }
         }
@@ -3873,11 +3959,43 @@ open class GenericUiGradlePlugin : KNodeGradlePlugin() {
                 })
                 skipAntiCheatForProject.set(false)
                 allowSkipModifierSelfTests.set(project.rootProject.name == "GenericUI" && project.path == ":tests")
+                allowedSourceSetTreeSuffixes.set(listOf("JestElectricRunner"))
                 extraForbiddenPatterns.set(forbiddenPatterns)
                 errorHeadline.set("Legacy JUnit / kotlin.test / removed runner / anti-cheat violation detected in GenericUI project:")
             }
             return project.tasks.named(TASK_VERIFY_GENERICUI_JEST_ONLY_TESTS)
         }
+
+        private fun isProductionTaskRequested(project: Project): Boolean =
+            project.gradle.startParameter.taskNames.any { name ->
+                name.contains("production", ignoreCase = true) || name.contains("release", ignoreCase = true)
+            }
+
+        private fun computeAllowedBackendStyleMask(backends: GenericUiBackendsConfig): Int {
+            var mask = 0
+            if (backends.windowsEnabled) mask = mask or GenericUiBackendStyleMask.WINDOWS
+            if (backends.macosEnabled) mask = mask or GenericUiBackendStyleMask.MACOS
+            if (backends.gtkEnabled) mask = mask or GenericUiBackendStyleMask.GTK
+            if (backends.kdeEnabled) mask = mask or GenericUiBackendStyleMask.KDE
+            if (backends.swingConfig.enabled) mask = mask or GenericUiBackendStyleMask.SWING
+            if (backends.cursesEnabled) mask = mask or GenericUiBackendStyleMask.CURSES
+            if (backends.androidEnabled) mask = mask or GenericUiBackendStyleMask.ANDROID
+            if (backends.iosEnabled) mask = mask or GenericUiBackendStyleMask.IOS
+            if (backends.ipadosEnabled) mask = mask or GenericUiBackendStyleMask.IPADOS
+            return if (mask == 0) GenericUiBackendStyleMask.SYSTEM else mask
+        }
+
+        private fun collectAllKeepResources(extension: GenericUiExtension): List<String> = buildList {
+            addAll(extension.android.optimizationConfig.keepResources)
+            for (v in extension.android.variants.values) {
+                addAll(v.optimizationConfig.keepResources)
+            }
+            addAll(extension.appleCommon.optimizationConfig.keepResources)
+            addAll(extension.iosCommon.optimizationConfig.keepResources)
+            addAll(extension.ios.optimizationConfig.keepResources)
+            addAll(extension.ipados.optimizationConfig.keepResources)
+            addAll(extension.macos.optimizationConfig.keepResources)
+        }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
         /**
          * Canonical set of GenericUI core & test module paths present in `GenericUI/settings.gradle.kts`.

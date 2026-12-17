@@ -362,7 +362,9 @@ val wave13MultiplatformPluginAndThemeSuite: JestSuiteNode = jestSuite(
             }
 
             val allConfigs = listOf(
-                "commonMainImplementation", "commonTestImplementation", "testImplementation",
+                "commonMainImplementation", "commonJestElectricRunnerImplementation",
+                "systemJestElectricRunnerImplementation", "appleJestElectricRunnerImplementation",
+                "commonTestImplementation", "testImplementation",
                 "systemTestImplementation", "appleTestImplementation", "jvmCommonTestImplementation",
                 "nativeDesktopTestImplementation", "windowsTestImplementation", "macTestImplementation",
                 "linuxTestImplementation", "desktopTestImplementation", "mobileCommonTestImplementation",
@@ -435,6 +437,9 @@ val wave13MultiplatformPluginAndThemeSuite: JestSuiteNode = jestSuite(
             // wireTestingModules, wireOptionalSwingGraphicsDependencies, wirePrecompiledSassKotlinSources, wireGeneratedWebCssResources
             val wireTestingM = pluginCls.getDeclaredMethod("wireTestingModules", Project::class.java, GenericUiExtension::class.java)
                 .apply { isAccessible = true }
+            wireTestingM.invoke(plugin, appProj, guiExt)
+            expect(appProj.configurations.getByName("commonJestElectricRunnerImplementation").dependencies.isNotEmpty()).toBe(true)
+            guiExt.testing.allowLegacyTestSourceSets = true
             wireTestingM.invoke(plugin, appProj, guiExt)
             expect(appProj.configurations.getByName("commonTestImplementation").dependencies.isNotEmpty()).toBe(true)
 

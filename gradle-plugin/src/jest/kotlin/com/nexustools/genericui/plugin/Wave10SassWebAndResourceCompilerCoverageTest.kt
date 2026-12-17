@@ -164,20 +164,20 @@ val wave10SassWebAndResourceCompilerSuite: JestSuiteNode = jestSuite("Wave10 Sas
             val compSpec = cls.getDeclaredMethod("computeSpecificity", String::class.java).apply { isAccessible = true }
             expect((compSpec.invoke(task, "#a .b div") as Int) > 100).toBe(true)
 
-            val bgPos = cls.getDeclaredMethod("emitBackgroundPositionExpr", String::class.java).apply { isAccessible = true }
-            expect(bgPos.invoke(task, "top left")).toEqual("CssBackgroundPosition(CssPositionEdge.LEFT, CssPositionEdge.TOP)")
-            expect(bgPos.invoke(task, "10px 20px")).toEqual("CssBackgroundPosition(CssPositionEdge.LEFT, CssPositionEdge.TOP, CssLength(10.0f, CssUnit.PX), CssLength(20.0f, CssUnit.PX))")
-            expect(bgPos.invoke(task, "left 20px")).toEqual("CssBackgroundPosition(CssPositionEdge.LEFT, CssPositionEdge.TOP, null, CssLength(20.0f, CssUnit.PX))")
-            expect(bgPos.invoke(task, "10px")).toEqual("CssBackgroundPosition(CssPositionEdge.LEFT, CssPositionEdge.TOP, CssLength(10.0f, CssUnit.PX), CssLength.PERCENT_50)")
+            expect(GenericUiStyleKotlinCodegen.emitBackgroundPositionExpr("top left"))
+                .toEqual("CssBackgroundPosition(CssPositionEdge.LEFT, CssPositionEdge.TOP)")
+            expect(GenericUiStyleKotlinCodegen.emitBackgroundPositionExpr("10px 20px"))
+                .toEqual("CssBackgroundPosition(CssPositionEdge.LEFT, CssPositionEdge.TOP, CssLength(10.0f, CssUnit.PX), CssLength(20.0f, CssUnit.PX))")
+            expect(GenericUiStyleKotlinCodegen.emitBackgroundPositionExpr("left 20px"))
+                .toEqual("CssBackgroundPosition(CssPositionEdge.LEFT, CssPositionEdge.TOP, null, CssLength(20.0f, CssUnit.PX))")
+            expect(GenericUiStyleKotlinCodegen.emitBackgroundPositionExpr("10px"))
+                .toEqual("CssBackgroundPosition(CssPositionEdge.LEFT, CssPositionEdge.TOP, CssLength(10.0f, CssUnit.PX), CssLength.PERCENT_50)")
 
-            val parseFontWt = cls.getDeclaredMethod("emitFontWeightStmt", MutableList::class.java, String::class.java, Boolean::class.javaPrimitiveType)
-                .apply { isAccessible = true }
             val wtOut = mutableListOf<String>()
-            parseFontWt.invoke(task, wtOut, "bold", false)
+            GenericUiStyleKotlinCodegen.emitFontWeightStmt(wtOut, "bold", false)
             expect(wtOut.any { it.contains("FontWeight.BOLD") }).toBe(true)
 
-            val parseAlign = cls.getDeclaredMethod("emitAlignItemsEnum", String::class.java).apply { isAccessible = true }
-            expect(parseAlign.invoke(task, "flex-start")).toEqual("AlignItems.START")
+            expect(GenericUiStyleKotlinCodegen.emitAlignItemsEnum("flex-start")).toEqual("AlignItems.START")
 
             val splitWithQuotes = compCls.getDeclaredMethod("stripSassCommentsPreservingStringsStatic", String::class.java)
                 .apply { isAccessible = true }
@@ -403,5 +403,94 @@ val wave10SassWebAndResourceCompilerSuite: JestSuiteNode = jestSuite("Wave10 Sas
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    it("GenericUiStyleKotlinCodegen compiles [aria-disabled] as disabled pseudo and marks unsupported selectors unmatchable") {
+        val ariaDisabledOnly = GenericUiStyleKotlinCodegen.parseSelectorSegmentsAtBuildTime("""[aria-disabled="true"]""")
+        expect(ariaDisabledOnly.size).toEqual(1)
+        expect(ariaDisabledOnly[0].tagName == null).toBe(true)
+        expect(ariaDisabledOnly[0].classes).toEqual(emptyList<String>())
+        expect(ariaDisabledOnly[0].pseudoClasses).toEqual(listOf("disabled"))
+        expect(ariaDisabledOnly[0].unmatchable).toBe(false)
+
+        val btnAriaDisabled = GenericUiStyleKotlinCodegen.parseSelectorSegmentsAtBuildTime(""".btn[aria-disabled="true"]""")
+        expect(btnAriaDisabled.size).toEqual(1)
+        expect(btnAriaDisabled[0].classes).toEqual(listOf("btn"))
+        expect(btnAriaDisabled[0].pseudoClasses).toEqual(listOf("disabled"))
+        expect(btnAriaDisabled[0].unmatchable).toBe(false)
+
+        val readOnlySegs = GenericUiStyleKotlinCodegen.parseSelectorSegmentsAtBuildTime("[readonly]")
+        expect(readOnlySegs.size).toEqual(1)
+        expect(readOnlySegs[0].unmatchable).toBe(true)
+
+        val overlayAttrSegs = GenericUiStyleKotlinCodegen.parseSelectorSegmentsAtBuildTime("""[data-overlay-role="outlined-feature-badge"].active""")
+        expect(overlayAttrSegs.size).toEqual(1)
+        expect(overlayAttrSegs[0].unmatchable).toBe(true)
+
+        val placeholderSegs = GenericUiStyleKotlinCodegen.parseSelectorSegmentsAtBuildTime("input::placeholder")
+        expect(placeholderSegs.size).toEqual(1)
+        expect(placeholderSegs[0].unmatchable).toBe(true)
+
+        val siblingSegs = GenericUiStyleKotlinCodegen.parseSelectorSegmentsAtBuildTime(".a + .b")
+        expect(siblingSegs.size).toEqual(2)
+        expect(siblingSegs[0].unmatchable).toBe(false)
+        expect(siblingSegs[1].unmatchable).toBe(true)
+
+        val firstChildSegs = GenericUiStyleKotlinCodegen.parseSelectorSegmentsAtBuildTime(".item:first-child")
+        expect(firstChildSegs.size).toEqual(1)
+        expect(firstChildSegs[0].unmatchable).toBe(true)
+
+        val themedHoverSegs = GenericUiStyleKotlinCodegen.parseSelectorSegmentsAtBuildTime("""[data-bs-theme="dark"] .btn:hover:not(:disabled)""")
+        expect(themedHoverSegs.size).toEqual(2)
+        expect(themedHoverSegs[0].classes).toEqual(listOf("bs-theme-dark"))
+        expect(themedHoverSegs[0].unmatchable).toBe(false)
+        expect(themedHoverSegs[1].classes).toEqual(listOf("btn"))
+        expect(themedHoverSegs[1].pseudoClasses).toEqual(listOf("hover"))
+        expect(themedHoverSegs[1].excludedPseudoClasses).toEqual(listOf("disabled"))
+        expect(themedHoverSegs[1].unmatchable).toBe(false)
+
+        val inputNotAttrSegs = GenericUiStyleKotlinCodegen.parseSelectorSegmentsAtBuildTime("""input:not([type="checkbox"])""")
+        expect(inputNotAttrSegs.size).toEqual(1)
+        expect(inputNotAttrSegs[0].tagName).toEqual("input")
+        expect(inputNotAttrSegs[0].unmatchable).toBe(false)
+
+        val rootSegs = GenericUiStyleKotlinCodegen.parseSelectorSegmentsAtBuildTime(":root")
+        expect(rootSegs.size).toEqual(1)
+        expect(rootSegs[0].tagName).toEqual(":root")
+        expect(rootSegs[0].unmatchable).toBe(false)
+
+        val namespacedSegs = GenericUiStyleKotlinCodegen.parseSelectorSegmentsAtBuildTime("genericui:button:hover")
+        expect(namespacedSegs.size).toEqual(1)
+        expect(namespacedSegs[0].tagName).toEqual("genericui:button")
+        expect(namespacedSegs[0].pseudoClasses).toEqual(listOf("hover"))
+        expect(namespacedSegs[0].unmatchable).toBe(false)
+
+        val emitted = StringBuilder()
+        GenericUiStyleKotlinCodegen.emitBlinkStyleSheetRulesAndKeyframes(
+            sb = emitted,
+            sortedRules = listOf(
+                GenericUiStyleKotlinCodegen.ParsedStyleRuleSpec(
+                    selector = """[aria-disabled="true"]""",
+                    declarations = mapOf("opacity" to "0.55"),
+                    specificity = 10
+                ),
+                GenericUiStyleKotlinCodegen.ParsedStyleRuleSpec(
+                    selector = "[readonly]",
+                    declarations = mapOf("opacity" to "0.55"),
+                    specificity = 10
+                ),
+                GenericUiStyleKotlinCodegen.ParsedStyleRuleSpec(
+                    selector = """[data-bs-theme="dark"] .btn:hover:not(:disabled)""",
+                    declarations = mapOf("color" to "#ffffff"),
+                    specificity = 30
+                )
+            ),
+            keyframes = emptyMap()
+        )
+        val emittedText = emitted.toString()
+        expect(emittedText.contains("""pseudoClasses = setOf("disabled")""")).toBe(true)
+        expect(emittedText.contains("""pseudoClass = "disabled"""")).toBe(true)
+        expect(emittedText.contains("unmatchable = true")).toBe(true)
+        expect(emittedText.contains("""pseudoClass = "hover"""")).toBe(true)
     }
 }

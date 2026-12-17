@@ -13,7 +13,7 @@ import com.nexustools.genericui.system.surface.SystemInteractiveSurfaceSpec
  * `:disabled` [StyledVisualSpec] rendering, and delegating graphics-surface attachments
  * (`runtimeAttributes["systemInteractiveSurfaceSpec"]`) to [CursesSurfaceRenderHooks.renderInteractiveSurface].
  */
-class CursesStyledComponentNativeImpl(
+internal class CursesStyledComponentNativeImpl(
     val component: StyledComponent = StyledComponent(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

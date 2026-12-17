@@ -32,6 +32,7 @@ import com.nexustools.genericui.enums.css.CssUnit
 import com.nexustools.genericui.enums.css.CssVisibility
 import com.nexustools.genericui.geometry.EdgeInsets
 import com.nexustools.genericui.geometry.Rect
+import com.nexustools.genericui.style.css.ComponentStyle
 import com.nexustools.genericui.style.css.ComputedStyle
 import com.nexustools.genericui.style.css.CssCustomPropertyValue
 import com.nexustools.genericui.style.css.CssEdgeLengths
@@ -846,21 +847,16 @@ data class LayoutStyleSnapshot(
             if (!component.isVisible) {
                 return LayoutStyleSnapshot(display = CssDisplay.NONE)
             }
-            val bootstrap = component.bootstrap
-            val compStyle = component.style
+            val compStyle = component.peekComponentStyle()
             val computed = if (component.computedStyle != null) component.resolveEffectiveStyle() else null
-            val effectiveStyle: ComputedStyle? = when {
-                computed != null && !compStyle.isEmpty() -> compStyle.toComputedStyle(computed)
-                computed != null -> computed
-                !compStyle.isEmpty() -> compStyle.toComputedStyle(null)
-                else -> null
-            }
 
             val allClasses = LinkedHashSet<String>()
             if (component.componentClassPrefix.isNotBlank()) {
                 allClasses.addAll(splitAsciiWhitespace(component.componentClassPrefix))
             }
-            allClasses.addAll(bootstrap.toEnumClassSet(component.componentClassPrefix))
+            component.peekComponentBootstrap()?.let { bootstrap ->
+                allClasses.addAll(bootstrap.toEnumClassSet(component.componentClassPrefix))
+            }
             allClasses.addAll(component.getClasses())
             when (component) {
                 is AspectRatioContainer -> allClasses.add("ratio")
@@ -878,26 +874,87 @@ data class LayoutStyleSnapshot(
                 is BottomNavigationBar -> allClasses.add("bottom-navigation-bar")
             }
 
-            val attrs = component.getAttributes()
-            val normalizedTag = component.htmlTag.trim().lowercase().removePrefix("genericui:")
-            val normalizedClasses = normalizeClasses(allClasses)
+            return buildFromTypedStyle(
+                tagName = component.htmlTag,
+                classes = allClasses,
+                attributes = component.getAttributes(),
+                computedStyle = computed,
+                componentStyle = compStyle,
+                visible = true,
+                viewportWidthPx = viewportWidthPx,
+                viewportHeightPx = viewportHeightPx,
+                densityScale = densityScale,
+                fontScale = fontScale,
+                aspectRatioOverride = (component as? AspectRatioContainer)?.effectiveAspectRatio
+            )
+        }
+
+        fun fromTypedStyle(
+            tagName: String,
+            classes: Set<String>,
+            attributes: Map<String, String>,
+            computedStyle: ComputedStyle? = null,
+            componentStyle: ComponentStyle? = null,
+            explicitBounds: Rect = Rect.ZERO,
+            padding: EdgeInsets = EdgeInsets.ZERO,
+            margin: EdgeInsets = EdgeInsets.ZERO,
+            visible: Boolean = true,
+            viewportWidthPx: Int = 1280,
+            viewportHeightPx: Int = 800
+        ): LayoutStyleSnapshot = buildFromTypedStyle(
+            tagName = tagName,
+            classes = classes,
+            attributes = attributes,
+            computedStyle = computedStyle,
+            componentStyle = componentStyle,
+            explicitBounds = explicitBounds,
+            padding = padding,
+            margin = margin,
+            visible = visible,
+            viewportWidthPx = viewportWidthPx,
+            viewportHeightPx = viewportHeightPx
+        )
+
+        private fun buildFromTypedStyle(
+            tagName: String,
+            classes: Set<String>,
+            attributes: Map<String, String>,
+            computedStyle: ComputedStyle? = null,
+            componentStyle: ComponentStyle? = null,
+            explicitBounds: Rect = Rect.ZERO,
+            padding: EdgeInsets = EdgeInsets.ZERO,
+            margin: EdgeInsets = EdgeInsets.ZERO,
+            visible: Boolean = true,
+            viewportWidthPx: Int = 1280,
+            viewportHeightPx: Int = 800,
+            densityScale: Float = 1f,
+            fontScale: Float = 1f,
+            aspectRatioOverride: Float? = null
+        ): LayoutStyleSnapshot {
+            if (!visible) {
+                return LayoutStyleSnapshot(display = CssDisplay.NONE)
+            }
+            val effectiveStyle: ComputedStyle? = when {
+                computedStyle != null && componentStyle != null && !componentStyle.isEmpty() ->
+                    componentStyle.toComputedStyle(computedStyle)
+                computedStyle != null -> computedStyle
+                componentStyle != null && !componentStyle.isEmpty() ->
+                    componentStyle.toComputedStyle(null)
+                else -> null
+            }
+
+            val normalizedTag = tagName.trim().lowercase().removePrefix("genericui:")
+            val normalizedClasses = normalizeClasses(classes)
             val state = createInitialState(
                 normalizedTag = normalizedTag,
                 normalizedClasses = normalizedClasses,
-                attributes = attrs,
-                padding = EdgeInsets.ZERO,
-                margin = EdgeInsets.ZERO
+                attributes = attributes,
+                padding = padding,
+                margin = margin
             )
             applyBootstrapUtilityClasses(state, normalizedClasses, viewportWidthPx)
-
-            when (component) {
-                is AspectRatioContainer -> {
-                    state.aspectRatio = component.effectiveAspectRatio
-                    state.position = CssPosition.RELATIVE
-                    if (state.widthLength == null) state.widthLength = CssLength.percent(100f)
-                }
-                is LayeredContainer -> state.position = CssPosition.RELATIVE
-                else -> Unit
+            if (aspectRatioOverride != null) {
+                state.aspectRatio = aspectRatioOverride
             }
 
             val resolveCtx = CssResolveContext(
@@ -909,7 +966,7 @@ data class LayoutStyleSnapshot(
 
             if (effectiveStyle != null) {
                 effectiveStyle.display?.let { state.display = it }
-                if ("d-none" in normalizedClasses && !compStyle.isImportant(CssProperty.DISPLAY)) {
+                if ("d-none" in normalizedClasses && componentStyle?.isImportant(CssProperty.DISPLAY) != true) {
                     state.display = CssDisplay.NONE
                 }
                 effectiveStyle.visibility?.let { state.visibility = it }
@@ -981,12 +1038,12 @@ data class LayoutStyleSnapshot(
                 state.display = CssDisplay.NONE
             }
 
-            safeToIntOrNull(attrs["gapPx"])?.let {
+            safeToIntOrNull(attributes["gapPx"])?.let {
                 state.rowGapPx = it
                 state.columnGapPx = it
             }
 
-            val bsAspectVar = compStyle.customProperties["--bs-aspect-ratio"]
+            val bsAspectVar = componentStyle?.customProperties?.get("--bs-aspect-ratio")
                 ?: effectiveStyle?.customProperties?.get("--bs-aspect-ratio")
             when (bsAspectVar) {
                 is CssCustomPropertyValue.Number -> if (bsAspectVar.length.value > 0f) {
@@ -996,19 +1053,19 @@ data class LayoutStyleSnapshot(
                 else -> Unit
             }
             effectiveStyle?.aspectRatio?.numericRatio?.takeIf { it > 0f }?.let { state.aspectRatio = it }
-            safeToFloatOrNull(attrs["aspectRatio"])?.takeIf { it > 0f }?.let { state.aspectRatio = it }
+            safeToFloatOrNull(attributes["aspectRatio"])?.takeIf { it > 0f }?.let { state.aspectRatio = it }
 
             val transforms = extractTransformTranslate(effectiveStyle?.transform, resolveCtx)
             val zIndex = effectiveStyle?.zIndex
-                ?: safeToIntOrNull(attrs["layerZIndex"])
-                ?: safeToIntOrNull(attrs["zIndex"])
+                ?: safeToIntOrNull(attributes["layerZIndex"])
+                ?: safeToIntOrNull(attributes["zIndex"])
                 ?: 0
 
             return finalizeSnapshot(
                 state = state,
                 normalizedTag = normalizedTag,
                 normalizedClasses = normalizedClasses,
-                attributes = attrs,
+                attributes = attributes,
                 topLength = effectiveStyle?.top,
                 rightLength = effectiveStyle?.right,
                 bottomLength = effectiveStyle?.bottom,
@@ -1016,7 +1073,8 @@ data class LayoutStyleSnapshot(
                 boxSizing = effectiveStyle?.boxSizing ?: CssBoxSizing.BORDER_BOX,
                 zIndex = zIndex,
                 transforms = transforms,
-                hasExplicitHeightStyle = effectiveStyle?.height != null
+                hasExplicitHeightStyle = effectiveStyle?.height != null,
+                explicitBounds = explicitBounds
             )
         }
 

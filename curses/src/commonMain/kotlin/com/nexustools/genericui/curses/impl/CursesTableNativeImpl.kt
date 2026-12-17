@@ -13,7 +13,7 @@ import com.nexustools.genericui.nativeimpl.content.TableNativeImpl
  * Pure-text box-drawn [TableNativeImpl] (`┌─┬─┐` / `├─┼─┤` / `└─┴─┘`) supporting column weights,
  * striped rows, keyboard row selection (`Up`/`Down`/`PageUp`/`PageDown`), and mouse scroll/click.
  */
-class CursesTableNativeImpl(
+internal class CursesTableNativeImpl(
     val component: Table = Table(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

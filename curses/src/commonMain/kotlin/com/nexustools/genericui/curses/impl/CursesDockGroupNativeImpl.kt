@@ -9,7 +9,7 @@ import com.nexustools.genericui.nativeimpl.dock.DockGroupNativeImpl
 /**
  * Pure-text Curses [DockGroupNativeImpl] displaying grouped dock panels as tabs, accordion, or splits.
  */
-class CursesDockGroupNativeImpl(
+internal class CursesDockGroupNativeImpl(
     val component: DockGroup = DockGroup(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

@@ -51,7 +51,8 @@ interface IApplication : Disposable {
 
     /** Active platform [BackendTarget] (`Windows`, `MacOS`, `Gtk`, `Kde`, `Swing`, `Android`, `IOS`, `IPadOS`, `Web`). */
     val backendTarget: BackendTarget
-        get() = GenericUI.activeFactory?.backendTarget ?: BackendTarget.Windows
+        get() = GenericUI.activeFactory?.backendTarget
+            ?: com.nexustools.genericui.style.css.resolveHostDefaultBackendTarget()
 
     /** Operating system family name (e.g., `"Windows"`, `"macOS"`, `"Linux"`, `"Android"`, `"iOS"`, `"iPadOS"`, `"Web Browser"`). */
     val systemOsName: String

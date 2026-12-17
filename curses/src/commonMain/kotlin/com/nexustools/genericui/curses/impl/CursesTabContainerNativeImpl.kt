@@ -15,7 +15,7 @@ import com.nexustools.genericui.nativeimpl.tabs.TabNativeImpl
  * Pure-text Curses [TabContainerNativeImpl] rendering `┌ Tab 1 ┐  Tab 2 ` strip (top or bottom)
  * with keyboard (`Left`/`Right`) and mouse tab switching.
  */
-class CursesTabContainerNativeImpl(
+internal class CursesTabContainerNativeImpl(
     val component: TabContainer = TabContainer(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

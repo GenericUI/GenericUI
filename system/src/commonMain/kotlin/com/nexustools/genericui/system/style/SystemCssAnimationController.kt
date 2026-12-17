@@ -47,6 +47,7 @@ object SystemCssAnimationController {
         val signature: String,
         val stops: List<ParsedStop>,
         var baseStyleSnapshot: ComputedStyle,
+        var generation: Long = 0L,
         var elapsedActiveMs: Float = 0f,
         var delayRemainingMs: Float = 0f,
         var handle: AnimationHandle? = null,
@@ -169,10 +170,12 @@ object SystemCssAnimationController {
                 existing.indices.all { idx -> specsMatchIgnoringPlayState(existing[idx].spec, resolvedSpecs[idx]) }
             ) {
                 matched = true
+                val currentGeneration = component.computedStyleGeneration
                 for (idx in resolvedSpecs.indices) {
                     val track = existing[idx]
                     val nextSpec = resolvedSpecs[idx]
                     track.baseStyleSnapshot = current
+                    track.generation = currentGeneration
                     if (track.spec.playState != nextSpec.playState) {
                         track.spec = nextSpec
                         if (nextSpec.isPaused) {
@@ -197,6 +200,7 @@ object SystemCssAnimationController {
         }
 
         cancelForComponent(component)
+        val currentGeneration = component.computedStyleGeneration
         val newTracks = mutableListOf<ComponentAnimationTrack>()
         for (spec in resolvedSpecs) {
             val rawFrames = findKeyframesFor(spec.name, sheet) ?: continue
@@ -211,6 +215,7 @@ object SystemCssAnimationController {
                 signature = "${spec.name}:${spec.durationMs}:${spec.iterationCount}:${spec.direction}:${spec.fillMode}:${spec.delayMs}",
                 stops = stops,
                 baseStyleSnapshot = current,
+                generation = currentGeneration,
                 elapsedActiveMs = initialElapsed,
                 delayRemainingMs = initialDelay,
                 finished = finishedImmediately
@@ -316,6 +321,7 @@ object SystemCssAnimationController {
         val tracksToCancel = mutableListOf<ComponentAnimationTrack>()
         val preservedProps = linkedSetOf<String>()
         var hadActiveKeyframeAnim = false
+        val currentGeneration = component.computedStyleGeneration
 
         trackLock.withLock {
             val existingList = activeTracksByComponent[component]
@@ -339,6 +345,7 @@ object SystemCssAnimationController {
                     val nextTarget = resolveTransitionPropertyValueString(prop, current)
                     if (matchingSpec != null && nextTarget != null && nextTarget == track.transitionTargetValue) {
                         track.baseStyleSnapshot = current
+                        track.generation = currentGeneration
                         survivingTracks.add(track)
                         preservedProps.add(prop)
                     } else {
@@ -409,6 +416,7 @@ object SystemCssAnimationController {
             } else {
                 for (track in allActive) {
                     track.baseStyleSnapshot = current
+                    track.generation = currentGeneration
                 }
                 activeTracksByComponent[component] = allActive
                 buildTracksFrameLocked(allActive, current)
@@ -451,10 +459,16 @@ object SystemCssAnimationController {
         if (spec.isInfinite) {
             val watcherId = Animator.watchVBlank { deltaMs, _, _ ->
                 var shouldStop = false
-                val frameToApply = trackLock.withLock {
+                val frameWithGen = trackLock.withLock {
                     val curSpec = track.spec
                     val activeList = activeTracksByComponent[track.component]
-                    if (track.component.isDisposed || track.finished || curSpec.isPaused || activeList == null || track !in activeList) {
+                    if (track.component.isDisposed ||
+                        track.finished ||
+                        curSpec.isPaused ||
+                        activeList == null ||
+                        track !in activeList ||
+                        track.generation != track.component.computedStyleGeneration
+                    ) {
                         shouldStop = true
                         return@withLock null
                     }
@@ -471,7 +485,9 @@ object SystemCssAnimationController {
                         val iterFraction = (cyclePos - iterIndex).coerceIn(0f, 1f)
                         val directed = applyDirection(iterFraction, iterIndex, curSpec.direction)
                         val eased = curSpec.timingFunction.evaluate(directed)
-                        buildTracksFrameLocked(activeList, track.baseStyleSnapshot, track, eased)
+                        buildTracksFrameLocked(activeList, track.baseStyleSnapshot, track, eased)?.let {
+                            it to track.generation
+                        }
                     } else {
                         null
                     }
@@ -480,8 +496,9 @@ object SystemCssAnimationController {
                     stopTrackHandles(track)
                     return@watchVBlank
                 }
-                if (frameToApply != null) {
-                    track.component.applyCssAnimationFrameInternal(frameToApply)
+                if (frameWithGen != null) {
+                    val (frameToApply, trackGen) = frameWithGen
+                    track.component.applyCssAnimationFrameInternal(frameToApply, expectedGeneration = trackGen)
                 }
             }
             val cancelImmediately = trackLock.withLock {
@@ -517,34 +534,48 @@ object SystemCssAnimationController {
                 timingFunction = CssTimingFunction.LINEAR,
                 target = track.component.nativeImpl,
                 onUpdate = { linearProgress ->
-                    val frameToApply = trackLock.withLock {
+                    val frameWithGen = trackLock.withLock {
                         val curSpec = track.spec
                         val activeList = activeTracksByComponent[track.component]
-                        if (track.component.isDisposed || track.finished || curSpec.isPaused || activeList == null || track !in activeList) {
+                        if (track.component.isDisposed ||
+                            track.finished ||
+                            curSpec.isPaused ||
+                            activeList == null ||
+                            track !in activeList ||
+                            track.generation != track.component.computedStyleGeneration
+                        ) {
                             return@withLock null
                         }
                         track.delayRemainingMs = 0f
                         val curTotalElapsed = startElapsed + (totalMs - startElapsed) * linearProgress.coerceIn(0f, 1f)
                         track.elapsedActiveMs = curTotalElapsed
                         val eased = evaluateActiveProgress(curTotalElapsed, curSpec)
-                        buildTracksFrameLocked(activeList, track.baseStyleSnapshot, track, eased)
+                        buildTracksFrameLocked(activeList, track.baseStyleSnapshot, track, eased)?.let {
+                            it to track.generation
+                        }
                     }
-                    if (frameToApply != null) {
-                        track.component.applyCssAnimationFrameInternal(frameToApply)
+                    if (frameWithGen != null) {
+                        val (frameToApply, trackGen) = frameWithGen
+                        track.component.applyCssAnimationFrameInternal(frameToApply, expectedGeneration = trackGen)
                     }
                 },
                 onComplete = { cancelled ->
-                    val frameToApply = trackLock.withLock {
+                    val frameWithGen = trackLock.withLock {
                         if (track.finished) return@withLock null
+                        if (cancelled && track.spec.isPaused) {
+                            track.handle = null
+                            return@withLock null
+                        }
                         track.finished = true
                         track.handle = null
-                        if (cancelled || track.component.isDisposed) return@withLock null
+                        if (track.component.isDisposed) return@withLock null
                         val activeList = activeTracksByComponent[track.component]
                         if (activeList == null || track !in activeList) return@withLock null
+                        if (track.generation != track.component.computedStyleGeneration) return@withLock null
                         val curSpec = track.spec
                         val keepForwards = curSpec.fillMode == CssAnimationFillMode.FORWARDS ||
                             curSpec.fillMode == CssAnimationFillMode.BOTH
-                        if (keepForwards) {
+                        val settledFrame = if (keepForwards) {
                             val eased = evaluateFinalProgress(curSpec)
                             buildTracksFrameLocked(activeList, track.baseStyleSnapshot, track, eased)
                         } else {
@@ -557,9 +588,11 @@ object SystemCssAnimationController {
                                 buildTracksFrameLocked(activeList, base) ?: base
                             }
                         }
+                        settledFrame?.let { it to track.generation }
                     }
-                    if (frameToApply != null) {
-                        track.component.applyCssAnimationFrameInternal(frameToApply)
+                    if (frameWithGen != null) {
+                        val (frameToApply, trackGen) = frameWithGen
+                        track.component.applyCssAnimationFrameInternal(frameToApply, expectedGeneration = trackGen)
                     }
                 }
             )

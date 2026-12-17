@@ -12,7 +12,7 @@ import com.nexustools.genericui.nativeimpl.lazy.LazyGridNativeImpl
  * Pure-text virtualized multi-column [LazyGridNativeImpl] rendering ONLY visible grid rows
  * with `▲█░▼` scrollbar and keyboard/mouse wheel navigation.
  */
-class CursesLazyGridNativeImpl(
+internal class CursesLazyGridNativeImpl(
     val component: LazyGrid = LazyGrid(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

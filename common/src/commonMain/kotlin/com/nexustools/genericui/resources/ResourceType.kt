@@ -33,7 +33,7 @@ enum class ResourceType(
     companion object {
         const val CORE_MODULE_BYTE: Int = 0x7E
         const val DEFAULT_APP_MODULE_BYTE: Int = 0x7F
-        const val MIN_EXTENSION_MODULE_BYTE: Int = 0x60
+        const val MIN_EXTENSION_MODULE_BYTE: Int = 0x20
         const val MAX_EXTENSION_MODULE_BYTE: Int = 0x7D
 
         fun extensionModuleByte(category: String, extension: String): Int {

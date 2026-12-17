@@ -38,6 +38,9 @@ open class GenericUiResourcesConfig {
     /** Optional generic icon path override configured directly inside `resources { ... }`. */
     var icon: String = ""
 
+    /** Optional monochrome silhouette icon path configured inside `resources { ... }`. */
+    var silhouetteIcon: String = ""
+
     /** Optional shared Apple icon path across macOS, iOS, and iPadOS (`resources { appleIcon = ... }`). */
     var appleIcon: String = ""
 
@@ -74,6 +77,11 @@ open class GenericUiResourcesConfig {
     /** Sets the generic fallback icon path (`String`, `File`, etc.). */
     fun icon(path: Any?) {
         this.icon = GenericUiAppleIconConfig.normalizeIconValue(path)
+    }
+
+    /** Sets the monochrome silhouette icon path (`String`, `File`, etc.). */
+    fun silhouetteIcon(path: Any?) {
+        this.silhouetteIcon = GenericUiAppleIconConfig.normalizeIconValue(path)
     }
 
     /** Sets the shared Apple icon path across macOS, iOS, and iPadOS. */

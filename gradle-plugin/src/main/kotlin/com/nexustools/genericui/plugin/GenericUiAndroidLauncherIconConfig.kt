@@ -14,9 +14,20 @@ open class GenericUiAndroidLauncherIconConfig {
     var backgroundColor: String = "#FFFFFF"
     var backgroundColorNight: String? = null
     var backgroundDrawable: String? = null
-    var foregroundInsetPercent: Int = 16
+    var foregroundInsetPercentExplicitlySet: Boolean = false
+    var foregroundInsetPercent: Int = DEFAULT_FOREGROUND_INSET_PERCENT
+        set(value) {
+            field = value
+            foregroundInsetPercentExplicitlySet = true
+        }
     var monochrome: Boolean = true
     var monochromeSource: String? = null
+        set(value) {
+            field = value
+            if (!value.isNullOrBlank()) {
+                monochrome = true
+            }
+        }
     var roundIcon: Boolean = true
     var legacyPngs: Boolean = true
 
@@ -24,6 +35,7 @@ open class GenericUiAndroidLauncherIconConfig {
      * Serializes this configuration into a deterministic string for Gradle `@Input` tracking.
      */
     fun toSerializedString(): String = buildString {
+        val effectiveMonochrome = monochrome || !monochromeSource.isNullOrBlank()
         append("v1|")
         append("enabled=").append(enabled).append('|')
         append("source=").append(encodeOptional(source)).append('|')
@@ -31,13 +43,17 @@ open class GenericUiAndroidLauncherIconConfig {
         append("backgroundColorNight=").append(encodeOptional(backgroundColorNight)).append('|')
         append("backgroundDrawable=").append(encodeOptional(backgroundDrawable)).append('|')
         append("foregroundInsetPercent=").append(foregroundInsetPercent).append('|')
-        append("monochrome=").append(monochrome).append('|')
+        append("foregroundInsetPercentExplicit=").append(foregroundInsetPercentExplicitlySet).append('|')
+        append("monochrome=").append(effectiveMonochrome).append('|')
         append("monochromeSource=").append(encodeOptional(monochromeSource)).append('|')
         append("roundIcon=").append(roundIcon).append('|')
         append("legacyPngs=").append(legacyPngs)
     }
 
     companion object {
+        const val DEFAULT_FOREGROUND_INSET_PERCENT: Int = 16
+        const val DEFAULT_SHARED_FOREGROUND_INSET_PERCENT: Int = 27
+
         private val encoder: Base64.Encoder = Base64.getUrlEncoder().withoutPadding()
         private val decoder: Base64.Decoder = Base64.getUrlDecoder()
 
@@ -50,6 +66,8 @@ open class GenericUiAndroidLauncherIconConfig {
             val text = raw?.trim().orEmpty()
             if (text.isEmpty()) return config
 
+            var parsedInset: Int? = null
+            var parsedInsetExplicit: Boolean? = null
             val fields = text.split('|')
             for (token in fields) {
                 val eqIdx = token.indexOf('=')
@@ -62,12 +80,24 @@ open class GenericUiAndroidLauncherIconConfig {
                     "backgroundColor" -> config.backgroundColor = decodeOptional(value) ?: "#FFFFFF"
                     "backgroundColorNight" -> config.backgroundColorNight = decodeOptional(value)
                     "backgroundDrawable" -> config.backgroundDrawable = decodeOptional(value)
-                    "foregroundInsetPercent" -> config.foregroundInsetPercent = value.toIntOrNull() ?: 16
+                    "foregroundInsetPercent" -> {
+                        val parsed = value.toIntOrNull() ?: DEFAULT_FOREGROUND_INSET_PERCENT
+                        parsedInset = parsed
+                        config.foregroundInsetPercent = parsed
+                    }
+                    "foregroundInsetPercentExplicit" -> {
+                        parsedInsetExplicit = value.toBooleanStrictOrNull()
+                    }
                     "monochrome" -> config.monochrome = value.toBooleanStrictOrNull() ?: true
                     "monochromeSource" -> config.monochromeSource = decodeOptional(value)
                     "roundIcon" -> config.roundIcon = value.toBooleanStrictOrNull() ?: true
                     "legacyPngs" -> config.legacyPngs = value.toBooleanStrictOrNull() ?: true
                 }
+            }
+            if (parsedInsetExplicit != null) {
+                config.foregroundInsetPercentExplicitlySet = parsedInsetExplicit
+            } else if (parsedInset != null) {
+                config.foregroundInsetPercentExplicitlySet = (parsedInset != DEFAULT_FOREGROUND_INSET_PERCENT)
             }
             return config
         }

@@ -823,8 +823,9 @@ val wave10DefaultImplsCoverageSuite: JestSuiteNode = jestSuite("Wave10DefaultImp
             GenericUI.activeFactory = null
             val app: IApplication = W10MinApplication(Window("IAppWin"))
             expect(app.backendName).toEqual("")
-            expect(app.backendTarget).toEqual(BackendTarget.Windows)
-            expect(app.systemOsName).toEqual("Windows")
+            val expectedDefaultTarget = com.nexustools.genericui.style.css.resolveHostDefaultBackendTarget()
+            expect(app.backendTarget).toEqual(expectedDefaultTarget)
+            expect(app.systemOsName).toEqual(expectedDefaultTarget.osFamilyName)
             expect(app.supportsToolModalWindows).toBe(true)
             expect(app.supportsServices).toBe(false)
             expect(app.supportsSystemMenuBar).toBe(false)

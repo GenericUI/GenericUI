@@ -175,7 +175,7 @@ val layeredContainerSuite: JestSuiteNode = jestSuite("LayeredContainerTest") {
         expect(fixedHorizontal.isFill).toBe(false)
         expect(fixedHorizontal.getAttribute("spacerWidthPx")).toEqual("8")
         expect(fixedHorizontal.getAttribute("spacerHeightPx")).toEqual("0")
-        expect(fixedHorizontal.getAttribute("spacerWeight")).toEqual("0.0")
+        expect(fixedHorizontal.getAttribute("spacerWeight")?.toFloatOrNull()).toEqual(0f)
         expect(fixedHorizontal.getAttribute("spacerFill")).toEqual("false")
 
         val fixedVertical = Spacer.vertical(12)

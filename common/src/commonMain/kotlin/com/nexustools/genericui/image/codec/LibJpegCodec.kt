@@ -335,7 +335,9 @@ object LibJpegCodec {
                                     restartInterval = restartInterval,
                                     dst = out
                                 )
-                            } catch (_: Throwable) {
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
                                 false
                             }
                             if (decodedOk) return out

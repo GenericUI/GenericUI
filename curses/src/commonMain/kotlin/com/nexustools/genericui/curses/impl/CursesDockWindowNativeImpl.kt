@@ -10,7 +10,7 @@ import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 /**
  * Pure-text Curses [DockWindowNativeImpl] for floating tool-modal dock panel frames (`╔═ Title ═╗`).
  */
-class CursesDockWindowNativeImpl(
+internal class CursesDockWindowNativeImpl(
     val component: PanelWindow = PanelWindow(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

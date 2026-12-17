@@ -3,6 +3,9 @@ package com.nexustools.genericui.style.css
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceType
+import com.nexustools.genericui.threading.PlatformReentrantLock
+import com.nexustools.genericui.threading.withLock
+import kotlin.concurrent.Volatile
 
 /**
  * Global registry of precompiled stylesheets ([PrecompiledStyleSheet]) indexed by scoped canonical
@@ -10,11 +13,13 @@ import com.nexustools.genericui.resources.ResourceType
  * optional [ResourceID] (`R.style.*`), and non-conflicting fallback short name.
  */
 object StyleSheetRegistry {
+    private val registryLock: PlatformReentrantLock = PlatformReentrantLock()
     private val byName = linkedMapOf<String, PrecompiledStyleSheet>()
     private val byPath = linkedMapOf<String, PrecompiledStyleSheet>()
     private val byCanonicalUri = linkedMapOf<String, PrecompiledStyleSheet>()
     private val byResourceId = linkedMapOf<Int, PrecompiledStyleSheet>()
 
+    @Volatile
     var onStyleSheetRegistered: ((PrecompiledStyleSheet) -> Unit)? = null
 
     fun register(
@@ -31,27 +36,29 @@ object StyleSheetRegistry {
         resourceId: ResourceID?,
         sheet: PrecompiledStyleSheet
     ) {
-        val normalizedName = name.trim()
-        val isAppOrUnscoped = resourceId == null || resourceId.moduleByte == ResourceType.DEFAULT_APP_MODULE_BYTE
-        if (normalizedName.isNotEmpty()) {
-            if (isAppOrUnscoped || normalizedName !in byName) {
-                byName[normalizedName] = sheet
+        registryLock.withLock {
+            val normalizedName = name.trim()
+            val isAppOrUnscoped = resourceId == null || resourceId.moduleByte == ResourceType.DEFAULT_APP_MODULE_BYTE
+            if (normalizedName.isNotEmpty()) {
+                if (isAppOrUnscoped || normalizedName !in byName) {
+                    byName[normalizedName] = sheet
+                }
+                val lower = normalizedName.lowercase()
+                if (isAppOrUnscoped || lower !in byName) {
+                    byName[lower] = sheet
+                }
             }
-            val lower = normalizedName.lowercase()
-            if (isAppOrUnscoped || lower !in byName) {
-                byName[lower] = sheet
+            for (candidate in normalizePathVariants(path, sheet.cssResourcePath, normalizedName)) {
+                if (isAppOrUnscoped || candidate.startsWith("gui/") || candidate.startsWith("/gui/") || candidate.startsWith("app/") || candidate.startsWith("/app/") || candidate !in byPath) {
+                    byPath[candidate] = sheet
+                }
             }
-        }
-        for (candidate in normalizePathVariants(path, sheet.cssResourcePath, normalizedName)) {
-            if (isAppOrUnscoped || candidate.startsWith("gui/") || candidate.startsWith("/gui/") || candidate.startsWith("app/") || candidate.startsWith("/app/") || candidate !in byPath) {
-                byPath[candidate] = sheet
+            if (resourceId != null) {
+                byResourceId[resourceId.id] = sheet
+                byCanonicalUri[resourceId.canonicalStem.lowercase()] = sheet
+                byCanonicalUri[resourceId.canonicalRelativePath.lowercase()] = sheet
+                byCanonicalUri[resourceId.flatName.lowercase()] = sheet
             }
-        }
-        if (resourceId != null) {
-            byResourceId[resourceId.id] = sheet
-            byCanonicalUri[resourceId.canonicalStem.lowercase()] = sheet
-            byCanonicalUri[resourceId.canonicalRelativePath.lowercase()] = sheet
-            byCanonicalUri[resourceId.flatName.lowercase()] = sheet
         }
         onStyleSheetRegistered?.invoke(sheet)
     }
@@ -64,10 +71,15 @@ object StyleSheetRegistry {
         register(sheet.name, sheet.sourcePath, resourceId, sheet)
     }
 
-    fun get(nameOrPath: String): PrecompiledStyleSheet? =
-        resolveByPath(nameOrPath) ?: byName[nameOrPath.trim()] ?: byName[nameOrPath.trim().lowercase()]
+    fun get(nameOrPath: String): PrecompiledStyleSheet? = registryLock.withLock {
+        resolveByPathLocked(nameOrPath) ?: byName[nameOrPath.trim()] ?: byName[nameOrPath.trim().lowercase()]
+    }
 
-    fun resolveByPath(path: String): PrecompiledStyleSheet? {
+    fun resolveByPath(path: String): PrecompiledStyleSheet? = registryLock.withLock {
+        resolveByPathLocked(path)
+    }
+
+    private fun resolveByPathLocked(path: String): PrecompiledStyleSheet? {
         val clean = normalizePath(path)
         byCanonicalUri[clean]?.let { return it }
         if (clean.startsWith("res://")) {
@@ -86,32 +98,44 @@ object StyleSheetRegistry {
     }
 
     fun resolveByResourceId(resourceId: ResourceID): PrecompiledStyleSheet? {
-        byResourceId[resourceId.id]?.let { return it }
-        byCanonicalUri[resourceId.canonicalRelativePath.lowercase()]?.let { return it }
-        byCanonicalUri[resourceId.canonicalStem.lowercase()]?.let { return it }
+        registryLock.withLock {
+            if (resourceId.relativePath.isNotBlank()) {
+                byCanonicalUri[resourceId.canonicalRelativePath.lowercase()]?.let { return it }
+                byCanonicalUri[resourceId.canonicalStem.lowercase()]?.let { return it }
+            }
+            byResourceId[resourceId.id]?.let { return it }
+            byCanonicalUri[resourceId.canonicalRelativePath.lowercase()]?.let { return it }
+            byCanonicalUri[resourceId.canonicalStem.lowercase()]?.let { return it }
+        }
         val registered = Resources.activeTable.findResourceId(resourceId.id)
             ?: Resources.activeTable.findResourceId(resourceId.canonicalRelativePath)
             ?: Resources.activeTable.findResourceId(resourceId.canonicalStem)
             ?: resourceId
-        if (registered !== resourceId) {
-            byResourceId[registered.id]?.let { return it }
+        return registryLock.withLock {
+            if (registered !== resourceId) {
+                byResourceId[registered.id]?.let { return@withLock it }
+            }
+            if (registered.relativePath.isNotBlank()) {
+                resolveByPathLocked(registered.relativePath)?.let { return@withLock it }
+            }
+            if (registered.name.isNotBlank() && registered.moduleByte == ResourceType.DEFAULT_APP_MODULE_BYTE) {
+                resolveByPathLocked(registered.name)?.let { return@withLock it }
+            }
+            null
         }
-        if (registered.relativePath.isNotBlank()) {
-            resolveByPath(registered.relativePath)?.let { return it }
-        }
-        if (registered.name.isNotBlank() && registered.moduleByte == ResourceType.DEFAULT_APP_MODULE_BYTE) {
-            resolveByPath(registered.name)?.let { return it }
-        }
-        return null
     }
 
-    fun all(): List<PrecompiledStyleSheet> = (byResourceId.values + byPath.values + byName.values).distinct()
+    fun all(): List<PrecompiledStyleSheet> = registryLock.withLock {
+        (byResourceId.values + byPath.values + byName.values).distinct()
+    }
 
     fun clear() {
-        byName.clear()
-        byPath.clear()
-        byCanonicalUri.clear()
-        byResourceId.clear()
+        registryLock.withLock {
+            byName.clear()
+            byPath.clear()
+            byCanonicalUri.clear()
+            byResourceId.clear()
+        }
         Resources.ensureBuiltInResourcesRegistered()
     }
 

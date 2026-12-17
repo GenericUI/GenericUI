@@ -12,7 +12,7 @@ import com.nexustools.genericui.nativeimpl.navigation.BottomNavigationBarNativeI
  * Pure-text Curses [BottomNavigationBarNativeImpl] rendering horizontal navigation tabs
  * (`[Home]  Search  Settings`) with `Left`/`Right`/`Enter` and mouse-click selection.
  */
-class CursesBottomNavigationBarNativeImpl(
+internal class CursesBottomNavigationBarNativeImpl(
     val component: BottomNavigationBar = BottomNavigationBar(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

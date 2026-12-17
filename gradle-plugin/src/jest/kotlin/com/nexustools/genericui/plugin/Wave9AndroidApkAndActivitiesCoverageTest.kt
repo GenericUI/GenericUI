@@ -162,7 +162,16 @@ val wave9AndroidApkAndActivitiesSuite: JestSuiteNode = jestSuite("Wave9 Android 
 
     test("packageApk executes full packaging pipeline with legacy compile, zipalign/apksigner fallbacks, AARs, JNI, assets, and secondary output") {
         val rootDir = wave9CreateTempDir("wave9-apk-full")
+        val origUserHome = System.getProperty("user.home")
         try {
+            val fakeHomeDir = File(rootDir, "fake-user-home").apply { mkdirs() }
+            val realGradleDir = origUserHome?.let { File(it, ".gradle") }
+            val fakeGradleLink = File(fakeHomeDir, ".gradle")
+            if (realGradleDir != null && realGradleDir.exists() && !java.nio.file.Files.isSymbolicLink(fakeGradleLink.toPath())) {
+                java.nio.file.Files.createSymbolicLink(fakeGradleLink.toPath(), realGradleDir.toPath())
+            }
+            System.setProperty("user.home", fakeHomeDir.absolutePath)
+
             val sdkDir = wave9CreateAndroidSdkLayout(File(rootDir, "fake-sdk"), compileSdk = 35)
             val props = Properties().apply { setProperty("sdk.dir", sdkDir.absolutePath) }
             File(rootDir, "local.properties").outputStream().use { props.store(it, "test") }
@@ -335,12 +344,26 @@ val wave9AndroidApkAndActivitiesSuite: JestSuiteNode = jestSuite("Wave9 Android 
                         0 to ""
                     }
 
-                    cmd.contains("com.android.tools.r8.D8") -> {
+                    exe.startsWith("aapt2") && cmd.getOrNull(1) == "optimize" -> {
+                        val outIdx = cmd.indexOf("-o")
+                        val outAp = File(cmd[outIdx + 1])
+                        val inAp = File(cmd.last())
+                        outAp.parentFile?.mkdirs()
+                        inAp.copyTo(outAp, overwrite = true)
+                        0 to ""
+                    }
+
+                    cmd.contains("com.android.tools.r8.D8") || cmd.contains("com.android.tools.r8.R8") -> {
                         val atArg = cmd.first { it.startsWith("@") }.removePrefix("@")
                         val lines = File(atArg).readLines()
                         val dexOutDir = File(lines[lines.indexOf("--output") + 1])
+                        dexOutDir.mkdirs()
                         val dexDescriptors = requiredClasses.joinToString("\u0000") { "L${it.replace('.', '/')};" }
                         File(dexOutDir, "classes.dex").writeBytes("dex\n039\u0000$dexDescriptors".toByteArray(StandardCharsets.ISO_8859_1))
+                        val mapIdx = lines.indexOf("--pg-map-output")
+                        if (mapIdx >= 0 && mapIdx + 1 < lines.size) {
+                            File(lines[mapIdx + 1]).apply { parentFile?.mkdirs() }.writeText("")
+                        }
                         0 to ""
                     }
 
@@ -419,6 +442,8 @@ val wave9AndroidApkAndActivitiesSuite: JestSuiteNode = jestSuite("Wave9 Android 
             expect(File(outDir, "wave9app-production.apk").isFile).toEqual(true)
             expect(recordedCmds.any { it.contains("--release") }).toEqual(false)
         } finally {
+            if (origUserHome != null) System.setProperty("user.home", origUserHome)
+            java.nio.file.Files.deleteIfExists(File(rootDir, "fake-user-home/.gradle").toPath())
             rootDir.deleteRecursively()
         }
     }

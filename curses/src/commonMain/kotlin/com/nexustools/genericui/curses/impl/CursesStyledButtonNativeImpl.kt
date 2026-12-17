@@ -14,7 +14,7 @@ import com.nexustools.genericui.style.css.StyledVisualSpec
  * Pure-text Curses [StyledButtonNativeImpl] resolving `:hover`, `:focus`, `:active`, and `:disabled`
  * [StyledVisualSpec] colors onto terminal cells.
  */
-class CursesStyledButtonNativeImpl(
+internal class CursesStyledButtonNativeImpl(
     val component: StyledButton = StyledButton(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseNativeImpl<CursesWidgetHandle>(

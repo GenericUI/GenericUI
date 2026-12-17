@@ -10,10 +10,12 @@ import com.nexustools.genericui.component.layout.LayeredContainer
 import com.nexustools.genericui.component.layout.LayeredLayout
 import com.nexustools.genericui.component.shell.Window
 import com.nexustools.genericui.core.Disposable
+import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.enums.fragment.FragmentState
 import com.nexustools.genericui.enums.window.SoftInputMode
 import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.css.PrecompiledStyleSheet
+import com.nexustools.genericui.threading.GenericUiThreading
 import com.nexustools.genericui.window.IWindow
 import com.nexustools.genericui.window.WindowConfiguration
 import kotlin.reflect.KClass
@@ -222,6 +224,16 @@ class FragmentHostSystem(
         }
     }
 
+    private inline fun <T> runOnUiIfRequired(crossinline block: () -> T): T {
+        val requiresUi = (rootContainer.resolveActiveFactory() ?: GenericUI.activeFactory)
+            ?.requiresUiThreadNativePeerLifecycle == true
+        return if (requiresUi && GenericUiThreading.isSplitThreadingEnabled && !GenericUiThreading.isOnUiThread()) {
+            GenericUiThreading.runOnUiSync { block() }
+        } else {
+            block()
+        }
+    }
+
     override fun setFragment(fragment: Fragment) {
         setRootFragment(fragment, route = null, args = fragment.arguments)
     }
@@ -231,49 +243,51 @@ class FragmentHostSystem(
         route: String? = null,
         args: FragmentBundle? = null
     ) {
-        clearAndDestroyStack(backStack)
-        clearAndDestroyStack(forwardStack)
-        historyEntriesByIndex.clear()
-        currentHistoryIndex = 0
+        runOnUiIfRequired {
+            clearAndDestroyStack(backStack)
+            clearAndDestroyStack(forwardStack)
+            historyEntriesByIndex.clear()
+            currentHistoryIndex = 0
 
-        if (args != null) {
-            fragment.arguments = args
-        }
-        val resolvedRoute = normalizeRoute(route ?: resolveRouteForFragment(fragment))
-        fragment.routeKey = resolvedRoute
-        if (fragment.pageTitle.isBlank()) {
-            routes[resolvedRoute]?.title?.takeIf { it.isNotBlank() }?.let { fragment.pageTitle = it }
-        }
-        currentRoute = resolvedRoute
+            if (args != null) {
+                fragment.arguments = args
+            }
+            val resolvedRoute = normalizeRoute(route ?: resolveRouteForFragment(fragment))
+            fragment.routeKey = resolvedRoute
+            if (fragment.pageTitle.isBlank()) {
+                routes[resolvedRoute]?.title?.takeIf { it.isNotBlank() }?.let { fragment.pageTitle = it }
+            }
+            currentRoute = resolvedRoute
 
-        performFragmentSwitch(
-            incoming = fragment,
-            destroyOutgoing = true,
-            restoredState = null
-        )
-
-        val initialState = FragmentBundle().apply {
-            fragment.arguments?.let { putAll(it) }
-        }
-        val entry = HistoryStackEntry(
-            route = resolvedRoute,
-            fragmentClass = fragment::class,
-            title = resolveTitleForFragment(fragment),
-            fragment = fragment,
-            savedState = initialState,
-            historyIndex = currentHistoryIndex
-        )
-        historyEntriesByIndex[currentHistoryIndex] = entry
-
-        if (historyBridge.isSupported && !isHandlingPopState) {
-            historyBridge.replaceState(
-                route = resolvedRoute,
-                historyIndex = currentHistoryIndex,
-                title = resolveWindowTitle(fragment),
-                state = initialState
+            performFragmentSwitch(
+                incoming = fragment,
+                destroyOutgoing = true,
+                restoredState = null
             )
+
+            val initialState = FragmentBundle().apply {
+                fragment.arguments?.let { putAll(it) }
+            }
+            val entry = HistoryStackEntry(
+                route = resolvedRoute,
+                fragmentClass = fragment::class,
+                title = resolveTitleForFragment(fragment),
+                fragment = fragment,
+                savedState = initialState,
+                historyIndex = currentHistoryIndex
+            )
+            historyEntriesByIndex[currentHistoryIndex] = entry
+
+            if (historyBridge.isSupported && !isHandlingPopState) {
+                historyBridge.replaceState(
+                    route = resolvedRoute,
+                    historyIndex = currentHistoryIndex,
+                    title = resolveWindowTitle(fragment),
+                    state = initialState
+                )
+            }
+            notifyNavigationStateChanged()
         }
-        notifyNavigationStateChanged()
     }
 
     override fun pushFragment(fragment: Fragment) {
@@ -285,75 +299,77 @@ class FragmentHostSystem(
         route: String? = null,
         args: FragmentBundle? = null
     ) {
-        val outgoing = currentFragment
-        if (outgoing == null) {
-            setRootFragment(fragment, route, args)
-            return
-        }
+        runOnUiIfRequired {
+            val outgoing = currentFragment
+            if (outgoing == null) {
+                setRootFragment(fragment, route, args)
+                return@runOnUiIfRequired
+            }
 
-        val outgoingBundle = captureFragmentState(outgoing)
-        val outgoingRoute = resolveRouteForFragment(outgoing)
-        val outgoingTitle = resolveTitleForFragment(outgoing)
-        if (historyBridge.isSupported && !isHandlingPopState) {
-            historyBridge.replaceState(
+            val outgoingBundle = captureFragmentState(outgoing)
+            val outgoingRoute = resolveRouteForFragment(outgoing)
+            val outgoingTitle = resolveTitleForFragment(outgoing)
+            if (historyBridge.isSupported && !isHandlingPopState) {
+                historyBridge.replaceState(
+                    route = outgoingRoute,
+                    historyIndex = currentHistoryIndex,
+                    title = resolveWindowTitle(outgoing),
+                    state = outgoingBundle
+                )
+            }
+            val outgoingEntry = HistoryStackEntry(
                 route = outgoingRoute,
-                historyIndex = currentHistoryIndex,
-                title = resolveWindowTitle(outgoing),
-                state = outgoingBundle
+                fragmentClass = outgoing::class,
+                title = outgoingTitle,
+                fragment = outgoing,
+                savedState = outgoingBundle,
+                historyIndex = currentHistoryIndex
             )
-        }
-        val outgoingEntry = HistoryStackEntry(
-            route = outgoingRoute,
-            fragmentClass = outgoing::class,
-            title = outgoingTitle,
-            fragment = outgoing,
-            savedState = outgoingBundle,
-            historyIndex = currentHistoryIndex
-        )
-        backStack.add(outgoingEntry)
-        historyEntriesByIndex[currentHistoryIndex] = outgoingEntry
+            backStack.add(outgoingEntry)
+            historyEntriesByIndex[currentHistoryIndex] = outgoingEntry
 
-        clearAndDestroyStack(forwardStack)
-        currentHistoryIndex += 1
+            clearAndDestroyStack(forwardStack)
+            currentHistoryIndex += 1
 
-        if (args != null) {
-            fragment.arguments = args
-        }
-        val resolvedRoute = normalizeRoute(route ?: resolveRouteForFragment(fragment))
-        fragment.routeKey = resolvedRoute
-        if (fragment.pageTitle.isBlank()) {
-            routes[resolvedRoute]?.title?.takeIf { it.isNotBlank() }?.let { fragment.pageTitle = it }
-        }
-        currentRoute = resolvedRoute
+            if (args != null) {
+                fragment.arguments = args
+            }
+            val resolvedRoute = normalizeRoute(route ?: resolveRouteForFragment(fragment))
+            fragment.routeKey = resolvedRoute
+            if (fragment.pageTitle.isBlank()) {
+                routes[resolvedRoute]?.title?.takeIf { it.isNotBlank() }?.let { fragment.pageTitle = it }
+            }
+            currentRoute = resolvedRoute
 
-        performFragmentSwitch(
-            incoming = fragment,
-            destroyOutgoing = false,
-            restoredState = null
-        )
+            performFragmentSwitch(
+                incoming = fragment,
+                destroyOutgoing = false,
+                restoredState = null
+            )
 
-        val incomingBundle = FragmentBundle().apply {
-            fragment.arguments?.let { putAll(it) }
-        }
-        val incomingEntry = HistoryStackEntry(
-            route = resolvedRoute,
-            fragmentClass = fragment::class,
-            title = resolveTitleForFragment(fragment),
-            fragment = fragment,
-            savedState = incomingBundle,
-            historyIndex = currentHistoryIndex
-        )
-        historyEntriesByIndex[currentHistoryIndex] = incomingEntry
-
-        if (historyBridge.isSupported && !isHandlingPopState) {
-            historyBridge.pushState(
+            val incomingBundle = FragmentBundle().apply {
+                fragment.arguments?.let { putAll(it) }
+            }
+            val incomingEntry = HistoryStackEntry(
                 route = resolvedRoute,
-                historyIndex = currentHistoryIndex,
-                title = resolveWindowTitle(fragment),
-                state = incomingBundle
+                fragmentClass = fragment::class,
+                title = resolveTitleForFragment(fragment),
+                fragment = fragment,
+                savedState = incomingBundle,
+                historyIndex = currentHistoryIndex
             )
+            historyEntriesByIndex[currentHistoryIndex] = incomingEntry
+
+            if (historyBridge.isSupported && !isHandlingPopState) {
+                historyBridge.pushState(
+                    route = resolvedRoute,
+                    historyIndex = currentHistoryIndex,
+                    title = resolveWindowTitle(fragment),
+                    state = incomingBundle
+                )
+            }
+            notifyNavigationStateChanged()
         }
-        notifyNavigationStateChanged()
     }
 
     override fun replaceFragment(fragment: Fragment) {
@@ -365,45 +381,47 @@ class FragmentHostSystem(
         route: String? = null,
         args: FragmentBundle? = null
     ) {
-        clearAndDestroyStack(forwardStack)
-        if (args != null) {
-            fragment.arguments = args
-        }
-        val resolvedRoute = normalizeRoute(route ?: resolveRouteForFragment(fragment))
-        fragment.routeKey = resolvedRoute
-        if (fragment.pageTitle.isBlank()) {
-            routes[resolvedRoute]?.title?.takeIf { it.isNotBlank() }?.let { fragment.pageTitle = it }
-        }
-        currentRoute = resolvedRoute
+        runOnUiIfRequired {
+            clearAndDestroyStack(forwardStack)
+            if (args != null) {
+                fragment.arguments = args
+            }
+            val resolvedRoute = normalizeRoute(route ?: resolveRouteForFragment(fragment))
+            fragment.routeKey = resolvedRoute
+            if (fragment.pageTitle.isBlank()) {
+                routes[resolvedRoute]?.title?.takeIf { it.isNotBlank() }?.let { fragment.pageTitle = it }
+            }
+            currentRoute = resolvedRoute
 
-        performFragmentSwitch(
-            incoming = fragment,
-            destroyOutgoing = true,
-            restoredState = null
-        )
-
-        val incomingBundle = FragmentBundle().apply {
-            fragment.arguments?.let { putAll(it) }
-        }
-        val incomingEntry = HistoryStackEntry(
-            route = resolvedRoute,
-            fragmentClass = fragment::class,
-            title = resolveTitleForFragment(fragment),
-            fragment = fragment,
-            savedState = incomingBundle,
-            historyIndex = currentHistoryIndex
-        )
-        historyEntriesByIndex[currentHistoryIndex] = incomingEntry
-
-        if (historyBridge.isSupported && !isHandlingPopState) {
-            historyBridge.replaceState(
-                route = resolvedRoute,
-                historyIndex = currentHistoryIndex,
-                title = resolveWindowTitle(fragment),
-                state = incomingBundle
+            performFragmentSwitch(
+                incoming = fragment,
+                destroyOutgoing = true,
+                restoredState = null
             )
+
+            val incomingBundle = FragmentBundle().apply {
+                fragment.arguments?.let { putAll(it) }
+            }
+            val incomingEntry = HistoryStackEntry(
+                route = resolvedRoute,
+                fragmentClass = fragment::class,
+                title = resolveTitleForFragment(fragment),
+                fragment = fragment,
+                savedState = incomingBundle,
+                historyIndex = currentHistoryIndex
+            )
+            historyEntriesByIndex[currentHistoryIndex] = incomingEntry
+
+            if (historyBridge.isSupported && !isHandlingPopState) {
+                historyBridge.replaceState(
+                    route = resolvedRoute,
+                    historyIndex = currentHistoryIndex,
+                    title = resolveWindowTitle(fragment),
+                    state = incomingBundle
+                )
+            }
+            notifyNavigationStateChanged()
         }
-        notifyNavigationStateChanged()
     }
 
     fun navigateToRoute(
@@ -426,105 +444,109 @@ class FragmentHostSystem(
     override fun popFragment(): Boolean = popBackStack()
 
     fun popBackStack(): Boolean {
-        if (backStack.isEmpty()) return false
-        val outgoing = currentFragment
-        if (outgoing != null) {
-            val outgoingBundle = captureFragmentState(outgoing)
-            val outgoingRoute = resolveRouteForFragment(outgoing)
-            if (historyBridge.isSupported && !isHandlingPopState) {
-                historyBridge.replaceState(
+        return runOnUiIfRequired {
+            if (backStack.isEmpty()) return@runOnUiIfRequired false
+            val outgoing = currentFragment
+            if (outgoing != null) {
+                val outgoingBundle = captureFragmentState(outgoing)
+                val outgoingRoute = resolveRouteForFragment(outgoing)
+                if (historyBridge.isSupported && !isHandlingPopState) {
+                    historyBridge.replaceState(
+                        route = outgoingRoute,
+                        historyIndex = currentHistoryIndex,
+                        title = resolveWindowTitle(outgoing),
+                        state = outgoingBundle
+                    )
+                }
+                val forwardEntry = HistoryStackEntry(
                     route = outgoingRoute,
-                    historyIndex = currentHistoryIndex,
-                    title = resolveWindowTitle(outgoing),
-                    state = outgoingBundle
+                    fragmentClass = outgoing::class,
+                    title = resolveTitleForFragment(outgoing),
+                    fragment = outgoing,
+                    savedState = outgoingBundle,
+                    historyIndex = currentHistoryIndex
                 )
+                forwardStack.add(forwardEntry)
+                historyEntriesByIndex[currentHistoryIndex] = forwardEntry
             }
-            val forwardEntry = HistoryStackEntry(
-                route = outgoingRoute,
-                fragmentClass = outgoing::class,
-                title = resolveTitleForFragment(outgoing),
-                fragment = outgoing,
-                savedState = outgoingBundle,
-                historyIndex = currentHistoryIndex
+
+            val targetEntry = backStack.removeAt(backStack.lastIndex)
+            currentHistoryIndex = targetEntry.historyIndex
+            currentRoute = targetEntry.route
+            val targetFragment = obtainOrInstantiateStackEntryFragment(targetEntry, targetEntry.savedState)
+
+            performFragmentSwitch(
+                incoming = targetFragment,
+                destroyOutgoing = false,
+                restoredState = targetEntry.savedState
             )
-            forwardStack.add(forwardEntry)
-            historyEntriesByIndex[currentHistoryIndex] = forwardEntry
-        }
 
-        val targetEntry = backStack.removeAt(backStack.lastIndex)
-        currentHistoryIndex = targetEntry.historyIndex
-        currentRoute = targetEntry.route
-        val targetFragment = obtainOrInstantiateStackEntryFragment(targetEntry, targetEntry.savedState)
-
-        performFragmentSwitch(
-            incoming = targetFragment,
-            destroyOutgoing = false,
-            restoredState = targetEntry.savedState
-        )
-
-        if (historyBridge.isSupported && !isHandlingPopState) {
-            if (!historyBridge.goBack()) {
-                historyBridge.replaceState(
-                    route = targetEntry.route,
-                    historyIndex = targetEntry.historyIndex,
-                    title = resolveWindowTitle(targetFragment),
-                    state = targetEntry.savedState
-                )
+            if (historyBridge.isSupported && !isHandlingPopState) {
+                if (!historyBridge.goBack()) {
+                    historyBridge.replaceState(
+                        route = targetEntry.route,
+                        historyIndex = targetEntry.historyIndex,
+                        title = resolveWindowTitle(targetFragment),
+                        state = targetEntry.savedState
+                    )
+                }
             }
+            notifyNavigationStateChanged()
+            true
         }
-        notifyNavigationStateChanged()
-        return true
     }
 
     override fun goForward(): Boolean {
-        if (forwardStack.isEmpty()) return false
-        val outgoing = currentFragment
-        if (outgoing != null) {
-            val outgoingBundle = captureFragmentState(outgoing)
-            val outgoingRoute = resolveRouteForFragment(outgoing)
-            if (historyBridge.isSupported && !isHandlingPopState) {
-                historyBridge.replaceState(
+        return runOnUiIfRequired {
+            if (forwardStack.isEmpty()) return@runOnUiIfRequired false
+            val outgoing = currentFragment
+            if (outgoing != null) {
+                val outgoingBundle = captureFragmentState(outgoing)
+                val outgoingRoute = resolveRouteForFragment(outgoing)
+                if (historyBridge.isSupported && !isHandlingPopState) {
+                    historyBridge.replaceState(
+                        route = outgoingRoute,
+                        historyIndex = currentHistoryIndex,
+                        title = resolveWindowTitle(outgoing),
+                        state = outgoingBundle
+                    )
+                }
+                val backEntry = HistoryStackEntry(
                     route = outgoingRoute,
-                    historyIndex = currentHistoryIndex,
-                    title = resolveWindowTitle(outgoing),
-                    state = outgoingBundle
+                    fragmentClass = outgoing::class,
+                    title = resolveTitleForFragment(outgoing),
+                    fragment = outgoing,
+                    savedState = outgoingBundle,
+                    historyIndex = currentHistoryIndex
                 )
+                backStack.add(backEntry)
+                historyEntriesByIndex[currentHistoryIndex] = backEntry
             }
-            val backEntry = HistoryStackEntry(
-                route = outgoingRoute,
-                fragmentClass = outgoing::class,
-                title = resolveTitleForFragment(outgoing),
-                fragment = outgoing,
-                savedState = outgoingBundle,
-                historyIndex = currentHistoryIndex
+
+            val targetEntry = forwardStack.removeAt(forwardStack.lastIndex)
+            currentHistoryIndex = targetEntry.historyIndex
+            currentRoute = targetEntry.route
+            val targetFragment = obtainOrInstantiateStackEntryFragment(targetEntry, targetEntry.savedState)
+
+            performFragmentSwitch(
+                incoming = targetFragment,
+                destroyOutgoing = false,
+                restoredState = targetEntry.savedState
             )
-            backStack.add(backEntry)
-            historyEntriesByIndex[currentHistoryIndex] = backEntry
-        }
 
-        val targetEntry = forwardStack.removeAt(forwardStack.lastIndex)
-        currentHistoryIndex = targetEntry.historyIndex
-        currentRoute = targetEntry.route
-        val targetFragment = obtainOrInstantiateStackEntryFragment(targetEntry, targetEntry.savedState)
-
-        performFragmentSwitch(
-            incoming = targetFragment,
-            destroyOutgoing = false,
-            restoredState = targetEntry.savedState
-        )
-
-        if (historyBridge.isSupported && !isHandlingPopState) {
-            if (!historyBridge.goForward()) {
-                historyBridge.replaceState(
-                    route = targetEntry.route,
-                    historyIndex = targetEntry.historyIndex,
-                    title = resolveWindowTitle(targetFragment),
-                    state = targetEntry.savedState
-                )
+            if (historyBridge.isSupported && !isHandlingPopState) {
+                if (!historyBridge.goForward()) {
+                    historyBridge.replaceState(
+                        route = targetEntry.route,
+                        historyIndex = targetEntry.historyIndex,
+                        title = resolveWindowTitle(targetFragment),
+                        state = targetEntry.savedState
+                    )
+                }
             }
+            notifyNavigationStateChanged()
+            true
         }
-        notifyNavigationStateChanged()
-        return true
     }
 
     /**

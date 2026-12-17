@@ -12,6 +12,7 @@ import com.nexustools.genericui.image.codec.LibJpegCodec
 import com.nexustools.genericui.image.codec.LibPngCodec
 import com.nexustools.genericui.image.codec.LibWebpCodec
 import com.nexustools.genericui.nativeimpl.image.ImageCodecNativeImpl
+import kotlinx.coroutines.CancellationException
 
 /**
  * Shared JVM and Android (`minSdk >= 24`) base implementation of [ImageCodecNativeImpl].
@@ -66,6 +67,17 @@ abstract class JvmImageCodecBase(
             extraReader = { uriOrPath -> readPlatformResourceBytes(uriOrPath) }
         )
 
+    private inline fun <T> runPlatformFallback(operation: String, block: () -> T?): T? = try {
+        block()
+    } catch (err: Error) {
+        throw err
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (ex: Exception) {
+        System.err.println("[GenericUI] Platform image $operation failed, falling back to software codec: ${ex.message}")
+        null
+    }
+
     override fun probeMetadata(source: ImageSource): ImageMetadata? {
         source.memoryBuffer?.let { buf ->
             return ImageMetadata(
@@ -79,10 +91,8 @@ abstract class JvmImageCodecBase(
         val bytes = resolveSourceBytes(source) ?: return null
         if (bytes.isEmpty()) return null
         val detected = ImageFormat.detectFromHeader(bytes)
-        val probe = try {
+        val probe = runPlatformFallback("metadata probe") {
             probeMetadataPlatform(bytes, detected)
-        } catch (_: Throwable) {
-            null
         }
         if (probe != null) return probe
         return when (detected) {
@@ -104,10 +114,8 @@ abstract class JvmImageCodecBase(
             return null
         }
 
-        val decoded = try {
+        val decoded = runPlatformFallback("decode") {
             decodePlatform(bytes, detected, options)
-        } catch (_: Throwable) {
-            null
         }
         if (decoded != null) return decoded
 
@@ -120,10 +128,8 @@ abstract class JvmImageCodecBase(
     }
 
     override fun decodeAnimated(source: ImageSource, options: ImageDecodeOptions): AnimatedImage? {
-        val animated = try {
+        val animated = runPlatformFallback("animated decode") {
             decodeAnimatedPlatform(source, options)
-        } catch (_: Throwable) {
-            null
         }
         if (animated != null) return animated
         val frame = decode(source, options) ?: return null
@@ -142,10 +148,8 @@ abstract class JvmImageCodecBase(
             return buffer.toRgba8888().bytes
         }
 
-        val encoded = try {
+        val encoded = runPlatformFallback("encode") {
             encodePlatform(buffer, options)
-        } catch (_: Throwable) {
-            null
         }
         if (encoded != null && encoded.isNotEmpty()) return encoded
 

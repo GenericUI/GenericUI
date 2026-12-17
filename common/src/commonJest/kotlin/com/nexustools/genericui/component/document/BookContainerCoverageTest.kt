@@ -265,7 +265,7 @@ val bookContainerCoverageSuite: JestSuiteNode = jestSuite("BookContainerCoverage
 
         // Margin and documentTitle updates
         book.marginMm = 18f
-        expect(book.getAttribute("data-margin-mm")).toEqual("18.0")
+        expect(book.getAttribute("data-margin-mm")).toEqual(18f.toString())
         expect(p1.marginMm).toEqual(18f)
         book.documentTitle = "Revised Guide"
         expect(book.getAttribute("title")).toEqual("Revised Guide")

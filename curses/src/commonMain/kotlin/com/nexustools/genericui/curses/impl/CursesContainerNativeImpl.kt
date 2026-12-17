@@ -8,7 +8,7 @@ import com.nexustools.genericui.nativeimpl.layout.ContainerNativeImpl
 /**
  * Pure-text Curses [ContainerNativeImpl].
  */
-class CursesContainerNativeImpl(
+internal class CursesContainerNativeImpl(
     val component: Container = Container(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(
@@ -25,8 +25,11 @@ class CursesContainerNativeImpl(
     init {
         nativeWidget.isFocusable = false
         nativeWidget.onPaint = { buffer, x, y, w, h, _ ->
-            val bg = resolveWidgetBackground(nativeWidget, -1)
-            val fg = resolveWidgetForeground(nativeWidget, CURSES_DEFAULT_FG)
+            val semantic = resolveSemanticSurface(darkMode = true)
+            val customBg = resolveWidgetBackground(nativeWidget, -1)
+            val customFg = resolveWidgetForeground(nativeWidget, -1)
+            val bg = if (customBg >= 0) customBg else (semantic?.backgroundColor?.toCursesColor() ?: -1)
+            val fg = if (customFg >= 0) customFg else (semantic?.textColor?.toCursesColor()?.takeIf { it >= 0 } ?: CURSES_DEFAULT_FG)
             if (bg >= 0) {
                 buffer.fillRect(x, y, w, h, " ", fg, bg)
             }

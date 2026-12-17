@@ -10,7 +10,7 @@ import com.nexustools.genericui.window.TitleBar
 /**
  * Pure-text Curses [DockPanelNativeImpl] rendering a collapsible titled panel (`┌─ Title ─┐`).
  */
-class CursesDockPanelNativeImpl(
+internal class CursesDockPanelNativeImpl(
     val component: DockPanel = DockPanel("panel"),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

@@ -12,7 +12,7 @@ import com.nexustools.genericui.resources.ResourceID
  * Pure-text Curses [TabNativeImpl] maintaining tab header metadata, dirty/pinned/badge/closable
  * indicators, and close/edit callbacks for [CursesTabContainerNativeImpl].
  */
-class CursesTabNativeImpl(
+internal class CursesTabNativeImpl(
     val component: Tab = Tab(),
     onTriggerRelayout: () -> Unit = {}
 ) : CursesBaseContainerNativeImpl<CursesWidgetHandle>(

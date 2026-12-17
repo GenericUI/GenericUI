@@ -564,7 +564,7 @@ val wave8SettingsVulkanAndPluginSuite: JestSuiteNode = jestSuite("Wave8 Settings
             }
             ext.includeCommon = true
 
-            expect(GenericUiGradlePlugin.findGenericUiIncludeDir(appProj)).toEqual(includeGuiDir)
+            expect(GenericUiGradlePlugin.findGenericUiIncludeDir(appProj)?.canonicalFile).toEqual(includeGuiDir.canonicalFile)
             val transitive = GenericUiGradlePlugin.collectTransitiveProjectDependencies(appProj)
             expect(transitive.contains(libProj)).toBe(true)
 
