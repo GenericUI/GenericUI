@@ -7,4 +7,6 @@ interface MenuNativeImpl<out W> : AbstractContainerNativeImpl<W> {
     fun getLabel(): String
     fun setIcon(icon: String?) {}
     fun getIcon(): String? = null
+    fun setInlineSection(inline: Boolean) {}
+    fun isInlineSection(): Boolean = false
 }

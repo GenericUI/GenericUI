@@ -26,5 +26,6 @@ data class TabbedFragmentConfig(
     val connectActiveTabToNavbar: Boolean = true,
     val showTitleBarWindowIcon: Boolean = false,
     val compactChromePlacement: CompactChromePlacement = CompactChromePlacement.PLATFORM_DEFAULT,
-    val glassChromeOnApple: Boolean = true
+    val glassChromeOnApple: Boolean = true,
+    val compactBarConfig: CompactChromeBarConfig = CompactChromeBarConfig()
 )

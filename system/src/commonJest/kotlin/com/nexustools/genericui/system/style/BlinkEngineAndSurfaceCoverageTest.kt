@@ -238,7 +238,10 @@ val blinkEngineAndSurfaceCoverageSuite: JestSuiteNode = jestSuite("BlinkEngineAn
         val baseRule = BlinkCompiledRule(
             selector = ".pill",
             selectorAtoms = arrayOf(BlinkSelectorAtom(classes = arrayOf("pill"))),
-            properties = arrayOf(BlinkPropertyEntry(CssProperty.OPACITY, floatVal = 0.8f)),
+            properties = arrayOf(
+                BlinkPropertyEntry(CssProperty.OPACITY, floatVal = 0.8f),
+                BlinkPropertyEntry(CssProperty.BACKGROUND_COLOR, colorVal = RgbaColor(43, 48, 53, 255))
+            ),
             specificity = 10
         )
         val hoverRule = BlinkCompiledRule(
@@ -250,7 +253,7 @@ val blinkEngineAndSurfaceCoverageSuite: JestSuiteNode = jestSuite("BlinkEngineAn
         val focusRule = BlinkCompiledRule(
             selector = ".pill:focus",
             selectorAtoms = arrayOf(BlinkSelectorAtom(classes = arrayOf("pill"), pseudoStateMask = BlinkSelectorAtom.PSEUDO_FOCUS)),
-            properties = arrayOf(BlinkPropertyEntry(CssProperty.BACKGROUND_COLOR, colorVal = RgbaColor(0, 120, 255, 1f))),
+            properties = arrayOf(BlinkPropertyEntry(CssProperty.BORDER_COLOR, colorVal = RgbaColor(0, 120, 255, 255))),
             specificity = 20
         )
         val disabledRule = BlinkCompiledRule(
@@ -262,8 +265,11 @@ val blinkEngineAndSurfaceCoverageSuite: JestSuiteNode = jestSuite("BlinkEngineAn
 
         val built = BlinkStyleBuilder.buildComputedStyleFromRules(listOf(baseRule, hoverRule, focusRule, disabledRule))
         expect(built.opacity).toEqual(0.8f)
+        expect(built.backgroundColor).toEqual(RgbaColor(43, 48, 53, 255))
         expect(built.hoverStyle?.opacity).toEqual(1.0f)
-        expect(built.focusStyle?.backgroundColor).toEqual(RgbaColor(0, 120, 255, 1f))
+        expect(built.hoverStyle?.backgroundColor).toBeNull()
+        expect(built.focusStyle?.backgroundColor).toBeNull()
+        expect(built.focusStyle?.borderColor).toEqual(RgbaColor(0, 120, 255, 255))
         expect(built.disabledStyle?.opacity).toEqual(0.4f)
 
         // Exercise BlinkStyleSheet registration & BlinkStyleEngine tree resolution

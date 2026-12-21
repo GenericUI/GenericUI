@@ -512,4 +512,69 @@ val pipActivityExtensionCodegenSuite: JestSuiteNode = jestSuite("PipActivityExte
         }
 
     }
+
+    it("GenericUiVlcBundler retains libpng_plugin and libjpeg_plugin while excluding standalone static core libraries", timeoutMs = 30_000L) {
+
+        val tempRoot = Files.createTempDirectory("genericui-vlc-image-plugins-test").toFile()
+        try {
+            val srcPlugins = File(tempRoot, "src/plugins").apply { mkdirs() }
+            val dstPlugins = File(tempRoot, "dst/plugins")
+            val copiedPlugins = File(tempRoot, "copied/plugins")
+
+            val expectedRetained = listOf(
+                "codec/libpng_plugin.dylib",
+                "codec/libjpeg_plugin.dylib",
+                "codec/libpng_plugin.so",
+                "codec/libjpeg_plugin.so",
+                "codec/libpng_plugin.dll",
+                "codec/libjpeg_plugin.dll",
+                "libpng_plugin.dylib",
+                "libjpeg_plugin.dylib"
+            )
+            for (rel in expectedRetained) {
+                File(srcPlugins, rel).apply {
+                    parentFile.mkdirs()
+                    writeText("vlc-image-plugin")
+                }
+            }
+
+            val expectedExcluded = listOf(
+                "libpng16.dylib",
+                "libpng16-16.dll",
+                "libjpeg.8.dylib",
+                "libjpeg.so.8",
+                "codec/libpng16.so",
+                "codec/libjpeg.8.dylib",
+                "codec/libturbojpeg.dylib",
+                "codec/zlib1.dll"
+            )
+            for (rel in expectedExcluded) {
+                File(srcPlugins, rel).apply {
+                    parentFile.mkdirs()
+                    writeText("standalone-static-core")
+                }
+            }
+
+            GenericUiVlcBundler.copyVlcPluginsFiltered(srcPlugins, dstPlugins)
+            GenericUiMultiplatformConfigurator.copyFilteredDirectoryContents(dstPlugins, copiedPlugins)
+
+            for (rel in expectedRetained) {
+                val srcFile = File(srcPlugins, rel)
+                expect(GenericUiVlcBundler.isVlcPluginModuleFile(srcFile)).toBe(true)
+                expect(GenericUiMultiplatformConfigurator.isExcludedStaticCoreLibrary(srcFile)).toBe(false)
+                expect(File(dstPlugins, rel).isFile).toBe(true)
+                expect(File(copiedPlugins, rel).isFile).toBe(true)
+            }
+            for (rel in expectedExcluded) {
+                val srcFile = File(srcPlugins, rel)
+                expect(GenericUiVlcBundler.isVlcPluginModuleFile(srcFile)).toBe(false)
+                expect(GenericUiMultiplatformConfigurator.isExcludedStaticCoreLibrary(srcFile)).toBe(true)
+                expect(File(dstPlugins, rel).exists()).toBe(false)
+                expect(File(copiedPlugins, rel).exists()).toBe(false)
+            }
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+
+    }
 }

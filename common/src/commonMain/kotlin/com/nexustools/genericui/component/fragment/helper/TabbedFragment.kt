@@ -2,6 +2,7 @@ package com.nexustools.genericui.component.fragment.helper
 
 import com.nexustools.genericui.component.action.Button
 import com.nexustools.genericui.component.action.styled.StyledButton
+import com.nexustools.genericui.component.form.styled.StyledTextField
 import com.nexustools.genericui.component.fragment.Fragment
 import com.nexustools.genericui.component.fragment.FragmentBundle
 import com.nexustools.genericui.component.layout.Container
@@ -11,6 +12,7 @@ import com.nexustools.genericui.component.layout.styled.StyledContainer
 import com.nexustools.genericui.component.media.Image
 import com.nexustools.genericui.component.shell.Application
 import com.nexustools.genericui.component.shell.ContextMenu
+import com.nexustools.genericui.component.shell.MenuBar
 import com.nexustools.genericui.component.shell.Window
 import com.nexustools.genericui.component.surface.styled.StyledComponent
 import com.nexustools.genericui.component.typography.Label
@@ -27,22 +29,26 @@ import com.nexustools.genericui.enums.bootstrap.FlexDirection
 import com.nexustools.genericui.enums.bootstrap.FontWeight
 import com.nexustools.genericui.enums.bootstrap.JustifyContent
 import com.nexustools.genericui.enums.bootstrap.OverflowBehavior
+import com.nexustools.genericui.enums.bootstrap.TextAlignment
 import com.nexustools.genericui.enums.bootstrap.TextOverflow
 import com.nexustools.genericui.enums.css.CssBorderStyle
 import com.nexustools.genericui.enums.css.CssCursor
 import com.nexustools.genericui.enums.css.CssDisplay
 import com.nexustools.genericui.enums.css.CssPointerEvents
 import com.nexustools.genericui.enums.css.CssWhiteSpace
+import com.nexustools.genericui.enums.form.TextFieldClearButtonMode
 import com.nexustools.genericui.enums.system.BackendTarget
 import com.nexustools.genericui.enums.ui.GlassSurfaceStyle
 import com.nexustools.genericui.enums.ui.ObjectFit
 import com.nexustools.genericui.enums.ui.ThemeMode
+import com.nexustools.genericui.event.InputFocusManager
 import com.nexustools.genericui.res.DataUrlCodec
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.style.color.RgbaColor
 import com.nexustools.genericui.style.css.CssCornerRadii
 import com.nexustools.genericui.style.css.CssEdgeLengths
 import com.nexustools.genericui.style.css.CssLength
+import com.nexustools.genericui.style.css.CssShadowList
 import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.style.theme.SystemThemeDetector
 import com.nexustools.genericui.window.IWindow
@@ -222,6 +228,12 @@ open class TabbedFragment(
 
     private val titleBarChangedListener: (TitleBar?) -> Unit = { _ ->
         if (!updatingManagedTitleBar && chromeInitialized) {
+            syncChromeLayout()
+        }
+    }
+
+    private val menuBarChangedListener: (MenuBar?) -> Unit = { _ ->
+        if (chromeInitialized) {
             syncChromeLayout()
         }
     }
@@ -420,6 +432,7 @@ open class TabbedFragment(
     ).apply {
         addClass("gui-tab-compact-selector", "genericui-tabbed-compact-selector")
         setAttribute("data-gui-tab-compact-selector", "true")
+        bubblesClickEvents = false
         setOnClick {
             toggleMobileTabOverview()
         }
@@ -428,6 +441,131 @@ open class TabbedFragment(
     private var compactNavbarLeading: AbstractComponent? = null
     private var compactNavbarCenter: AbstractComponent? = null
     private var compactNavbarTrailing: AbstractComponent? = null
+
+    /** Context menu populated from the active [MenuBar] when [CompactChromeBarConfig.compressMenuBar] is enabled. */
+    val compactMenuBarContextMenu: ContextMenu = ContextMenu().apply {
+        onBeforeShow = {
+            val hostWin = resolveHostIWindow() as? Window
+            val effectiveMenuBar = getMenuBar() ?: hostWin?.getMenuBar()
+            if (effectiveMenuBar != null) {
+                effectiveMenuBar.populateCompactContextMenu(
+                    target = this,
+                    options = config.compactBarConfig.menuBarFlattenOptions
+                )
+            } else {
+                clearChildren()
+            }
+        }
+    }
+
+    /** Overflow menu trigger button rendered when [CompactChromeBarConfig.compressMenuBar] is enabled. */
+    val compactMenuBarButton: StyledButton = StyledButton(
+        text = "",
+        icon = null,
+        type = null,
+        size = BootstrapSize.SM
+    ).apply {
+        addClass("gui-tab-compact-menu-btn", "genericui-tabbed-compact-menu-btn")
+        setAttribute("data-gui-tab-compact-menu", "true")
+        primaryContextMenu = compactMenuBarContextMenu
+    }
+
+    /** Built-in center pill capsule used when [CompactPrimaryFieldConfig.mode] is active and no custom center is set. */
+    val compactPrimaryCapsule: StyledContainer = StyledContainer(
+        classPrefix = "styled-container",
+        tagName = "genericui:styled-container"
+    ).apply {
+        addClass("gui-tab-compact-capsule", "genericui-tabbed-compact-capsule")
+        setAttribute("data-gui-tab-compact-capsule", "true")
+        bootstrap.display = DisplayMode.FLEX
+        style.update {
+            display = CssDisplay.FLEX
+            flexDirection = FlexDirection.ROW
+            alignItems = AlignItems.CENTER
+            flexGrow = 1f
+            minWidth = CssLength.ZERO
+        }
+    }
+
+    /** Built-in primary text/title field inside [compactPrimaryCapsule]. */
+    val compactPrimaryField: StyledTextField = StyledTextField(
+        value = "",
+        placeholder = config.compactBarConfig.primaryField.placeholder
+    ).apply {
+        addClass("gui-tab-compact-primary-field", "genericui-tabbed-compact-primary-field")
+        setAttribute("data-gui-tab-compact-primary-field", "true")
+        onFocusChanged = { hasFocus ->
+            val pf = config.compactBarConfig.primaryField
+            if (compactNavbarCenter == null &&
+                (pf.mode == CompactPrimaryFieldMode.EDITABLE_TITLE || pf.mode == CompactPrimaryFieldMode.EDITABLE_TEXT)
+            ) {
+                if (hasFocus) {
+                    style.textAlign = TextAlignment.START
+                    setCompactChromeEditing(true) { cancelBuiltInPrimaryEdit() }
+                    pf.onEditingChanged?.invoke(true)
+                } else {
+                    style.textAlign = if (pf.centerTextWhenUnfocused) TextAlignment.CENTER else TextAlignment.START
+                    if (!suppressingBuiltInPrimaryBlurSync) {
+                        syncBuiltInPrimaryFieldTextFromActiveTab()
+                    }
+                    if (isCompactChromeEditingActive) {
+                        setCompactChromeEditing(false)
+                    }
+                    pf.onEditingChanged?.invoke(false)
+                }
+            }
+        }
+        onSubmit = { submitted ->
+            val pf = config.compactBarConfig.primaryField
+            if (compactNavbarCenter == null &&
+                (pf.mode == CompactPrimaryFieldMode.EDITABLE_TITLE || pf.mode == CompactPrimaryFieldMode.EDITABLE_TEXT)
+            ) {
+                suppressingBuiltInPrimaryBlurSync = true
+                try {
+                    val activeSpec = activeTabSpec
+                    if (activeSpec != null && !commitCompactPrimaryFieldValue(activeSpec, submitted)) {
+                        if (pf.mode == CompactPrimaryFieldMode.EDITABLE_TITLE) {
+                            val trimmed = submitted.trim()
+                            if (trimmed.isNotEmpty()) {
+                                updateTabTitle(activeSpec.tabId, trimmed)
+                            }
+                        }
+                    }
+                    compactPrimaryField.isFocused = false
+                    setCompactChromeEditing(false)
+                    syncBuiltInPrimaryFieldTextFromActiveTab(force = true)
+                } finally {
+                    suppressingBuiltInPrimaryBlurSync = false
+                }
+            }
+        }
+    }
+
+    /** Cancel button shown inside [compactChromeBarContainer] while compact primary-field editing is active. */
+    val compactEditCancelButton: StyledButton = StyledButton(
+        text = "",
+        icon = null,
+        type = null,
+        size = BootstrapSize.SM
+    ).apply {
+        isVisible = false
+        addClass("gui-tab-compact-cancel-btn", "genericui-tabbed-compact-cancel-btn")
+        setAttribute("data-gui-tab-compact-cancel", "true")
+        setOnClick {
+            val onCancel = compactChromeEditingCancelCallback
+            onCancel?.invoke()
+            setCompactChromeEditing(false)
+        }
+    }
+
+    /** `true` while compact primary-field editing mode is active in [compactChromeBarContainer]. */
+    var isCompactChromeEditingActive: Boolean = false
+        private set
+
+    private var compactChromeEditingCancelCallback: (() -> Unit)? = null
+    private var lastSyncedCompactMenuBarPos: CompactMenuBarPosition? = null
+    private var lastSyncedShouldCompressMenuBar: Boolean = false
+    private var suppressingBuiltInPrimaryBlurSync: Boolean = false
 
     /** Card-grid container displayed when [isMobileTabOverviewOpen] is `true`. */
     val mobileTabOverviewContainer: Container = Container("div", "genericui-tabbed-mobile-overview").apply {
@@ -469,9 +607,9 @@ open class TabbedFragment(
         }
     }
 
-    /** Far-left circular Chromium tab-search (`⌄`) button displayed when [TabbedFragmentConfig.showTabSearchButton] is `true`. */
+    /** Far-left circular Chromium tab-search (`▾`) button displayed when [TabbedFragmentConfig.showTabSearchButton] is `true`. */
     val tabSearchButton: StyledButton = StyledButton(
-        text = "⌄",
+        text = "▾",
         icon = null,
         type = null,
         size = BootstrapSize.SM
@@ -574,10 +712,10 @@ open class TabbedFragment(
         addChild(headerSlotContainer, 0)
         addChild(tabNavbarSlotContainer, 1)
         val stageIdx = children.indexOf(stageContainer)
-        addChild(compactChromeBarContainer, if (stageIdx >= 0) stageIdx + 1 else children.size)
-        addChild(mobileTabOverviewContainer)
+        addChild(mobileTabOverviewContainer, if (stageIdx >= 0) stageIdx + 1 else children.size)
+        addChild(compactChromeBarContainer)
         chromeInitialized = true
-        syncChromeLayout()
+        syncChromeLayout(notifyBeforeHook = false)
     }
 
     override fun onCreate(savedState: FragmentBundle?) {
@@ -725,7 +863,10 @@ open class TabbedFragment(
         syncOverviewVisibility()
 
         if (previousTabId != tabId) {
+            syncBuiltInPrimaryFieldTextFromActiveTab()
             onActiveTabChanged?.invoke(tabId, spec, fragment)
+        } else {
+            syncBuiltInPrimaryFieldTextFromActiveTab()
         }
         return true
     }
@@ -770,6 +911,7 @@ open class TabbedFragment(
                 }
                 rebuildChrome()
                 syncOverviewVisibility()
+                syncBuiltInPrimaryFieldTextFromActiveTab()
                 onActiveTabChanged?.invoke(null, null, null)
             }
         } else {
@@ -800,11 +942,15 @@ open class TabbedFragment(
             }
             if (tabId == activeTabId) {
                 mobileActiveTabTitleLabel.text = newTitle
+                syncBuiltInPrimaryFieldTextFromActiveTab()
             }
             if (isMobileTabOverviewOpen) {
                 rebuildMobileOverviewGrid()
             }
         } else {
+            if (tabId == activeTabId) {
+                syncBuiltInPrimaryFieldTextFromActiveTab()
+            }
             rebuildChrome()
         }
         return true
@@ -927,6 +1073,17 @@ open class TabbedFragment(
 
     /** Opens the mobile tab switcher card overview. */
     fun openMobileTabOverview() {
+        if (compactPrimaryField.isFocused) {
+            compactPrimaryField.isFocused = false
+        }
+        if (isCompactChromeEditingActive) {
+            setCompactChromeEditing(false)
+        }
+        InputFocusManager.focusedComponent?.let { focused ->
+            if (focused.isTextInputComponent && focused.isFocused) {
+                focused.isFocused = false
+            }
+        }
         if (!isMobileTabOverviewOpen) {
             isMobileTabOverviewOpen = true
             rebuildMobileOverviewGrid()
@@ -1074,6 +1231,67 @@ open class TabbedFragment(
     }
 
     /**
+     * Toggles focused-editing visibility in [compactChromeBarContainer], hiding flanking actions
+     * (when [CompactChromeBarConfig.hideFlankingActionsWhenPrimaryFieldFocused] is enabled) and
+     * displaying [compactEditCancelButton] wired to [onCancel].
+     */
+    fun setCompactChromeEditing(editing: Boolean, onCancel: (() -> Unit)? = null) {
+        compactChromeEditingCancelCallback = if (editing) onCancel else null
+        if (isCompactChromeEditingActive == editing) {
+            syncCompactChromeEditingVisibility()
+            return
+        }
+        isCompactChromeEditingActive = editing
+        syncCompactChromeEditingVisibility()
+    }
+
+    protected open fun resolveCompactPrimaryFieldText(tab: TabItemSpec): String =
+        config.compactBarConfig.primaryField.textProvider?.invoke(tab) ?: tab.title
+
+    protected open fun commitCompactPrimaryFieldValue(tab: TabItemSpec, value: String): Boolean {
+        val committedHandler = config.compactBarConfig.primaryField.onValueCommitted
+        if (committedHandler != null) {
+            committedHandler.invoke(tab, value)
+            return true
+        }
+        return false
+    }
+
+    private fun cancelBuiltInPrimaryEdit() {
+        compactPrimaryField.isFocused = false
+        syncBuiltInPrimaryFieldTextFromActiveTab(force = true)
+    }
+
+    private fun syncBuiltInPrimaryFieldTextFromActiveTab(force: Boolean = false) {
+        val pf = config.compactBarConfig.primaryField
+        if (compactNavbarCenter != null || pf.mode == CompactPrimaryFieldMode.NONE) return
+        if (!force && compactPrimaryField.isFocused) return
+        val spec = activeTabSpec
+        val targetText = if (spec != null) {
+            resolveCompactPrimaryFieldText(spec)
+        } else {
+            ""
+        }
+        if (compactPrimaryField.value != targetText) {
+            compactPrimaryField.value = targetText
+        }
+    }
+
+    private fun syncCompactChromeEditingVisibility() {
+        val editing = isCompactChromeEditingActive
+        val hideFlanking = editing && config.compactBarConfig.hideFlankingActionsWhenPrimaryFieldFocused
+        compactLeadingSlot.isVisible = (compactNavbarLeading != null) && !hideFlanking
+        compactTrailingSlot.isVisible = (compactNavbarTrailing != null) && !hideFlanking
+        val showSwitcher = config.compactBarConfig.showTabSwitcherButton && !hideFlanking
+        compactTabSelectorButton.isVisible = showSwitcher
+        compactTabSelectorTouchWrapper.isVisible = showSwitcher
+        val isOutsideMenu = lastSyncedCompactMenuBarPos == CompactMenuBarPosition.LEADING_OUTSIDE ||
+            lastSyncedCompactMenuBarPos == CompactMenuBarPosition.TRAILING_OUTSIDE
+        compactMenuBarButton.isVisible = lastSyncedShouldCompressMenuBar && (!isOutsideMenu || !hideFlanking)
+        compactEditCancelButton.isVisible = editing
+    }
+
+    /**
      * Opens a lightweight popup tab-switcher menu listing all open tabs when a native factory is available,
      * invokes [onTabSearchRequested] if registered, or cycles cleanly to the next tab in headless mode.
      */
@@ -1143,9 +1361,11 @@ open class TabbedFragment(
         val nextWindow = resolveHostIWindow() as? Window
         if (observedTitleBarWindowRef !== nextWindow) {
             observedTitleBarWindowRef?.removeOnTitleBarChangedListener(titleBarChangedListener)
+            observedTitleBarWindowRef?.removeOnMenuBarChangedListener(menuBarChangedListener)
             observedTitleBarWindowRef = nextWindow
             if (!disposedForTitleBar && !isDisposed) {
                 nextWindow?.addOnTitleBarChangedListener(titleBarChangedListener)
+                nextWindow?.addOnMenuBarChangedListener(menuBarChangedListener)
             }
         }
     }
@@ -1154,6 +1374,7 @@ open class TabbedFragment(
         observedThemeAppRef?.removeThemeChangeListener(themeChangeListener)
         observedThemeAppRef = null
         observedTitleBarWindowRef?.removeOnTitleBarChangedListener(titleBarChangedListener)
+        observedTitleBarWindowRef?.removeOnMenuBarChangedListener(menuBarChangedListener)
         observedTitleBarWindowRef = null
     }
 
@@ -1315,6 +1536,9 @@ open class TabbedFragment(
         }
     }
 
+    private fun resolveAppleGlassConnectedSurface(isDark: Boolean): RgbaColor =
+        if (isDark) RgbaColor(255, 255, 255, 38) else RgbaColor(255, 255, 255, 176)
+
     private fun syncTabNavbarSlot(chromiumPalette: ChromiumThemePalette?) {
         val appleGlass = shouldUseAppleGlassChrome() && !isHybridCollapsed
         val visible = currentTabNavbar != null && !isHybridCollapsed
@@ -1325,7 +1549,7 @@ open class TabbedFragment(
             margin = CssEdgeLengths.ZERO
             marginTop = CssLength.ZERO
             if (chromiumPalette != null && resolvedChromeStyle == TabbedChromeStyle.CHROMIUM) {
-                backgroundColor = if (appleGlass) RgbaColor.TRANSPARENT else chromiumPalette.navbarSurface
+                backgroundColor = if (appleGlass) resolveAppleGlassConnectedSurface(chromiumPalette.isDark) else chromiumPalette.navbarSurface
                 borderWidth = CssEdgeLengths.px(0, 0, 1, 0)
                 borderStyle = CssBorderStyle.SOLID
                 borderBottomColor = chromiumPalette.navbarBottomBorder
@@ -1358,23 +1582,27 @@ open class TabbedFragment(
                 addChild(compactChromeBarContainer, 0)
             }
         } else {
+            val overviewIdx = children.indexOf(mobileTabOverviewContainer)
             val stageIdx = children.indexOf(stageContainer)
-            val targetIdx = if (stageIdx >= 0) stageIdx + 1 else children.size
-            if (currentIdx < 0 || currentIdx != targetIdx) {
+            val minTargetIdx = maxOf(overviewIdx, stageIdx)
+            if (currentIdx < 0 || currentIdx <= minTargetIdx || currentIdx != children.size - 1) {
                 if (currentIdx >= 0) {
                     removeChild(compactChromeBarContainer)
                 }
-                val newStageIdx = children.indexOf(stageContainer)
-                val insertAt = if (newStageIdx >= 0) newStageIdx + 1 else children.size
-                addChild(compactChromeBarContainer, insertAt)
+                addChild(compactChromeBarContainer)
             }
         }
     }
 
-    private fun syncChromeLayout() {
+    protected open fun onBeforeChromeLayoutSync() {}
+
+    private fun syncChromeLayout(notifyBeforeHook: Boolean = true) {
         if (!chromeInitialized || isSyncingChrome) return
         isSyncingChrome = true
         try {
+            if (notifyBeforeHook) {
+                onBeforeChromeLayoutSync()
+            }
             syncThemeAndWindowObservers()
             val mode = resolvedChromeMode
             val hybridCollapsed = isHybridCollapsed
@@ -1458,6 +1686,13 @@ open class TabbedFragment(
                 val prevPlacement = lastSyncedCompactPlacement
                 val modeOrPlacementChanged = prevHybridCollapsed != null &&
                     (prevHybridCollapsed != hybridCollapsed || prevPlacement != compactPlacement)
+
+                val hostWinObj = hostWindow as? Window
+                val effectiveMenuBar = getMenuBar() ?: hostWinObj?.getMenuBar()
+                hostWinObj?.suppressMobileMenuBarNavbar = hybridCollapsed &&
+                    config.compactBarConfig.compressMenuBar &&
+                    effectiveMenuBar != null &&
+                    isHostActiveForTitleBar
 
                 lastSyncedChromeMode = mode
                 lastSyncedHybridCollapsed = hybridCollapsed
@@ -1688,20 +1923,39 @@ open class TabbedFragment(
                 }
             }
             ref.isChromium -> {
-                val img = ensureOwnedSlotImage(ref, CHROMIUM_FALLBACK_GLOBE_DATA_URL)
-                configureSlotImageView(
-                    image = img,
-                    sizePx = 14,
-                    tintToTheme = true,
-                    opacity = 0.75f,
-                    clearPlaceholder = true
-                )
-                if (img.sourceUrl != CHROMIUM_FALLBACK_GLOBE_DATA_URL || img.resourceId != null) {
-                    img.setSource(CHROMIUM_FALLBACK_GLOBE_DATA_URL)
+                val configuredDefault = config.compactBarConfig.defaultTabIconDataUrl
+                val fallbackIconUrl: String? = when {
+                    configuredDefault == null -> CHROMIUM_FALLBACK_GLOBE_DATA_URL
+                    configuredDefault.isBlank() -> null
+                    else -> configuredDefault
                 }
-                img.isVisible = true
-                ref.iconSlotContainer.isVisible = true
-                ref.fallbackBadgeLabel.isVisible = false
+                if (fallbackIconUrl != null) {
+                    val img = ensureOwnedSlotImage(ref, fallbackIconUrl)
+                    configureSlotImageView(
+                        image = img,
+                        sizePx = 14,
+                        tintToTheme = true,
+                        opacity = 0.75f,
+                        clearPlaceholder = true
+                    )
+                    if (img.sourceUrl != fallbackIconUrl || img.resourceId != null) {
+                        img.setSource(fallbackIconUrl)
+                    }
+                    img.isVisible = true
+                    ref.iconSlotContainer.isVisible = true
+                    ref.fallbackBadgeLabel.isVisible = false
+                } else {
+                    ref.activeIconImage?.let { prev ->
+                        if (prev !== ref.ownedIconImage && prev.parent === ref.iconSlotContainer) {
+                            ref.iconSlotContainer.removeChild(prev)
+                        } else {
+                            prev.isVisible = false
+                        }
+                    }
+                    ref.activeIconImage = null
+                    ref.iconSlotContainer.isVisible = false
+                    ref.fallbackBadgeLabel.isVisible = false
+                }
             }
             else -> {
                 ref.activeIconImage?.let { prev ->
@@ -1979,7 +2233,7 @@ open class TabbedFragment(
         val connectBottom = isActive && connectToNavbar
         val appleGlass = shouldUseAppleGlassChrome()
         val activeTabBackground = if (appleGlass) {
-            if (palette.isDark) RgbaColor(255, 255, 255, 46) else RgbaColor(255, 255, 255, 168)
+            resolveAppleGlassConnectedSurface(palette.isDark)
         } else {
             palette.activeTabSurface
         }
@@ -2003,6 +2257,9 @@ open class TabbedFragment(
             bootstrap.display = DisplayMode.FLEX
             style.update {
                 backgroundColor = if (isActive) activeTabBackground else RgbaColor.TRANSPARENT
+                if (connectBottom) {
+                    concaveBottomFilletRadiusPx = 10f
+                }
                 display = CssDisplay.FLEX
                 flexDirection = FlexDirection.ROW
                 alignItems = AlignItems.CENTER
@@ -2165,6 +2422,13 @@ open class TabbedFragment(
         }
     }
 
+    override fun setMenuBar(menuBar: MenuBar?) {
+        super.setMenuBar(menuBar)
+        if (chromeInitialized) {
+            syncChromeLayout()
+        }
+    }
+
     override fun onStart() {
         stoppedForTitleBar = false
         super.onStart()
@@ -2259,17 +2523,114 @@ open class TabbedFragment(
         mobileHeaderBarContainer.addChild(trailingActions)
     }
 
+    private fun clearContainerPreservingPeers(container: AbstractContainer) {
+        for (existing in container.children.toList()) {
+            container.removeChildPreservingNativePeer(existing)
+        }
+    }
+
     private fun mountIntoCompactSlot(slot: FlexBox, child: AbstractComponent?) {
-        slot.clearChildren()
+        clearContainerPreservingPeers(slot)
         if (child != null) {
             val prevParent = child.parent
             if (prevParent is AbstractContainer && prevParent !== slot) {
-                prevParent.removeChild(child)
+                prevParent.removeChildPreservingNativePeer(child)
             }
             slot.addChild(child)
             slot.isVisible = true
         } else {
             slot.isVisible = false
+        }
+    }
+
+    private fun detachFromCurrentParent(component: AbstractComponent) {
+        val currentParent = component.parent
+        if (currentParent is AbstractContainer) {
+            currentParent.removeChildPreservingNativePeer(component)
+        } else if (currentParent != null) {
+            component.parent = null
+        }
+    }
+
+    private fun resolveCompactMenuBarPosition(
+        isBottom: Boolean,
+        useBuiltInPrimaryCapsule: Boolean
+    ): CompactMenuBarPosition {
+        val raw = when (val configured = config.compactBarConfig.menuBarPosition) {
+            CompactMenuBarPosition.AUTO -> {
+                if (isBottom) {
+                    if (compactNavbarLeading == null) {
+                        CompactMenuBarPosition.LEADING_OUTSIDE
+                    } else if (compactNavbarTrailing == null) {
+                        CompactMenuBarPosition.TRAILING_OUTSIDE
+                    } else {
+                        CompactMenuBarPosition.LEADING_OUTSIDE
+                    }
+                } else {
+                    if (compactNavbarTrailing == null) {
+                        CompactMenuBarPosition.TRAILING_OUTSIDE
+                    } else if (compactNavbarLeading == null) {
+                        CompactMenuBarPosition.LEADING_OUTSIDE
+                    } else {
+                        CompactMenuBarPosition.TRAILING_OUTSIDE
+                    }
+                }
+            }
+            else -> configured
+        }
+        return if (useBuiltInPrimaryCapsule) {
+            raw
+        } else {
+            when (raw) {
+                CompactMenuBarPosition.INSIDE_CAPSULE_LEADING -> CompactMenuBarPosition.LEADING_OUTSIDE
+                CompactMenuBarPosition.INSIDE_CAPSULE_TRAILING -> CompactMenuBarPosition.TRAILING_OUTSIDE
+                else -> raw
+            }
+        }
+    }
+
+    private fun configureCompactActionIconButton(
+        button: StyledButton,
+        iconUrl: String,
+        isBottom: Boolean,
+        useAppleGlassPill: Boolean,
+        isApple: Boolean,
+        insideCapsule: Boolean,
+        palette: ChromiumThemePalette
+    ) {
+        button.text = ""
+        if (button.image?.sourceUrl != iconUrl) {
+            button.setImage(iconUrl, tintToTheme = true)
+        }
+        val sizePx = when {
+            insideCapsule -> 32
+            isBottom -> 44
+            else -> 40
+        }
+        val applyGlass = isBottom && useAppleGlassPill && !insideCapsule
+        button.glassSurfaceStyle = if (applyGlass) GlassSurfaceStyle.REGULAR else GlassSurfaceStyle.NONE
+        button.glassSurfaceCornerRadiusPx = if (applyGlass) 999f else null
+        button.isFloatingGlassChrome = applyGlass
+        button.style.update {
+            width = CssLength.px(sizePx)
+            height = CssLength.px(sizePx)
+            minWidth = CssLength.px(sizePx)
+            minHeight = CssLength.px(sizePx)
+            flexShrink = 0f
+            padding = CssEdgeLengths.ZERO
+            margin = CssEdgeLengths.ZERO
+            borderRadius = CssCornerRadii.px(999)
+            borderWidth = CssEdgeLengths.ZERO
+            borderStyle = CssBorderStyle.NONE
+            borderColor = null
+            backgroundColor = when {
+                insideCapsule -> RgbaColor.TRANSPARENT
+                applyGlass && isApple -> RgbaColor.TRANSPARENT
+                isBottom -> palette.controlSubtleSurface
+                else -> RgbaColor.TRANSPARENT
+            }
+            color = palette.activeText
+            cursor = CssCursor.POINTER
         }
     }
 
@@ -2280,21 +2641,151 @@ open class TabbedFragment(
         val isApple = resolveActiveBackendTarget()?.isApple == true
         val useAppleGlassPill = isBottom && (config.glassChromeOnApple || !isApple)
         val palette = resolveChromiumPalette()
+        val pf = config.compactBarConfig.primaryField
+        val useBuiltInPrimaryCapsule = compactNavbarCenter == null && pf.mode != CompactPrimaryFieldMode.NONE
+        val hostWinObj = resolveHostIWindow() as? Window
+        val effectiveMenuBar = getMenuBar() ?: hostWinObj?.getMenuBar()
+        val shouldCompressMenuBar = config.compactBarConfig.compressMenuBar && effectiveMenuBar != null
+        val resolvedMenuPos = resolveCompactMenuBarPosition(isBottom, useBuiltInPrimaryCapsule)
+        lastSyncedCompactMenuBarPos = resolvedMenuPos
+        lastSyncedShouldCompressMenuBar = shouldCompressMenuBar
 
-        compactChromeBarContainer.clearChildren()
-        compactLeadingSlot.clearChildren()
-        compactCenterSlot.clearChildren()
-        compactTrailingSlot.clearChildren()
-        compactTabSelectorTouchWrapper.clearChildren()
+        clearContainerPreservingPeers(compactChromeBarContainer)
+        clearContainerPreservingPeers(compactLeadingSlot)
+        clearContainerPreservingPeers(compactCenterSlot)
+        clearContainerPreservingPeers(compactTrailingSlot)
+        clearContainerPreservingPeers(compactTabSelectorTouchWrapper)
+        clearContainerPreservingPeers(compactPrimaryCapsule)
+
+        detachFromCurrentParent(compactTabSelectorButton)
+        detachFromCurrentParent(compactMenuBarButton)
+        detachFromCurrentParent(compactEditCancelButton)
+        detachFromCurrentParent(compactPrimaryCapsule)
+        detachFromCurrentParent(compactPrimaryField)
 
         mountIntoCompactSlot(compactLeadingSlot, compactNavbarLeading)
-        mountIntoCompactSlot(compactCenterSlot, compactNavbarCenter)
-        compactCenterSlot.isVisible = true
+        if (useBuiltInPrimaryCapsule) {
+            compactPrimaryCapsule.glassSurfaceStyle = if (useAppleGlassPill) {
+                GlassSurfaceStyle.REGULAR
+            } else {
+                GlassSurfaceStyle.NONE
+            }
+            compactPrimaryCapsule.glassSurfaceCornerRadiusPx = if (useAppleGlassPill) 999f else null
+            compactPrimaryCapsule.isFloatingGlassChrome = useAppleGlassPill
+            compactPrimaryCapsule.style.update {
+                display = CssDisplay.FLEX
+                flexDirection = FlexDirection.ROW
+                alignItems = AlignItems.CENTER
+                flexGrow = 1f
+                minWidth = CssLength.ZERO
+                height = CssLength.px(if (isBottom) 44 else 40)
+                minHeight = CssLength.px(if (isBottom) 44 else 40)
+                padding = CssEdgeLengths.px(0, if (isBottom) 14 else 12, 0, if (isBottom) 14 else 12)
+                gap = CssLength.px(6)
+                borderRadius = CssCornerRadii.px(999)
+                borderWidth = CssEdgeLengths.ZERO
+                borderStyle = CssBorderStyle.NONE
+                backgroundColor = if (useAppleGlassPill && isApple) RgbaColor.TRANSPARENT else palette.controlSubtleSurface
+            }
+
+            val editable = pf.mode == CompactPrimaryFieldMode.EDITABLE_TITLE || pf.mode == CompactPrimaryFieldMode.EDITABLE_TEXT
+            compactPrimaryField.isReadOnly = !editable
+            compactPrimaryField.isFocusable = editable
+            compactPrimaryField.placeholder = pf.placeholder
+            compactPrimaryField.inputType = if (editable) pf.inputType else compactPrimaryField.inputType
+            compactPrimaryField.clearButtonMode = if (editable) pf.clearButtonMode else TextFieldClearButtonMode.NEVER
+            compactPrimaryField.selectAllOnFocus = if (editable) pf.selectAllOnFocus else false
+            compactPrimaryField.style.update {
+                flexGrow = 1f
+                minWidth = CssLength.ZERO
+                width = CssLength.PERCENT_100
+                height = CssLength.PERCENT_100
+                backgroundColor = RgbaColor.TRANSPARENT
+                color = palette.activeText
+                borderWidth = CssEdgeLengths.ZERO
+                borderStyle = CssBorderStyle.NONE
+                borderColor = RgbaColor.TRANSPARENT
+                borderRadius = CssCornerRadii.ZERO
+                outlineWidth = CssLength.ZERO
+                outlineStyle = CssBorderStyle.NONE
+                focusRingWidth = CssLength.ZERO
+                focusRingColor = RgbaColor.TRANSPARENT
+                boxShadow = CssShadowList.NONE
+                padding = CssEdgeLengths.ZERO
+                fontSize = CssLength.px(if (isBottom) 15f else 14f)
+                textAlign = if (compactPrimaryField.isFocused) {
+                    TextAlignment.START
+                } else if (pf.centerTextWhenUnfocused) {
+                    TextAlignment.CENTER
+                } else {
+                    TextAlignment.START
+                }
+            }
+            syncBuiltInPrimaryFieldTextFromActiveTab()
+
+            if (shouldCompressMenuBar && resolvedMenuPos == CompactMenuBarPosition.INSIDE_CAPSULE_LEADING) {
+                val menuIconUrl = config.compactBarConfig.menuButtonIconDataUrl?.takeIf { it.isNotBlank() }
+                    ?: DEFAULT_COMPACT_MENU_ICON_DATA_URL
+                configureCompactActionIconButton(
+                    button = compactMenuBarButton,
+                    iconUrl = menuIconUrl,
+                    isBottom = isBottom,
+                    useAppleGlassPill = useAppleGlassPill,
+                    isApple = isApple,
+                    insideCapsule = true,
+                    palette = palette
+                )
+                compactPrimaryCapsule.addChild(compactMenuBarButton)
+            }
+            compactPrimaryCapsule.addChild(compactPrimaryField)
+            if (shouldCompressMenuBar && resolvedMenuPos == CompactMenuBarPosition.INSIDE_CAPSULE_TRAILING) {
+                val menuIconUrl = config.compactBarConfig.menuButtonIconDataUrl?.takeIf { it.isNotBlank() }
+                    ?: DEFAULT_COMPACT_MENU_ICON_DATA_URL
+                configureCompactActionIconButton(
+                    button = compactMenuBarButton,
+                    iconUrl = menuIconUrl,
+                    isBottom = isBottom,
+                    useAppleGlassPill = useAppleGlassPill,
+                    isApple = isApple,
+                    insideCapsule = true,
+                    palette = palette
+                )
+                compactPrimaryCapsule.addChild(compactMenuBarButton)
+            }
+            mountIntoCompactSlot(compactCenterSlot, compactPrimaryCapsule)
+        } else {
+            mountIntoCompactSlot(compactCenterSlot, compactNavbarCenter)
+        }
+        compactCenterSlot.isVisible = useBuiltInPrimaryCapsule || compactNavbarCenter != null
         mountIntoCompactSlot(compactTrailingSlot, compactNavbarTrailing)
 
-        val selectorParent = compactTabSelectorButton.parent
-        if (selectorParent is AbstractContainer) {
-            selectorParent.removeChild(compactTabSelectorButton)
+        if (shouldCompressMenuBar &&
+            (resolvedMenuPos == CompactMenuBarPosition.LEADING_OUTSIDE || resolvedMenuPos == CompactMenuBarPosition.TRAILING_OUTSIDE)
+        ) {
+            val menuIconUrl = config.compactBarConfig.menuButtonIconDataUrl?.takeIf { it.isNotBlank() }
+                ?: DEFAULT_COMPACT_MENU_ICON_DATA_URL
+            configureCompactActionIconButton(
+                button = compactMenuBarButton,
+                iconUrl = menuIconUrl,
+                isBottom = isBottom,
+                useAppleGlassPill = useAppleGlassPill,
+                isApple = isApple,
+                insideCapsule = false,
+                palette = palette
+            )
+        }
+
+        configureCompactActionIconButton(
+            button = compactEditCancelButton,
+            iconUrl = DEFAULT_COMPACT_CANCEL_ICON_DATA_URL,
+            isBottom = isBottom,
+            useAppleGlassPill = useAppleGlassPill,
+            isApple = isApple,
+            insideCapsule = false,
+            palette = palette
+        )
+        if (!isBottom) {
+            compactEditCancelButton.style.backgroundColor = palette.controlSubtleSurface
         }
 
         compactChromeBarContainer.setAttribute(
@@ -2353,9 +2844,18 @@ open class TabbedFragment(
             }
 
             compactChromeBarContainer.addChild(compactLeadingSlot)
+            if (shouldCompressMenuBar && resolvedMenuPos == CompactMenuBarPosition.LEADING_OUTSIDE) {
+                compactChromeBarContainer.addChild(compactMenuBarButton)
+            }
             compactChromeBarContainer.addChild(compactCenterSlot)
-            compactChromeBarContainer.addChild(compactTabSelectorButton)
+            if (config.compactBarConfig.showTabSwitcherButton) {
+                compactChromeBarContainer.addChild(compactTabSelectorButton)
+            }
+            if (shouldCompressMenuBar && resolvedMenuPos == CompactMenuBarPosition.TRAILING_OUTSIDE) {
+                compactChromeBarContainer.addChild(compactMenuBarButton)
+            }
             compactChromeBarContainer.addChild(compactTrailingSlot)
+            compactChromeBarContainer.addChild(compactEditCancelButton)
         } else {
             compactChromeBarContainer.isFloatingGlassChrome = false
             compactChromeBarContainer.glassSurfaceStyle = GlassSurfaceStyle.NONE
@@ -2402,10 +2902,20 @@ open class TabbedFragment(
 
             compactTabSelectorTouchWrapper.addChild(compactTabSelectorButton)
             compactChromeBarContainer.addChild(compactLeadingSlot)
+            if (shouldCompressMenuBar && resolvedMenuPos == CompactMenuBarPosition.LEADING_OUTSIDE) {
+                compactChromeBarContainer.addChild(compactMenuBarButton)
+            }
             compactChromeBarContainer.addChild(compactCenterSlot)
-            compactChromeBarContainer.addChild(compactTabSelectorTouchWrapper)
+            if (config.compactBarConfig.showTabSwitcherButton) {
+                compactChromeBarContainer.addChild(compactTabSelectorTouchWrapper)
+            }
+            if (shouldCompressMenuBar && resolvedMenuPos == CompactMenuBarPosition.TRAILING_OUTSIDE) {
+                compactChromeBarContainer.addChild(compactMenuBarButton)
+            }
             compactChromeBarContainer.addChild(compactTrailingSlot)
+            compactChromeBarContainer.addChild(compactEditCancelButton)
         }
+        syncCompactChromeEditingVisibility()
     }
 
     private fun rebuildMobileOverviewGrid() {
@@ -2437,7 +2947,11 @@ open class TabbedFragment(
             gap = CssLength.px(10)
         }
 
-        val countText = if (tabSpecs.size == 1) "1 Tab" else "${tabSpecs.size} Tabs"
+        val countText = if (tabSpecs.size == 1) {
+            config.compactBarConfig.overviewTitleSingular
+        } else {
+            config.compactBarConfig.overviewTitlePluralFormat.replace("%d", tabSpecs.size.toString())
+        }
         val headerRow = FlexBox().apply {
             bootstrap.flexDirection = FlexDirection.ROW
             bootstrap.alignItems = AlignItems.CENTER
@@ -2474,7 +2988,7 @@ open class TabbedFragment(
         }
         if (config.showNewTabButton) {
             val newTabAction = StyledButton(
-                text = "+ New Tab",
+                text = config.compactBarConfig.overviewNewTabLabel,
                 icon = null,
                 type = null,
                 size = BootstrapSize.SM
@@ -2497,7 +3011,7 @@ open class TabbedFragment(
             headerActions.addChild(newTabAction)
         }
         val doneButton = StyledButton(
-            text = "Done",
+            text = config.compactBarConfig.overviewDoneLabel,
             icon = null,
             type = null,
             size = BootstrapSize.SM
@@ -2716,6 +3230,9 @@ open class TabbedFragment(
     override fun onDestroy() {
         disposedForTitleBar = true
         stoppedForTitleBar = true
+        if (config.compactBarConfig.compressMenuBar) {
+            (resolveHostIWindow() as? Window)?.suppressMobileMenuBarNavbar = false
+        }
         clearThemeAndWindowObservers()
         detachOwnedTitleBarStrip()
         ensureStripMountedInHeaderSlot()
@@ -2732,6 +3249,9 @@ open class TabbedFragment(
     override fun dispose() {
         disposedForTitleBar = true
         stoppedForTitleBar = true
+        if (config.compactBarConfig.compressMenuBar) {
+            (resolveHostIWindow() as? Window)?.suppressMobileMenuBarNavbar = false
+        }
         clearThemeAndWindowObservers()
         detachOwnedTitleBarStrip()
         tabHeaderRefs.clear()
@@ -2760,5 +3280,24 @@ open class TabbedFragment(
 
         private val CHROMIUM_COMPACT_TAB_SWITCHER_DATA_URL: String =
             DataUrlCodec.encodeUtf8Text(CHROMIUM_COMPACT_TAB_SWITCHER_SVG, "image/svg+xml")
+
+        private const val DEFAULT_COMPACT_MENU_ICON_SVG: String =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000000\" stroke-width=\"2.0\" stroke-linecap=\"round\">" +
+                "<line x1=\"4\" y1=\"6.5\" x2=\"20\" y2=\"6.5\"/>" +
+                "<line x1=\"4\" y1=\"12\" x2=\"20\" y2=\"12\"/>" +
+                "<line x1=\"4\" y1=\"17.5\" x2=\"20\" y2=\"17.5\"/>" +
+                "</svg>"
+
+        private val DEFAULT_COMPACT_MENU_ICON_DATA_URL: String =
+            DataUrlCodec.encodeUtf8Text(DEFAULT_COMPACT_MENU_ICON_SVG, "image/svg+xml")
+
+        private const val DEFAULT_COMPACT_CANCEL_ICON_SVG: String =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000000\" stroke-width=\"2.0\" stroke-linecap=\"round\">" +
+                "<line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"/>" +
+                "<line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"/>" +
+                "</svg>"
+
+        private val DEFAULT_COMPACT_CANCEL_ICON_DATA_URL: String =
+            DataUrlCodec.encodeUtf8Text(DEFAULT_COMPACT_CANCEL_ICON_SVG, "image/svg+xml")
     }
 }

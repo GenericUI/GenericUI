@@ -576,15 +576,14 @@ class CssStyleSheet(
 
         fun buildSubStateStyle(subRules: List<CssRule>?): ComputedStyle? {
             if (subRules.isNullOrEmpty()) return null
-            val combined = baseRules + subRules
-            val rawCombined = mergeRuleDeclarations(combined)
+            val rawSub = mergeRuleDeclarations(subRules)
             val stateVars = CssCustomPropertyUtil.resolveVariableMap(
-                inherited = inheritedVars,
-                localDeclarations = rawCombined,
+                inherited = resolvedBaseVars,
+                localDeclarations = rawSub,
                 isDarkTheme = isDarkTheme
             )
             return buildComputedStyleFromRules(
-                rules = combined,
+                rules = subRules,
                 resolvedVars = stateVars,
                 isDarkTheme = isDarkTheme,
                 classes = classes
@@ -782,61 +781,22 @@ class CssStyleSheet(
             localDeclarations = rawBaseDecls,
             isDarkTheme = isDarkTheme
         )
-        val hoverStyle = hoverRules?.let { rulesList ->
-            val combined = baseRules + rulesList
-            val rawCombined = mergeRuleDeclarations(combined)
-            val stateVars = CssCustomPropertyUtil.resolveVariableMap(resolvedBaseVars, rawCombined, isDarkTheme)
-            buildComputedStyleFromRules(
-                rules = combined,
+        fun buildPseudoStyle(rulesList: List<CssRule>?): ComputedStyle? {
+            if (rulesList.isNullOrEmpty()) return null
+            val rawSub = mergeRuleDeclarations(rulesList)
+            val stateVars = CssCustomPropertyUtil.resolveVariableMap(resolvedBaseVars, rawSub, isDarkTheme)
+            return buildComputedStyleFromRules(
+                rules = rulesList,
                 resolvedVars = stateVars,
                 isDarkTheme = isDarkTheme,
                 classes = classes
             )
         }
-        val focusStyle = focusRules?.let { rulesList ->
-            val combined = baseRules + rulesList
-            val rawCombined = mergeRuleDeclarations(combined)
-            val stateVars = CssCustomPropertyUtil.resolveVariableMap(resolvedBaseVars, rawCombined, isDarkTheme)
-            buildComputedStyleFromRules(
-                rules = combined,
-                resolvedVars = stateVars,
-                isDarkTheme = isDarkTheme,
-                classes = classes
-            )
-        }
-        val activeStyle = activeRules?.let { rulesList ->
-            val combined = baseRules + rulesList
-            val rawCombined = mergeRuleDeclarations(combined)
-            val stateVars = CssCustomPropertyUtil.resolveVariableMap(resolvedBaseVars, rawCombined, isDarkTheme)
-            buildComputedStyleFromRules(
-                rules = combined,
-                resolvedVars = stateVars,
-                isDarkTheme = isDarkTheme,
-                classes = classes
-            )
-        }
-        val disabledStyle = disabledRules?.let { rulesList ->
-            val combined = baseRules + rulesList
-            val rawCombined = mergeRuleDeclarations(combined)
-            val stateVars = CssCustomPropertyUtil.resolveVariableMap(resolvedBaseVars, rawCombined, isDarkTheme)
-            buildComputedStyleFromRules(
-                rules = combined,
-                resolvedVars = stateVars,
-                isDarkTheme = isDarkTheme,
-                classes = classes
-            )
-        }
-        val checkedStyle = checkedRules?.let { rulesList ->
-            val combined = baseRules + rulesList
-            val rawCombined = mergeRuleDeclarations(combined)
-            val stateVars = CssCustomPropertyUtil.resolveVariableMap(resolvedBaseVars, rawCombined, isDarkTheme)
-            buildComputedStyleFromRules(
-                rules = combined,
-                resolvedVars = stateVars,
-                isDarkTheme = isDarkTheme,
-                classes = classes
-            )
-        }
+        val hoverStyle = buildPseudoStyle(hoverRules)
+        val focusStyle = buildPseudoStyle(focusRules)
+        val activeStyle = buildPseudoStyle(activeRules)
+        val disabledStyle = buildPseudoStyle(disabledRules)
+        val checkedStyle = buildPseudoStyle(checkedRules)
 
         val computed = buildComputedStyleFromRules(
             rules = baseRules,

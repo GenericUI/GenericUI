@@ -88,6 +88,7 @@ interface NativeImpl<out W> : Disposable {
     fun setOnLayoutSizeChanged(listener: ((widthDp: Int, heightDp: Int) -> Unit)?) {}
 
     // Event Listeners
+    fun setBubblesClickEvents(bubbles: Boolean) {}
     fun setOnClick(listener: (() -> Unit)?)
     fun setOnDoubleClick(listener: (() -> Unit)?)
     fun setOnContextMenu(listener: ((PointerEvent) -> Unit)?)

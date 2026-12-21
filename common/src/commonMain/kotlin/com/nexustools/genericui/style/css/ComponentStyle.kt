@@ -625,6 +625,8 @@ class ComponentStyle(
         get() = _borderRadius
         set(value) = assignProp(CssProperty.BORDER_RADIUS, _borderRadius, value) { _borderRadius = it }
 
+    var concaveBottomFilletRadiusPx: Float? = null
+
     var outlineWidth: CssLength?
         get() = _outlineWidth
         set(value) = assignProp(CssProperty.OUTLINE_WIDTH, _outlineWidth, value) { _outlineWidth = it }

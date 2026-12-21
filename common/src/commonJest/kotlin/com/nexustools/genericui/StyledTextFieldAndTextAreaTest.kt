@@ -546,4 +546,54 @@ val styledTextFieldAndTextAreaSuite: JestSuiteNode = jestSuite("StyledTextFieldA
         expect(probeSpec.textColor).toBeNull()
 
     }
+
+    it("inline transparent background and border NONE are preserved on focused StyledTextField under theme stylesheet") {
+        val factory = RecordingFormFactory()
+        val window = Window("Focused Inline Override")
+        val capsuleField = StyledTextField(value = "CharG", placeholder = "Title").apply {
+            style.update {
+                backgroundColor = RgbaColor.TRANSPARENT
+                borderWidth = com.nexustools.genericui.style.css.CssEdgeLengths.ZERO
+                borderStyle = CssBorderStyle.NONE
+                borderColor = RgbaColor.TRANSPARENT
+                outlineWidth = com.nexustools.genericui.style.css.CssLength.ZERO
+                outlineStyle = CssBorderStyle.NONE
+                focusRingWidth = com.nexustools.genericui.style.css.CssLength.ZERO
+                focusRingColor = RgbaColor.TRANSPARENT
+                boxShadow = com.nexustools.genericui.style.css.CssShadowList.NONE
+            }
+        }
+        CssStyleSheet.parse(
+            """
+            .styled-textfield {
+                background-color: #2b3035;
+                border-width: 1px;
+                border-style: solid;
+                border-color: #495057;
+            }
+            .styled-textfield:focus {
+                border-color: #1e1e1e;
+                box-shadow: 0 0 0 0.25rem rgba(30, 30, 30, 0.35);
+            }
+            """.trimIndent()
+        ).applyToTree(capsuleField)
+
+        window.setContent(Container().apply { addChild(capsuleField) })
+        window.show(factory)
+
+        val fieldNative = factory.styledInputs.single()
+        capsuleField.isFocused = true
+        fieldNative.focusState = true
+
+        val focusedVisuals = capsuleField.resolveCurrentVisualSpec()
+        expect(capsuleField.computedStyle?.focusStyle?.backgroundColor).toBeNull()
+        expect(capsuleField.computedStyle?.focusStyle?.borderWidth).toBeNull()
+        expect(capsuleField.computedStyle?.focusStyle?.borderStyle).toBeNull()
+        expect(focusedVisuals.backgroundColor).toEqual(RgbaColor.TRANSPARENT)
+        expect(focusedVisuals.hasBorder).toBe(false)
+        expect(fieldNative.resolveCurrentVisuals().backgroundColor).toEqual(RgbaColor.TRANSPARENT)
+        expect(fieldNative.resolveCurrentVisuals().hasBorder).toBe(false)
+
+        window.dispose()
+    }
 }

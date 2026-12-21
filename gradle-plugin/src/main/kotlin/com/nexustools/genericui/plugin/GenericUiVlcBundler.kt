@@ -371,6 +371,11 @@ object GenericUiVlcBundler {
             lower.endsWith(".dll")
     }
 
+    internal fun isVlcPluginModuleFile(file: File): Boolean {
+        val lower = file.name.lowercase()
+        return "_plugin." in lower && isVlcSharedLibraryFileName(lower)
+    }
+
     private fun isExcludedVlcPluginFile(file: File): Boolean {
         val lower = file.name.lowercase()
         if (lower.endsWith(".jar")) return true
@@ -539,7 +544,7 @@ object GenericUiVlcBundler {
             if (!isDirEntry && (Files.isSymbolicLink(entryPath) || entry.isFile)) {
                 if (!isVlcSharedLibraryFileName(entry.name)) return@forEach
                 if (isExcludedVlcPluginFile(entry)) return@forEach
-                if (GenericUiMultiplatformConfigurator.isExcludedStaticCoreLibrary(entry)) return@forEach
+                if (!isVlcPluginModuleFile(entry) && GenericUiMultiplatformConfigurator.isExcludedStaticCoreLibrary(entry)) return@forEach
                 GenericUiSymlinkPreservingCopy.copyEntryPreservingSymlinks(
                     src = entry,
                     dst = File(dstPluginsDir, entry.name),
@@ -579,7 +584,7 @@ object GenericUiVlcBundler {
             }
             if (!Files.isSymbolicLink(filePath) && !file.isFile) return@forEach
             if (isExcludedVlcPluginFile(file)) return@forEach
-            if (GenericUiMultiplatformConfigurator.isExcludedStaticCoreLibrary(file)) return@forEach
+            if (!isVlcPluginModuleFile(file) && GenericUiMultiplatformConfigurator.isExcludedStaticCoreLibrary(file)) return@forEach
             GenericUiSymlinkPreservingCopy.copyEntryPreservingSymlinks(
                 src = file,
                 dst = File(dstSubDir, file.name),

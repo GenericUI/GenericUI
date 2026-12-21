@@ -345,6 +345,19 @@ object CssMathEvaluator {
                 }
             }
             if (!sawDigit) return null
+            if (pos < input.length && (input[pos] == 'e' || input[pos] == 'E')) {
+                var expPos = pos + 1
+                if (expPos < input.length && (input[expPos] == '+' || input[expPos] == '-')) {
+                    expPos++
+                }
+                val expDigitStart = expPos
+                while (expPos < input.length && input[expPos].isDigit()) {
+                    expPos++
+                }
+                if (expPos > expDigitStart) {
+                    pos = expPos
+                }
+            }
             val num = input.substring(start, pos).toFloatOrNull() ?: return null
             if (pos < input.length && input[pos] == '%') {
                 pos++

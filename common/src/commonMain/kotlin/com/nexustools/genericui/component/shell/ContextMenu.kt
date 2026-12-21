@@ -4,6 +4,7 @@ import com.nexustools.genericui.core.AbstractComponent
 import com.nexustools.genericui.core.AbstractContainer
 import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
+import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.event.KeyShortcut
 import com.nexustools.genericui.exception.NativeUninitializedException
 import com.nexustools.genericui.nativeimpl.shell.ContextMenuNativeImpl
@@ -25,11 +26,22 @@ class ContextMenu : AbstractContainer("dropdown-menu") {
     var lastAnchor: AbstractComponent? = null
         private set
 
+    var onBeforeShow: (() -> Unit)? = null
+        set(value) {
+            field = value
+            runOnNativeUi { (it as? ContextMenuNativeImpl<*>)?.setOnBeforeShow(value) }
+        }
+
     override fun resolveActiveFactory(): NativeFactory? =
         super.resolveActiveFactory() ?: boundFactory
 
     protected override fun createNativeImpl(factory: NativeFactory): ContextMenuNativeImpl<*> =
         factory.createContextMenu()
+
+    protected override fun onAttachNative(impl: NativeImpl<*>) {
+        super.onAttachNative(impl)
+        (impl as? ContextMenuNativeImpl<*>)?.setOnBeforeShow(onBeforeShow)
+    }
 
     fun addItem(item: MenuItem): ContextMenu {
         addChild(item)
@@ -71,6 +83,7 @@ class ContextMenu : AbstractContainer("dropdown-menu") {
         lastShownX = x
         lastShownY = y
         lastAnchor = anchor
+        onBeforeShow?.invoke()
         val presentOnUi: () -> Unit = {
             if (isShowing && !isDisposed) {
                 val impl = ensureNativeImpl() as? ContextMenuNativeImpl<*>

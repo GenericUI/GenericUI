@@ -414,6 +414,7 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
     )
 
     fun isExcludedStaticCoreLibrary(file: File): Boolean {
+        if (GenericUiVlcBundler.isVlcPluginModuleFile(file)) return false
         val lowerName = file.name.lowercase()
         return EXCLUDED_STATIC_CORE_LIBRARY_PREFIXES.any { prefix -> lowerName.startsWith(prefix) }
     }

@@ -216,6 +216,90 @@ object AppleStyledSurfaceHelper {
     }
 
     /**
+     * Creates a `+1` retained [CGPathRef] for a connected tab silhouette with rounded top corners
+     * (`topLeftR`, `topRightR`) and smooth outward quarter-circle concave bottom fillets of radius
+     * [filletRadius] extending from `-filletRadius` to `width + filletRadius` at `y = height`.
+     * Caller owns releasing it with [CGPathRelease].
+     */
+    fun createConcaveBottomTabPath(
+        width: Double,
+        height: Double,
+        topLeftR: Double,
+        topRightR: Double,
+        filletRadius: Double
+    ): CGPathRef? {
+        val w = width.coerceAtLeast(0.0)
+        val h = height.coerceAtLeast(0.0)
+        if (w <= 0.0 || h <= 0.0) return null
+        val r = filletRadius.coerceIn(0.0, h)
+        val tl = topLeftR.coerceIn(0.0, min(w * 0.5, h - r).coerceAtLeast(0.0))
+        val tr = topRightR.coerceIn(0.0, min(w * 0.5, h - r).coerceAtLeast(0.0))
+        val path = CGPathCreateMutable() ?: return null
+        // Start at bottom-left outer tip (-r, h)
+        CGPathMoveToPoint(path, null, -r, h)
+        if (r > 0.0) {
+            // Concave bottom-left fillet curving up to (0, h - r)
+            CGPathAddArcToPoint(path, null, 0.0, h, 0.0, h - r, r)
+        } else {
+            CGPathAddLineToPoint(path, null, 0.0, h)
+        }
+        // Left edge up to top-left corner
+        CGPathAddLineToPoint(path, null, 0.0, tl)
+        if (tl > 0.0) {
+            CGPathAddArcToPoint(path, null, 0.0, 0.0, tl, 0.0, tl)
+        } else {
+            CGPathAddLineToPoint(path, null, 0.0, 0.0)
+        }
+        // Top edge across to top-right corner
+        CGPathAddLineToPoint(path, null, w - tr, 0.0)
+        if (tr > 0.0) {
+            CGPathAddArcToPoint(path, null, w, 0.0, w, tr, tr)
+        } else {
+            CGPathAddLineToPoint(path, null, w, 0.0)
+        }
+        // Right edge down to bottom-right concave fillet
+        CGPathAddLineToPoint(path, null, w, h - r)
+        if (r > 0.0) {
+            // Concave bottom-right fillet curving out to (w + r, h)
+            CGPathAddArcToPoint(path, null, w, h, w + r, h, r)
+        } else {
+            CGPathAddLineToPoint(path, null, w, h)
+        }
+        CGPathCloseSubpath(path)
+        return path
+    }
+
+    /**
+     * Renders or updates a crisp bottom hairline `CALayer` at `y = boundsHeight - borderWidthPx`.
+     */
+    fun applyBottomBorderLayer(
+        hostLayer: CALayer,
+        existingLayer: CALayer?,
+        boundsWidth: Double,
+        boundsHeight: Double,
+        borderColor: RgbaColor?,
+        borderWidthPx: Float
+    ): CALayer? {
+        if (borderColor == null || borderWidthPx <= 0f || boundsWidth <= 0.0 || boundsHeight <= 0.0) {
+            existingLayer?.removeFromSuperlayer()
+            return null
+        }
+        val layer = existingLayer ?: CALayer().also {
+            it.actions = null
+            hostLayer.addSublayer(it)
+        }
+        if (layer.superlayer != hostLayer) {
+            hostLayer.addSublayer(layer)
+        }
+        val t = borderWidthPx.toDouble()
+        layer.frame = CGRectMake(0.0, (boundsHeight - t).coerceAtLeast(0.0), boundsWidth, t)
+        withCgColor(borderColor) { cg ->
+            layer.backgroundColor = cg
+        }
+        return layer
+    }
+
+    /**
      * Applies uniform or per-corner [CssCornerRadii] onto [layer], using native `CALayer.cornerRadius`
      * + `maskedCorners` whenever all positive corners match, and falling back to a `CAShapeLayer`
      * clip mask when distinct positive per-corner radii are combined with [clipsToBounds] = `true`.

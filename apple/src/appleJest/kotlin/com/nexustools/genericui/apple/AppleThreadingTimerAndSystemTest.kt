@@ -101,4 +101,90 @@ val appleThreadingTimerAndSystemSuite: JestSuiteNode = jestSuite("AppleThreading
         }
 
     }
+
+    it("drainUiQueueIgnoresReentrantDrainAndFlushCalls") {
+
+        var drainCompleteCount = 0
+        val dispatcher = AppleUiThreadDispatcherNativeImpl(
+            isSplitDispatchActive = { true },
+            onUiDrainComplete = { drainCompleteCount++ }
+        )
+
+        val executionOrder = mutableListOf<String>()
+        var reentrantDrainCount = -1
+        dispatcher.dispatchToUi {
+            executionOrder.add("task1-start")
+            reentrantDrainCount = dispatcher.drainUiQueue()
+            dispatcher.flushAllQueues()
+            executionOrder.add("task1-end")
+        }
+        dispatcher.dispatchToUi {
+            executionOrder.add("task2")
+        }
+
+        val drained = if (platform.Foundation.NSThread.isMainThread) {
+            dispatcher.drainUiQueue()
+        } else {
+            var count = 0
+            dispatcher.runOnUiBlocking {
+                count = dispatcher.drainUiQueue()
+            }
+            count
+        }
+
+        expect(reentrantDrainCount).toBe(0)
+        expect(drained).toBe(2)
+        expect(executionOrder).toEqual(listOf("task1-start", "task1-end", "task2"))
+        expect(drainCompleteCount).toBe(1)
+
+    }
+
+    it("drainUiQueueResetsActiveFlagAndContinuesRemainingTasksAfterException") {
+
+        var drainCompleteCount = 0
+        val dispatcher = AppleUiThreadDispatcherNativeImpl(
+            isSplitDispatchActive = { true },
+            onUiDrainComplete = { drainCompleteCount++ }
+        )
+
+        val executionOrder = mutableListOf<String>()
+        dispatcher.dispatchToUi {
+            executionOrder.add("failing-task")
+            throw IllegalStateException("synthetic ui task failure")
+        }
+        dispatcher.dispatchToUi {
+            executionOrder.add("remaining-task")
+        }
+
+        var caughtMessage: String? = null
+        try {
+            if (platform.Foundation.NSThread.isMainThread) {
+                dispatcher.drainUiQueue()
+            } else {
+                dispatcher.runOnUiBlocking {
+                    dispatcher.drainUiQueue()
+                }
+            }
+        } catch (err: IllegalStateException) {
+            caughtMessage = err.message
+        }
+
+        expect(caughtMessage).toBe("synthetic ui task failure")
+        expect(executionOrder).toEqual(listOf("failing-task"))
+
+        val drainedAfterError = if (platform.Foundation.NSThread.isMainThread) {
+            dispatcher.drainUiQueue()
+        } else {
+            var count = 0
+            dispatcher.runOnUiBlocking {
+                count = dispatcher.drainUiQueue()
+            }
+            count
+        }
+
+        expect(drainedAfterError).toBe(1)
+        expect(executionOrder).toEqual(listOf("failing-task", "remaining-task"))
+        expect(drainCompleteCount >= 1).toBe(true)
+
+    }
 }

@@ -5,6 +5,7 @@ import com.nexustools.genericui.core.AbstractContainer
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.event.KeyShortcut
+import com.nexustools.genericui.event.PopupMouseCaptureManager
 import com.nexustools.genericui.nativeimpl.shell.MenuNativeImpl
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceResolver
@@ -33,9 +34,31 @@ class Menu(
         }
     internal var onMenuMutated: (() -> Unit)? = null
 
+    var compactGrouping: MenuCompactGrouping = MenuCompactGrouping.AUTO
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyMenuMutated()
+        }
+
+    var omitOnCompactMobile: Boolean
+        get() = compactGrouping == MenuCompactGrouping.OMIT
+        set(value) {
+            compactGrouping = if (value) MenuCompactGrouping.OMIT else MenuCompactGrouping.AUTO
+        }
+
+    var isInlineSection: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            typedNative<MenuNativeImpl<*>>()?.setInlineSection(value)
+            notifyMenuMutated()
+        }
+
     internal fun notifyMenuMutated() {
         onMenuMutated?.invoke()
         (parent as? Menu)?.notifyMenuMutated()
+        (parent as? MenuBar)?.notifyMenuMutated()
     }
 
     protected override fun createNativeImpl(factory: NativeFactory): MenuNativeImpl<*> =
@@ -46,6 +69,7 @@ class Menu(
         val menuImpl = impl as? MenuNativeImpl<*> ?: return
         menuImpl.setLabel(labelState)
         menuImpl.setIcon(iconState ?: iconRes?.let { ResourceResolver.getUrl(it) })
+        menuImpl.setInlineSection(isInlineSection)
     }
 
     fun setLabel(label: String) {
@@ -160,4 +184,166 @@ class Menu(
         addChild(MenuSeparator())
         return this
     }
+
+    fun appendFlattenedTo(
+        target: ContextMenu,
+        options: MenuFlattenOptions = MenuFlattenOptions()
+    ): ContextMenu {
+        if (shouldOmitMenuFromCompact(this, options)) {
+            return target
+        }
+        val pruned = pruneConsecutiveAndEdgeSeparators(collectFlattenedMenuEntries(this, options))
+        if (pruned.none { it !is MenuSeparator }) {
+            return target
+        }
+        val useInlineSection = compactGrouping != MenuCompactGrouping.SUBMENU
+        val sectionTitle = if (options.includeSectionTitles) getLabel() else ""
+        val sectionMenu = Menu(
+            label = sectionTitle,
+            icon = if (useInlineSection) null else getIcon(),
+            iconRes = if (useInlineSection) null else iconRes
+        ).apply {
+            isEnabled = this@Menu.isEnabled
+            isInlineSection = useInlineSection
+        }
+        for (entry in pruned) {
+            sectionMenu.addChild(entry)
+        }
+        target.addSubmenu(sectionMenu)
+        return target
+    }
+}
+
+internal fun shouldOmitMenuFromCompact(menu: Menu, options: MenuFlattenOptions): Boolean {
+    if (!menu.isVisible) return true
+    if (menu.compactGrouping == MenuCompactGrouping.OMIT) return true
+    if (menu.getLabel() in options.omittedMenuLabels) return true
+    if (options.menuFilter?.invoke(menu) == false) return true
+    return false
+}
+
+internal fun createFlattenedProxyMenuItemOrNull(
+    item: MenuItem,
+    options: MenuFlattenOptions
+): MenuItem? {
+    if (!item.isVisible) return null
+    if (item.compactVisibility == MenuCompactVisibility.OMIT) return null
+    val itemId = item.id
+    if (itemId != null && itemId in options.omittedItemIds) return null
+    val label = item.getLabel()
+    if (label in options.omittedItemLabels) return null
+    if (options.itemFilter?.invoke(item) == false) return null
+
+    val shortcut = item.getShortcut()
+    val proxy: MenuItem = when (item) {
+        is CheckMenuItem -> CheckMenuItem(
+            label = label,
+            checked = item.isChecked(),
+            shortcut = shortcut
+        )
+        is RadioMenuItem -> RadioMenuItem(
+            label = label,
+            checked = item.isChecked()
+        ).also {
+            if (shortcut != null) {
+                it.setShortcut(shortcut)
+            }
+        }
+        else -> MenuItem(
+            label = label,
+            icon = null,
+            shortcut = shortcut
+        ).also {
+            if (item.isChecked()) {
+                it.setChecked(true)
+            }
+        }
+    }
+    val res = item.iconRes
+    if (res != null) {
+        proxy.iconRes = res
+    } else {
+        proxy.setIcon(item.getIcon())
+    }
+    proxy.isEnabled = item.isEnabled
+    proxy.tooltipText = item.tooltipText
+    proxy.setOnClick {
+        PopupMouseCaptureManager.withApprovedClickDispatch {
+            item.triggerClick()
+        }
+        val nextChecked = item.isChecked()
+        if (proxy.isChecked() != nextChecked) {
+            proxy.setChecked(nextChecked)
+        }
+    }
+    return proxy
+}
+
+private fun collectFlattenedMenuEntries(
+    source: Menu,
+    options: MenuFlattenOptions
+): List<AbstractComponent> {
+    val collected = ArrayList<AbstractComponent>(source.children.size)
+    for (child in source.children) {
+        when (child) {
+            is MenuSeparator -> {
+                if (child.isVisible) {
+                    collected.add(MenuSeparator())
+                }
+            }
+            is Menu -> {
+                if (shouldOmitMenuFromCompact(child, options)) continue
+                val flattenSubmenu = options.flattenNestedSubmenus ||
+                    child.compactGrouping == MenuCompactGrouping.INLINE_SEGMENT
+                if (flattenSubmenu) {
+                    val nested = pruneConsecutiveAndEdgeSeparators(collectFlattenedMenuEntries(child, options))
+                    if (nested.any { it !is MenuSeparator }) {
+                        if (collected.isNotEmpty() && collected.last() !is MenuSeparator) {
+                            collected.add(MenuSeparator())
+                        }
+                        collected.addAll(nested)
+                        collected.add(MenuSeparator())
+                    }
+                } else {
+                    val nested = pruneConsecutiveAndEdgeSeparators(collectFlattenedMenuEntries(child, options))
+                    if (nested.any { it !is MenuSeparator }) {
+                        val proxySubmenu = Menu(
+                            label = child.getLabel(),
+                            icon = child.getIcon(),
+                            iconRes = child.iconRes
+                        ).apply {
+                            isEnabled = child.isEnabled
+                            isInlineSection = false
+                        }
+                        for (entry in nested) {
+                            proxySubmenu.addChild(entry)
+                        }
+                        collected.add(proxySubmenu)
+                    }
+                }
+            }
+            is MenuItem -> {
+                createFlattenedProxyMenuItemOrNull(child, options)?.let { collected.add(it) }
+            }
+        }
+    }
+    return collected
+}
+
+private fun pruneConsecutiveAndEdgeSeparators(entries: List<AbstractComponent>): List<AbstractComponent> {
+    if (entries.isEmpty()) return emptyList()
+    val result = ArrayList<AbstractComponent>(entries.size)
+    for (entry in entries) {
+        if (entry is MenuSeparator) {
+            if (result.isNotEmpty() && result.last() !is MenuSeparator) {
+                result.add(entry)
+            }
+        } else {
+            result.add(entry)
+        }
+    }
+    while (result.lastOrNull() is MenuSeparator) {
+        result.removeAt(result.lastIndex)
+    }
+    return result
 }

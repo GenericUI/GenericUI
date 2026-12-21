@@ -31,8 +31,10 @@ import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 import com.nexustools.genericui.style.css.CssStyleSheet
 import com.nexustools.genericui.threading.GenericUiThreading
 import com.nexustools.genericui.window.IWindow
+import com.nexustools.genericui.window.OverlayTitleBarChromeState
 import com.nexustools.genericui.window.TitleBar
 import com.nexustools.genericui.window.TitleCapabilities
+import com.nexustools.genericui.window.WindowChromePreference
 import com.nexustools.genericui.window.WindowAspectRatioHelper
 import com.nexustools.genericui.window.WindowConfiguration
 import kotlin.concurrent.atomics.AtomicInt
@@ -166,11 +168,18 @@ open class Window(
     private var titleBarInstructions: TitleBar? = null
     private val attachedTitleBarComponents = mutableSetOf<AbstractComponent>()
     private val onTitleBarChangedListeners = mutableListOf<(TitleBar?) -> Unit>()
+    private val onMenuBarChangedListeners = mutableListOf<(MenuBar?) -> Unit>()
     private var hasSyncedTitleBarOnce: Boolean = false
     private var lastSyncedTitleBarSignature: Long? = null
     private var lastTitleBarPropagatedStyleSheet: CssStyleSheet? = null
     private var pendingForceTitleBarSync: Boolean = false
     private var menuBar: MenuBar? = null
+    var suppressMobileMenuBarNavbar: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            winImpl?.setSuppressMobileMenuBarNavbar(value)
+        }
     private var navBar: Navbar? = null
     private var bottomNavigationBar: BottomNavigationBar? = null
     private var contentContainer: Container? = null
@@ -844,6 +853,7 @@ open class Window(
         } else {
             impl.setMenuBarNative(null)
         }
+        impl.setSuppressMobileMenuBarNavbar(suppressMobileMenuBarNavbar)
     }
 
     internal override fun applyStyleSheetWalk(
@@ -952,6 +962,21 @@ open class Window(
         undecoratedState = undecorated
         winImpl?.setUndecorated(undecorated)
     }
+
+    open override fun setWindowChromePreference(preference: WindowChromePreference) {
+        winImpl?.setWindowChromePreference(preference)
+    }
+
+    open override fun syncOverlayTitleBarChrome(state: OverlayTitleBarChromeState?) {
+        winImpl?.syncOverlayTitleBarChrome(state)
+    }
+
+    open override fun setOnNativeTitleBarHoverChanged(listener: ((Boolean) -> Unit)?) {
+        winImpl?.setOnNativeTitleBarHoverChanged(listener)
+    }
+
+    open override fun performTitleBarDoubleClick(): Boolean =
+        winImpl?.performTitleBarDoubleClick() ?: false
 
     open override fun startSystemMove() {
         val impl = winImpl
@@ -1336,6 +1361,21 @@ open class Window(
     fun setMenuBar(menuBar: MenuBar?) {
         this.menuBar = menuBar
         winImpl?.let { syncTitleBarAndMenuBarToNative(it) }
+        if (onMenuBarChangedListeners.isNotEmpty()) {
+            for (listener in onMenuBarChangedListeners.toList()) {
+                listener.invoke(menuBar)
+            }
+        }
+    }
+
+    internal fun addOnMenuBarChangedListener(listener: (MenuBar?) -> Unit) {
+        if (listener !in onMenuBarChangedListeners) {
+            onMenuBarChangedListeners.add(listener)
+        }
+    }
+
+    internal fun removeOnMenuBarChangedListener(listener: (MenuBar?) -> Unit) {
+        onMenuBarChangedListeners.remove(listener)
     }
 
     fun getMenuBar(): MenuBar? = menuBar
@@ -1970,6 +2010,7 @@ open class Window(
         menuBar = null
         titleBarInstructions = null
         onTitleBarChangedListeners.clear()
+        onMenuBarChangedListeners.clear()
         lastTitleBarPropagatedStyleSheet = null
         lastSyncedTitleBarSignature = null
         super.dispose()

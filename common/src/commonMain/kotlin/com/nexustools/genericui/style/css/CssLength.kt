@@ -63,6 +63,21 @@ data class CssLength(
     }
 
     /**
+     * Returns `true` if this length or any sub-expression inside its [CalcExpression] AST uses a
+     * percentage unit (`%`).
+     */
+    fun dependsOnPercent(): Boolean {
+        calc?.let { return calcDependsOnPercent(it) }
+        return unit == CssUnit.PERCENT
+    }
+
+    private fun calcDependsOnPercent(expr: CalcExpression): Boolean = when (expr) {
+        is CalcExpression.Literal -> expr.length.dependsOnPercent()
+        is CalcExpression.BinaryOp -> calcDependsOnPercent(expr.left) || calcDependsOnPercent(expr.right)
+        is CalcExpression.Func -> expr.args.any { calcDependsOnPercent(it) }
+    }
+
+    /**
      * Resolves this length or [CalcExpression] AST to pixels using [ctx], or `null` for keywords,
      * flex fractions, angles, durations, or percentages when [CssResolveContext.referenceBasisPx] is `null`.
      */

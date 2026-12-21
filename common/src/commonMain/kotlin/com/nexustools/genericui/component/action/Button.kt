@@ -1,11 +1,14 @@
 package com.nexustools.genericui.component.action
 
 import com.nexustools.genericui.component.media.Image
+import com.nexustools.genericui.component.shell.ContextMenu
 import com.nexustools.genericui.core.AbstractComponent
+import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.enums.bootstrap.BootstrapSize
 import com.nexustools.genericui.enums.bootstrap.BootstrapType
 import com.nexustools.genericui.nativeimpl.action.ButtonNativeImpl
+import com.nexustools.genericui.nativeimpl.shell.ContextMenuNativeImpl
 import com.nexustools.genericui.res.Resources
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceResolver
@@ -321,6 +324,36 @@ open class Button(
             super.onClick = value
         }
 
+    var primaryContextMenu: ContextMenu? = null
+        set(value) {
+            if (field === value) return
+            val prev = field
+            field = value
+            if (prev != null && prev.parent === this) {
+                prev.parent = null
+            }
+            if (value != null && value.parent == null) {
+                value.parent = this
+            }
+            internalClickAction = if (value == null) {
+                null
+            } else {
+                {
+                    val menu = primaryContextMenu
+                    if (menu != null && (resolveActiveFactory() != null || menu.resolveActiveFactory() != null || GenericUI.activeFactory != null)) {
+                        val heightPx = getBounds().height.takeIf { it > 0 }
+                            ?: style.height?.resolvePx()?.toInt()?.coerceAtLeast(0)
+                            ?: 0
+                        menu.showAt(this, 0, heightPx)
+                    }
+                }
+            }
+            runOnNativeUi { native ->
+                val btnImpl = native as? ButtonNativeImpl<*> ?: return@runOnNativeUi
+                syncPrimaryContextMenuToNative(btnImpl)
+            }
+        }
+
     override fun triggerClick() = super.triggerClick()
 
     init {
@@ -362,6 +395,19 @@ open class Button(
         image?.onThemeChanged()
     }
 
+    private fun syncPrimaryContextMenuToNative(impl: ButtonNativeImpl<*>) {
+        val menu = primaryContextMenu
+        if (menu == null) {
+            impl.setPrimaryContextMenu(null)
+            return
+        }
+        if (menu.parent == null) {
+            menu.parent = this
+        }
+        val menuImpl = menu.ensureNativeImpl() as? ContextMenuNativeImpl<*>
+        impl.setPrimaryContextMenu(menuImpl)
+    }
+
     protected override fun createNativeImpl(factory: NativeFactory): ButtonNativeImpl<*> =
         factory.createButton(classPrefix)
 
@@ -371,5 +417,16 @@ open class Button(
         impl.setText(text)
         syncIconToNative(impl)
         impl.setTooltipText(tooltipText)
+        syncPrimaryContextMenuToNative(impl)
+    }
+
+    override fun dispose() {
+        primaryContextMenu?.let { menu ->
+            if (menu.parent === this) {
+                menu.detachNativePeer()
+                menu.parent = null
+            }
+        }
+        super.dispose()
     }
 }

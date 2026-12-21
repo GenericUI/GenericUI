@@ -6,4 +6,5 @@ import com.nexustools.genericui.core.NativeImpl
 interface ContextMenuNativeImpl<out W> : AbstractContainerNativeImpl<W> {
     fun showAt(anchor: NativeImpl<*>?, x: Int, y: Int)
     fun hide()
+    fun setOnBeforeShow(listener: (() -> Unit)?) {}
 }

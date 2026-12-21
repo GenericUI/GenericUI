@@ -32,6 +32,19 @@ open class MenuItem(
     protected var checkedState: Boolean = false
     internal var onMenuMutated: (() -> Unit)? = null
 
+    var compactVisibility: MenuCompactVisibility = MenuCompactVisibility.INHERIT
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyMenuMutated()
+        }
+
+    var omitOnCompactMobile: Boolean
+        get() = compactVisibility == MenuCompactVisibility.OMIT
+        set(value) {
+            compactVisibility = if (value) MenuCompactVisibility.OMIT else MenuCompactVisibility.INHERIT
+        }
+
     internal fun notifyMenuMutated() {
         onMenuMutated?.invoke()
         (parent as? Menu)?.notifyMenuMutated()

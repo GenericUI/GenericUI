@@ -119,6 +119,10 @@ interface IWindow : Disposable {
         get() = false
     fun setUndecorated(undecorated: Boolean) {}
     fun startSystemMove() {}
+    fun setWindowChromePreference(preference: WindowChromePreference) {}
+    fun syncOverlayTitleBarChrome(state: OverlayTitleBarChromeState?) {}
+    fun setOnNativeTitleBarHoverChanged(listener: ((Boolean) -> Unit)?) {}
+    fun performTitleBarDoubleClick(): Boolean = false
 
     fun canApplyChromePreference(preference: WindowChromePreference): Boolean =
         when (preference) {
@@ -133,11 +137,13 @@ interface IWindow : Disposable {
     fun applyChromePreference(preference: WindowChromePreference): Boolean =
         when (preference) {
             WindowChromePreference.SYSTEM_DEFAULT -> {
+                setWindowChromePreference(preference)
                 setUndecorated(false)
                 true
             }
             WindowChromePreference.CUSTOM_OVERLAY_CHROME -> {
                 if (canApplyChromePreference(preference)) {
+                    setWindowChromePreference(preference)
                     setTitleBar(null)
                     setUndecorated(true)
                     true
@@ -146,6 +152,7 @@ interface IWindow : Disposable {
                 }
             }
             WindowChromePreference.BORDERLESS -> {
+                setWindowChromePreference(preference)
                 setTitleBar(null)
                 setUndecorated(true)
                 true

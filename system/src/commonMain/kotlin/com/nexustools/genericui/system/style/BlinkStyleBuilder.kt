@@ -516,7 +516,7 @@ object BlinkStyleBuilder {
 
         fun resolvePseudoList(pseudoRules: List<BlinkCompiledRule>?): ComputedStyle? {
             if (pseudoRules.isNullOrEmpty()) return null
-            var acc = baseComputed
+            var acc = ComputedStyle.EMPTY
             for (r in pseudoRules) {
                 acc = r.style.toComputedStyle(acc)
             }

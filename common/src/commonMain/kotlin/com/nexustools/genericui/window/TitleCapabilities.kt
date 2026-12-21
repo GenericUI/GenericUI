@@ -83,7 +83,16 @@ data class TitleCapabilities(
      * `true` when the host platform renders native window controls (such as macOS traffic lights)
      * inside the custom titlebar region rather than GenericUI-emulated caption buttons.
      */
-    val usesNativeClientTitleBarControls: Boolean = false
+    val usesNativeClientTitleBarControls: Boolean = false,
+    /**
+     * `true` when the host platform draws the window title text natively inside the titlebar region
+     * rather than using the GenericUI `titleLabel`.
+     */
+    val usesNativeClientTitleBarTitle: Boolean = false,
+    /**
+     * Preferred overlay titlebar height in pixels when not in fullscreen (e.g. `28` on macOS).
+     */
+    val preferredOverlayTitleBarHeightPx: Int? = null
 ) {
     /**
      * `true` when components added to [TitleBar] (`leadingComponents`, `centerComponents`, `trailingComponents`)
@@ -130,7 +139,9 @@ data class TitleCapabilities(
             menuBarMergesIntoTitleNavbar = false,
             defaultControlsPlacement = TitleBarControlsPlacement.TRAILING,
             prefersTranslucentCustomTitleBarBackdrop = false,
-            usesNativeClientTitleBarControls = false
+            usesNativeClientTitleBarControls = false,
+            usesNativeClientTitleBarTitle = false,
+            preferredOverlayTitleBarHeightPx = null
         )
     }
 }

@@ -48,6 +48,7 @@ class AppleUiThreadDispatcherNativeImpl(
     private val stateCondition = NSCondition()
     private val uiPendingTasks = ArrayDeque<() -> Unit>()
     private val uiDrainScheduled = AtomicBoolean(false)
+    private val uiDrainActive = AtomicBoolean(false)
     private var inFlightLogicCount = 0
     private var drainedLogicCounter = 0
     private var mainThreadWaiters = 0
@@ -191,11 +192,16 @@ class AppleUiThreadDispatcherNativeImpl(
     }
 
     private fun drainUiQueueOnMain(): Int {
+        if (!uiDrainActive.compareAndSet(expectedValue = false, newValue = true)) {
+            return 0
+        }
         var executed = 0
+        var completedNormally = false
         try {
             while (true) {
                 val next = withStateLock {
                     if (uiPendingTasks.isEmpty()) {
+                        uiDrainActive.store(false)
                         uiDrainScheduled.store(false)
                         stateCondition.broadcast()
                         null
@@ -203,32 +209,34 @@ class AppleUiThreadDispatcherNativeImpl(
                         uiPendingTasks.removeFirst()
                     }
                 } ?: break
-                var completed = false
                 try {
                     next.invoke()
-                    completed = true
                 } finally {
                     executed++
-                    if (!completed) {
-                        val reschedule = withStateLock {
-                            if (uiPendingTasks.isEmpty()) {
-                                uiDrainScheduled.store(false)
-                                stateCondition.broadcast()
-                                false
-                            } else {
-                                uiDrainScheduled.store(true)
-                                true
-                            }
-                        }
-                        if (reschedule) {
-                            dispatch_async(dispatch_get_main_queue()) {
-                                drainUiQueueOnMain()
-                            }
-                        }
-                    }
                 }
             }
+            completedNormally = true
         } finally {
+            val reschedule = if (!completedNormally) {
+                withStateLock {
+                    uiDrainActive.store(false)
+                    if (uiPendingTasks.isEmpty()) {
+                        uiDrainScheduled.store(false)
+                        stateCondition.broadcast()
+                        false
+                    } else {
+                        uiDrainScheduled.store(true)
+                        true
+                    }
+                }
+            } else {
+                false
+            }
+            if (reschedule) {
+                dispatch_async(dispatch_get_main_queue()) {
+                    drainUiQueueOnMain()
+                }
+            }
             if (executed > 0) {
                 onUiDrainComplete?.invoke()
                 withStateLock {
@@ -252,6 +260,9 @@ class AppleUiThreadDispatcherNativeImpl(
     }
 
     override fun flushAllQueues() {
+        if (NSThread.isMainThread && uiDrainActive.load()) {
+            return
+        }
         val onLogic = isOnLogicThread()
         awaitCondition {
             uiPendingTasks.isEmpty() && (onLogic || inFlightLogicCount <= 0)

@@ -9,8 +9,10 @@ import com.nexustools.genericui.geometry.Point
 import com.nexustools.genericui.geometry.Size
 import com.nexustools.genericui.resources.ResourceID
 import com.nexustools.genericui.resources.ResourceResolver
+import com.nexustools.genericui.window.OverlayTitleBarChromeState
 import com.nexustools.genericui.window.TitleBar
 import com.nexustools.genericui.window.TitleCapabilities
+import com.nexustools.genericui.window.WindowChromePreference
 import com.nexustools.genericui.window.WindowConfiguration
 
 /**
@@ -63,11 +65,16 @@ interface WindowNativeImpl<out W> : AbstractContainerNativeImpl<W> {
 
     fun applyTitleBarInstructions(titleBar: TitleBar?)
     fun setMenuBarNative(menuBarImpl: MenuBarNativeImpl<*>?)
+    fun setSuppressMobileMenuBarNavbar(suppress: Boolean) {}
     fun setNavBarNative(navBarImpl: NativeImpl<*>?)
     fun setBottomNavigationBarNative(bottomNavImpl: NativeImpl<*>?)
 
     fun isUndecorated(): Boolean = false
     fun setUndecorated(undecorated: Boolean) {}
+    fun setWindowChromePreference(preference: WindowChromePreference) {}
+    fun syncOverlayTitleBarChrome(state: OverlayTitleBarChromeState?) {}
+    fun setOnNativeTitleBarHoverChanged(listener: ((Boolean) -> Unit)?) {}
+    fun performTitleBarDoubleClick(): Boolean = false
     fun startSystemMove() {}
 
     fun showWindow()

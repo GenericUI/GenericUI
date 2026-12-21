@@ -728,6 +728,13 @@ abstract class AbstractComponent(
             runOnNativeUi { it.setOnClick(buildEffectiveClickListener()) }
         }
 
+    var bubblesClickEvents: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            runOnNativeUi { it.setBubblesClickEvents(value) }
+        }
+
     private fun buildEffectiveClickListener(): (() -> Unit)? {
         val internal = internalClickAction
         val raw = onClick
@@ -1175,6 +1182,7 @@ abstract class AbstractComponent(
             cornerRadiusPx = glassSurfaceCornerRadiusPx,
             isFloatingChrome = isFloatingGlassChrome
         )
+        impl.setBubblesClickEvents(bubblesClickEvents)
         impl.setOnClick(buildEffectiveClickListener())
         impl.setOnDoubleClick(onDoubleClick)
         impl.setOnContextMenu(buildEffectiveContextMenuListener())
@@ -1410,6 +1418,7 @@ abstract class AbstractComponent(
             val changed = enabledState != value
             enabledState = value
             if (!value) {
+                val wasFocused = focusedState
                 hoveredState = false
                 focusedState = false
                 activePressedState = false
@@ -1418,6 +1427,9 @@ abstract class AbstractComponent(
                     it.setHoveredState(false)
                     it.setFocusedState(false)
                     it.setActivePressedState(false)
+                }
+                if (wasFocused) {
+                    onFocusStateChanged(false)
                 }
             }
             runOnNativeUi { it.setEnabled(value) }
@@ -1526,6 +1538,7 @@ abstract class AbstractComponent(
 
     internal open fun onEffectiveFocusableChanged(effectiveFocusable: Boolean) {
         if (!effectiveFocusable) {
+            val wasFocused = focusedState
             focusedState = false
             InputFocusManager.onComponentFocusChanged(this, false)
             runOnNativeUi {
@@ -1533,6 +1546,9 @@ abstract class AbstractComponent(
                 it.setFocusable(false)
             }
             notifyParentCacheDirty()
+            if (wasFocused) {
+                onFocusStateChanged(false)
+            }
         } else {
             runOnNativeUi {
                 it.setFocusable(true)
@@ -1562,11 +1578,26 @@ abstract class AbstractComponent(
         (supportsFocus || focusableOverride == true) && isFocusable
 
     internal fun clearFocusedFromAncestorSuppression() {
+        val wasFocused = focusedState
         focusedState = false
         InputFocusManager.onComponentFocusChanged(this, false)
         runOnNativeUi { it.setFocusedState(false) }
         notifyParentCacheDirty()
+        if (wasFocused) {
+            onFocusStateChanged(false)
+        }
     }
+
+    internal fun applyNativeFocusState(hasFocus: Boolean): Boolean {
+        val coerced = if (!enabledState || !canAcceptFocusForIsFocused()) false else hasFocus
+        val changed = focusedState != coerced
+        focusedState = coerced
+        InputFocusManager.onComponentFocusChanged(this, coerced)
+        notifyParentCacheDirty()
+        return changed
+    }
+
+    internal open fun onFocusStateChanged(hasFocus: Boolean) {}
 
     open var isFocused: Boolean
         get() = if (!enabledState || !canAcceptFocusForIsFocused()) false else (nativeImpl?.isFocusedState() ?: focusedState)
@@ -1576,6 +1607,7 @@ abstract class AbstractComponent(
             InputFocusManager.onComponentFocusChanged(this, coerced)
             runOnNativeUi { it.setFocusedState(coerced) }
             notifyParentCacheDirty()
+            onFocusStateChanged(coerced)
         }
 
     var isActivePressed: Boolean

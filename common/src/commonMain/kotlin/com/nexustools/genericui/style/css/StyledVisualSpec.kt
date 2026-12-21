@@ -28,8 +28,11 @@ data class StyledVisualSpec(
     val textColor: RgbaColor? = null,
     val borderColor: RgbaColor? = null,
     val borderWidthPx: Float? = null,
+    val borderBottomColor: RgbaColor? = null,
+    val borderBottomWidthPx: Float = 0f,
     val borderStyle: CssBorderStyle? = null,
     val borderRadiusPx: Float? = null,
+    val concaveBottomFilletRadiusPx: Float = 0f,
     val opacity: Float? = null,
     val padding: EdgeInsets? = null,
     val widthPx: Int? = null,
@@ -39,6 +42,7 @@ data class StyledVisualSpec(
     val gapPx: Int? = null,
     val boxShadowColor: RgbaColor? = null,
     val boxShadowBlurPx: Float? = null,
+    val boxShadowIsSpreadOnlyRing: Boolean = false,
     val focusRingColor: RgbaColor? = null,
     val focusRingWidthPx: Float? = null,
     val backdropBlurPx: Float? = null,
@@ -81,8 +85,11 @@ data class StyledVisualSpec(
             textColor = overrideSpec.textColor ?: textColor,
             borderColor = overrideSpec.borderColor ?: borderColor,
             borderWidthPx = overrideSpec.borderWidthPx ?: borderWidthPx,
+            borderBottomColor = overrideSpec.borderBottomColor ?: borderBottomColor,
+            borderBottomWidthPx = if (overrideSpec.borderBottomWidthPx > 0f) overrideSpec.borderBottomWidthPx else borderBottomWidthPx,
             borderStyle = overrideSpec.borderStyle ?: borderStyle,
             borderRadiusPx = overrideSpec.borderRadiusPx ?: borderRadiusPx,
+            concaveBottomFilletRadiusPx = if (overrideSpec.concaveBottomFilletRadiusPx > 0f) overrideSpec.concaveBottomFilletRadiusPx else concaveBottomFilletRadiusPx,
             opacity = overrideSpec.opacity ?: opacity,
             padding = overrideSpec.padding ?: padding,
             widthPx = overrideSpec.widthPx ?: widthPx,
@@ -92,6 +99,8 @@ data class StyledVisualSpec(
             gapPx = overrideSpec.gapPx ?: gapPx,
             boxShadowColor = overrideSpec.boxShadowColor ?: boxShadowColor,
             boxShadowBlurPx = overrideSpec.boxShadowBlurPx ?: boxShadowBlurPx,
+            boxShadowIsSpreadOnlyRing = overrideSpec.boxShadowIsSpreadOnlyRing ||
+                (if (overrideSpec.boxShadowColor != null || overrideSpec.boxShadowBlurPx != null) false else boxShadowIsSpreadOnlyRing),
             focusRingColor = overrideSpec.focusRingColor ?: focusRingColor,
             focusRingWidthPx = overrideSpec.focusRingWidthPx ?: focusRingWidthPx,
             backdropBlurPx = resolvedBackdropBlurPx,
@@ -208,6 +217,11 @@ data class StyledVisualSpec(
             val parsedShadow = computed.boxShadow?.shadows?.firstOrNull()
             val parsedShadowColor = parsedShadow?.color
             val parsedShadowBlurPx = parsedShadow?.blurRadius?.resolvePx()
+            val parsedShadowIsSpreadOnlyRing = parsedShadow != null &&
+                (parsedShadow.offsetX.resolvePx() ?: 0f) == 0f &&
+                (parsedShadow.offsetY.resolvePx() ?: 0f) == 0f &&
+                (parsedShadow.blurRadius.resolvePx() ?: 0f) == 0f &&
+                (parsedShadow.spreadRadius.resolvePx() ?: 0f) > 0f
 
             val parsedPlaceholderColor = resolveCustomColor(computed.customProperties, "--placeholder-color")
             val parsedFontSizePx = resolveAbsolutePxFloat(computed.fontSize)
@@ -234,6 +248,7 @@ data class StyledVisualSpec(
                 parsedFocusRingWidth != null ||
                 parsedShadowColor != null ||
                 parsedShadowBlurPx != null ||
+                parsedShadowIsSpreadOnlyRing ||
                 parsedBackdropBlurPx != null ||
                 parsedBackdropFilter != null ||
                 parsedFilter != null ||
@@ -259,6 +274,7 @@ data class StyledVisualSpec(
                 gapPx = parsedGapPx,
                 boxShadowColor = parsedShadowColor,
                 boxShadowBlurPx = parsedShadowBlurPx,
+                boxShadowIsSpreadOnlyRing = parsedShadowIsSpreadOnlyRing,
                 focusRingColor = parsedFocusRingColor,
                 focusRingWidthPx = parsedFocusRingWidth,
                 backdropBlurPx = parsedBackdropBlurPx,
@@ -362,8 +378,8 @@ data class StyledVisualSpec(
                     ?: computedStyle?.columnGap
             ) ?: (snapshot?.gap ?: snapshot?.columnGap)?.toPixels()
 
-            val firstShadow = componentStyle?.boxShadow?.shadows?.firstOrNull()
-                ?: computedStyle?.boxShadow?.shadows?.firstOrNull()
+            val effectiveBoxShadow = componentStyle?.boxShadow ?: computedStyle?.boxShadow
+            val firstShadow = effectiveBoxShadow?.takeIf { !it.isNone }?.shadows?.firstOrNull()
             val snapshotShadowBlur = when (snapshot?.shadow) {
                 ShadowElevation.NONE -> 0f
                 ShadowElevation.SMALL -> 4f
@@ -374,6 +390,11 @@ data class StyledVisualSpec(
             val resolvedShadowColor = firstShadow?.color
                 ?: if ((snapshotShadowBlur ?: 0f) > 0f) RgbaColor(0, 0, 0, 0.35f) else null
             val resolvedShadowBlur = firstShadow?.blurRadius?.resolvePx() ?: snapshotShadowBlur
+            val resolvedShadowIsSpreadOnlyRing = firstShadow != null &&
+                (firstShadow.offsetX.resolvePx() ?: 0f) == 0f &&
+                (firstShadow.offsetY.resolvePx() ?: 0f) == 0f &&
+                (firstShadow.blurRadius.resolvePx() ?: 0f) == 0f &&
+                (firstShadow.spreadRadius.resolvePx() ?: 0f) > 0f
 
             val resolvedFocusRingColor = componentStyle?.focusRingColor
                 ?: componentStyle?.outlineColor
@@ -399,14 +420,30 @@ data class StyledVisualSpec(
                 ?: computedStyle?.fontWeightNumeric
                 ?: computedStyle?.fontWeight?.numericWeight
 
+            val resolvedBorderBottomColor = componentStyle?.borderBottomColor
+                ?: componentStyle?.borderColor
+                ?: computedStyle?.borderBottomColor
+                ?: computedStyle?.borderColor
+                ?: resolvedBorderColor
+            val resolvedBorderBottomWidth = resolveAbsolutePxFloat(
+                componentStyle?.borderWidth?.bottom
+                    ?: componentStyle?.borderBottomWidth
+                    ?: computedStyle?.borderWidth?.bottom
+                    ?: computedStyle?.borderBottomWidth
+            ) ?: 0f
+            val resolvedConcaveBottomFilletRadiusPx = componentStyle?.concaveBottomFilletRadiusPx ?: 0f
+
             return StyledVisualSpec(
                 backgroundColor = resolvedBg,
                 backgroundGradient = resolvedGrad,
                 textColor = resolvedText,
                 borderColor = resolvedBorderColor,
                 borderWidthPx = resolvedBorderWidth,
+                borderBottomColor = resolvedBorderBottomColor,
+                borderBottomWidthPx = resolvedBorderBottomWidth,
                 borderStyle = resolvedBorderStyle,
                 borderRadiusPx = resolvedRadiusPx,
+                concaveBottomFilletRadiusPx = resolvedConcaveBottomFilletRadiusPx,
                 opacity = resolvedOpacity,
                 padding = resolvedPadding,
                 widthPx = resolvedWidthPx,
@@ -416,6 +453,7 @@ data class StyledVisualSpec(
                 gapPx = resolvedGapPx,
                 boxShadowColor = resolvedShadowColor,
                 boxShadowBlurPx = resolvedShadowBlur,
+                boxShadowIsSpreadOnlyRing = resolvedShadowIsSpreadOnlyRing,
                 focusRingColor = resolvedFocusRingColor,
                 focusRingWidthPx = resolvedFocusRingWidth,
                 backdropBlurPx = resolvedBackdropBlurPx,

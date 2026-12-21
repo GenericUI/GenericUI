@@ -62,4 +62,26 @@ object BootstrapColorPalette {
         val bg = resolveColor(type, darkMode, themeConfig)
         return ThemeConfig.autoContrastForeground(bg, darkBackdrop = darkMode)
     }
+
+    /**
+     * Resolves an accessible foreground color for outline-style semantic buttons against the effective surface,
+     * mixing toward white (dark mode) or near-black (light mode) until WCAG contrast ratio >= 5.0.
+     */
+    fun resolveOutlineForeground(
+        type: BootstrapType,
+        darkMode: Boolean = false,
+        themeConfig: ThemeConfig = activeThemeConfig
+    ): RgbaColor {
+        val effective = themeConfig.resolveEffectiveColors(darkMode)
+        val surface = effective.surface ?: if (darkMode) RgbaColor(30, 32, 38) else RgbaColor(245, 245, 248)
+        val base = resolveColor(type, darkMode, themeConfig)
+        if (ThemeConfig.contrastRatio(base, surface) >= 5.0) return base
+        val target = if (darkMode) RgbaColor(255, 255, 255) else RgbaColor(24, 24, 28)
+        for (step in 1..20) {
+            val weight = step / 20f
+            val mixed = ThemeConfig.mixWith(base, target, weightB = weight)
+            if (ThemeConfig.contrastRatio(mixed, surface) >= 5.0) return mixed
+        }
+        return target
+    }
 }
