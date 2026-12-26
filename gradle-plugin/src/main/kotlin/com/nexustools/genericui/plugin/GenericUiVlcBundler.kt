@@ -114,7 +114,8 @@ object GenericUiVlcBundler {
         bundleVlcOnDesktop: Boolean,
         explicitDir: File?,
         searchSystem: Boolean,
-        explicitTargets: Set<String>
+        explicitTargets: Set<String>,
+        macosExtraPlugins: List<File> = emptyList()
     ): Boolean {
         val basePropsValid = File(outDir, "vlc-runtime.properties").isFile
         if (!bundleVlcOnDesktop) {
@@ -129,11 +130,18 @@ object GenericUiVlcBundler {
             File(winDir, "libvlc.dll").isFile &&
                 File(winDir, "libvlccore.dll").isFile
             )
+        val macExtraValid = macDir == null || macosExtraPlugins.all { extra ->
+            !extra.isFile || (
+                File(macDir, "plugins/${extra.name}").isFile &&
+                    File(macDir, "plugins/${extra.name}").length() == extra.length()
+                )
+        }
         val macValid = macDir == null || (
             Files.isRegularFile(File(macDir, "libvlc.5.dylib").toPath(), LinkOption.NOFOLLOW_LINKS) &&
                 File(macDir, "libvlc.dylib").exists() &&
                 Files.isRegularFile(File(macDir, "libvlccore.9.dylib").toPath(), LinkOption.NOFOLLOW_LINKS) &&
-                File(macDir, "libvlccore.dylib").exists()
+                File(macDir, "libvlccore.dylib").exists() &&
+                macExtraValid
             )
         val linuxValid = linuxDir == null || (
             File(linuxDir, "libvlc.so.5").isFile &&
@@ -173,7 +181,8 @@ object GenericUiVlcBundler {
         enableVlcHardwareDecode: Boolean,
         explicitDir: File? = null,
         searchSystem: Boolean = true,
-        targetPlatforms: Set<String> = emptySet()
+        targetPlatforms: Set<String> = emptySet(),
+        macosExtraPlugins: List<File> = emptyList()
     ) {
         outDir.mkdirs()
 
@@ -203,7 +212,7 @@ object GenericUiVlcBundler {
             for (platform in explicitTargets) {
                 when (platform) {
                     "windows" -> stageWindowsVlc(File(outDir, "windows"), explicitDir, searchSystem)
-                    "macos" -> stageMacosVlc(File(outDir, "macos"), explicitDir, searchSystem)
+                    "macos" -> stageMacosVlc(File(outDir, "macos"), explicitDir, searchSystem, macosExtraPlugins)
                     "linux" -> stageLinuxVlc(File(outDir, "linux"), explicitDir, searchSystem)
                     else -> throw GradleException(
                         "Unsupported LibVLC target platform '$platform'. Expected one of: windows, macos, linux."
@@ -219,7 +228,7 @@ object GenericUiVlcBundler {
             stagedAny = true
         }
         if (isMacHost() || findMacosVlcDirectory(explicitDir, searchSystem = false) != null) {
-            stageMacosVlc(File(outDir, "macos"), explicitDir, searchSystem)
+            stageMacosVlc(File(outDir, "macos"), explicitDir, searchSystem, macosExtraPlugins)
             stagedAny = true
         }
         if (isLinuxHost() || findLinuxVlcDirectory(explicitDir, searchSystem = false) != null) {
@@ -273,7 +282,8 @@ object GenericUiVlcBundler {
     internal fun stageMacosVlc(
         macOutDir: File,
         explicitDir: File?,
-        searchSystem: Boolean
+        searchSystem: Boolean,
+        extraPlugins: List<File> = emptyList()
     ) {
         val candidateLibDirs = macosVlcCandidates(explicitDir, searchSystem)
         val foundLibDir = candidateLibDirs.firstOrNull { dir ->
@@ -308,6 +318,19 @@ object GenericUiVlcBundler {
             copyVlcPluginsFiltered(srcPlugins, dstPluginsDir)
         } else {
             dstPluginsDir.mkdirs()
+        }
+        var copiedExtra = false
+        for (extra in extraPlugins) {
+            if (extra.isFile) {
+                copyFileIfChanged(extra, File(dstPluginsDir, extra.name))
+                copiedExtra = true
+            }
+        }
+        if (copiedExtra) {
+            val staleCache = File(dstPluginsDir, "plugins.dat")
+            if (staleCache.exists()) {
+                staleCache.delete()
+            }
         }
     }
 

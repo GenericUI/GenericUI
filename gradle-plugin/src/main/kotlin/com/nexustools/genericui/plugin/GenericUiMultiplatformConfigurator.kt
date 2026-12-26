@@ -2453,6 +2453,25 @@ open class GenericUiMultiplatformConfigurator : KNodeMultiplatformConfigurator()
                         GenericUiNativeBundleTask.OPT_VLC_HARDWARE_DECODE to extension.graphics.enableVlcHardwareDecode.toString()
                     )
                 })
+                if (System.getProperty("os.name").orEmpty().lowercase().let { it.contains("mac") || it.contains("darwin") }) {
+                    val mediaProj = project.rootProject.findProject(":extensions:media:media")
+                    if (mediaProj != null) {
+                        dependsOn(mediaProj.tasks.named("compileMacosOpusVlcPlugin"))
+                        sourceFiles.from(
+                            mediaProj.layout.buildDirectory.file("generated/genericui/macosOpusVlcPlugin/libgenericui_opus_plugin.dylib")
+                        )
+                    } else {
+                        val genericUiBuild = project.gradle.includedBuilds.firstOrNull {
+                            it.name.equals("GenericUI", ignoreCase = true)
+                        }
+                        if (genericUiBuild != null) {
+                            dependsOn(genericUiBuild.task(":extensions:media:media:compileMacosOpusVlcPlugin"))
+                            sourceFiles.from(
+                                File(genericUiBuild.projectDir, "extensions/media/media/build/generated/genericui/macosOpusVlcPlugin/libgenericui_opus_plugin.dylib")
+                            )
+                        }
+                    }
+                }
                 outputDirectory.set(project.layout.buildDirectory.dir("generated/genericui/nativeBundle/vlc"))
             }
         }

@@ -287,6 +287,43 @@ val wave13NativeBuildJniArchiveAndVlcSuite: JestSuiteNode = jestSuite(
                 )
             ).toBe(true)
 
+            // verify isUpToDate for macosExtraPlugins
+            val extraPlugin = File(tempDir, "libgenericui_opus_plugin.dylib").apply {
+                writeBytes(byteArrayOf(9, 8, 7, 6))
+            }
+            File(multiOut, "macos/plugins/plugins.dat").apply {
+                parentFile?.mkdirs()
+                writeBytes(byteArrayOf(1, 2, 3))
+            }
+            expect(
+                GenericUiVlcBundler.isUpToDate(
+                    outDir = multiOut,
+                    bundleVlcOnDesktop = true,
+                    explicitDir = srcVlc,
+                    searchSystem = false,
+                    explicitTargets = setOf("macos"),
+                    macosExtraPlugins = listOf(extraPlugin)
+                )
+            ).toBe(false)
+            GenericUiVlcBundler.stageMacosVlc(
+                macOutDir = File(multiOut, "macos"),
+                explicitDir = srcVlc,
+                searchSystem = false,
+                extraPlugins = listOf(extraPlugin)
+            )
+            expect(File(multiOut, "macos/plugins/libgenericui_opus_plugin.dylib").isFile).toBe(true)
+            expect(File(multiOut, "macos/plugins/plugins.dat").exists()).toBe(false)
+            expect(
+                GenericUiVlcBundler.isUpToDate(
+                    outDir = multiOut,
+                    bundleVlcOnDesktop = true,
+                    explicitDir = srcVlc,
+                    searchSystem = false,
+                    explicitTargets = setOf("macos"),
+                    macosExtraPlugins = listOf(extraPlugin)
+                )
+            ).toBe(true)
+
             // verify resolveRequestedPlatforms across host OSes
             GenericUiVlcBundler.hostOsOverrideForTesting = "linux"
             expect(GenericUiVlcBundler.resolveRequestedPlatforms(emptySet())).toEqual(setOf("linux"))

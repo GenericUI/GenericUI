@@ -81,7 +81,8 @@ abstract class GenericUiNativeBundleTask : DefaultTask() {
                     bundleVlcOnDesktop = bundleEnabled.getOrElse(true),
                     explicitDir = sourceDirectory.orNull?.asFile,
                     searchSystem = opts[OPT_SEARCH_SYSTEM_PATHS]?.toBooleanStrictOrNull() ?: true,
-                    explicitTargets = targetPlatforms.getOrElse(emptySet())
+                    explicitTargets = targetPlatforms.getOrElse(emptySet()),
+                    macosExtraPlugins = sourceFiles.files.filter { it.isFile && it.name.endsWith(".dylib", ignoreCase = true) }
                 )
                 else -> false
             }
@@ -124,7 +125,8 @@ abstract class GenericUiNativeBundleTask : DefaultTask() {
                 enableVlcHardwareDecode = opts[OPT_VLC_HARDWARE_DECODE]?.toBooleanStrictOrNull() ?: true,
                 explicitDir = explicitDir,
                 searchSystem = searchSystem,
-                targetPlatforms = targetPlatforms.getOrElse(emptySet())
+                targetPlatforms = targetPlatforms.getOrElse(emptySet()),
+                macosExtraPlugins = sourceFiles.files.filter { it.isFile && it.name.endsWith(".dylib", ignoreCase = true) }
             )
             "daemongui" -> {
                 val daemonId = opts[OPT_DAEMON_ID]?.trim()?.ifEmpty { null } ?: "daemon"
