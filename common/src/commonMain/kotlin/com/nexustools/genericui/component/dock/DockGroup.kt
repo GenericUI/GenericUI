@@ -18,13 +18,13 @@ class DockGroup(
     var mode: DockGroupMode = mode
         set(value) {
             field = value
-            typedNative<DockGroupNativeImpl<*>>()?.setGroupMode(value)
+            writeToNativeUi<DockGroupNativeImpl<*>> { it.setGroupMode(value) }
         }
 
     var activePanelIndex: Int = 0
         set(value) {
             field = value
-            typedNative<DockGroupNativeImpl<*>>()?.setActivePanelIndex(value)
+            writeToNativeUi<DockGroupNativeImpl<*>> { it.setActivePanelIndex(value) }
         }
 
     private val _panels = mutableListOf<DockPanel>()

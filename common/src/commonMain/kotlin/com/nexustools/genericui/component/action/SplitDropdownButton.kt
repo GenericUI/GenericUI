@@ -12,7 +12,7 @@ class SplitDropdownButton(
     var onPrimaryAction: (() -> Unit)? = onPrimaryAction
         set(value) {
             field = value
-            typedNative<DropdownNativeImpl<*>>()?.setOnPrimaryAction(value)
+            writeToNativeUi<DropdownNativeImpl<*>> { it.setOnPrimaryAction(value) }
         }
 
     init {
@@ -33,6 +33,6 @@ class SplitDropdownButton(
     override fun syncStateToNative() {
         setAttribute("data-control-variant", "split-dropdown")
         super.syncStateToNative()
-        typedNative<DropdownNativeImpl<*>>()?.setOnPrimaryAction(onPrimaryAction)
+        writeToNativeUi<DropdownNativeImpl<*>> { it.setOnPrimaryAction(onPrimaryAction) }
     }
 }

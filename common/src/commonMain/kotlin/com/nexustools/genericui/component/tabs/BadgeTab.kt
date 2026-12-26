@@ -39,14 +39,14 @@ open class BadgeTab(
     var badgeText: String? = badgeText
         set(value) {
             field = value
-            typedNative<TabNativeImpl<*>>()?.setBadgeNative(value, badgeVariant.name.lowercase())
+            writeToNativeUi<TabNativeImpl<*>> { it.setBadgeNative(value, badgeVariant.name.lowercase()) }
             ownerNotifyUpdated?.invoke(this)
         }
 
     var badgeVariant: BootstrapType = badgeVariant
         set(value) {
             field = value
-            typedNative<TabNativeImpl<*>>()?.setBadgeNative(badgeText, value.name.lowercase())
+            writeToNativeUi<TabNativeImpl<*>> { it.setBadgeNative(badgeText, value.name.lowercase()) }
             ownerNotifyUpdated?.invoke(this)
         }
 

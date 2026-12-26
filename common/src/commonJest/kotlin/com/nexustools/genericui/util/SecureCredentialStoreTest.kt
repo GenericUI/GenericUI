@@ -89,7 +89,7 @@ private class UnsupportedCredFactory(
     override fun createDropdown(): DropdownNativeImpl<*> = unsupported("createDropdown")
     override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unsupported("createTextInput")
     override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported("createStyledTextInput")
-    override fun createSelect(): SelectNativeImpl<*> = unsupported("createSelect")
+    override fun createSelect(editable: Boolean): SelectNativeImpl<*> = unsupported("createSelect")
     override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported("createCheckbox")
     override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported("createRangeSlider")
     override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported("createTab")

@@ -30,7 +30,7 @@ class BottomNavigationBar : AbstractComponent(htmlTag = "genericui:bottomnavigat
                 if (current != null) {
                     isSettingSelectionProgrammatically = true
                     try {
-                        typedNative<BottomNavigationBarNativeImpl<*>>()?.setSelectedItemId(current)
+                        writeToNativeUi<BottomNavigationBarNativeImpl<*>> { it.setSelectedItemId(current) }
                     } finally {
                         isSettingSelectionProgrammatically = false
                     }
@@ -45,7 +45,7 @@ class BottomNavigationBar : AbstractComponent(htmlTag = "genericui:bottomnavigat
                 if (!isUpdatingSelectionFromNative && !isSettingSelectionProgrammatically) {
                     isSettingSelectionProgrammatically = true
                     try {
-                        typedNative<BottomNavigationBarNativeImpl<*>>()?.setSelectedItemId(value)
+                        writeToNativeUi<BottomNavigationBarNativeImpl<*>> { it.setSelectedItemId(value) }
                     } finally {
                         isSettingSelectionProgrammatically = false
                     }
@@ -72,7 +72,7 @@ class BottomNavigationBar : AbstractComponent(htmlTag = "genericui:bottomnavigat
         if ((selectedItemId == null || actionCallbacks.containsKey(selectedItemId)) && _navItems.isNotEmpty()) {
             selectedItemId = _navItems.firstOrNull { !actionCallbacks.containsKey(it.id) }?.id
         }
-        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemsWithResources(_navItems)
+        writeToNativeUi<BottomNavigationBarNativeImpl<*>> { it.setItemsWithResources(_navItems) }
     }
 
     fun setNavItems(newItems: List<BottomNavItem>) {
@@ -81,7 +81,7 @@ class BottomNavigationBar : AbstractComponent(htmlTag = "genericui:bottomnavigat
         if ((selectedItemId == null || actionCallbacks.containsKey(selectedItemId)) && _navItems.isNotEmpty()) {
             selectedItemId = _navItems.firstOrNull { !actionCallbacks.containsKey(it.id) }?.id
         }
-        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemsWithResources(_navItems)
+        writeToNativeUi<BottomNavigationBarNativeImpl<*>> { it.setItemsWithResources(_navItems) }
     }
 
     fun setItemIconResource(id: String, iconRes: ResourceID?) {
@@ -90,21 +90,21 @@ class BottomNavigationBar : AbstractComponent(htmlTag = "genericui:bottomnavigat
             val current = _navItems[idx]
             _navItems[idx] = current.copy(icon = null, iconRes = iconRes)
         }
-        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemIconResource(id, iconRes)
+        writeToNativeUi<BottomNavigationBarNativeImpl<*>> { it.setItemIconResource(id, iconRes) }
     }
 
     fun addItem(id: String, label: String, iconSvgOrPath: String? = null): BottomNavigationBar = apply {
         actionCallbacks.remove(id)
         _navItems.add(BottomNavItem(id = id, label = label, icon = iconSvgOrPath, iconRes = null))
         if (selectedItemId == null) selectedItemId = id
-        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemsWithResources(_navItems)
+        writeToNativeUi<BottomNavigationBarNativeImpl<*>> { it.setItemsWithResources(_navItems) }
     }
 
     fun addItem(id: String, label: String, iconRes: ResourceID): BottomNavigationBar = apply {
         actionCallbacks.remove(id)
         _navItems.add(BottomNavItem(id = id, label = label, icon = null, iconRes = iconRes))
         if (selectedItemId == null) selectedItemId = id
-        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemsWithResources(_navItems)
+        writeToNativeUi<BottomNavigationBarNativeImpl<*>> { it.setItemsWithResources(_navItems) }
     }
 
     fun addActionItem(
@@ -116,7 +116,7 @@ class BottomNavigationBar : AbstractComponent(htmlTag = "genericui:bottomnavigat
         actionCallbacks[id] = onClick
         _navItems.removeAll { it.id == id }
         _navItems.add(BottomNavItem(id = id, label = label, icon = iconSvgOrPath, iconRes = null))
-        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemsWithResources(_navItems)
+        writeToNativeUi<BottomNavigationBarNativeImpl<*>> { it.setItemsWithResources(_navItems) }
     }
 
     fun addActionItem(
@@ -128,7 +128,7 @@ class BottomNavigationBar : AbstractComponent(htmlTag = "genericui:bottomnavigat
         actionCallbacks[id] = onClick
         _navItems.removeAll { it.id == id }
         _navItems.add(BottomNavItem(id = id, label = label, icon = null, iconRes = iconRes))
-        typedNative<BottomNavigationBarNativeImpl<*>>()?.setItemsWithResources(_navItems)
+        writeToNativeUi<BottomNavigationBarNativeImpl<*>> { it.setItemsWithResources(_navItems) }
     }
 
     protected override fun createNativeImpl(factory: NativeFactory): BottomNavigationBarNativeImpl<*> =

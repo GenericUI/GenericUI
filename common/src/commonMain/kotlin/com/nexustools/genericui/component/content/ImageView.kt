@@ -163,7 +163,7 @@ open class ImageView(
      * `true` while the target image is actively loading asynchronously.
      */
     val isLoading: Boolean
-        get() = typedNative<ImageNativeImpl<*>>()?.isLoading() ?: isAsyncLoadingState
+        get() = readFromNativeUi<ImageNativeImpl<*>, Boolean>(isAsyncLoadingState) { it.isLoading() }
 
     var fallbackText: String? = null
         set(value) {

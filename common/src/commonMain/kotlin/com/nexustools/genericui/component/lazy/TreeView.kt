@@ -25,11 +25,12 @@ class TreeView<T>(
     private var isRefreshingViewport: Boolean = false
     private var syncingSelectionFromNative: Boolean = false
 
+    @kotlin.concurrent.Volatile
     var selectedNodeId: String? = null
         set(value) {
             field = value
             if (!syncingSelectionFromNative) {
-                typedNative<TreeViewNativeImpl<*>>()?.setSelectedNodeId(value)
+                writeToNativeUi<TreeViewNativeImpl<*>> { it.setSelectedNodeId(value) }
             }
         }
 
@@ -53,7 +54,8 @@ class TreeView<T>(
         _rootNodes.clear()
         _rootNodes.addAll(roots)
         rebuildFlattenedNodes()
-        typedNative<TreeViewNativeImpl<*>>()?.setRootNodes(_rootNodes)
+        val snapshot = _rootNodes.toList()
+        writeToNativeUi<TreeViewNativeImpl<*>> { it.setRootNodes(snapshot) }
     }
 
     fun toggleExpanded(node: TreeNode<T>) {
@@ -62,7 +64,8 @@ class TreeView<T>(
             node.ensureChildrenLoaded()
         }
         rebuildFlattenedNodes()
-        typedNative<TreeViewNativeImpl<*>>()?.setRootNodes(_rootNodes)
+        val snapshot = _rootNodes.toList()
+        writeToNativeUi<TreeViewNativeImpl<*>> { it.setRootNodes(snapshot) }
     }
 
     fun onViewportChanged(scrollOffsetPx: Float, viewportHeightPx: Float): LazyViewportWindow {
@@ -103,12 +106,15 @@ class TreeView<T>(
             )
             activeViewportWindow = window
 
-            val impl = typedNative<TreeViewNativeImpl<*>>()
-            if (impl != null) {
-                impl.setEstimatedRowHeight(estimatedRowHeightPx, viewportTracker.overscanItems)
+            val rowHeight = estimatedRowHeightPx
+            val overscan = viewportTracker.overscanItems
+            val sOffset = scrollOffsetPx
+            val vpHeight = viewportHeightPx
+            writeToNativeUi<TreeViewNativeImpl<*>> { impl ->
+                impl.setEstimatedRowHeight(rowHeight, overscan)
                 impl.updateViewportMetrics(
-                    scrollOffsetPx = scrollOffsetPx,
-                    viewportHeightPx = viewportHeightPx,
+                    scrollOffsetPx = sOffset,
+                    viewportHeightPx = vpHeight,
                     firstActiveIndex = window.firstActiveIndex,
                     lastActiveIndex = window.lastActiveIndex,
                     leadingSpacerPx = window.leadingSpacerPx,

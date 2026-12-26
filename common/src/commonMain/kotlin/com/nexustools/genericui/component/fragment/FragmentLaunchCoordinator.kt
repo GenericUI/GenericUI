@@ -54,12 +54,19 @@ object FragmentLaunchCoordinator {
         openAdditionalWindow: Boolean,
         addToBackStack: Boolean,
         clearTask: Boolean,
-        targetWindow: IWindow?
+        targetWindow: IWindow?,
+        headless: Boolean = false
     ): T {
         val resolvedFactory = resolveFactory(sourceWindow, targetWindow, sourceFragment)
             ?: throw NativeUninitializedException("FragmentLaunchCoordinator", "startFragment")
+        if (headless && !resolvedFactory.supportsHeadlessWindowMode) {
+            throw UnsupportedBackendCapabilityException(
+                capability = "supportsHeadlessWindowMode",
+                backendName = resolvedFactory.backendName
+            )
+        }
         val isDialog = FragmentRegistry.isDialogFragment(fragmentClass)
-        if (openAdditionalWindow) {
+        if (openAdditionalWindow && !headless) {
             if (!resolvedFactory.supportsMultipleWindows) {
                 throw MultipleWindowsUnsupportedException(resolvedFactory.backendTarget.displayName)
             }
@@ -71,7 +78,7 @@ object FragmentLaunchCoordinator {
             throw UnsupportedBackendCapabilityException("dialogWindows", resolvedFactory.backendTarget.displayName)
         }
         val window = resolveWindow(sourceWindow, sourceFragment, targetWindow)
-        if (isDialog && !openAdditionalWindow) {
+        if (isDialog && !openAdditionalWindow && !headless) {
             findOpenDialog(fragmentClass)?.let { (existingDialog, existingFragment) ->
                 if (launchArgs != null) {
                     existingFragment.arguments = launchArgs
@@ -82,7 +89,7 @@ object FragmentLaunchCoordinator {
             }
         }
         val fragment = FragmentRegistry.instantiate(fragmentClass, launchArgs)
-        if (platformLauncher?.launch(fragmentClass, launchArgs, openAdditionalWindow, clearTask, isDialog, window) == true) {
+        if (!headless && platformLauncher?.launch(fragmentClass, launchArgs, openAdditionalWindow, clearTask, isDialog, window) == true) {
             return fragment
         }
         return mount(
@@ -93,7 +100,8 @@ object FragmentLaunchCoordinator {
             openAdditionalWindow = openAdditionalWindow,
             addToBackStack = addToBackStack,
             clearTask = clearTask,
-            isDialog = isDialog
+            isDialog = isDialog,
+            headless = headless
         )
     }
 
@@ -109,13 +117,20 @@ object FragmentLaunchCoordinator {
         openAdditionalWindow: Boolean,
         addToBackStack: Boolean,
         clearTask: Boolean,
-        targetWindow: IWindow?
+        targetWindow: IWindow?,
+        headless: Boolean = false
     ): T {
         val resolvedFactory = resolveFactory(sourceWindow, targetWindow, sourceFragment)
             ?: throw NativeUninitializedException("FragmentLaunchCoordinator", "startFragment")
+        if (headless && !resolvedFactory.supportsHeadlessWindowMode) {
+            throw UnsupportedBackendCapabilityException(
+                capability = "supportsHeadlessWindowMode",
+                backendName = resolvedFactory.backendName
+            )
+        }
         val fragmentClass = fragment::class
         val isDialog = FragmentRegistry.isDialogFragment(fragmentClass)
-        if (openAdditionalWindow) {
+        if (openAdditionalWindow && !headless) {
             if (!resolvedFactory.supportsMultipleWindows) {
                 throw MultipleWindowsUnsupportedException(resolvedFactory.backendTarget.displayName)
             }
@@ -130,7 +145,7 @@ object FragmentLaunchCoordinator {
             fragment.arguments = launchArgs
         }
         val window = resolveWindow(sourceWindow, sourceFragment, targetWindow)
-        if (isDialog && !openAdditionalWindow) {
+        if (isDialog && !openAdditionalWindow && !headless) {
             findOpenDialog(fragmentClass)?.let { (existingDialog, existingFragment) ->
                 if (existingFragment !== fragment) {
                     if (launchArgs != null) {
@@ -142,7 +157,7 @@ object FragmentLaunchCoordinator {
                 }
             }
         }
-        if (platformLauncher?.launch(fragmentClass, launchArgs, openAdditionalWindow, clearTask, isDialog, window) == true) {
+        if (!headless && platformLauncher?.launch(fragmentClass, launchArgs, openAdditionalWindow, clearTask, isDialog, window) == true) {
             return fragment
         }
         return mount(
@@ -153,7 +168,8 @@ object FragmentLaunchCoordinator {
             openAdditionalWindow = openAdditionalWindow,
             addToBackStack = addToBackStack,
             clearTask = clearTask,
-            isDialog = isDialog
+            isDialog = isDialog,
+            headless = headless
         )
     }
 
@@ -282,7 +298,25 @@ object FragmentLaunchCoordinator {
             dw.isDisposed || !dw.isWindowShown || !dw.isVisible || dw.fragmentContainer?.currentFragment == null
         }
         openFragmentWindows.removeAll { (_, w) ->
-            w.isDisposed || !w.isWindowShown || !w.isVisible || w.fragmentContainer?.currentFragment == null
+            w.isDisposed || !w.isWindowShown || !(w.isVisible || w.isHeadless) || w.fragmentContainer?.currentFragment == null
+        }
+    }
+
+    /**
+     * Closes and removes any tracked headless [Window] whose fragment has been detached.
+     */
+    fun closeEmptyHeadlessWindowFor(fragment: IFragment) {
+        val toClose = openFragmentWindows.filter { (_, w) ->
+            !w.isDisposed && w.isHeadless && w.fragmentContainer?.currentFragment == null
+        }
+        for (entry in toClose) {
+            openFragmentWindows.remove(entry)
+            entry.second.close()
+        }
+        val hostWin = fragment.hostingWindow as? Window
+        if (hostWin != null && !hostWin.isDisposed && hostWin.isHeadless && hostWin.fragmentContainer?.currentFragment == null) {
+            openFragmentWindows.removeAll { it.second === hostWin }
+            hostWin.close()
         }
     }
 
@@ -313,11 +347,30 @@ object FragmentLaunchCoordinator {
         openAdditionalWindow: Boolean,
         addToBackStack: Boolean,
         clearTask: Boolean,
-        isDialog: Boolean
+        isDialog: Boolean,
+        headless: Boolean = false
     ): T {
         val concrete = fragment as? Fragment ?: throw IllegalStateException(
             "${fragment::class.simpleName} must extend Fragment to be mounted in a FragmentContainer."
         )
+        if (headless) {
+            val initialTitle = concrete.pageTitle.ifBlank {
+                FragmentRegistry.getMetadata(fragment::class)?.label?.takeIf { it.isNotBlank() }
+                    ?: window?.getTitle()?.takeIf { it.isNotBlank() }
+                    ?: "GenericUI"
+            }
+            val newWindow = Window(title = initialTitle)
+            val ownerCandidate = window ?: Application.current?.mainIWindow
+            if (ownerCandidate !== newWindow) {
+                newWindow.secondaryOwnerWindow = ownerCandidate
+            }
+            val container = newWindow.getOrCreateFragmentContainer()
+            container.hostingIWindow = newWindow
+            container.setFragment(concrete)
+            openFragmentWindows.add(fragment::class to newWindow)
+            newWindow.showHeadless(factory)
+            return fragment
+        }
         if (isDialog) {
             val initialTitle = concrete.pageTitle.ifBlank {
                 FragmentRegistry.getMetadata(fragment::class)?.label.orEmpty()

@@ -1,6 +1,7 @@
 package com.nexustools.genericui.plugin
 
 import com.nexustools.knode.gradle.KNodeBuildNativeSharedLibsTask
+import com.nexustools.knode.gradle.KNodeDynamicSharedLinker
 import com.nexustools.knode.gradle.KNodeKonanCompilerShim
 import com.nexustools.knode.gradle.KNodeNativeSharedLibraryCatalog
 import com.nexustools.knode.gradle.KNodeWindowsCoffObjectPartitioner
@@ -2828,7 +2829,152 @@ abstract class GenericUiBuildNativeSharedLibsTask : KNodeBuildNativeSharedLibsTa
             }
         }
 
-        private fun resolveBackendVariant(
+        @JvmStatic
+        @OptIn(KotlinNativeCacheApi::class)
+        @JvmOverloads
+        fun configureDynamicSharedLibraryLink(
+            project: Project,
+            binary: org.jetbrains.kotlin.gradle.plugin.mpp.NativeBinary,
+            sharedLibsTask: org.gradle.api.tasks.TaskProvider<GenericUiBuildNativeSharedLibsTask>,
+            stageSharedLibraries: Boolean = false,
+            extraRpaths: List<String>? = null,
+            extraWindowsSystemLibs: List<String> = emptyList()
+        ) {
+            if (binary.outputKind.name != "DYNAMIC") {
+                throw GradleException(
+                    "configureDynamicSharedLibraryLink requires binary.outputKind == DYNAMIC (got '${binary.outputKind.name}')"
+                )
+            }
+            binary.disableNativeCache(
+                DisableCacheInKotlinVersion.`2_5_0`,
+                "GenericUI links dynamic shared libraries against cached KNode/GenericUI shared library groups",
+                null
+            )
+            configureDynamicSharedLibraryLink(
+                project = project,
+                linkTaskProvider = binary.linkTaskProvider,
+                targetName = binary.target.konanTarget.name,
+                sharedLibsTask = sharedLibsTask,
+                stageSharedLibraries = stageSharedLibraries,
+                extraRpaths = extraRpaths,
+                extraWindowsSystemLibs = extraWindowsSystemLibs
+            )
+        }
+
+        @JvmStatic
+        @JvmOverloads
+        fun configureDynamicSharedLibraryLink(
+            project: Project,
+            linkTaskProvider: org.gradle.api.tasks.TaskProvider<out KotlinNativeLink>,
+            targetName: String,
+            sharedLibsTask: org.gradle.api.tasks.TaskProvider<GenericUiBuildNativeSharedLibsTask>,
+            stageSharedLibraries: Boolean = false,
+            extraRpaths: List<String>? = null,
+            extraWindowsSystemLibs: List<String> = emptyList()
+        ) {
+            val gradleUserHomePathValue = project.gradle.gradleUserHomeDir.absolutePath
+            val konanHomeDefault = org.jetbrains.kotlin.gradle.utils.NativeCompilerDownloader(project)
+                .compilerDirectory
+                .absolutePath
+            val konanDataDirDefault = System.getenv("KONAN_DATA_DIR")
+                ?.takeIf { it.isNotBlank() }
+                ?: File(System.getProperty("user.home"), ".konan").absolutePath
+            val resolvedKonanHomeProvider = project.providers.gradleProperty("kotlin.native.home")
+                .orElse(konanHomeDefault)
+            val resolvedKonanDataDirProvider = project.providers.gradleProperty("konan.data.dir")
+                .orElse(konanDataDirDefault)
+            val sharedLibsDirProvider = sharedLibsTask.flatMap { it.outputSharedLibsDir }
+            val manifestFileProvider = sharedLibsTask.flatMap { it.cachedLibrariesManifestFile }
+
+            configureDynamicSharedLibraryLink(
+                linkTaskProvider = linkTaskProvider,
+                targetName = targetName,
+                resolvedKonanHomeProvider = resolvedKonanHomeProvider,
+                resolvedKonanDataDirProvider = resolvedKonanDataDirProvider,
+                gradleUserHomePathValue = gradleUserHomePathValue,
+                sharedLibsDirProvider = sharedLibsDirProvider,
+                manifestFileProvider = manifestFileProvider,
+                dependencyTasks = listOf(sharedLibsTask),
+                stageSharedLibraries = stageSharedLibraries,
+                extraRpaths = extraRpaths,
+                extraWindowsSystemLibs = extraWindowsSystemLibs
+            )
+        }
+
+        @JvmStatic
+        @JvmOverloads
+        fun configureDynamicSharedLibraryLink(
+            linkTaskProvider: org.gradle.api.tasks.TaskProvider<out KotlinNativeLink>,
+            targetName: String,
+            resolvedKonanHomeProvider: Provider<String>,
+            resolvedKonanDataDirProvider: Provider<String>,
+            gradleUserHomePathValue: String,
+            sharedLibsDirProvider: Provider<org.gradle.api.file.Directory>,
+            manifestFileProvider: Provider<org.gradle.api.file.RegularFile>,
+            dependencyTasks: List<Any> = emptyList(),
+            stageSharedLibraries: Boolean = false,
+            extraRpaths: List<String>? = null,
+            extraWindowsSystemLibs: List<String> = emptyList()
+        ) {
+            val mergedWinLibs = (WINDOWS_SYSTEM_LIBS + extraWindowsSystemLibs).distinct()
+            linkTaskProvider.configure {
+                val linkTask = this
+                val taskExtras = linkTask.extensions.extraProperties
+                if (taskExtras.has(EXTRA_TASK_CONFIGURED)) {
+                    return@configure
+                }
+                taskExtras.set(EXTRA_TASK_CONFIGURED, true)
+
+                val konanHomeProvider = readKonanHomeProvider(linkTask, resolvedKonanHomeProvider)
+                val konanDataDirProvider = readKonanDataDirProvider(linkTask, resolvedKonanDataDirProvider)
+
+                for (dep in dependencyTasks) {
+                    linkTask.dependsOn(dep)
+                }
+                linkTask.inputs.files(sharedLibsDirProvider)
+                linkTask.inputs.file(manifestFileProvider)
+
+                val isOptimized = linkTask.optimized
+                val outFileProvider = linkTask.outputFile
+                val destDirProvider = linkTask.destinationDirectory
+
+                linkTask.setActions(emptyList())
+                linkTask.doLast(Action<Task> {
+                    val resolvedTask = this as KotlinNativeLink
+                    val outFile = outFileProvider.get()
+                    val linker = object : KNodeDynamicSharedLinker() {
+                        override fun createCompilerShim(): KNodeKonanCompilerShim = GenericUiKonanCompilerShim()
+                        override fun buildBaseCompilerArgs(linkTask: KotlinNativeLink): List<String> =
+                            baseCompilerArgsOverrideForTesting?.invoke(linkTask)
+                                ?: super.buildBaseCompilerArgs(linkTask)
+                    }
+                    linker.executeDynamicSharedLink(
+                        linkTask = resolvedTask,
+                        targetName = targetName,
+                        isOptimized = isOptimized,
+                        konanHomeDir = File(konanHomeProvider.get()),
+                        konanDataDir = konanDataDirProvider.orNull?.takeIf { it.isNotBlank() }?.let { File(it) },
+                        gradleUserHomePathValue = gradleUserHomePathValue,
+                        sharedLibsDir = sharedLibsDirProvider.get().asFile,
+                        manifestFile = manifestFileProvider.get().asFile,
+                        outFile = outFile,
+                        destDir = destDirProvider.get().asFile,
+                        extraRpaths = extraRpaths ?: linker.defaultRpathsForTarget(targetName),
+                        stageSharedLibraries = stageSharedLibraries,
+                        extraWindowsSystemLibs = mergedWinLibs
+                    )
+                    if (GenericUiNativeSharedLibraryCatalog.isMacOsKonanTarget(targetName) &&
+                        outFile.isFile &&
+                        signCommandRunnerForTesting != null
+                    ) {
+                        signMacBinary(outFile)
+                    }
+                })
+            }
+        }
+
+        @JvmName("resolveBackendVariant")
+        internal fun resolveBackendVariant(
             linkTaskName: String,
             binaryName: String,
             kindName: String,
@@ -2838,7 +2984,15 @@ abstract class GenericUiBuildNativeSharedLibsTask : KNodeBuildNativeSharedLibsTa
             val isRunnerBinary = kindName == "TEST" ||
                 linkTaskName.contains("JestRunner") ||
                 binaryName.startsWith("jestRunner", ignoreCase = true)
+            val soleCursesOnly = extension.backends.cursesEnabled &&
+                !extension.backends.macosEnabled &&
+                !extension.backends.windowsEnabled &&
+                !extension.backends.gtkEnabled &&
+                !extension.backends.kdeEnabled
             return when {
+                linkTaskName.contains("Curses", ignoreCase = true) ||
+                    binaryName.contains("curses", ignoreCase = true) ||
+                    soleCursesOnly -> "curses"
                 GenericUiNativeSharedLibraryCatalog.isMacOsKonanTarget(targetName) -> "macos"
                 GenericUiNativeSharedLibraryCatalog.isWindowsKonanTarget(targetName) -> "windows"
                 linkTaskName.contains("Kde") || binaryName.startsWith("kde", ignoreCase = true) -> "kde"

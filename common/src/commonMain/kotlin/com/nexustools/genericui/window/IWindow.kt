@@ -104,6 +104,10 @@ interface IWindow : Disposable {
     /** `true` when the window is currently visible on screen (`false` after [hide] until [show] is called). */
     val isVisible: Boolean
 
+    /** `true` when the window is realized in headless mode without presenting an OS window. */
+    val isHeadless: Boolean
+        get() = false
+
     /** `true` while the window has input focus (active window). */
     val isWindowFocused: Boolean
     val isClosable: Boolean
@@ -164,7 +168,16 @@ interface IWindow : Disposable {
 
     // Lifecycle, Visibility & Focus Actions
     fun show(factory: NativeFactory? = null)
+    fun showHeadless(factory: NativeFactory? = null) {
+        throw com.nexustools.genericui.exception.UnsupportedBackendCapabilityException(
+            capability = "showHeadless",
+            backendName = (this as? AbstractComponent)?.resolveActiveFactory()?.backendName
+                ?: GenericUI.activeFactory?.backendName
+                ?: "unknown"
+        )
+    }
     fun hide()
+    fun hideToHeadless() = hide()
     fun close()
     fun minimize()
     fun maximize()
@@ -227,7 +240,8 @@ interface IWindow : Disposable {
         launchArgs: FragmentBundle? = null,
         openAdditionalWindow: Boolean = false,
         addToBackStack: Boolean = true,
-        clearTask: Boolean = false
+        clearTask: Boolean = false,
+        headless: Boolean = false
     ): T = FragmentLaunchCoordinator.start(
         sourceWindow = this,
         sourceFragment = null,
@@ -236,7 +250,8 @@ interface IWindow : Disposable {
         openAdditionalWindow = openAdditionalWindow,
         addToBackStack = addToBackStack,
         clearTask = clearTask,
-        targetWindow = null
+        targetWindow = null,
+        headless = headless
     )
 
     /**
@@ -248,13 +263,15 @@ interface IWindow : Disposable {
         vararg extraArgs: Pair<String, Any?>,
         openAdditionalWindow: Boolean = false,
         addToBackStack: Boolean = true,
-        clearTask: Boolean = false
+        clearTask: Boolean = false,
+        headless: Boolean = false
     ): T = startFragment(
         fragmentClass = fragmentClass,
         launchArgs = FragmentBundle.of(firstArg, *extraArgs),
         openAdditionalWindow = openAdditionalWindow,
         addToBackStack = addToBackStack,
-        clearTask = clearTask
+        clearTask = clearTask,
+        headless = headless
     )
 
     /**
@@ -266,7 +283,8 @@ interface IWindow : Disposable {
         launchArgs: FragmentBundle? = null,
         openAdditionalWindow: Boolean = false,
         addToBackStack: Boolean = true,
-        clearTask: Boolean = false
+        clearTask: Boolean = false,
+        headless: Boolean = false
     ): T = FragmentLaunchCoordinator.start(
         sourceWindow = this,
         sourceFragment = null,
@@ -275,7 +293,8 @@ interface IWindow : Disposable {
         openAdditionalWindow = openAdditionalWindow,
         addToBackStack = addToBackStack,
         clearTask = clearTask,
-        targetWindow = null
+        targetWindow = null,
+        headless = headless
     )
 
     /**
@@ -304,13 +323,15 @@ inline fun <reified T : IFragment> IWindow.startFragment(
     launchArgs: FragmentBundle? = null,
     openAdditionalWindow: Boolean = false,
     addToBackStack: Boolean = true,
-    clearTask: Boolean = false
+    clearTask: Boolean = false,
+    headless: Boolean = false
 ): T = startFragment(
     fragmentClass = T::class,
     launchArgs = launchArgs,
     openAdditionalWindow = openAdditionalWindow,
     addToBackStack = addToBackStack,
-    clearTask = clearTask
+    clearTask = clearTask,
+    headless = headless
 )
 
 /** Reified convenience for [IWindow.startFragment] with key-value pair arguments. */
@@ -319,11 +340,13 @@ inline fun <reified T : IFragment> IWindow.startFragment(
     vararg extraArgs: Pair<String, Any?>,
     openAdditionalWindow: Boolean = false,
     addToBackStack: Boolean = true,
-    clearTask: Boolean = false
+    clearTask: Boolean = false,
+    headless: Boolean = false
 ): T = startFragment(
     fragmentClass = T::class,
     launchArgs = FragmentBundle.of(firstArg, *extraArgs),
     openAdditionalWindow = openAdditionalWindow,
     addToBackStack = addToBackStack,
-    clearTask = clearTask
+    clearTask = clearTask,
+    headless = headless
 )

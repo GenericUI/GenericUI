@@ -210,8 +210,13 @@ class CursesNativeFactory(
     override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> =
         requireHook("createStyledTextInput") { CursesNativeImplHooks.createStyledTextInput }.invoke(multiline, classPrefix, onTriggerRelayout)
 
-    override fun createSelect(): SelectNativeImpl<*> =
-        requireHook("createSelect") { CursesNativeImplHooks.createSelect }.invoke(onTriggerRelayout)
+    override fun createSelect(editable: Boolean): SelectNativeImpl<*> =
+        requireHook("createSelect") { CursesNativeImplHooks.createSelect }.invoke(onTriggerRelayout).apply {
+            if (editable) {
+                setAttribute("data-control-variant", "combobox")
+                setAttribute("data-allow-custom-input", "true")
+            }
+        }
 
     override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> =
         requireHook("createCheckbox") { CursesNativeImplHooks.createCheckbox }.invoke(switchStyle, radioStyle, onTriggerRelayout)

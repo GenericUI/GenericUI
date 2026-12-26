@@ -178,6 +178,9 @@ open class Fragment : Container("fragment"), IFragment {
     override val isWindowVisible: Boolean
         get() = (attachedWindow ?: attachedIWindow ?: (application ?: Application.current)?.mainWindow)?.isVisible ?: false
 
+    override val isHeadless: Boolean
+        get() = (attachedWindow ?: attachedIWindow ?: (application ?: Application.current)?.mainWindow)?.isHeadless == true
+
     override fun hideWindow() {
         (attachedWindow ?: attachedIWindow ?: (application ?: Application.current)?.mainWindow)?.hide()
     }

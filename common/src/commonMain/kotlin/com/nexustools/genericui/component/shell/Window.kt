@@ -17,6 +17,7 @@ import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.core.NativeFactory
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.enums.window.DisplayCutoutMode
+import com.nexustools.genericui.enums.window.MenuBarDisplayMode
 import com.nexustools.genericui.enums.window.WindowState
 import com.nexustools.genericui.event.InputFocusManager
 import com.nexustools.genericui.event.KeyEvent
@@ -74,6 +75,9 @@ open class Window(
     final override var isWindowShown: Boolean = false
         private set
     private var windowVisibleState: Boolean = true
+    private var headlessState: Boolean = false
+    override val isHeadless: Boolean
+        get() = headlessState
     private var hideRequestedBeforeInitialShow: Boolean = false
     internal var hasShownVisiblyOnce: Boolean = false
         private set
@@ -86,6 +90,8 @@ open class Window(
         set(value) {
             if (value) {
                 if (!windowVisibleState) {
+                    val promotingFromHeadless = headlessState
+                    headlessState = false
                     windowVisibleState = true
                     hideRequestedBeforeInitialShow = false
                     if (!hasShownVisiblyOnce) {
@@ -95,6 +101,15 @@ open class Window(
                     if (isWindowShown || ExplicitFactory != null || GenericUI.activeFactory != null) {
                         val impl = ensureNativeImpl() as? WindowNativeImpl<*>
                         if (impl != null) {
+                            if (promotingFromHeadless) {
+                                impl.setHeadlessMode(false)
+                                impl.setTitle(titleState)
+                                windowIconResState?.let { impl.setWindowIconResource(it) }
+                                    ?: windowIconState?.let { impl.setWindowIcon(it) }
+                                syncTitleBarAndMenuBarToNative(impl)
+                                syncNavBarToNative(impl)
+                                syncBottomNavToNative(impl)
+                            }
                             if (fullscreenState || fullscreenElement != null) {
                                 val target = fullscreenElement ?: contentContainer ?: this
                                 val elImpl = if (target === this) impl else target.ensureNativeImpl()
@@ -180,6 +195,9 @@ open class Window(
             field = value
             winImpl?.setSuppressMobileMenuBarNavbar(value)
         }
+    private var menuBarDisplayModeState: MenuBarDisplayMode = MenuBarDisplayMode.CLASSIC
+    private var menuBarExpandedState: Boolean = false
+    private var titleBarCenterContentState: AbstractComponent? = null
     private var navBar: Navbar? = null
     private var bottomNavigationBar: BottomNavigationBar? = null
     private var contentContainer: Container? = null
@@ -501,7 +519,7 @@ open class Window(
             dispatchObservedWindowState(state)
         }
         wImpl.setOnWindowResize { config ->
-            if (!windowVisibleState) return@setOnWindowResize
+            if (!windowVisibleState && !headlessState) return@setOnWindowResize
             val prevFullscreenState = fullscreenState
             val prevWindowState = windowStateVal
             val prevSizeState = sizeState
@@ -854,6 +872,44 @@ open class Window(
             impl.setMenuBarNative(null)
         }
         impl.setSuppressMobileMenuBarNavbar(suppressMobileMenuBarNavbar)
+
+        val effectiveMode = effectiveMenuBarDisplayMode
+        impl.setMenuBarDisplayMode(effectiveMode)
+        impl.setMenuBarExpanded(
+            effectiveMode == MenuBarDisplayMode.EXPANDABLE_IN_TITLEBAR && menuBarExpandedState
+        )
+
+        val centerContent = titleBarCenterContentState
+        if (
+            centerContent != null &&
+            effectiveMode == MenuBarDisplayMode.EXPANDABLE_IN_TITLEBAR &&
+            caps.canEmbedComponentsInTitleBar &&
+            caps.supportsTitleBarIntegration
+        ) {
+            val prevParent = centerContent.parent
+            if (prevParent is AbstractContainer && prevParent !== this) {
+                prevParent.removeChild(centerContent)
+            }
+            if (centerContent.parent !== this) {
+                centerContent.parent = this
+            }
+            centerContent.mountedInTitleBar = true
+            val activeSheet = resolveActiveTitleBarStyleSheet()
+            if (activeSheet != null) {
+                propagateStyleSheetToSubtreeIfNeeded(
+                    comp = centerContent,
+                    sheet = activeSheet,
+                    viewportWidthPx = resolveTitleBarStyleViewportWidthPx(),
+                    forceRootApply = false
+                )
+            }
+            impl.setTitleBarCenterContent(if (centerContent.isVisible) centerContent.ensureNativeImpl() else null)
+        } else {
+            if (centerContent != null) {
+                centerContent.mountedInTitleBar = false
+            }
+            impl.setTitleBarCenterContent(null)
+        }
     }
 
     internal override fun applyStyleSheetWalk(
@@ -1380,6 +1436,93 @@ open class Window(
 
     fun getMenuBar(): MenuBar? = menuBar
 
+    /**
+     * Requested [MenuBarDisplayMode] for this window's [MenuBar].
+     * Defaults to [MenuBarDisplayMode.CLASSIC]. Use [effectiveMenuBarDisplayMode] to inspect the
+     * mode actually applied after capability checks against [titleCapabilities].
+     */
+    var menuBarDisplayMode: MenuBarDisplayMode
+        get() = menuBarDisplayModeState
+        set(value) {
+            if (menuBarDisplayModeState == value) return
+            menuBarDisplayModeState = value
+            if (effectiveMenuBarDisplayMode != MenuBarDisplayMode.EXPANDABLE_IN_TITLEBAR) {
+                menuBarExpandedState = false
+            }
+            winImpl?.let { syncTitleBarAndMenuBarToNative(it) }
+        }
+
+    /**
+     * Effective [MenuBarDisplayMode] after checking [TitleCapabilities.supportsExpandableMenuBarInTitleBar].
+     * Always falls back cleanly to [MenuBarDisplayMode.CLASSIC] on backends without titlebar integration support.
+     */
+    val effectiveMenuBarDisplayMode: MenuBarDisplayMode
+        get() = when (menuBarDisplayModeState) {
+            MenuBarDisplayMode.CLASSIC -> MenuBarDisplayMode.CLASSIC
+            MenuBarDisplayMode.EXPANDABLE_IN_TITLEBAR,
+            MenuBarDisplayMode.AUTO ->
+                if (titleCapabilities.supportsExpandableMenuBarInTitleBar) {
+                    MenuBarDisplayMode.EXPANDABLE_IN_TITLEBAR
+                } else {
+                    MenuBarDisplayMode.CLASSIC
+                }
+        }
+
+    /**
+     * Whether the compact expandable menu bar inside the titlebar is currently expanded.
+     * Always returns `false` when [effectiveMenuBarDisplayMode] is [MenuBarDisplayMode.CLASSIC].
+     */
+    val isMenuBarExpanded: Boolean
+        get() = effectiveMenuBarDisplayMode == MenuBarDisplayMode.EXPANDABLE_IN_TITLEBAR && menuBarExpandedState
+
+    /**
+     * Expands or collapses the menu bar when [effectiveMenuBarDisplayMode] is
+     * [MenuBarDisplayMode.EXPANDABLE_IN_TITLEBAR]. No-ops cleanly in [MenuBarDisplayMode.CLASSIC] fallback mode.
+     */
+    fun setMenuBarExpanded(expanded: Boolean) {
+        val next = if (effectiveMenuBarDisplayMode == MenuBarDisplayMode.EXPANDABLE_IN_TITLEBAR) expanded else false
+        if (menuBarExpandedState == next) return
+        menuBarExpandedState = next
+        winImpl?.let { syncTitleBarAndMenuBarToNative(it) }
+    }
+
+    /**
+     * Toggles the expanded/collapsed state of the expandable titlebar menu bar and returns the resulting state.
+     * Returns `false` when [effectiveMenuBarDisplayMode] is [MenuBarDisplayMode.CLASSIC].
+     */
+    fun toggleMenuBarExpanded(): Boolean {
+        if (effectiveMenuBarDisplayMode != MenuBarDisplayMode.EXPANDABLE_IN_TITLEBAR) {
+            menuBarExpandedState = false
+            return false
+        }
+        val next = !menuBarExpandedState
+        menuBarExpandedState = next
+        winImpl?.let { syncTitleBarAndMenuBarToNative(it) }
+        return next
+    }
+
+    /**
+     * Optional centered toolbar content displayed in the titlebar when
+     * [effectiveMenuBarDisplayMode] is [MenuBarDisplayMode.EXPANDABLE_IN_TITLEBAR] and the backend
+     * supports titlebar component embedding.
+     */
+    val titleBarCenterContent: AbstractComponent?
+        get() = titleBarCenterContentState
+
+    /** Sets the optional centered toolbar component for expandable titlebar mode. */
+    fun setTitleBarCenterContent(component: AbstractComponent?) {
+        val previous = titleBarCenterContentState
+        if (previous === component) return
+        titleBarCenterContentState = component
+        if (previous != null) {
+            previous.mountedInTitleBar = false
+            if (previous.parent === this) {
+                previous.parent = null
+            }
+        }
+        winImpl?.let { syncTitleBarAndMenuBarToNative(it) }
+    }
+
     fun setNavBar(navBar: Navbar?) {
         this.navBar = navBar
         winImpl?.let { syncNavBarToNative(it) }
@@ -1465,16 +1608,38 @@ open class Window(
         getOrCreateFragmentContainer().replaceFragment(fragment)
     }
 
+    override fun showHeadless(factory: NativeFactory?) {
+        show(factory = factory, headless = true)
+    }
+
     open override fun show(factory: NativeFactory?) {
+        show(factory = factory, headless = false)
+    }
+
+    fun show(factory: NativeFactory? = null, headless: Boolean = false) {
         if (factory != null) {
             ExplicitFactory = factory
         }
         val resolvedFactory = factory ?: ExplicitFactory ?: GenericUI.activeFactory
-            ?: throw NativeUninitializedException("Window", "show")
-        val startHiddenOnInitialRealize = !isWindowShown && factory != null && hideRequestedBeforeInitialShow
-        hideRequestedBeforeInitialShow = false
-        if (!startHiddenOnInitialRealize) {
-            windowVisibleState = true
+            ?: throw NativeUninitializedException("Window", if (headless) "showHeadless" else "show")
+        if (headless && !resolvedFactory.supportsHeadlessWindowMode) {
+            throw com.nexustools.genericui.exception.UnsupportedBackendCapabilityException(
+                capability = "supportsHeadlessWindowMode",
+                backendName = resolvedFactory.backendName
+            )
+        }
+        val promotingFromHeadless = headlessState && !headless
+        if (headless) {
+            headlessState = true
+            windowVisibleState = false
+            hideRequestedBeforeInitialShow = false
+        } else {
+            val startHiddenOnInitialRealize = !isWindowShown && factory != null && hideRequestedBeforeInitialShow
+            hideRequestedBeforeInitialShow = false
+            if (!startHiddenOnInitialRealize) {
+                headlessState = false
+                windowVisibleState = true
+            }
         }
         if (this !is PanelWindow && windowVisibleState && !resolvedFactory.supportsMultipleWindows) {
             val activeApp = Application.findApplicationForWindow(this) ?: Application.current
@@ -1514,23 +1679,30 @@ open class Window(
         isWindowShown = true
         registerShownWindow(this)
         val impl = ensureNativeImpl() as? WindowNativeImpl<*>
-            ?: throw NativeUninitializedException("Window", "show")
+            ?: throw NativeUninitializedException("Window", if (headless) "showHeadless" else "show")
         installNativeWindowResizeForwarder(impl)
-        titleBarInstructions?.setHostEmbedsComponents(titleCapabilities.canEmbedComponentsInTitleBar)
-        fragmentContainer?.ensureActiveFragmentStartedAndResumed()
-        if (isMobileBackendActive()) {
-            if (!hasExplicitSize) {
-                val nativeSize = impl.getWindowSize()
-                if (nativeSize.width > 0 && nativeSize.height > 0) {
-                    sizeState = nativeSize
-                    lastWindowedNormalSize = nativeSize
-                }
-            }
+        if (headless) {
+            impl.setHeadlessMode(true)
+            impl.setVisible(false)
+            impl.setWindowSize(sizeState)
+            impl.showWindow()
+            fragmentContainer?.ensureActiveFragmentStartedAndResumed()
+            fragmentContainer?.onResize(sizeState.width, sizeState.height)
             currentWindowConfigurationForDispatch(impl)?.let { cfg ->
-                fragmentContainer?.onResize(cfg.widthDp, cfg.heightDp)
                 fragmentContainer?.onConfigurationChanged(cfg)
             }
+            return
         }
+        if (promotingFromHeadless) {
+            impl.setHeadlessMode(false)
+            impl.setTitle(titleState)
+            windowIconResState?.let { impl.setWindowIconResource(it) }
+                ?: windowIconState?.let { impl.setWindowIcon(it) }
+            syncTitleBarAndMenuBarToNative(impl)
+            syncNavBarToNative(impl)
+            syncBottomNavToNative(impl)
+        }
+        titleBarInstructions?.setHostEmbedsComponents(titleCapabilities.canEmbedComponentsInTitleBar)
         if (windowVisibleState && (fullscreenState || fullscreenElement != null)) {
             val target = fullscreenElement ?: contentContainer ?: this
             val elImpl = if (target === this) impl else target.ensureNativeImpl()
@@ -1543,6 +1715,20 @@ open class Window(
             impl.setVisible(true)
             impl.showWindow()
             frontOrderSequence = nextFrontSequence()
+            if (isMobileBackendActive()) {
+                if (!hasExplicitSize) {
+                    val nativeSize = impl.getWindowSize()
+                    if (nativeSize.width > 0 && nativeSize.height > 0) {
+                        sizeState = nativeSize
+                        lastWindowedNormalSize = nativeSize
+                    }
+                }
+                currentWindowConfigurationForDispatch(impl)?.let { cfg ->
+                    fragmentContainer?.onResize(cfg.widthDp, cfg.heightDp)
+                    fragmentContainer?.onConfigurationChanged(cfg)
+                }
+            }
+            fragmentContainer?.ensureActiveFragmentStartedAndResumed()
             for (panelWin in _attachedPanelWindows.toList()) {
                 panelWin.syncToolModalAttachmentToNative()
                 if (panelWin.isVisible && panelWin.isWindowShown) {
@@ -1567,6 +1753,18 @@ open class Window(
         }
         windowVisibleState = false
         winImpl?.setVisible(false)
+    }
+
+    override fun hideToHeadless() {
+        if (hasShownVisiblyOnce && windowVisibleState) {
+            onFlushPersistentWindowState?.invoke()
+        }
+        headlessState = true
+        windowVisibleState = false
+        winImpl?.let { impl ->
+            impl.setHeadlessMode(true)
+            impl.setVisible(false)
+        }
     }
 
     @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)

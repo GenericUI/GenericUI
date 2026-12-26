@@ -39,12 +39,12 @@ open class FragmentTabContainer(
 
     var tabPosition: TabPosition
         get() = explicitTabPosition
-            ?: typedNative<TabContainerNativeImpl<*>>()?.defaultTabPosition
+            ?: readFromNativeUi<TabContainerNativeImpl<*>, TabPosition?>(null) { it.defaultTabPosition }
             ?: TabPosition.TOP
         set(value) {
             explicitTabPosition = value
             syncTabPositionClass(value)
-            typedNative<TabContainerNativeImpl<*>>()?.setTabPositionNative(value)
+            writeToNativeUi<TabContainerNativeImpl<*>> { it.setTabPositionNative(value) }
         }
 
     val isTabsOnTop: Boolean
@@ -81,17 +81,17 @@ open class FragmentTabContainer(
 
     var tabBarStyle: TabBarStyle
         get() = explicitTabBarStyle
-            ?: typedNative<TabContainerNativeImpl<*>>()?.defaultTabBarStyle
+            ?: readFromNativeUi<TabContainerNativeImpl<*>, TabBarStyle?>(null) { it.defaultTabBarStyle }
             ?: TabBarStyle.TABS
         set(value) {
             explicitTabBarStyle = value
-            typedNative<TabContainerNativeImpl<*>>()?.setTabBarStyleNative(value)
+            writeToNativeUi<TabContainerNativeImpl<*>> { it.setTabBarStyleNative(value) }
         }
 
     var fullWidthTabs: Boolean = false
         set(value) {
             field = value
-            typedNative<TabContainerNativeImpl<*>>()?.setFullWidthTabsNative(value)
+            writeToNativeUi<TabContainerNativeImpl<*>> { it.setFullWidthTabsNative(value) }
         }
 
     private var activeTabFadeHandle: AnimationHandle? = null
@@ -115,10 +115,10 @@ open class FragmentTabContainer(
             if (selectedEntry != null && resolveActiveFactory() != null) {
                 selectedEntry.hostContainer.ensureActiveFragmentStartedAndResumed()
             }
-            typedNative<TabContainerNativeImpl<*>>()?.setSelectedTabIndex(clamped, fadeTransition)
+            writeToNativeUi<TabContainerNativeImpl<*>> { it.setSelectedTabIndex(clamped, fadeTransition) }
             activeTabFadeHandle?.cancel()
             activeTabFadeHandle = null
-            val nativeSupportsFade = typedNative<TabContainerNativeImpl<*>>()?.supportsNativeFadeTransition == true
+            val nativeSupportsFade = readFromNativeUi<TabContainerNativeImpl<*>, Boolean>(false) { it.supportsNativeFadeTransition }
             val incomingHost = selectedEntry?.hostContainer
             if (fadeTransition && !nativeSupportsFade && previousIndex != clamped && incomingHost != null) {
                 incomingHost.style.opacity = 0f

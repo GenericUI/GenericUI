@@ -3,6 +3,7 @@ package com.nexustools.genericui.nativeimpl.shell
 import com.nexustools.genericui.core.AbstractContainerNativeImpl
 import com.nexustools.genericui.core.NativeImpl
 import com.nexustools.genericui.enums.window.DisplayCutoutMode
+import com.nexustools.genericui.enums.window.MenuBarDisplayMode
 import com.nexustools.genericui.enums.window.WindowState
 import com.nexustools.genericui.event.KeyEvent
 import com.nexustools.genericui.geometry.Point
@@ -66,6 +67,9 @@ interface WindowNativeImpl<out W> : AbstractContainerNativeImpl<W> {
     fun applyTitleBarInstructions(titleBar: TitleBar?)
     fun setMenuBarNative(menuBarImpl: MenuBarNativeImpl<*>?)
     fun setSuppressMobileMenuBarNavbar(suppress: Boolean) {}
+    fun setMenuBarDisplayMode(mode: MenuBarDisplayMode) {}
+    fun setMenuBarExpanded(expanded: Boolean) {}
+    fun setTitleBarCenterContent(content: NativeImpl<*>?) {}
     fun setNavBarNative(navBarImpl: NativeImpl<*>?)
     fun setBottomNavigationBarNative(bottomNavImpl: NativeImpl<*>?)
 
@@ -79,6 +83,11 @@ interface WindowNativeImpl<out W> : AbstractContainerNativeImpl<W> {
 
     fun showWindow()
     fun closeWindow()
+
+    val isHeadlessMode: Boolean
+        get() = false
+
+    fun setHeadlessMode(headless: Boolean) {}
 
     fun setOnWindowResize(listener: ((WindowConfiguration) -> Unit)?)
     fun setOnWindowStateChanged(listener: ((WindowState) -> Unit)?) {}

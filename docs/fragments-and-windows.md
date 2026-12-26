@@ -53,6 +53,12 @@ For every enabled backend target, `genericuiValidateApp` resolves `@MainAppFragm
 
 Both `IFragment`, `IWindow`, and `IApplication` support `launchFragment(fragmentClass, launchArgs, addToBackStack, launchMode)` backed by [`FragmentLaunchCoordinator`](../common/src/commonMain/kotlin/com/nexustools/genericui/component/fragment/FragmentLaunchCoordinator.kt) across `SAME_WINDOW`, `CLEAR_TASK`, `NEW_WINDOW`, `NEW_PANEL_WINDOW`, and `NEW_DIALOG_WINDOW`.
 
+### Fragment Lifecycle Ordering Guarantee
+
+Fragment startup follows a strict ordered lifecycle across all backends:
+1. **`onCreate(savedState)`**: Invoked **after** theme initialization, window creation, stylesheet registration, and `dispatchAppPrepared`, and strictly **before** `mainWindow.show()` (`isWindowShown == false`). Build the fragment's initial component tree and bind state here.
+2. **`onStart()` / `onResume()`**: Invoked strictly **after** `mainWindow.show()` has completed with `isWindowShown == true`, guaranteeing the native window and peer hierarchy are realized and visible.
+
 ---
 
 ## 4. `IWindow`, `isAlwaysOnTop`, Client-Viewport `aspectRatio`, & `TitleCapabilities`

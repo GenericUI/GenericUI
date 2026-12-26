@@ -923,14 +923,106 @@ open class TabbedFragment(
         return true
     }
 
+    /**
+     * Attaches an already-live [fragment] as a tab described by [spec], detaching it from any prior
+     * [FragmentContainer] or headless [Window] WITHOUT destroying it and preserving its native peer.
+     */
+    fun attachTabFragment(
+        spec: TabItemSpec,
+        fragment: Fragment,
+        selectImmediately: Boolean = true
+    ): TabItemSpec {
+        ensurePersistenceInitialized()
+        val priorContainer = fragment.fragmentHost as? com.nexustools.genericui.component.fragment.FragmentContainer
+        if (priorContainer != null && priorContainer.currentFragment === fragment) {
+            priorContainer.detachCurrentFragment()
+        } else {
+            val priorParent = fragment.parent
+            if (priorParent is AbstractContainer && priorParent !== stageContainer) {
+                priorParent.removeChildPreservingNativePeer(fragment)
+            }
+            fragment.attachedWindow = null
+            fragment.attachedIWindow = null
+            fragment.fragmentHost = null
+        }
+        com.nexustools.genericui.component.fragment.FragmentLaunchCoordinator.closeEmptyHeadlessWindowFor(fragment)
+
+        val existingIdx = tabSpecs.indexOfFirst { it.tabId == spec.tabId }
+        if (existingIdx >= 0) {
+            tabSpecs[existingIdx] = spec
+        } else {
+            tabSpecs.add(spec)
+            onTabOpened?.invoke(spec)
+        }
+        tabFragments[spec.tabId] = fragment
+
+        if (selectImmediately || activeTabId == null) {
+            selectTabInternal(spec.tabId, persistSelection = true)
+        } else {
+            rebuildChrome()
+        }
+        return spec
+    }
+
+    /**
+     * Detaches the tab with [tabId] from this [TabbedFragment] and returns its live [Fragment]
+     * WITHOUT calling `performDestroy()` and preserving its native peer.
+     */
+    fun detachTabFragment(tabId: String, forceClosePinned: Boolean = false): Fragment? {
+        val idx = tabSpecs.indexOfFirst { it.tabId == tabId }
+        if (idx < 0) return null
+        val spec = tabSpecs[idx]
+        if (!spec.closable) return null
+        if (spec.pinned && !forceClosePinned) return null
+        if (tabSpecs.size <= 1 && !config.allowCloseLastTab) return null
+
+        tabSpecs.removeAt(idx)
+        val removedFragment = tabFragments.remove(tabId)
+        val wasActive = activeTabId == tabId
+
+        if (removedFragment != null && stageContainer.children.contains(removedFragment)) {
+            stageContainer.removeChildPreservingNativePeer(removedFragment)
+        }
+        if (removedFragment != null) {
+            removedFragment.attachedWindow = null
+            removedFragment.attachedIWindow = null
+            removedFragment.fragmentHost = null
+        }
+
+        if (wasActive) {
+            if (tabSpecs.isNotEmpty()) {
+                val nextIdx = idx.coerceAtMost(tabSpecs.lastIndex)
+                val nextSpec = tabSpecs[nextIdx]
+                selectTab(nextSpec.tabId)
+            } else {
+                activeTabId = null
+                val persistKey = config.persistLastActiveTabKey
+                if (!persistKey.isNullOrBlank()) {
+                    getPreferenceStore().remove(persistKey)
+                }
+                rebuildChrome()
+                syncOverviewVisibility()
+                syncBuiltInPrimaryFieldTextFromActiveTab()
+                onActiveTabChanged?.invoke(null, null, null)
+            }
+        } else {
+            rebuildChrome()
+        }
+
+        onTabClosed?.invoke(spec)
+        return removedFragment
+    }
+
     /** Updates the display title (and optional subtitle) of [tabId] in place, returning `true` if the tab was found. */
     fun updateTabTitle(tabId: String, newTitle: String, newSubtitle: String? = null): Boolean {
         val idx = tabSpecs.indexOfFirst { it.tabId == tabId }
         if (idx < 0) return false
         val current = tabSpecs[idx]
+        val resolvedSubtitle = newSubtitle ?: current.subtitle
+        if (current.title == newTitle && current.subtitle == resolvedSubtitle) return true
         val updated = current.copy(
             title = newTitle,
-            subtitle = newSubtitle ?: current.subtitle
+            subtitle = resolvedSubtitle
         )
         tabSpecs[idx] = updated
         val ref = tabHeaderRefs[tabId]
@@ -973,7 +1065,9 @@ open class TabbedFragment(
     fun updateTabBadge(tabId: String, badgeText: String?): Boolean {
         val idx = tabSpecs.indexOfFirst { it.tabId == tabId }
         if (idx < 0) return false
-        val updated = tabSpecs[idx].copy(badgeText = badgeText)
+        val current = tabSpecs[idx]
+        if (current.badgeText == badgeText) return true
+        val updated = current.copy(badgeText = badgeText)
         tabSpecs[idx] = updated
         val ref = tabHeaderRefs[tabId]
         if (ref != null) {
@@ -985,13 +1079,41 @@ open class TabbedFragment(
                 return true
             }
             val existingBadge = ref.badgeLabel
-            if (existingBadge != null && !badgeText.isNullOrBlank()) {
-                existingBadge.text = badgeText
-                if (isMobileTabOverviewOpen) {
-                    rebuildMobileOverviewGrid()
+            if (badgeText.isNullOrBlank()) {
+                if (existingBadge != null) {
+                    existingBadge.isVisible = false
+                    ref.itemContainer.removeChild(existingBadge)
+                    ref.badgeLabel = null
                 }
-                return true
+            } else if (existingBadge != null) {
+                existingBadge.text = badgeText
+                existingBadge.isVisible = true
+            } else {
+                val palette = resolveChromiumPalette()
+                val textColor = if (ref.isActive) palette.activeText else palette.inactiveText
+                val newBadge = Label(badgeText).apply {
+                    maxLines = 1
+                    addClass("gui-tab-badge")
+                    style.update {
+                        color = textColor
+                        fontSize = CssLength.px(11f)
+                        pointerEvents = CssPointerEvents.NONE
+                    }
+                }
+                val closeBtn = ref.closeButton
+                val insertIndex = if (closeBtn != null) {
+                    val closeIdx = ref.itemContainer.children.indexOf(closeBtn)
+                    if (closeIdx >= 0) closeIdx else ref.itemContainer.children.size
+                } else {
+                    ref.itemContainer.children.size
+                }
+                ref.itemContainer.addChild(newBadge, insertIndex)
+                ref.badgeLabel = newBadge
             }
+            if (isMobileTabOverviewOpen) {
+                rebuildMobileOverviewGrid()
+            }
+            return true
         }
         rebuildChrome()
         return true
@@ -1010,7 +1132,16 @@ open class TabbedFragment(
     ): Boolean {
         val idx = tabSpecs.indexOfFirst { it.tabId == tabId }
         if (idx < 0) return false
-        val updated = tabSpecs[idx].copy(
+        val current = tabSpecs[idx]
+        if (
+            current.iconUrl == iconUrl &&
+            current.iconRes == iconRes &&
+            current.iconImage === iconImage &&
+            current.tintIconToTheme == tintIconToTheme
+        ) {
+            return true
+        }
+        val updated = current.copy(
             iconUrl = iconUrl,
             iconRes = iconRes,
             iconImage = iconImage,
@@ -1486,6 +1617,10 @@ open class TabbedFragment(
             } finally {
                 updatingManagedTitleBar = false
             }
+        }
+
+        if (config.chromeStyle == TabbedChromeStyle.CHROMIUM) {
+            targetTb.heightPx = 44
         }
 
         desktopTabStripContainer.isVisible = true
@@ -2097,8 +2232,8 @@ open class TabbedFragment(
             alignItems = AlignItems.END
             justifyContent = JustifyContent.START
             gap = CssLength.px(2)
-            minHeight = CssLength.px(38)
-            padding = if (embeddedInTitleBar) CssEdgeLengths.px(4, 6, 0, 6) else CssEdgeLengths.px(4, 8, 0, 8)
+            minHeight = CssLength.px(44)
+            padding = if (embeddedInTitleBar) CssEdgeLengths.px(8, 10, 0, 8) else CssEdgeLengths.px(6, 8, 0, 8)
             margin = CssEdgeLengths.ZERO
             flexGrow = if (embeddedInTitleBar) 1f else null
         }
@@ -2264,11 +2399,11 @@ open class TabbedFragment(
                 flexDirection = FlexDirection.ROW
                 alignItems = AlignItems.CENTER
                 justifyContent = JustifyContent.BETWEEN
-                gap = CssLength.px(7)
-                minWidth = CssLength.px(if (spec.pinned) 56 else 108)
+                gap = CssLength.px(8)
+                minWidth = CssLength.px(if (spec.pinned) 60 else 120)
                 maxWidth = CssLength.px(if (spec.pinned) 140 else 224)
                 height = CssLength.px(if (connectBottom) 34 else 30)
-                padding = CssEdgeLengths.px(0, if (canClose) 8 else 12, 0, 10)
+                padding = CssEdgeLengths.px(0, if (canClose) 14 else 18, 0, 16)
                 margin = CssEdgeLengths.ZERO
                 marginBottom = if (connectBottom) CssLength.ZERO else CssLength.px(3)
                 borderRadius = if (connectBottom) {

@@ -132,3 +132,20 @@ genericui {
 | **Web (`wasmJs` + `js`)** | `./gradlew developmentWeb` | `./gradlew productionWeb` |
 
 Native desktop builds link shared libraries per layer (`libgenericui.{dylib,so}` / `genericui.dll`, `libgenericui-{macos,gtk,kde}.*` / `genericui-windows.dll`, and enabled `genericui-ext-*` / `njs` / `genericui-tests`) staged in `<App>.app/Contents/Frameworks/` on macOS and flat alongside the executables (`main` + optional `serviceworker`) on Linux and Windows; Swing JARs, Android APKs (16KB page-aligned `.so` payloads), iOS/iPadOS frameworks, and Web bundles remain integrated in their application packages.
+
+---
+
+## 7. 10-Backend UI-Thread Binding & `requiresUiThreadNativePeerLifecycle` Matrix
+
+| Backend Target | UI Thread Binding | `requiresUiThreadNativePeerLifecycle` | Notes |
+| :--- | :--- | :---: | :--- |
+| **`Windows`** | Win32 window thread (message loop `HWND`) | `true` | Peer creation, mutation, and disposal are strictly affinity-bound to the Win32 UI thread. |
+| **`MacOS`** | AppKit main thread (`NSApplication` / `dispatch_get_main_queue`) | `true` | All `NSView`/`NSControl`/`NSWindow` operations execute on the main thread. |
+| **`Gtk`** | GLib/GTK main loop thread | `true` | `GtkWidget*` peers require the GTK main thread. |
+| **`Kde`** | Qt6 GUI main thread (`QApplication`) | `true` | `QWidget*` peers require the Qt GUI thread. |
+| **`Swing`** | AWT Event Dispatch Thread (`EventQueue`) | `true` | Backed by `JvmUiThreadDispatcherBase` with `creatorThread` headless identity fallback and FIFO `drainUiQueue()`. |
+| **`Curses`** | Terminal driver thread | `false` | Inherits strict UI-thread identity from `DefaultUiThreadDispatcherNativeImpl`. |
+| **`Android`** | Android main `Looper` / `Handler` | `true` | Backed by `JvmUiThreadDispatcherBase` with `creatorThread` headless identity fallback in Robolectric. |
+| **`IOS`** | UIKit main thread | `true` | All `UIView`/`UIWindow` operations execute on the main thread. |
+| **`IPadOS`** | UIKit main thread (`UIWindowScene`) | `true` | All `UIView`/`UIWindowScene` operations execute on the main thread. |
+| **`Web`** | Browser main event loop | `false` | Single-threaded cooperative DOM execution. |

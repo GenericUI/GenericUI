@@ -1250,11 +1250,11 @@ open class Application(
                 }
             }
             applyActiveStyleSheetsToRootContent()
-            onApplicationStarted()
-            applyActiveStyleSheetsToRootContent()
             if (!suppressInitialMainWindowShow && (!mainWindow.isWindowShown || mainWindow.realizedFactory !== factory)) {
                 mainWindow.show(factory)
             }
+            onApplicationStarted()
+            applyActiveStyleSheetsToRootContent()
             GenericUiExtensionRegistry.dispatchAppEventLoopStarted(this, factory)
             finishSplashScreen()
             checkExitIfNoFragmentsOpen()
@@ -1310,7 +1310,7 @@ open class Application(
         val mainHasOpenFragment = !suppressInitialMainWindowShow &&
             !mainWindow.isDisposed &&
             mainWindow.isWindowShown &&
-            mainWindow.isVisible &&
+            (mainWindow.isVisible || mainWindow.isHeadless) &&
             mainWindow.fragmentContainer?.currentFragment != null
         if (mainHasOpenFragment) return true
         if (mainWindow.attachedDialogWindows.any {

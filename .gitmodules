@@ -22,3 +22,6 @@
 [submodule "lib/knode"]
 	path = lib/knode
 	url = https://github.com/NexusTools/knode.git
+[submodule "nodejs"]
+	path = nodejs
+	url = https://github.com/GenericUI/NodeJS.git

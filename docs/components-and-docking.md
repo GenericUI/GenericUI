@@ -11,6 +11,11 @@ This guide covers GenericUI's native widget catalog, helper fragments (`Fragment
 
 All components inherit from `AbstractComponent` (or `Container` for layout parents) and resolve their platform `NativeImpl` lazily via **Deferred Upward `NativeImpl` Resolution**.
 
+### Thread-Safe Property Access & Detached vs. Mounted Subtrees
+
+- **Detached Construction (`nativeImpl == null`)**: While a component is detached from any realized `Window`/`Application`, property reads and writes operate purely on Kotlin backing state with zero UI-thread dispatch overhead.
+- **Mounted Subtrees (`nativeImpl != null`)**: Once attached and realized, component property setters and getters transparently marshal native peer access onto the UI thread via `AbstractComponent.writeToNativeUi` (async enqueue when off-UI) and `AbstractComponent.readFromNativeUi` (synchronous blocking read when off-UI), so consumers can safely mutate mounted component properties from logic-thread callbacks and coroutines without manual `withUiThread` boilerplate.
+
 ### 1.1 Layout, MDI, Table, & Navigation Containers
 - **`VStack` / `HStack` (`VBox` / `HBox`) & `FlexBox`**: Vertical and horizontal linear flex containers with `SpacingScale` gap, alignment controls, and multi-line wrapping support (`FlexWrap.WRAP`, `FlexWrap.WRAP_REVERSE`, `FlexWrap.NOWRAP`). When `wrap = FlexWrap.WRAP` is set on `HStack` or `FlexBox`, child controls wrap cleanly onto multiple horizontal rows whenever their cumulative width exceeds the available container width.
 - **`Grid` / `Row` / `Col`**: Bootstrap 12-column responsive grid layout containers.

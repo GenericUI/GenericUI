@@ -18,14 +18,16 @@ open class ScrollFragment : Fragment() {
     override val defaultOverflowBehavior: OverflowBehavior
         get() = OverflowBehavior.AUTO
 
+    @kotlin.concurrent.Volatile
     private var cachedScrollX: Int = 0
+    @kotlin.concurrent.Volatile
     private var cachedScrollY: Int = 0
 
     override val scrollX: Int
-        get() = typedNative<AbstractContainerNativeImpl<*>>()?.getScrollX() ?: cachedScrollX
+        get() = readFromNativeUi<AbstractContainerNativeImpl<*>, Int>(cachedScrollX) { it.getScrollX() }
 
     override val scrollY: Int
-        get() = typedNative<AbstractContainerNativeImpl<*>>()?.getScrollY() ?: cachedScrollY
+        get() = readFromNativeUi<AbstractContainerNativeImpl<*>, Int>(cachedScrollY) { it.getScrollY() }
 
     private var onScrollHandler: ((scrollX: Int, scrollY: Int) -> Unit)? = null
 
@@ -47,14 +49,16 @@ open class ScrollFragment : Fragment() {
     }
 
     override fun scrollTo(x: Int, y: Int, smooth: Boolean) {
-        cachedScrollX = x.coerceAtLeast(0)
-        cachedScrollY = y.coerceAtLeast(0)
-        typedNative<ScrollViewNativeImpl<*>>()?.setScrollPosition(cachedScrollX, cachedScrollY, smooth)
-        onScrollHandler?.invoke(cachedScrollX, cachedScrollY)
+        val clampedX = x.coerceAtLeast(0)
+        val clampedY = y.coerceAtLeast(0)
+        cachedScrollX = clampedX
+        cachedScrollY = clampedY
+        writeToNativeUi<ScrollViewNativeImpl<*>> { it.setScrollPosition(clampedX, clampedY, smooth) }
+        onScrollHandler?.invoke(clampedX, clampedY)
     }
 
     fun scrollToBottom() {
-        typedNative<ScrollViewNativeImpl<*>>()?.scrollToBottom()
+        writeToNativeUi<ScrollViewNativeImpl<*>> { it.scrollToBottom() }
     }
 
     fun onScroll(handler: (scrollX: Int, scrollY: Int) -> Unit) {

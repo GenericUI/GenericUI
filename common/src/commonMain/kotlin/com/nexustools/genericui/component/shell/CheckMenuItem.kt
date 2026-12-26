@@ -25,8 +25,8 @@ class CheckMenuItem(
 
     override fun setChecked(checked: Boolean) {
         checkedState = checked
-        typedNative<MenuItemNativeImpl<*>>()?.setChecked(checked)
+        writeToNativeUi<MenuItemNativeImpl<*>> { it.setChecked(checked) }
     }
 
-    override fun isChecked(): Boolean = typedNative<MenuItemNativeImpl<*>>()?.isChecked() ?: checkedState
+    override fun isChecked(): Boolean = readFromNativeUi<MenuItemNativeImpl<*>, Boolean>(checkedState) { it.isChecked() }
 }

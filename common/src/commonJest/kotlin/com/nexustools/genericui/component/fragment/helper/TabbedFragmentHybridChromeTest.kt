@@ -368,7 +368,7 @@ private class HybridFakeFactory(
     override fun createDropdown(): DropdownNativeImpl<*> = unsupported()
     override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unsupported()
     override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported()
-    override fun createSelect(): SelectNativeImpl<*> = unsupported()
+    override fun createSelect(editable: Boolean): SelectNativeImpl<*> = unsupported()
     override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
     override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
     override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported()
@@ -875,9 +875,10 @@ val tabbedFragmentHybridChromeSuite: JestSuiteNode = jestSuite("TabbedFragmentHy
         expect(tabbed.desktopTabStripContainer.style.backgroundColor).toEqual(RgbaColor.TRANSPARENT)
         expect(tabbed.tabNavbarSlotContainer.glassSurfaceStyle).toEqual(GlassSurfaceStyle.REGULAR)
         expect(tabbed.tabNavbarSlotContainer.isFloatingGlassChrome).toBe(true)
-        expect(tabbed.tabNavbarSlotContainer.style.backgroundColor).toEqual(RgbaColor.TRANSPARENT)
         val activeTab = tabbed.desktopTabStripContainer.children.filterIsInstance<StyledContainer>()
             .single { it.hasClass("gui-tab-item--active") }
+        expect((tabbed.tabNavbarSlotContainer.style.backgroundColor?.a ?: 255) < 255).toBe(true)
+        expect(tabbed.tabNavbarSlotContainer.style.backgroundColor).toEqual(activeTab.style.backgroundColor)
         expect((activeTab.style.backgroundColor?.a ?: 255) < 255).toBe(true)
         tabbed.dispose()
 

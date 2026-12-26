@@ -5,6 +5,7 @@ import com.nexustools.genericui.core.GenericUI
 import com.nexustools.genericui.enums.dialog.FileBrowserMode
 import com.nexustools.genericui.exception.DirectorySelectionUnsupportedException
 import com.nexustools.genericui.exception.NativeUninitializedException
+import com.nexustools.genericui.nativeimpl.dialog.FileBrowserDialogNativeImpl
 import com.nexustools.genericui.nativeimpl.shell.WindowNativeImpl
 import com.nexustools.knode.io.KNodeReadable
 import com.nexustools.knode.io.KNodeWritable
@@ -68,7 +69,8 @@ open class FileBrowserDialog(
             throw DirectorySelectionUnsupportedException(factory.backendTarget.displayName)
         }
         val request = toRequest()
-        factory.createFileBrowserDialog().showFileBrowser(
+        val dialogPeer = nativeDialogFactoryOverride?.invoke() ?: factory.createFileBrowserDialog()
+        dialogPeer.showFileBrowser(
             parentWindow = ownerWindow?.nativeImpl as? WindowNativeImpl<*>,
             request = request,
             callback = callback
@@ -148,6 +150,12 @@ open class FileBrowserDialog(
     }
 
     companion object {
+        var nativeDialogFactoryOverride: (() -> FileBrowserDialogNativeImpl)? = null
+
+        fun resetNativeDialogFactoryOverride() {
+            nativeDialogFactoryOverride = null
+        }
+
         suspend fun openReadableFromFileDialog(
             title: String = "Open File",
             initialDirectory: String? = null,

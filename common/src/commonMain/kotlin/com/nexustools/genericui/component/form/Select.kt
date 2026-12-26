@@ -42,10 +42,13 @@ open class Select(
 
     var onSelectionChanged: ((String) -> Unit)? = null
 
+    protected open val preserveCustomSelectionOnOptionsChange: Boolean
+        get() = false
+
     fun setOptions(newOptions: List<SelectOption>): Select = apply {
         _options.clear()
         _options.addAll(newOptions)
-        if (selectedValueState == null || _options.none { it.value == selectedValueState }) {
+        if (!preserveCustomSelectionOnOptionsChange && (selectedValueState == null || _options.none { it.value == selectedValueState })) {
             selectedValueState = _options.firstOrNull()?.value
         }
         val optionsSnapshot = _options.map { it.value to it.label }
@@ -60,7 +63,7 @@ open class Select(
 
     fun addOption(value: String, label: String = value): Select = apply {
         _options.add(SelectOption(value, label))
-        if (selectedValueState == null) {
+        if (selectedValueState == null && !preserveCustomSelectionOnOptionsChange) {
             selectedValueState = value
         }
         val optionsSnapshot = _options.map { it.value to it.label }
@@ -74,7 +77,7 @@ open class Select(
     }
 
     protected override fun createNativeImpl(factory: NativeFactory): SelectNativeImpl<*> =
-        factory.createSelect()
+        factory.createSelect(editable = false)
 
     override fun syncStateToNative() {
         super.syncStateToNative()

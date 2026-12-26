@@ -42,7 +42,7 @@ open class EditableTab(
     var isEditable: Boolean = isEditable
         set(value) {
             field = value
-            typedNative<TabNativeImpl<*>>()?.setEditableNative(value)
+            writeToNativeUi<TabNativeImpl<*>> { it.setEditableNative(value) }
             ownerNotifyUpdated?.invoke(this)
         }
 

@@ -85,6 +85,9 @@ interface NativeFactory {
     val supportsMultipleWindows: Boolean
         get() = true
 
+    val supportsHeadlessWindowMode: Boolean
+        get() = false
+
     val supportsDialogWindows: Boolean
         get() = true
 
@@ -253,7 +256,7 @@ interface NativeFactory {
         multiline: Boolean = false,
         classPrefix: String = if (multiline) "styled-textarea" else "styled-textfield"
     ): StyledTextInputNativeImpl<*>
-    fun createSelect(): SelectNativeImpl<*>
+    fun createSelect(editable: Boolean = false): SelectNativeImpl<*>
     fun createCheckbox(switchStyle: Boolean = false, radioStyle: Boolean = false): CheckboxNativeImpl<*>
     fun createRangeSlider(): RangeSliderNativeImpl<*>
 

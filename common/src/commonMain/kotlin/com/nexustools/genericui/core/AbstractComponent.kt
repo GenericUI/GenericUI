@@ -1034,18 +1034,57 @@ abstract class AbstractComponent(
     }
 
     protected inline fun runOnNativeUi(crossinline block: (NativeImpl<*>) -> Unit) {
+        if (isDisposed) return
         val impl = nativeImpl ?: return
         if (!GenericUiThreading.isOnUiThread() && GenericUiThreading.isSplitThreadingEnabled) {
             GenericUiThreading.runOnUi {
-                block(impl)
+                if (!isDisposed) {
+                    val currentImpl = nativeImpl ?: impl
+                    block(currentImpl)
+                }
             }
         } else {
             block(impl)
         }
     }
 
-    internal inline fun <T> runNativePeerLifecycleOnUiIfRequired(crossinline block: () -> T): T {
-        val requiresUi = (resolveActiveFactory() ?: GenericUI.activeFactory)
+    protected inline fun <reified T : NativeImpl<*>> writeToNativeUi(crossinline block: (T) -> Unit) {
+        if (isDisposed) return
+        val current = nativeImpl
+        if (current == null && resolveActiveFactory() == null) return
+        if (GenericUiThreading.isOnUiThread() || !GenericUiThreading.isSplitThreadingEnabled) {
+            (current as? T)?.let(block)
+        } else {
+            GenericUiThreading.runOnUi {
+                if (!isDisposed) {
+                    (nativeImpl as? T)?.let(block)
+                }
+            }
+        }
+    }
+
+    protected inline fun <reified T : NativeImpl<*>, R> readFromNativeUi(default: R, crossinline block: (T) -> R): R {
+        if (isDisposed) return default
+        val current = nativeImpl ?: return default
+        return if (GenericUiThreading.isOnUiThread() || !GenericUiThreading.isSplitThreadingEnabled) {
+            (current as? T)?.let(block) ?: default
+        } else {
+            GenericUiThreading.runOnUiSync {
+                if (isDisposed) {
+                    default
+                } else {
+                    (nativeImpl as? T)?.let(block) ?: default
+                }
+            }
+        }
+    }
+
+    protected inline fun <T> runNativePeerLifecycleOnUiIfRequired(crossinline block: () -> T): T {
+        val activeFactory = resolveActiveFactory()
+        if (activeFactory == null && nativeImpl == null) {
+            return block()
+        }
+        val requiresUi = (activeFactory ?: GenericUI.activeFactory)
             ?.requiresUiThreadNativePeerLifecycle == true
         return if (requiresUi && GenericUiThreading.isSplitThreadingEnabled && !GenericUiThreading.isOnUiThread()) {
             GenericUiThreading.runOnUiSync { block() }

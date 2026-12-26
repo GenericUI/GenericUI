@@ -43,7 +43,7 @@ object DaemonGuiExtensionContributor : GenericUiExtensionContributor {
         ":extensions:data:schema"
     )
 
-    override val requiredKNodeExtensions: List<String> = listOf("daemon")
+    override val requiredKNodeExtensions: List<String> = listOf("daemon", "nulllogger")
 
     override val requiredKNodeBuiltins: List<String> = listOf("fs", "path", "os", "child_process")
 
@@ -67,10 +67,11 @@ object DaemonGuiExtensionContributor : GenericUiExtensionContributor {
         )
 
     override fun requiredBuiltinModules(context: KNodeExtensionBuildContext): List<String> {
+        if (!isEnabled(context)) return emptyList()
         val delegated = ServiceWorkerExtensionContributor.requiredBuiltinModules(
             delegatedKNodeContext(context)
         )
-        return (delegated + listOf("fs", "path", "os", "child_process")).distinct()
+        return (delegated + requiredKNodeBuiltins).distinct()
     }
 
     override fun validate(context: ExtensionBuildContext, symbols: List<GenericUiDiscoveredSymbol>) {
@@ -222,7 +223,9 @@ object DaemonGuiExtensionContributor : GenericUiExtensionContributor {
     }
 
     private fun isAppleMobileScope(scope: GenericUiVariantScope): Boolean {
-        return scope.name == "IOS" || scope.name == "IPADOS"
+        return scope == GenericUiVariantScope.IOS ||
+            scope == GenericUiVariantScope.IPADOS ||
+            scope == GenericUiVariantScope.IOS_COMMON
     }
 
     private fun escapeKotlinString(value: String): String = buildString(value.length) {

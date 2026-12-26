@@ -23,6 +23,8 @@ abstract class JvmUiThreadDispatcherBase(
     isSplitThreadingEnabled = true
 ) {
 
+    private val creatorThread: Thread = Thread.currentThread()
+
     @Volatile
     private var logicWorkerThread: Thread? = null
 
@@ -90,7 +92,7 @@ abstract class JvmUiThreadDispatcherBase(
         if (uiBlockingOverrideDepth > 0) return true
         if (isOnLogicThread()) return false
         if (canPostToToolkitUiThread()) return isOnToolkitMainThread()
-        if (logicWorkerThread != null) return true
+        if (logicWorkerThread != null) return Thread.currentThread() === creatorThread
         return isOnToolkitMainThread() || super.isOnUiThread()
     }
 

@@ -870,9 +870,13 @@ val wave13ApkIconsSvgAndWindowsResSuite: JestSuiteNode = jestSuite(
                         }
                         0 to "ok"
                     }
-                    joined.contains("com.android.tools.r8.D8") -> {
+                    (joined.contains("com.android.tools.r8.D8") || joined.contains("com.android.tools.r8.R8")) -> {
                         val argsFile = File(cmd.last().removePrefix("@"))
                         val lines = argsFile.readLines()
+                        val mapIdx = lines.indexOf("--pg-map-output")
+                        if (mapIdx >= 0 && mapIdx + 1 < lines.size) {
+                            File(lines[mapIdx + 1]).apply { parentFile?.mkdirs(); writeText("# mapping\n") }
+                        }
                         val outIdx = lines.indexOf("--output")
                         val dexOut = File(lines[outIdx + 1]).apply { mkdirs() }
                         val descriptors = listOf(

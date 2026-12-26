@@ -373,7 +373,7 @@ private class W5FLFactory(
     override fun createDropdown(): DropdownNativeImpl<*> = unused()
     override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unused()
     override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unused()
-    override fun createSelect(): SelectNativeImpl<*> = unused()
+    override fun createSelect(editable: Boolean): SelectNativeImpl<*> = unused()
     override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unused()
     override fun createRangeSlider(): RangeSliderNativeImpl<*> = unused()
     override fun createBottomNavigationBar(): BottomNavigationBarNativeImpl<*> = unused()

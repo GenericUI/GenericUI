@@ -29,7 +29,7 @@ class Menu(
             if (value != null) {
                 iconState = null
             }
-            typedNative<MenuNativeImpl<*>>()?.setIcon(iconState ?: value?.let { ResourceResolver.getUrl(it) })
+            writeToNativeUi<MenuNativeImpl<*>> { it.setIcon(iconState ?: value?.let { ResourceResolver.getUrl(it) }) }
             notifyMenuMutated()
         }
     internal var onMenuMutated: (() -> Unit)? = null
@@ -51,7 +51,7 @@ class Menu(
         set(value) {
             if (field == value) return
             field = value
-            typedNative<MenuNativeImpl<*>>()?.setInlineSection(value)
+            writeToNativeUi<MenuNativeImpl<*>> { it.setInlineSection(value) }
             notifyMenuMutated()
         }
 
@@ -74,11 +74,11 @@ class Menu(
 
     fun setLabel(label: String) {
         labelState = label
-        typedNative<MenuNativeImpl<*>>()?.setLabel(label)
+        writeToNativeUi<MenuNativeImpl<*>> { it.setLabel(label) }
         notifyMenuMutated()
     }
 
-    fun getLabel(): String = typedNative<MenuNativeImpl<*>>()?.getLabel() ?: labelState
+    fun getLabel(): String = readFromNativeUi<MenuNativeImpl<*>, String>(labelState) { it.getLabel() }
 
     fun setIcon(icon: String?) {
         if (iconRes != null) {
@@ -90,7 +90,7 @@ class Menu(
             }
         }
         iconState = icon
-        typedNative<MenuNativeImpl<*>>()?.setIcon(icon)
+        writeToNativeUi<MenuNativeImpl<*>> { it.setIcon(icon) }
         notifyMenuMutated()
     }
 
@@ -99,7 +99,7 @@ class Menu(
     }
 
     fun getIcon(): String? =
-        typedNative<MenuNativeImpl<*>>()?.getIcon()
+        readFromNativeUi<MenuNativeImpl<*>, String?>(null) { it.getIcon() }
             ?: iconState
             ?: iconRes?.let { ResourceResolver.getUrl(it) }
 

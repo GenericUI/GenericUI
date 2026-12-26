@@ -30,14 +30,14 @@ open class LazyGrid(
     var columns: Int = columns.coerceAtLeast(1)
         set(value) {
             field = value.coerceAtLeast(1)
-            typedNative<LazyGridNativeImpl<*>>()?.setColumns(field)
+            writeToNativeUi<LazyGridNativeImpl<*>> { it.setColumns(field) }
             refreshLazyViewport()
         }
 
     var minColumnWidthPx: Int = 0
         set(value) {
             field = value.coerceAtLeast(0)
-            typedNative<LazyGridNativeImpl<*>>()?.setMinColumnWidthPx(field)
+            writeToNativeUi<LazyGridNativeImpl<*>> { it.setMinColumnWidthPx(field) }
             refreshLazyViewport()
         }
 
@@ -134,7 +134,7 @@ open class LazyGrid(
             this.scrollOffsetPx = (contextRow * estimatedRowHeightPx).coerceAtLeast(0f)
             this.viewportHeightPx = clampedExtent
             val window = refreshLazyViewport()
-            typedNative<LazyGridNativeImpl<*>>()?.scrollToIndex(targetIdx)
+            writeToNativeUi<LazyGridNativeImpl<*>> { it.scrollToIndex(targetIdx) }
             return@withLock window
         }
         if (clampedScroll > 0f) {
@@ -153,7 +153,7 @@ open class LazyGrid(
             val contextRow = ((targetIdx / columns) - 1).coerceAtLeast(0)
             this.scrollOffsetPx = (contextRow * estimatedRowHeightPx).coerceAtLeast(0f)
             refreshLazyViewport()
-            typedNative<LazyGridNativeImpl<*>>()?.scrollToIndex(targetIdx)
+            writeToNativeUi<LazyGridNativeImpl<*>> { it.scrollToIndex(targetIdx) }
         }
     }
 

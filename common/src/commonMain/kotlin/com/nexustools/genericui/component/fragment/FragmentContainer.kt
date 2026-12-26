@@ -180,6 +180,26 @@ open class FragmentContainer(
         }
     }
 
+    /**
+     * Detaches [currentFragment] from this container via [removeChildPreservingNativePeer] WITHOUT
+     * calling `performDestroy()`, leaving the live fragment (and its native peer) intact for transfer
+     * to another container or window.
+     */
+    fun detachCurrentFragment(): Fragment? {
+        return runNativePeerLifecycleOnUiIfRequired {
+            val outgoing = currentFragment ?: return@runNativePeerLifecycleOnUiIfRequired null
+            outgoing.attachedWindow = null
+            outgoing.attachedIWindow = null
+            outgoing.fragmentHost = null
+            if (children.contains(outgoing)) {
+                removeChildPreservingNativePeer(outgoing)
+            }
+            currentFragment = null
+            lastFragmentAppliedCustomChrome = false
+            outgoing
+        }
+    }
+
     private fun clearAndDestroyStack(stack: MutableList<StackEntry>) {
         for (entry in stack) {
             if (entry.fragment !== currentFragment) {

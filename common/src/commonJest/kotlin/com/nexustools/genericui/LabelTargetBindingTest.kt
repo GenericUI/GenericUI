@@ -351,7 +351,7 @@ private class TargetRecordingFactory(override val backendTarget: BackendTarget) 
         FakeTextInputNativeImpl("form-control").also { textInputImpls.add(it) }
     override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> =
         FakeStyledTextInputNativeImpl(classPrefix)
-    override fun createSelect(): SelectNativeImpl<*> = FakeSelectNativeImpl()
+    override fun createSelect(editable: Boolean): SelectNativeImpl<*> = FakeSelectNativeImpl()
     override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = FakeCheckboxNativeImpl()
     override fun createRangeSlider(): RangeSliderNativeImpl<*> = FakeRangeSliderNativeImpl()
     override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported()

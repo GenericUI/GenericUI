@@ -2,9 +2,12 @@ package com.nexustools.genericui.plugin
 
 import com.nexustools.genericui.plugin.spi.DaemonGuiExtensionContributor
 import com.nexustools.genericui.plugin.spi.ExtensionBuildContext
+import com.nexustools.genericui.plugin.spi.GenericUiExtensionContributorRegistry
 import com.nexustools.genericui.plugin.spi.RemoteExtensionContributor
 import com.nexustools.genericui.plugin.spi.ServiceWorkerExtensionContributor
+import com.nexustools.knode.gradle.KNodeExtensionsConfig
 import com.nexustools.knode.gradle.spi.KNodeExtensionBuildContext
+import com.nexustools.knode.gradle.spi.KNodeExtensionContributorRegistry
 import com.nexustools.knode.jest.dsl.JestSuite
 import com.nexustools.knode.jest.dsl.JestSuiteNode
 import com.nexustools.knode.jest.dsl.jestSuite
@@ -78,6 +81,21 @@ val daemonGuiExtensionPluginSuite: JestSuiteNode = jestSuite("DaemonGuiExtension
                 extensionOptions = options
             )
 
+            expect(DaemonGuiExtensionContributor.requiredKNodeExtensions).toEqual(listOf("daemon", "nulllogger"))
+
+            val disabledKNodeContext = KNodeExtensionBuildContext(
+                projectRootDir = tempDir,
+                projectName = "media-gui",
+                appId = "com.example.mediagui",
+                appName = "Media GUI",
+                appVersion = "1.0.0",
+                baseName = "mediagui",
+                generatedPackageName = "com.example.mediagui.gen",
+                enabledExtensionModulePaths = emptySet(),
+                extensionOptions = options
+            )
+            expect(DaemonGuiExtensionContributor.requiredBuiltinModules(disabledKNodeContext).isEmpty()).toBe(true)
+
             val requiredModules = DaemonGuiExtensionContributor.requiredBuiltinModules(knodeContext)
             expect("fs" in requiredModules).toBe(true)
             expect("path" in requiredModules).toBe(true)
@@ -108,6 +126,11 @@ val daemonGuiExtensionPluginSuite: JestSuiteNode = jestSuite("DaemonGuiExtension
                 buildContext
             )
             expect(iosCalls.any { it.contains("DaemonGuiExtension.install(") }).toBe(false)
+            val ipadosCalls = DaemonGuiExtensionContributor.providerInstallerCalls(
+                GenericUiVariantScope.IPADOS,
+                buildContext
+            )
+            expect(ipadosCalls.any { it.contains("DaemonGuiExtension.install(") }).toBe(false)
             expect(DaemonGuiExtensionContributor.contributeAppleMobile(buildContext)).toBeNull()
 
             val desktopContribution = DaemonGuiExtensionContributor.contributeDesktop(buildContext)
@@ -242,12 +265,16 @@ val daemonGuiExtensionPluginSuite: JestSuiteNode = jestSuite("DaemonGuiExtension
                 expect(workerMain.contains("daemonExecutableName = \"caster-daemon\"")).toBe(true)
                 expect(workerMain.contains("ipcEndpointName = \"caster-daemon-ipc\"")).toBe(true)
                 expect(workerMain.contains("com.nexustools.genericui.ext.remote.RemoteExtension.install()")).toBe(true)
-                expect(
-                    workerMain.contains(
-                        "com.nexustools.genericui.core.GenericUI.defaultThemeConfig = " +
-                            "com.example.cast.generated.Generated${capName}AppDescriptor.create().themeConfig"
-                    )
-                ).toBe(true)
+                expect(workerMain.contains("com.nexustools.genericui.core.GenericUI.defaultThemeConfig = " +
+                    "com.example.cast.generated.Generated${capName}AppDescriptor.create().themeConfig")).toBe(true)
+
+                val appDescriptor = File(
+                    launcherOut,
+                    "$scopeDir/kotlin/com/example/cast/generated/Generated${capName}AppDescriptor.kt"
+                ).readText(Charsets.UTF_8)
+                val installToken = "com.nexustools.genericui.ext.daemongui.DaemonGuiExtension.install("
+                expect(appDescriptor.contains(installToken)).toBe(true)
+                expect(appDescriptor.split(installToken).size - 1).toEqual(1)
             }
 
             // Also verify Android service contributor emits DaemonGuiExtension and RemoteExtension installers
@@ -278,6 +305,40 @@ val daemonGuiExtensionPluginSuite: JestSuiteNode = jestSuite("DaemonGuiExtension
             expect(androidServiceSrc.contains("DaemonGuiExtension.install(")).toBe(true)
             expect(androidServiceSrc.contains("daemonId = \"caster-daemon\"")).toBe(true)
             expect(androidServiceSrc.contains("RemoteExtension.install()")).toBe(true)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    it("daemonGui() requires both daemon and nulllogger KNode extensions plus transitive tty/util/fs/path/os/child_process modules", timeoutMs = 30_000L) {
+        val tempDir = Files.createTempDirectory("daemongui-knode-deps-").toFile()
+        try {
+            val project = ProjectBuilder.builder().withProjectDir(tempDir).build()
+            val ext = GenericUiExtension().apply {
+                includeCommon = false
+                backends.windows(true)
+                extensions.daemonGui()
+            }
+            ext.syncKNodeConfiguration(isConsumerApp = true)
+
+            val enabledKNodeExts = ext.knode.extensions.enabledExtensionModulePaths()
+            expect(KNodeExtensionsConfig.MODULE_DAEMON in enabledKNodeExts).toBe(true)
+            expect(KNodeExtensionsConfig.MODULE_NULLLOGGER in enabledKNodeExts).toBe(true)
+            expect("genericui:daemongui" in ext.knode.extensions.requiredBy(KNodeExtensionsConfig.MODULE_DAEMON)).toBe(true)
+            expect("genericui:daemongui" in ext.knode.extensions.requiredBy(KNodeExtensionsConfig.MODULE_NULLLOGGER)).toBe(true)
+
+            GenericUiExtensionContributorRegistry.syncToKNodeRegistry()
+            val spiCtx = GenericUiMultiplatformConfigurator.buildGenericUiKNodeSpiContext(project, ext, ext.knode)
+            val spiBuiltinModules = KNodeExtensionContributorRegistry.collectRequiredBuiltinModules(spiCtx)
+            for (modName in spiBuiltinModules) {
+                ext.modules.requireModule(modName, "spi-contributor")
+            }
+
+            val resolvedModules = ext.modules.resolveEffectiveModules().map { it.canonicalName }.toSet()
+            for (requiredModule in listOf("tty", "util", "fs", "path", "os", "child_process")) {
+                expect(requiredModule in spiBuiltinModules).toBe(true)
+                expect(requiredModule in resolvedModules).toBe(true)
+            }
         } finally {
             tempDir.deleteRecursively()
         }

@@ -140,4 +140,45 @@ val defaultUiThreadDispatcherConcurrentSuite: JestSuiteNode = jestSuite("Default
         expect(workerFailure.get()).toBeNull()
         expect(nestedRan).toBe(true)
     }
+
+    it("unboundBackgroundThreadReportsIsOnUiThreadFalseAndDrainsFifoBeforeRunOnUiBlocking", timeoutMs = 15_000L) {
+        val dispatcher = ExposedDispatcher()
+        val unboundUiResult = java.util.concurrent.atomic.AtomicBoolean(true)
+        val unboundLogicResult = java.util.concurrent.atomic.AtomicBoolean(true)
+        val checkDone = CountDownLatch(1)
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+
+        val unboundThread = Thread({
+            try {
+                // Non-bound thread with logicExecutionDepth == 0 must NOT claim UI thread ownership
+                unboundUiResult.set(dispatcher.isOnUiThread())
+                unboundLogicResult.set(dispatcher.isOnLogicThread())
+            } catch (t: Throwable) {
+                failure.set(t)
+            } finally {
+                checkDone.countDown()
+            }
+        }, "UnboundCheckThread").apply {
+            isDaemon = true
+            start()
+        }
+
+        expect(checkDone.await(5, TimeUnit.SECONDS)).toBe(true)
+        unboundThread.join(5_000L)
+        expect(failure.get()).toBeNull()
+        expect(unboundUiResult.get()).toBe(false)
+        expect(unboundLogicResult.get()).toBe(false)
+
+        // Verify FIFO drainUiQueue() completes queued UI tasks before runOnUiBlocking runs
+        val order = mutableListOf<String>()
+        dispatcher.enqueueUi { order.add("first") }
+        dispatcher.enqueueUi { order.add("second") }
+        dispatcher.enqueueUi { order.add("third") }
+        val drained = dispatcher.drainUiQueue()
+        expect(drained).toEqual(3)
+        dispatcher.runOnUiBlocking {
+            order.add("blocking")
+        }
+        expect(order).toEqual(listOf("first", "second", "third", "blocking"))
+    }
 }

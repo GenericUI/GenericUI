@@ -226,7 +226,7 @@ private class RecordingVariantFactory : NativeFactory {
     override fun createDropdown(): DropdownNativeImpl<*> = RecordingDropdownNativeImpl().also { dropdowns.add(it) }
     override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = RecordingTextInputNativeImpl()
     override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported()
-    override fun createSelect(): SelectNativeImpl<*> = RecordingSelectNativeImpl()
+    override fun createSelect(editable: Boolean): SelectNativeImpl<*> = RecordingSelectNativeImpl()
     override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
     override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
     override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported()

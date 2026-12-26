@@ -41,7 +41,7 @@ class Navbar(
         set(value) {
             field = value
             notifyParentCacheDirty()
-            typedNative<NavbarNativeImpl<*>>()?.setBrandTitle(value)
+            writeToNativeUi<NavbarNativeImpl<*>> { it.setBrandTitle(value) }
         }
 
     var brandIcon: String? = brandIcon
@@ -55,7 +55,7 @@ class Navbar(
                 syncingBrandIcon = false
             }
             notifyParentCacheDirty()
-            typedNative<NavbarNativeImpl<*>>()?.setBrandIcon(value)
+            writeToNativeUi<NavbarNativeImpl<*>> { it.setBrandIcon(value) }
         }
 
     var brandIconRes: ResourceID? = null
@@ -69,7 +69,7 @@ class Navbar(
                 syncingBrandIcon = false
             }
             notifyParentCacheDirty()
-            typedNative<NavbarNativeImpl<*>>()?.setBrandIconResource(value)
+            writeToNativeUi<NavbarNativeImpl<*>> { it.setBrandIconResource(value) }
         }
 
     /**
@@ -81,11 +81,11 @@ class Navbar(
         set(value) {
             field = value
             notifyParentCacheDirty()
-            typedNative<NavbarNativeImpl<*>>()?.setShowBrand(value)
+            writeToNativeUi<NavbarNativeImpl<*>> { it.setShowBrand(value) }
         }
 
     val isBrandVisible: Boolean
-        get() = typedNative<NavbarNativeImpl<*>>()?.isBrandVisible() ?: isBrandVisibleForBackend()
+        get() = readFromNativeUi<NavbarNativeImpl<*>, Boolean?>(null) { it.isBrandVisible() } ?: isBrandVisibleForBackend()
 
     fun setBrandIcon(resId: ResourceID?) {
         brandIconRes = resId

@@ -3,6 +3,7 @@
 package com.nexustools.genericui.threading
 
 import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicLong
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +32,7 @@ open class DefaultUiThreadDispatcherNativeImpl(
     private val logicQueueLock: PlatformReentrantLock = PlatformReentrantLock()
     private val uiDrainActive: AtomicBoolean = AtomicBoolean(false)
     private val logicDrainActive: AtomicBoolean = AtomicBoolean(false)
+    private val boundUiThreadId: AtomicLong = AtomicLong(platformCurrentThreadId())
     private val logicExecutionDepthLocal: PlatformThreadLocalInt = PlatformThreadLocalInt()
     private val uiExecutionDepthLocal: PlatformThreadLocalInt = PlatformThreadLocalInt()
     private val uiBlockingOverrideDepthLocal: PlatformThreadLocalInt = PlatformThreadLocalInt()
@@ -73,11 +75,24 @@ open class DefaultUiThreadDispatcherNativeImpl(
 
     override val logicScope: CoroutineScope = CoroutineScope(SupervisorJob() + logicDispatcher)
 
+    protected fun bindCurrentThreadAsUiThread() {
+        boundUiThreadId.store(platformCurrentThreadId())
+    }
+
+    protected fun bindCurrentThreadAsUiThreadIfUnset() {
+        boundUiThreadId.compareAndSet(expectedValue = 0L, newValue = platformCurrentThreadId())
+    }
+
+    protected fun clearBoundUiThread() {
+        boundUiThreadId.store(0L)
+    }
+
     override fun isOnUiThread(): Boolean {
         if (!isSplitThreadingEnabled) return true
         if (uiBlockingOverrideDepth > 0) return true
         if (logicExecutionDepth > 0) return false
-        return true
+        val uiTid = boundUiThreadId.load()
+        return uiTid != 0L && platformCurrentThreadId() == uiTid
     }
 
     override fun isOnLogicThread(): Boolean {
@@ -143,6 +158,7 @@ open class DefaultUiThreadDispatcherNativeImpl(
         uiBlockingOverrideDepthLocal.addAndGet(1)
         uiExecutionDepthLocal.addAndGet(1)
         return try {
+            drainUiQueue()
             block()
         } finally {
             uiExecutionDepthLocal.addAndGet(-1)

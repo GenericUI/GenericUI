@@ -41,7 +41,7 @@ open class PinnedTab(
         set(value) {
             field = value
             isCloseable = !value
-            typedNative<TabNativeImpl<*>>()?.setPinnedNative(value)
+            writeToNativeUi<TabNativeImpl<*>> { it.setPinnedNative(value) }
             ownerNotifyUpdated?.invoke(this)
         }
 

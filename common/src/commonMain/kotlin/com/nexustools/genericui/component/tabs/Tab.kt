@@ -45,7 +45,7 @@ open class Tab(
     var title: String = title
         set(value) {
             field = value
-            typedNative<TabNativeImpl<*>>()?.setTitleNative(displayTitle)
+            writeToNativeUi<TabNativeImpl<*>> { it.setTitleNative(displayTitle) }
             ownerNotifyUpdated?.invoke(this)
         }
 
@@ -73,7 +73,7 @@ open class Tab(
             }
             field = value
             image?.setMonocolorThemeRecolor(value)
-            typedNative<TabNativeImpl<*>>()?.setTintImageToThemeNative(value)
+            writeToNativeUi<TabNativeImpl<*>> { it.setTintImageToThemeNative(value) }
             ownerNotifyUpdated?.invoke(this)
         }
 
@@ -81,14 +81,14 @@ open class Tab(
         set(value) {
             val clamped = value.coerceAtLeast(1)
             field = clamped
-            typedNative<TabNativeImpl<*>>()?.setIconSizePxNative(clamped)
+            writeToNativeUi<TabNativeImpl<*>> { it.setIconSizePxNative(clamped) }
             ownerNotifyUpdated?.invoke(this)
         }
 
     var iconPlacement: TabIconPlacement = iconPlacement
         set(value) {
             field = value
-            typedNative<TabNativeImpl<*>>()?.setIconPlacementNative(value)
+            writeToNativeUi<TabNativeImpl<*>> { it.setIconPlacementNative(value) }
             ownerNotifyUpdated?.invoke(this)
         }
 
@@ -111,8 +111,10 @@ open class Tab(
                 }
                 val resolvedTint = resolveTintForSource(value, null)
                 applyResolvedTint(resolvedTint, explicit = false)
-                typedNative<TabNativeImpl<*>>()?.setTintImageToThemeNative(this.tintImageToTheme)
-                typedNative<TabNativeImpl<*>>()?.setIconNative(value)
+                writeToNativeUi<TabNativeImpl<*>> {
+                    it.setTintImageToThemeNative(this.tintImageToTheme)
+                    it.setIconNative(value)
+                }
                 ownerNotifyUpdated?.invoke(this)
             }
         }
@@ -138,12 +140,12 @@ open class Tab(
                 } finally {
                     isSyncingIconState = false
                 }
-                typedNative<TabNativeImpl<*>>()?.let { impl ->
+                writeToNativeUi<TabNativeImpl<*>> { impl ->
                     impl.setTintImageToThemeNative(this.tintImageToTheme)
                     impl.setIconResourceNative(value)
                 }
             } else {
-                typedNative<TabNativeImpl<*>>()?.setIconResourceNative(null)
+                writeToNativeUi<TabNativeImpl<*>> { it.setIconResourceNative(null) }
             }
             ownerNotifyUpdated?.invoke(this)
         }
@@ -180,7 +182,7 @@ open class Tab(
                 } finally {
                     isSyncingIconState = false
                 }
-                typedNative<TabNativeImpl<*>>()?.let { impl ->
+                writeToNativeUi<TabNativeImpl<*>> { impl ->
                     impl.setTintImageToThemeNative(this.tintImageToTheme)
                     impl.setIconSizePxNative(iconSizePx)
                     syncIconToNative(impl)
@@ -193,7 +195,7 @@ open class Tab(
                 } finally {
                     isSyncingIconState = false
                 }
-                typedNative<TabNativeImpl<*>>()?.setIconNative(null)
+                writeToNativeUi<TabNativeImpl<*>> { it.setIconNative(null) }
             }
             ownerNotifyUpdated?.invoke(this)
         }
@@ -226,7 +228,7 @@ open class Tab(
                 tintImageToTheme = value
             } else {
                 image?.setMonocolorThemeRecolor(value)
-                typedNative<TabNativeImpl<*>>()?.setTintImageToThemeNative(value)
+                writeToNativeUi<TabNativeImpl<*>> { it.setTintImageToThemeNative(value) }
             }
         } finally {
             suppressExplicitTintCapture = false
@@ -253,7 +255,7 @@ open class Tab(
             } finally {
                 isSyncingIconState = false
             }
-            typedNative<TabNativeImpl<*>>()?.setIconNative(null)
+            writeToNativeUi<TabNativeImpl<*>> { it.setIconNative(null) }
             ownerNotifyUpdated?.invoke(this)
             return
         }
@@ -281,7 +283,7 @@ open class Tab(
         } finally {
             isSyncingIconState = false
         }
-        typedNative<TabNativeImpl<*>>()?.let { impl ->
+        writeToNativeUi<TabNativeImpl<*>> { impl ->
             impl.setTintImageToThemeNative(this.tintImageToTheme)
             impl.setIconResourceNative(resId)
         }
@@ -301,7 +303,7 @@ open class Tab(
         } finally {
             isSyncingIconState = false
         }
-        typedNative<TabNativeImpl<*>>()?.let { impl ->
+        writeToNativeUi<TabNativeImpl<*>> { impl ->
             impl.setTintImageToThemeNative(this.tintImageToTheme)
             impl.setIconNative(src)
         }
@@ -311,23 +313,24 @@ open class Tab(
     var tooltip: String? = tooltip
         set(value) {
             field = value
-            typedNative<TabNativeImpl<*>>()?.setTooltipNative(value)
+            writeToNativeUi<TabNativeImpl<*>> { it.setTooltipNative(value) }
             ownerNotifyUpdated?.invoke(this)
         }
 
     var isDirty: Boolean = false
         set(value) {
             field = value
-            typedNative<TabNativeImpl<*>>()?.setDirtyNative(value)
-            typedNative<TabNativeImpl<*>>()?.setTitleNative(displayTitle)
+            writeToNativeUi<TabNativeImpl<*>> {
+                it.setDirtyNative(value)
+                it.setTitleNative(displayTitle)
+            }
             ownerNotifyUpdated?.invoke(this)
         }
 
     open var isCloseable: Boolean = closable
         set(value) {
             field = value
-            val impl = typedNative<TabNativeImpl<*>>()
-            if (impl != null) {
+            writeToNativeUi<TabNativeImpl<*>> { impl ->
                 impl.setClosableNative(value)
                 if (value) {
                     impl.setOnCloseClicked {
@@ -353,7 +356,7 @@ open class Tab(
     open var isSelected: Boolean = false
         set(value) {
             field = value
-            typedNative<TabNativeImpl<*>>()?.setSelectedNative(value)
+            writeToNativeUi<TabNativeImpl<*>> { it.setSelectedNative(value) }
         }
 
     var customComponent: AbstractComponent? = null
@@ -363,7 +366,7 @@ open class Tab(
             if (value != null) {
                 addChild(value)
             }
-            typedNative<TabNativeImpl<*>>()?.setCustomHeaderComponentNative(value?.nativeImpl)
+            writeToNativeUi<TabNativeImpl<*>> { it.setCustomHeaderComponentNative(value?.nativeImpl) }
             ownerNotifyUpdated?.invoke(this)
         }
 

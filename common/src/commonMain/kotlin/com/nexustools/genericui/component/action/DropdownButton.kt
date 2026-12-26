@@ -25,7 +25,7 @@ open class DropdownButton(
     var label: String = label
         set(value) {
             field = value
-            typedNative<DropdownNativeImpl<*>>()?.setLabel(value)
+            writeToNativeUi<DropdownNativeImpl<*>> { it.setLabel(value) }
         }
 
     private val _items = mutableListOf<Pair<String, String>>()
@@ -39,13 +39,15 @@ open class DropdownButton(
 
     fun addItem(id: String, title: String): DropdownButton = apply {
         _items.add(id to title)
-        typedNative<DropdownNativeImpl<*>>()?.setItems(_items)
+        val snapshot = _items.toList()
+        writeToNativeUi<DropdownNativeImpl<*>> { it.setItems(snapshot) }
     }
 
     fun setItems(entries: List<Pair<String, String>>): DropdownButton = apply {
         _items.clear()
         _items.addAll(entries)
-        typedNative<DropdownNativeImpl<*>>()?.setItems(_items)
+        val snapshot = _items.toList()
+        writeToNativeUi<DropdownNativeImpl<*>> { it.setItems(snapshot) }
     }
 
     protected override fun createNativeImpl(factory: NativeFactory): DropdownNativeImpl<*> =

@@ -19,6 +19,12 @@ Most GenericUI applications need **only** a `@MainAppFragment`-annotated `Fragme
 5. Automatically calls `app.addStyleSheet(...)` in generated startup code whenever `styles { globalStyleSheet = "..." }` (or `theme { styleSheet = "..." }`) is configured in `build.gradle.kts`.
 6. Instantiates the resolved `@MainAppFragment` and passes process command-line arguments in the initial `FragmentBundle` on system targets (`savedState?.getCommandLineArgs()`).
 
+### Startup Sequence & `GenericUiLaunchSequence` Readiness Guarantees
+
+`GenericUiLaunchSequence` coordinates application startup in a deterministic order so that by the time the initial fragment's `onCreate` runs, the theme, `mainWindow`, global stylesheets, and `dispatchAppPrepared` hooks are all fully initialized. `onStart` / `onResume` run only after `mainWindow.show()` (`isWindowShown == true`).
+
+Because GenericUI auto-marshals component mutations and reads onto the UI thread (`AbstractComponent.writeToNativeUi` / `readFromNativeUi`), application code does **not** need manual `withUiThread` wrappers for routine UI property mutations (such as updating text, visibility, or styles) from logic callbacks or coroutines.
+
 ### 1.2 Optional Custom `@AppApplication` (`com.nexustools.genericui.component.fragment.AppApplication`)
 
 When an application wants custom startup hooks, global menu bars, custom stylesheet registration, or custom `FragmentApplication` / `Application` state, annotate an `IApplication` subclass with [`@AppApplication`](../common/src/commonMain/kotlin/com/nexustools/genericui/component/fragment/AppApplication.kt):

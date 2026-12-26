@@ -28,26 +28,36 @@ open class Slider(
     override val labelTargetComponent: AbstractComponent
         get() = this
 
+    @kotlin.concurrent.Volatile
     override var min: Double = min
         set(newVal) {
             field = newVal
-            typedNative<RangeSliderNativeImpl<*>>()?.setRange(field, max, step)
+            val currentMax = max
+            val currentStep = step
+            writeToNativeUi<RangeSliderNativeImpl<*>> { it.setRange(newVal, currentMax, currentStep) }
         }
 
+    @kotlin.concurrent.Volatile
     override var max: Double = max
         set(newVal) {
             field = newVal
-            typedNative<RangeSliderNativeImpl<*>>()?.setRange(min, field, step)
+            val currentMin = min
+            val currentStep = step
+            writeToNativeUi<RangeSliderNativeImpl<*>> { it.setRange(currentMin, newVal, currentStep) }
         }
 
+    @kotlin.concurrent.Volatile
     override var step: Double = step
         set(newVal) {
             field = newVal
-            typedNative<RangeSliderNativeImpl<*>>()?.setRange(min, max, field)
+            val currentMin = min
+            val currentMax = max
+            writeToNativeUi<RangeSliderNativeImpl<*>> { it.setRange(currentMin, currentMax, newVal) }
         }
 
     private var isDispatchingValueChange: Boolean = false
 
+    @kotlin.concurrent.Volatile
     override var value: Double = value.coerceIn(min, max)
         set(newVal) {
             val clamped = newVal.coerceIn(min, max)
@@ -56,7 +66,7 @@ open class Slider(
             if (!isDispatchingValueChange) {
                 isDispatchingValueChange = true
                 try {
-                    typedNative<RangeSliderNativeImpl<*>>()?.setValue(field)
+                    writeToNativeUi<RangeSliderNativeImpl<*>> { it.setValue(clamped) }
                 } finally {
                     isDispatchingValueChange = false
                 }

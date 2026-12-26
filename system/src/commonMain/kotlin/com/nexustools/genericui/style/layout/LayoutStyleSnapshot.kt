@@ -303,14 +303,18 @@ data class LayoutStyleSnapshot(
             "bottomnavigationbar",
             "scrollview",
             "lazylist",
-            "lazygrid"
+            "lazygrid",
+            "inputgroup",
+            "input-group"
         )
         private val FULL_WIDTH_DEFAULT_TAGS: Set<String> = setOf(
             "navbar",
             "bottomnavigationbar",
             "bottom-navigation-bar",
             "aspectratiocontainer",
-            "aspect-ratio-container"
+            "aspect-ratio-container",
+            "inputgroup",
+            "input-group"
         )
 
         private fun matchesBreakpoint(bp: String?, viewportWidthPx: Int): Boolean = when (bp?.lowercase()) {
@@ -445,12 +449,17 @@ data class LayoutStyleSnapshot(
                 normalizedTag == "hybrid-column-layout" ||
                 normalizedTag == "hybridsplitnavigationlayout" ||
                 normalizedTag == "hybrid-split-navigation-layout"
-            val display = when (normalizedTag) {
-                "vstack", "hybridcolumnlayout", "hybrid-column-layout",
-                "hybridsplitnavigationlayout", "hybrid-split-navigation-layout",
-                "hstack", "flexbox", "navbar", "bottomnavigationbar", "bottom-navigation-bar",
-                "columnlayout", "row" -> CssDisplay.FLEX
-                "span", "badge", "label" -> CssDisplay.INLINE_BLOCK
+            val isInputGroup = normalizedTag == "inputgroup" ||
+                normalizedTag == "input-group" ||
+                "input-group" in normalizedClasses
+            val display = when {
+                isInputGroup -> CssDisplay.FLEX
+                normalizedTag == "vstack" || normalizedTag == "hybridcolumnlayout" || normalizedTag == "hybrid-column-layout" ||
+                    normalizedTag == "hybridsplitnavigationlayout" || normalizedTag == "hybrid-split-navigation-layout" ||
+                    normalizedTag == "hstack" || normalizedTag == "flexbox" || normalizedTag == "navbar" ||
+                    normalizedTag == "bottomnavigationbar" || normalizedTag == "bottom-navigation-bar" ||
+                    normalizedTag == "columnlayout" || normalizedTag == "row" -> CssDisplay.FLEX
+                normalizedTag == "span" || normalizedTag == "badge" || normalizedTag == "label" -> CssDisplay.INLINE_BLOCK
                 else -> CssDisplay.BLOCK
             }
             val flexDirection = if (isColumnStack) FlexDirection.COLUMN else FlexDirection.ROW

@@ -25,7 +25,7 @@ open class MenuItem(
             if (value != null) {
                 iconState = null
             }
-            typedNative<MenuItemNativeImpl<*>>()?.setIcon(iconState ?: value?.let { ResourceResolver.getUrl(it) })
+            writeToNativeUi<MenuItemNativeImpl<*>> { it.setIcon(iconState ?: value?.let { ResourceResolver.getUrl(it) }) }
             notifyMenuMutated()
         }
     private var shortcutState: KeyShortcut? = shortcut
@@ -110,11 +110,11 @@ open class MenuItem(
 
     fun setLabel(label: String) {
         labelState = label
-        typedNative<MenuItemNativeImpl<*>>()?.setLabel(label)
+        writeToNativeUi<MenuItemNativeImpl<*>> { it.setLabel(label) }
         notifyMenuMutated()
     }
 
-    fun getLabel(): String = typedNative<MenuItemNativeImpl<*>>()?.getLabel() ?: labelState
+    fun getLabel(): String = readFromNativeUi<MenuItemNativeImpl<*>, String>(labelState) { it.getLabel() }
 
     fun setIcon(icon: String?) {
         if (iconRes != null) {
@@ -126,7 +126,7 @@ open class MenuItem(
             }
         }
         iconState = icon
-        typedNative<MenuItemNativeImpl<*>>()?.setIcon(icon)
+        writeToNativeUi<MenuItemNativeImpl<*>> { it.setIcon(icon) }
         notifyMenuMutated()
     }
 
@@ -135,13 +135,13 @@ open class MenuItem(
     }
 
     fun getIcon(): String? =
-        typedNative<MenuItemNativeImpl<*>>()?.getIcon()
+        readFromNativeUi<MenuItemNativeImpl<*>, String?>(null) { it.getIcon() }
             ?: iconState
             ?: iconRes?.let { ResourceResolver.getUrl(it) }
 
     fun setShortcut(shortcut: KeyShortcut?) {
         shortcutState = shortcut
-        typedNative<MenuItemNativeImpl<*>>()?.setShortcut(shortcut)
+        writeToNativeUi<MenuItemNativeImpl<*>> { it.setShortcut(shortcut) }
         notifyMenuMutated()
     }
 
@@ -149,17 +149,17 @@ open class MenuItem(
         setShortcut(KeyShortcut.parse(shortcutText))
     }
 
-    fun getShortcut(): KeyShortcut? = typedNative<MenuItemNativeImpl<*>>()?.getShortcut() ?: shortcutState
+    fun getShortcut(): KeyShortcut? = readFromNativeUi<MenuItemNativeImpl<*>, KeyShortcut?>(shortcutState) { it.getShortcut() }
 
     fun getShortcutText(): String? = getShortcut()?.toString()
 
     open fun setChecked(checked: Boolean) {
         checkedState = checked
-        typedNative<MenuItemNativeImpl<*>>()?.setChecked(checked)
+        writeToNativeUi<MenuItemNativeImpl<*>> { it.setChecked(checked) }
         notifyMenuMutated()
     }
 
-    open fun isChecked(): Boolean = typedNative<MenuItemNativeImpl<*>>()?.isChecked() ?: checkedState
+    open fun isChecked(): Boolean = readFromNativeUi<MenuItemNativeImpl<*>, Boolean>(checkedState) { it.isChecked() }
 
     override var isVisible: Boolean
         get() = super.isVisible

@@ -232,7 +232,7 @@ private class W6ShellFactory : NativeFactory {
     override fun createDropdown(): DropdownNativeImpl<*> = unused()
     override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unused()
     override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unused()
-    override fun createSelect(): SelectNativeImpl<*> = unused()
+    override fun createSelect(editable: Boolean): SelectNativeImpl<*> = unused()
     override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unused()
     override fun createRangeSlider(): RangeSliderNativeImpl<*> = unused()
     override fun createTab(closable: Boolean): TabNativeImpl<*> = object : W6SContainerNative("tab"), TabNativeImpl<Any> {

@@ -33,7 +33,7 @@ open class LazyList(
     var orientation: Orientation = orientation
         set(value) {
             field = value
-            typedNative<LazyListNativeImpl<*>>()?.setOrientation(value)
+            writeToNativeUi<LazyListNativeImpl<*>> { it.setOrientation(value) }
         }
 
     var scrollContentInsets: EdgeInsets = EdgeInsets.ZERO
@@ -132,6 +132,17 @@ open class LazyList(
         initialScrollIndex: Int? = null
     ): LazyList = apply {
         lazyStateLock.withLock {
+            if (count <= 0 &&
+                totalItemCount == 0 &&
+                activeHolders.isEmpty() &&
+                cachedItemHolders.isEmpty() &&
+                currentItemKeys == null
+            ) {
+                this.totalItemCount = 0
+                this.itemBuilder = onLoadItem
+                this.itemUnloader = onUnloadItem
+                return@withLock
+            }
             isRefreshingViewport = false
             unloadAllVisibleItems()
             clearCachedItemHolders()
@@ -296,7 +307,7 @@ open class LazyList(
             this.scrollOffsetPx = anchoredOffset
             this.viewportExtentPx = clampedExtent
             val window = refreshLazyViewport()
-            typedNative<LazyListNativeImpl<*>>()?.scrollToIndex(targetIdx)
+            writeToNativeUi<LazyListNativeImpl<*>> { it.scrollToIndex(targetIdx) }
             return@withLock window
         }
         if (clampedScroll > 0f) {
@@ -330,7 +341,7 @@ open class LazyList(
             pendingScrollAnchorOffsetPx = targetOffset
             this.scrollOffsetPx = targetOffset
             refreshLazyViewport()
-            typedNative<LazyListNativeImpl<*>>()?.scrollToIndex(targetIdx)
+            writeToNativeUi<LazyListNativeImpl<*>> { it.scrollToIndex(targetIdx) }
         }
     }
 

@@ -14,37 +14,42 @@ class ProgressBar(
     label: String? = null
 ) : AbstractComponent(htmlTag = "genericui:progressbar") {
 
+    @kotlin.concurrent.Volatile
     var progress: Float = progress.coerceIn(0f, 1f)
         set(value) {
-            field = value.coerceIn(0f, 1f)
-            typedNative<ProgressBarNativeImpl<*>>()?.setProgress(field)
+            val clamped = value.coerceIn(0f, 1f)
+            field = clamped
+            writeToNativeUi<ProgressBarNativeImpl<*>> { it.setProgress(clamped) }
         }
 
+    @kotlin.concurrent.Volatile
     var isIndeterminate: Boolean = indeterminate
         set(value) {
             field = value
-            typedNative<ProgressBarNativeImpl<*>>()?.setIndeterminate(value)
+            writeToNativeUi<ProgressBarNativeImpl<*>> { it.setIndeterminate(value) }
         }
 
+    @kotlin.concurrent.Volatile
     var isBusy: Boolean = busy
         set(value) {
             field = value
-            typedNative<ProgressBarNativeImpl<*>>()?.setBusy(value)
+            writeToNativeUi<ProgressBarNativeImpl<*>> { it.setBusy(value) }
         }
 
     fun setBusy(busy: Boolean): ProgressBar = apply {
         this.isBusy = busy
     }
 
+    @kotlin.concurrent.Volatile
     var label: String? = label
         set(value) {
             field = value
-            typedNative<ProgressBarNativeImpl<*>>()?.setLabel(value)
+            writeToNativeUi<ProgressBarNativeImpl<*>> { it.setLabel(value) }
         }
 
     init {
         if (busy) {
-            typedNative<ProgressBarNativeImpl<*>>()?.setBusy(true)
+            writeToNativeUi<ProgressBarNativeImpl<*>> { it.setBusy(true) }
         }
     }
 

@@ -51,11 +51,10 @@ open class ScrollView : AbstractContainer("overflow-auto") {
     }
 
     override fun scrollTo(x: Int, y: Int, smooth: Boolean) {
-        val impl = typedNative<ScrollViewNativeImpl<*>>() ?: return
-        impl.setScrollPosition(x, y, smooth)
+        writeToNativeUi<ScrollViewNativeImpl<*>> { it.setScrollPosition(x, y, smooth) }
     }
 
     fun scrollToBottom() {
-        typedNative<ScrollViewNativeImpl<*>>()?.scrollToBottom()
+        writeToNativeUi<ScrollViewNativeImpl<*>> { it.scrollToBottom() }
     }
 }

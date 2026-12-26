@@ -19,7 +19,7 @@ class DockArea(
     var isCollapsed: Boolean = false
         set(value) {
             field = value
-            typedNative<DockAreaNativeImpl<*>>()?.setCollapsed(value)
+            writeToNativeUi<DockAreaNativeImpl<*>> { it.setCollapsed(value) }
         }
 
     private val _groups = mutableListOf<DockGroup>()

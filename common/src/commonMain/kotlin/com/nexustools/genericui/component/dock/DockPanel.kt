@@ -27,13 +27,13 @@ open class DockPanel(
     var title: String = title
         set(value) {
             field = value
-            typedNative<DockPanelNativeImpl<*>>()?.setTitle(value)
+            writeToNativeUi<DockPanelNativeImpl<*>> { it.setTitle(value) }
         }
 
     var iconSvgOrPath: String? = null
         set(value) {
             field = value
-            typedNative<DockPanelNativeImpl<*>>()?.setIcon(value)
+            writeToNativeUi<DockPanelNativeImpl<*>> { it.setIcon(value) }
         }
 
     var isClosable: Boolean = true
@@ -49,7 +49,7 @@ open class DockPanel(
             if (!isDispatchingCollapseChange) {
                 isDispatchingCollapseChange = true
                 try {
-                    typedNative<DockPanelNativeImpl<*>>()?.setCollapsed(value)
+                    writeToNativeUi<DockPanelNativeImpl<*>> { it.setCollapsed(value) }
                     onCollapsedChanged?.invoke(value)
                 } finally {
                     isDispatchingCollapseChange = false
@@ -70,7 +70,7 @@ open class DockPanel(
 
     fun setFloating(floating: Boolean) {
         isFloating = floating
-        typedNative<DockPanelNativeImpl<*>>()?.setFloating(floating)
+        writeToNativeUi<DockPanelNativeImpl<*>> { it.setFloating(floating) }
     }
 
     var floatingBounds: Rect = Rect(120, 120, 320, 480)
@@ -150,13 +150,13 @@ open class DockPanel(
                 }
             }
         }
-        typedNative<DockPanelNativeImpl<*>>()?.applyTitleBarInstructions(tb)
+        writeToNativeUi<DockPanelNativeImpl<*>> { it.applyTitleBarInstructions(tb) }
         panelWindow?.setTitleBar(tb)
     }
 
     fun addHeaderAction(action: DockHeaderAction): DockPanel = apply {
         _headerActions.add(action)
-        typedNative<DockPanelNativeImpl<*>>()?.setHeaderActions(_headerActions)
+        writeToNativeUi<DockPanelNativeImpl<*>> { it.setHeaderActions(_headerActions) }
     }
 
     /**
@@ -166,7 +166,7 @@ open class DockPanel(
         if (!isFloatable || isFloating) return
         floatingBounds = bounds
         isFloating = true
-        typedNative<DockPanelNativeImpl<*>>()?.setFloating(true)
+        writeToNativeUi<DockPanelNativeImpl<*>> { it.setFloating(true) }
         onDetachHandler?.invoke(this)
     }
 
@@ -176,7 +176,7 @@ open class DockPanel(
     fun reattachToDock(position: DockPosition = preferredPosition) {
         preferredPosition = position
         isFloating = false
-        typedNative<DockPanelNativeImpl<*>>()?.setFloating(false)
+        writeToNativeUi<DockPanelNativeImpl<*>> { it.setFloating(false) }
         onReattachHandler?.invoke(this, position)
     }
 

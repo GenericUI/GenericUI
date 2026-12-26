@@ -112,6 +112,15 @@ open class GenericUiNativeSharedLibraryCatalog(
                 tierOrder = TIER_NJS
             )
         }
+        if (uniqueName == "com.nexustools.genericui.nodejs:bridge-core" ||
+            uniqueName.startsWith("com.nexustools.genericui.nodejs:bridge-core-cinterop-")
+        ) {
+            return KNodeSharedLibraryGroupPlan(
+                stem = NODEBRIDGE_CORE_GROUP_ID,
+                tierOrder = TIER_GENERICUI_NODEBRIDGE_CORE,
+                isCoreRuntime = false
+            )
+        }
         if (uniqueName == "com.nexustools.genericui:tests" ||
             uniqueName.startsWith("com.nexustools.genericui:tests-cinterop-")
         ) {
@@ -156,6 +165,13 @@ open class GenericUiNativeSharedLibraryCatalog(
                     artifactPart == "websockets" && sub.contains('.') -> {
                         val extLeaf = sub.substringAfterLast('.').lowercase(Locale.ROOT)
                         "genericui-ext-$extLeaf-websockets"
+                    }
+                    artifactPart == "overlay" && sub.contains('.') -> {
+                        val extLeaf = sub.substringAfterLast('.').lowercase(Locale.ROOT)
+                        "genericui-ext-$extLeaf-overlay"
+                    }
+                    sub == "ui.webview" -> {
+                        "genericui-ext-webview-${artifactPart.lowercase(Locale.ROOT)}"
                     }
                     else -> "genericui-ext-${artifactPart.lowercase(Locale.ROOT)}"
                 }
@@ -582,9 +598,10 @@ open class GenericUiNativeSharedLibraryCatalog(
             groupId == "genericui-ext-dsl" -> 9
             groupId.startsWith("genericui-ext-") && !isSubExtensionGroupId(groupId) -> 10
             groupId.startsWith("genericui-ext-") && isSubExtensionGroupId(groupId) -> 11
-            groupId == KNodeNativeSharedLibraryCatalog.JEST_STEM -> 12
-            groupId == TESTS_GROUP_ID -> 13
-            else -> 14
+            groupId == NODEBRIDGE_CORE_GROUP_ID -> 12
+            groupId == KNodeNativeSharedLibraryCatalog.JEST_STEM -> 13
+            groupId == TESTS_GROUP_ID -> 14
+            else -> 15
         }
     }
 
@@ -623,6 +640,7 @@ open class GenericUiNativeSharedLibraryCatalog(
         const val CORE_GROUP_ID: String = "genericui"
         const val JITDYNAMO_GROUP_ID: String = "jitdynamo"
         const val NJS_GROUP_ID: String = "njs"
+        const val NODEBRIDGE_CORE_GROUP_ID: String = "genericui-nodebridge-core"
         const val TESTS_GROUP_ID: String = "genericui-tests"
 
         private const val TIER_GENERICUI_CORE = 15
@@ -632,6 +650,7 @@ open class GenericUiNativeSharedLibraryCatalog(
         private const val TIER_GENERICUI_EXT_DSL = 43
         private const val TIER_GENERICUI_EXT = 45
         private const val TIER_GENERICUI_EXT_SUB = 47
+        private const val TIER_GENERICUI_NODEBRIDGE_CORE = 48
         private const val TIER_GENERICUI_TESTS = 55
 
         private fun isSubExtensionGroupId(groupId: String): Boolean =
@@ -639,7 +658,9 @@ open class GenericUiNativeSharedLibraryCatalog(
                 groupId.endsWith("-alien") ||
                 groupId.endsWith("-remote") ||
                 groupId.endsWith("-webview") ||
-                groupId.endsWith("-websockets")
+                groupId.endsWith("-websockets") ||
+                groupId.endsWith("-overlay") ||
+                groupId.startsWith("genericui-ext-webview-")
 
         private val GENERICUI_CORE_UNIQUE_NAMES: Set<String> = setOf(
             "com.nexustools.genericui:common",

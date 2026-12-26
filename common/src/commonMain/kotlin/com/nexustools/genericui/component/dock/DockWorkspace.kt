@@ -37,7 +37,7 @@ open class DockWorkspace(
         set(value) {
             if (field != value) {
                 field = value
-                typedNative<DockWorkspaceNativeImpl<*>>()?.setWindowModeNative(value.name)
+                writeToNativeUi<DockWorkspaceNativeImpl<*>> { it.setWindowModeNative(value.name) }
                 applyWindowModeTransition(value)
                 onWindowModeChanged?.invoke(value)
             }

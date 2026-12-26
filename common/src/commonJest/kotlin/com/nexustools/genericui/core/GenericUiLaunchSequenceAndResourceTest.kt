@@ -247,7 +247,7 @@ private class FakeLaunchNativeFactory : NativeFactory {
     override fun createDropdown(): DropdownNativeImpl<*> = unsupported()
     override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unsupported()
     override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported()
-    override fun createSelect(): SelectNativeImpl<*> = unsupported()
+    override fun createSelect(editable: Boolean): SelectNativeImpl<*> = unsupported()
     override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported()
     override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported()
     override fun createTab(closable: Boolean): TabNativeImpl<*> = unsupported()
@@ -562,7 +562,7 @@ val genericUiLaunchSequenceAndResourceSuite: JestSuiteNode = jestSuite("GenericU
             expect(launched.getThemeMode()).toEqual(ThemeMode.DARK)
             expect(launched.getThemeColor()).toEqual("#FF7E96")
             expect(showWindowCalls).toEqual(1)
-            expect(events).toEqual(listOf("started:#112233", "show:#112233"))
+            expect(events).toEqual(listOf("show:#112233", "started:#112233"))
             launched.dispose()
         } finally {
             Application.current = prevApp

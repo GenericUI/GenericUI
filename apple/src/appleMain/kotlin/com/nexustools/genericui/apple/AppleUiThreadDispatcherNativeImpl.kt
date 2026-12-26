@@ -127,6 +127,7 @@ class AppleUiThreadDispatcherNativeImpl(
 
     override fun <T> runOnUiBlocking(block: () -> T): T {
         if (NSThread.isMainThread || !isSplitThreadingEnabled) {
+            drainUiQueueOnMain()
             return block()
         }
 

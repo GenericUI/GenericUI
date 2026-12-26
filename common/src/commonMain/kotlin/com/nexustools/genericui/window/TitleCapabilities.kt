@@ -92,7 +92,13 @@ data class TitleCapabilities(
     /**
      * Preferred overlay titlebar height in pixels when not in fullscreen (e.g. `28` on macOS).
      */
-    val preferredOverlayTitleBarHeightPx: Int? = null
+    val preferredOverlayTitleBarHeightPx: Int? = null,
+    /**
+     * `true` when the backend supports compact titlebar integration features such as
+     * [com.nexustools.genericui.enums.window.MenuBarDisplayMode.EXPANDABLE_IN_TITLEBAR]
+     * (expandable menu bar toggle button and centered toolbar slot inside the titlebar).
+     */
+    val supportsTitleBarIntegration: Boolean = false
 ) {
     /**
      * `true` when components added to [TitleBar] (`leadingComponents`, `centerComponents`, `trailingComponents`)
@@ -102,6 +108,13 @@ data class TitleCapabilities(
     val canEmbedComponentsInTitleBar: Boolean
         get() = isSupported && supportsCustomComponents &&
             (supportsLeadingComponents || supportsCenterComponents || supportsTrailingComponents)
+
+    /**
+     * `true` when [com.nexustools.genericui.enums.window.MenuBarDisplayMode.EXPANDABLE_IN_TITLEBAR]
+     * can be honored natively inside this window's titlebar.
+     */
+    val supportsExpandableMenuBarInTitleBar: Boolean
+        get() = isSupported && supportsCustomTitleBar && supportsTitleBarIntegration
 
     /**
      * Returns `true` when any window chrome (titlebar or navbar) must be displayed:
@@ -141,7 +154,8 @@ data class TitleCapabilities(
             prefersTranslucentCustomTitleBarBackdrop = false,
             usesNativeClientTitleBarControls = false,
             usesNativeClientTitleBarTitle = false,
-            preferredOverlayTitleBarHeightPx = null
+            preferredOverlayTitleBarHeightPx = null,
+            supportsTitleBarIntegration = false
         )
     }
 }

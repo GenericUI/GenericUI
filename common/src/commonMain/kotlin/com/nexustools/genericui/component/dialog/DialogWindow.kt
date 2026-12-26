@@ -66,6 +66,7 @@ open class DialogWindow(
         supportsMaximizeButton = false
     )
 
+    @kotlin.concurrent.Volatile
     @get:JvmName("getTitleProperty")
     @set:JvmName("setTitleProperty")
     var title: String = title
@@ -75,11 +76,7 @@ open class DialogWindow(
         }
 
     override fun getTitle(): String =
-        if (!GenericUiThreading.isOnUiThread() && GenericUiThreading.isSplitThreadingEnabled) {
-            title
-        } else {
-            typedNative<DialogWindowNativeImpl<*>>()?.getTitle() ?: title
-        }
+        readFromNativeUi<DialogWindowNativeImpl<*>, String>(title) { it.getTitle() }
 
     override fun setTitle(title: String) {
         this.title = title

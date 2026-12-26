@@ -16,7 +16,7 @@ class MarkdownView(
     var markdown: String = markdown
         set(value) {
             field = value
-            typedNative<MarkdownViewNativeImpl<*>>()?.setMarkdown(value)
+            writeToNativeUi<MarkdownViewNativeImpl<*>> { it.setMarkdown(value) }
         }
 
     protected override fun createNativeImpl(factory: NativeFactory): MarkdownViewNativeImpl<*> =
@@ -24,6 +24,7 @@ class MarkdownView(
 
     override fun syncStateToNative() {
         super.syncStateToNative()
-        typedNative<MarkdownViewNativeImpl<*>>()?.setMarkdown(markdown)
+        val text = markdown
+        writeToNativeUi<MarkdownViewNativeImpl<*>> { it.setMarkdown(text) }
     }
 }

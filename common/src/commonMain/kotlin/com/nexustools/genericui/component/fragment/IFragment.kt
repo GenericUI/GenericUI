@@ -133,6 +133,9 @@ interface IFragment : Disposable {
     val isWindowVisible: Boolean
         get() = hostingWindow?.isVisible ?: false
 
+    val isHeadless: Boolean
+        get() = hostingWindow?.isHeadless == true
+
     fun hideWindow() {
         hostingWindow?.hide()
     }
@@ -206,7 +209,8 @@ interface IFragment : Disposable {
         openAdditionalWindow: Boolean = false,
         addToBackStack: Boolean = true,
         clearTask: Boolean = false,
-        targetWindow: IWindow? = null
+        targetWindow: IWindow? = null,
+        headless: Boolean = false
     ): T = FragmentLaunchCoordinator.start(
         sourceWindow = hostingWindow,
         sourceFragment = this,
@@ -215,7 +219,8 @@ interface IFragment : Disposable {
         openAdditionalWindow = openAdditionalWindow,
         addToBackStack = addToBackStack,
         clearTask = clearTask,
-        targetWindow = targetWindow
+        targetWindow = targetWindow,
+        headless = headless
     )
 
     /**
@@ -229,14 +234,16 @@ interface IFragment : Disposable {
         openAdditionalWindow: Boolean = false,
         addToBackStack: Boolean = true,
         clearTask: Boolean = false,
-        targetWindow: IWindow? = null
+        targetWindow: IWindow? = null,
+        headless: Boolean = false
     ): T = startFragment(
         fragmentClass = fragmentClass,
         launchArgs = FragmentBundle.of(firstArg, *extraArgs),
         openAdditionalWindow = openAdditionalWindow,
         addToBackStack = addToBackStack,
         clearTask = clearTask,
-        targetWindow = targetWindow
+        targetWindow = targetWindow,
+        headless = headless
     )
 
     /**
@@ -250,7 +257,8 @@ interface IFragment : Disposable {
         openAdditionalWindow: Boolean = false,
         addToBackStack: Boolean = true,
         clearTask: Boolean = false,
-        targetWindow: IWindow? = null
+        targetWindow: IWindow? = null,
+        headless: Boolean = false
     ): T = FragmentLaunchCoordinator.start(
         sourceWindow = hostingWindow,
         sourceFragment = this,
@@ -259,7 +267,8 @@ interface IFragment : Disposable {
         openAdditionalWindow = openAdditionalWindow,
         addToBackStack = addToBackStack,
         clearTask = clearTask,
-        targetWindow = targetWindow
+        targetWindow = targetWindow,
+        headless = headless
     )
 
     /**
@@ -317,14 +326,16 @@ inline fun <reified T : IFragment> IFragment.startFragment(
     openAdditionalWindow: Boolean = false,
     addToBackStack: Boolean = true,
     clearTask: Boolean = false,
-    targetWindow: IWindow? = null
+    targetWindow: IWindow? = null,
+    headless: Boolean = false
 ): T = startFragment(
     fragmentClass = T::class,
     launchArgs = launchArgs,
     openAdditionalWindow = openAdditionalWindow,
     addToBackStack = addToBackStack,
     clearTask = clearTask,
-    targetWindow = targetWindow
+    targetWindow = targetWindow,
+    headless = headless
 )
 
 /** Reified convenience for [IFragment.startFragment] with key-value pair arguments. */
@@ -334,12 +345,14 @@ inline fun <reified T : IFragment> IFragment.startFragment(
     openAdditionalWindow: Boolean = false,
     addToBackStack: Boolean = true,
     clearTask: Boolean = false,
-    targetWindow: IWindow? = null
+    targetWindow: IWindow? = null,
+    headless: Boolean = false
 ): T = startFragment(
     fragmentClass = T::class,
     launchArgs = FragmentBundle.of(firstArg, *extraArgs),
     openAdditionalWindow = openAdditionalWindow,
     addToBackStack = addToBackStack,
     clearTask = clearTask,
-    targetWindow = targetWindow
+    targetWindow = targetWindow,
+    headless = headless
 )

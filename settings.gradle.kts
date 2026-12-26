@@ -9,8 +9,16 @@ pluginManagement {
             name = if (gradle.parent == null) "knode-jest-gradle-plugin" else "genericui-knode-jest-gradle-plugin"
         }
     }
+    if (file("lib/knode/npm-gradle-plugin/build.gradle.kts").isFile) {
+        includeBuild(realBuildDir("lib/knode/npm-gradle-plugin")) {
+            name = if (gradle.parent == null) "knode-npm-gradle-plugin" else "genericui-knode-npm-gradle-plugin"
+        }
+    }
     if (gradle.parent == null) {
         includeBuild(realBuildDir("lib/knode"))
+    }
+    if (gradle.parent == null && file("nodejs/codegen/settings.gradle.kts").isFile) {
+        includeBuild(realBuildDir("nodejs/codegen"))
     }
     repositories {
         google {
@@ -143,6 +151,49 @@ if (!parentHasKnodeBuild && file("lib/knode/jest/gradle-plugin/settings.gradle.k
         }
     }
 }
+if (!parentHasKnodeBuild && file("lib/knode/npm-gradle-plugin/settings.gradle.kts").isFile) {
+    val canonicalNpmDir = realDirFile(file("lib/knode/npm-gradle-plugin"))
+    val ancestorHasDirectNpmPlugin = run {
+        var p = gradle.parent
+        var found = false
+        while (p != null && !found) {
+            found = runCatching {
+                p.includedBuilds.any { realDirFile(it.projectDir) == canonicalNpmDir }
+            }.getOrElse { false }
+            p = p.parent
+        }
+        found
+    }
+    if (!ancestorHasDirectNpmPlugin) {
+        val buildName = if (gradle.parent == null) "knode-npm-gradle-plugin" else "genericui-knode-npm-gradle-plugin"
+        val selfIdentity = runCatching {
+            gradle.javaClass.getMethod("getIdentityPath").invoke(gradle)?.toString()
+        }.getOrNull().orEmpty().trimStart(':')
+        val childIdentity = if (selfIdentity.isEmpty()) buildName else "$selfIdentity:$buildName"
+        val rootHasDirectNpmPlugin = run {
+            var rootGradle = gradle
+            while (rootGradle.parent != null) {
+                rootGradle = rootGradle.parent!!
+            }
+            if (rootGradle == gradle) {
+                false
+            } else {
+                runCatching {
+                    rootGradle.includedBuilds.any { realDirFile(it.projectDir) == canonicalNpmDir }
+                }.getOrElse { false }
+            }
+        }
+        val isPrimaryTarget = gradle.parent == null ||
+            (!rootHasDirectNpmPlugin && childIdentity == "GenericUI:genericui-knode-npm-gradle-plugin")
+        val targetProjectPath = if (isPrimaryTarget) ":" else ":${childIdentity.replace(Regex("[^A-Za-z0-9_-]"), "_")}"
+        includeBuild(realBuildDir("lib/knode/npm-gradle-plugin")) {
+            name = buildName
+            dependencySubstitution {
+                substitute(module("com.nexustools.knode.npm:knode-npm-gradle-plugin")).using(project(targetProjectPath))
+            }
+        }
+    }
+}
 if (!parentHasKnodeBuild && file("lib/knode/settings.gradle.kts").isFile) {
     includeBuild(realBuildDir("lib/knode"))
 }
@@ -251,9 +302,12 @@ include(":extensions:ui:wysiwyg")
 include(":extensions:ui:wysiwyg:dsl")
 include(":extensions:ui:codeeditor")
 include(":extensions:ui:codeeditor:dsl")
+include(":extensions:ui:codeeditor:analysis")
+include(":extensions:ui:codeeditor:analysis:dsl")
 include(":extensions:ui:aichat")
 include(":extensions:ui:aichat:dsl")
 include(":extensions:ui:pip")
+include(":extensions:ui:fontawesome")
 include(":extensions:ui:remote")
 
 // JestElectricRunner Multi-Backend UI Testing Suite
@@ -269,3 +323,26 @@ include(":idea-plugin")
 
 // Automated Chrome vs. Alien Pixel-Parity Test Harness
 include(":tools:alien-parity-harness")
+
+// Node.js Bindings (Bridge Core, Backends, and Integration Tests)
+if (gradle.parent == null && file("nodejs/bridge-core/build.gradle.kts").isFile) {
+    include(":nodejs:bridge-core")
+    for (backend in listOf("windows", "macos", "gtk", "kde", "curses", "swing")) {
+        if (file("nodejs/bridge-backends/$backend/build.gradle.kts").isFile) {
+            include(":nodejs:bridge-backends:$backend")
+        }
+    }
+    val bridgeExtensionsDir = file("nodejs/bridge-extensions")
+    if (bridgeExtensionsDir.isDirectory) {
+        bridgeExtensionsDir
+            .listFiles()
+            ?.filter { it.isDirectory && it.resolve("build.gradle.kts").isFile }
+            ?.sortedBy { it.name }
+            ?.forEach { dir ->
+                include(":nodejs:bridge-extensions:${dir.name}")
+            }
+    }
+}
+if (gradle.parent == null && file("nodejs/tests/build.gradle.kts").isFile) {
+    include(":nodejs:tests")
+}

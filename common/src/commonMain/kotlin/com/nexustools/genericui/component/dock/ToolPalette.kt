@@ -22,19 +22,19 @@ class ToolPalette(
     var columns: Int = columns.coerceAtLeast(1)
         set(value) {
             field = value.coerceAtLeast(1)
-            typedNative<ToolPaletteNativeImpl<*>>()?.setColumns(field)
+            writeToNativeUi<ToolPaletteNativeImpl<*>> { it.setColumns(field) }
         }
 
     var foregroundColor: RgbaColor = RgbaColor.BLACK
         set(value) {
             field = value
-            typedNative<ToolPaletteNativeImpl<*>>()?.setForegroundColor(value)
+            writeToNativeUi<ToolPaletteNativeImpl<*>> { it.setForegroundColor(value) }
         }
 
     var backgroundColor: RgbaColor = RgbaColor.WHITE
         set(value) {
             field = value
-            typedNative<ToolPaletteNativeImpl<*>>()?.setBackgroundColor(value)
+            writeToNativeUi<ToolPaletteNativeImpl<*>> { it.setBackgroundColor(value) }
         }
 
     private val _tools = mutableListOf<ToolPaletteItem>()
@@ -49,7 +49,7 @@ class ToolPalette(
             if (!isDispatchingToolChange) {
                 isDispatchingToolChange = true
                 try {
-                    typedNative<ToolPaletteNativeImpl<*>>()?.setActiveToolId(value)
+                    writeToNativeUi<ToolPaletteNativeImpl<*>> { it.setActiveToolId(value) }
                     if (value != null) {
                         onToolSelected?.invoke(value)
                     }
@@ -76,8 +76,9 @@ class ToolPalette(
     }
 
     private fun syncToolsToNative() {
-        val impl = typedNative<ToolPaletteNativeImpl<*>>() ?: return
-        impl.setTools(_tools, activeToolId)
+        writeToNativeUi<ToolPaletteNativeImpl<*>> { impl ->
+            impl.setTools(_tools, activeToolId)
+        }
     }
 
     protected override fun createNativeImpl(factory: NativeFactory): ToolPaletteNativeImpl<*> =

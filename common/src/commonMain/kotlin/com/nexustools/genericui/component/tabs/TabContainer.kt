@@ -37,13 +37,13 @@ open class TabContainer(
 
     var tabPosition: TabPosition
         get() = explicitTabPosition
-            ?: typedNative<TabContainerNativeImpl<*>>()?.defaultTabPosition
+            ?: readFromNativeUi<TabContainerNativeImpl<*>, TabPosition?>(null) { it.defaultTabPosition }
             ?: TabPosition.TOP
         set(value) {
             runNativePeerLifecycleOnUiIfRequired {
                 explicitTabPosition = value
                 syncTabPositionClass(value)
-                typedNative<TabContainerNativeImpl<*>>()?.setTabPositionNative(value)
+                writeToNativeUi<TabContainerNativeImpl<*>> { it.setTabPositionNative(value) }
             }
         }
 
@@ -81,12 +81,12 @@ open class TabContainer(
 
     var tabBarStyle: TabBarStyle
         get() = explicitTabBarStyle
-            ?: typedNative<TabContainerNativeImpl<*>>()?.defaultTabBarStyle
+            ?: readFromNativeUi<TabContainerNativeImpl<*>, TabBarStyle?>(null) { it.defaultTabBarStyle }
             ?: TabBarStyle.TABS
         set(value) {
             runNativePeerLifecycleOnUiIfRequired {
                 explicitTabBarStyle = value
-                typedNative<TabContainerNativeImpl<*>>()?.setTabBarStyleNative(value)
+                writeToNativeUi<TabContainerNativeImpl<*>> { it.setTabBarStyleNative(value) }
             }
         }
 
@@ -94,7 +94,7 @@ open class TabContainer(
         set(value) {
             runNativePeerLifecycleOnUiIfRequired {
                 field = value
-                typedNative<TabContainerNativeImpl<*>>()?.setFullWidthTabsNative(value)
+                writeToNativeUi<TabContainerNativeImpl<*>> { it.setFullWidthTabsNative(value) }
             }
         }
 
@@ -118,7 +118,7 @@ open class TabContainer(
                     if (field in _entries.indices && _entries[field].tab.isSelectable) {
                         isSettingSelectionProgrammatically = true
                         try {
-                            typedNative<TabContainerNativeImpl<*>>()?.setSelectedTabIndex(field, false)
+                            writeToNativeUi<TabContainerNativeImpl<*>> { it.setSelectedTabIndex(field, false) }
                         } finally {
                             isSettingSelectionProgrammatically = false
                         }
@@ -147,7 +147,7 @@ open class TabContainer(
                 if (!isUpdatingSelectionFromNative && !isSettingSelectionProgrammatically) {
                     isSettingSelectionProgrammatically = true
                     try {
-                        typedNative<TabContainerNativeImpl<*>>()?.setSelectedTabIndex(clamped, fadeTransition)
+                        writeToNativeUi<TabContainerNativeImpl<*>> { it.setSelectedTabIndex(clamped, fadeTransition) }
                     } finally {
                         isSettingSelectionProgrammatically = false
                     }
@@ -156,7 +156,7 @@ open class TabContainer(
                 activeTabFadeHandle = null
                 val previousAnimatedIndex = lastAnimatedTabIndex
                 lastAnimatedTabIndex = clamped
-                val nativeSupportsFade = typedNative<TabContainerNativeImpl<*>>()?.supportsNativeFadeTransition == true
+                val nativeSupportsFade = readFromNativeUi<TabContainerNativeImpl<*>, Boolean>(false) { it.supportsNativeFadeTransition }
                 val incomingContent = _entries.getOrNull(clamped)?.content
                 if (fadeTransition && !nativeSupportsFade && previousAnimatedIndex != clamped && incomingContent != null) {
                     incomingContent.style.opacity = 0f

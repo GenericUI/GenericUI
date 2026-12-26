@@ -152,4 +152,42 @@ val dualThreadUiLogicSeparationSuite: JestSuiteNode = jestSuite("DualThreadUiLog
         expect(dispatcher.pendingLogic()).toBe(false)
 
     }
+
+
+    it("strictUnboundThreadReportsNotOnUiThreadWhenLogicDepthZero") {
+        val dispatcher = DefaultUiThreadDispatcherNativeImpl(isSplitThreadingEnabled = true)
+        expect(dispatcher.isOnUiThread()).toBe(true)
+        expect(dispatcher.isOnLogicThread()).toBe(false)
+
+        var insideLogicUi = true
+        var insideLogicFlag = false
+        dispatcher.dispatchToLogic {
+            insideLogicUi = dispatcher.isOnUiThread()
+            insideLogicFlag = dispatcher.isOnLogicThread()
+        }
+        expect(insideLogicUi).toBe(false)
+        expect(insideLogicFlag).toBe(true)
+        expect(dispatcher.isOnUiThread()).toBe(true)
+        expect(dispatcher.isOnLogicThread()).toBe(false)
+    }
+
+
+    it("drainUiQueueExecutesPendingUiTasksInFifoOrderBeforeBlockingAction") {
+        val dispatcher = object : DefaultUiThreadDispatcherNativeImpl(isSplitThreadingEnabled = true) {
+            fun queueUi(block: () -> Unit) = enqueueUiTask(block)
+        }
+        val order = mutableListOf<String>()
+        dispatcher.queueUi { order.add("ui-1") }
+        dispatcher.queueUi { order.add("ui-2") }
+        dispatcher.queueUi { order.add("ui-3") }
+
+        val drained = dispatcher.drainUiQueue()
+        expect(drained).toEqual(3)
+        expect(order).toEqual(listOf("ui-1", "ui-2", "ui-3"))
+
+        dispatcher.runOnUiBlocking {
+            order.add("blocking-after-drain")
+        }
+        expect(order).toEqual(listOf("ui-1", "ui-2", "ui-3", "blocking-after-drain"))
+    }
 }

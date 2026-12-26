@@ -47,6 +47,14 @@ Every `.kt` file in GenericUI strictly follows the **1 Public Class / Interface 
 - **`:gradle-plugin` & `:idea-plugin`**: Build-time codegen, pure-JVM release packaging (`packaging`), `-gpu`/`-wv` secondary binaries, `nativebuild`, SPI plugin (`id("com.nexustools.genericui")`), and IntelliJ IDEA scaffolding/targets wizard.
 - **Native Desktop Dynamic Linking**: On native desktop targets (`macosArm64`, `linuxX64`, `linuxArm64`, `mingwX64`), `:gradle-plugin` (`GenericUiBuildNativeSharedLibsTask` + `GenericUiKonanCompilerShim` + `WindowsCoffObjectPartitioner` for MinGW >65,535 exports) links GenericUI core (`libgenericui.{dylib,so}` / `genericui.dll`), the active backend (`libgenericui-{macos,gtk,kde}.*` / `genericui-windows.dll`), `njs` (when used), enabled extensions (`libgenericui-ext-<ext>.*` + `-dsl` / `-alien` / `-remote`), and tests (`genericui-tests`) as separate shared libraries with embedded `nativeResourceKey` resource tables and strict `Gtk` (`libgenericui-gtk.so`) vs `Kde` (`libgenericui-kde.so`) isolation, while JVM Swing, Mobile (`Android`, `iOS`, `iPadOS`), and Web (`wasmJs` / `js`) remain integrated into their application packages.
 
+### Dual-Thread Execution Model & Transparent Auto-Threading
+
+System backends separate work across two dedicated threads (`:web` runs cooperatively on the browser event loop):
+- **UI Thread**: Owns native OS widget handles, peer creation/mutation/disposal, layout, and rendering.
+- **Logic Thread**: Executes consumer callbacks, timers, and application logic.
+- **Thread Identity (`PlatformCurrentThreadId`)**: Each platform exposes its current thread identifier via `PlatformCurrentThreadId`, enabling strict UI-thread identity verification without relying on string thread names.
+- **Transparent Auto-Marshaling (`writeToNativeUi` / `readFromNativeUi`)**: Component subclasses touching native peers outside `syncStateToNative()` / `createNativeImpl()` use `AbstractComponent.writeToNativeUi` (async fire-and-forget enqueue when off-UI, inline when on-UI) and `AbstractComponent.readFromNativeUi` (synchronous read when on-UI, blocking UI-thread dispatch when off-UI). External helpers use `GenericUiThreading.runOnUi` / `runOnUiSync`. Thread-affine toolkits declare `requiresUiThreadNativePeerLifecycle = true` so peer creation, mutation, and disposal execute strictly on the UI thread.
+
 ---
 
 ## 3. Categorized Single-Project Extensions, Extension SPI, & Fail-Fast Registry Pattern

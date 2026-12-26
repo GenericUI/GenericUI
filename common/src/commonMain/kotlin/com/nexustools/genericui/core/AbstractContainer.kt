@@ -69,16 +69,16 @@ abstract class AbstractContainer(
         get() = OverflowBehavior.HIDDEN
 
     open val scrollX: Int
-        get() = typedNative<AbstractContainerNativeImpl<*>>()?.getScrollX() ?: 0
+        get() = readFromNativeUi<AbstractContainerNativeImpl<*>, Int>(0) { it.getScrollX() }
 
     open val scrollY: Int
-        get() = typedNative<AbstractContainerNativeImpl<*>>()?.getScrollY() ?: 0
+        get() = readFromNativeUi<AbstractContainerNativeImpl<*>, Int>(0) { it.getScrollY() }
 
     val scrollWidth: Int
-        get() = typedNative<AbstractContainerNativeImpl<*>>()?.getScrollWidth() ?: 0
+        get() = readFromNativeUi<AbstractContainerNativeImpl<*>, Int>(0) { it.getScrollWidth() }
 
     val scrollHeight: Int
-        get() = typedNative<AbstractContainerNativeImpl<*>>()?.getScrollHeight() ?: 0
+        get() = readFromNativeUi<AbstractContainerNativeImpl<*>, Int>(0) { it.getScrollHeight() }
 
     val canScrollHorizontally: Boolean
         get() {
@@ -140,7 +140,7 @@ abstract class AbstractContainer(
     }
 
     open fun scrollTo(x: Int, y: Int, smooth: Boolean = false) {
-        typedNative<AbstractContainerNativeImpl<*>>()?.setScrollPosition(x, y, smooth)
+        writeToNativeUi<AbstractContainerNativeImpl<*>> { it.setScrollPosition(x, y, smooth) }
     }
 
     fun setOnScroll(listener: ((scrollX: Int, scrollY: Int) -> Unit)?) {

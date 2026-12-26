@@ -31,6 +31,7 @@ open class BookContainer(
     documentTitle: String = "Document"
 ) : Container("iframe", "book-container") {
 
+    @kotlin.concurrent.Volatile
     var pageSize: PrintPageSize = pageSize
         set(value) {
             field = value
@@ -38,9 +39,12 @@ open class BookContainer(
                 page.pageSize = value
             }
             setAttribute("data-page-size", value.cssSize)
-            typedNative<BookContainerNativeImpl<*>>()?.setPageSize(value, orientation, marginMm)
+            val currentOrientation = orientation
+            val currentMarginMm = marginMm
+            writeToNativeUi<BookContainerNativeImpl<*>> { it.setPageSize(value, currentOrientation, currentMarginMm) }
         }
 
+    @kotlin.concurrent.Volatile
     var orientation: PrintPageOrientation = orientation
         set(value) {
             field = value
@@ -48,9 +52,12 @@ open class BookContainer(
                 page.orientation = value
             }
             setAttribute("data-page-orientation", value.cssOrientation)
-            typedNative<BookContainerNativeImpl<*>>()?.setPageSize(pageSize, value, marginMm)
+            val currentPageSize = pageSize
+            val currentMarginMm = marginMm
+            writeToNativeUi<BookContainerNativeImpl<*>> { it.setPageSize(currentPageSize, value, currentMarginMm) }
         }
 
+    @kotlin.concurrent.Volatile
     var marginMm: Float = marginMm
         set(value) {
             field = value
@@ -58,14 +65,17 @@ open class BookContainer(
                 page.marginMm = value
             }
             setAttribute("data-margin-mm", value.toString())
-            typedNative<BookContainerNativeImpl<*>>()?.setPageSize(pageSize, orientation, value)
+            val currentPageSize = pageSize
+            val currentOrientation = orientation
+            writeToNativeUi<BookContainerNativeImpl<*>> { it.setPageSize(currentPageSize, currentOrientation, value) }
         }
 
+    @kotlin.concurrent.Volatile
     var documentTitle: String = documentTitle
         set(value) {
             field = value
             setAttribute("title", value)
-            typedNative<BookContainerNativeImpl<*>>()?.setDocumentTitle(value)
+            writeToNativeUi<BookContainerNativeImpl<*>> { it.setDocumentTitle(value) }
         }
 
     private val _pages = mutableListOf<BookPage>()
@@ -118,7 +128,7 @@ open class BookContainer(
         for (page in _pages) {
             page.applyPrecompiledStyleSheet(styleSheet)
         }
-        typedNative<BookContainerNativeImpl<*>>()?.addStyleSheet(styleSheet)
+        writeToNativeUi<BookContainerNativeImpl<*>> { it.addStyleSheet(styleSheet) }
     }
 
     fun removeStyleSheet(styleSheetPath: String): Boolean {
@@ -161,7 +171,7 @@ open class BookContainer(
         if (toRemove.isEmpty()) return false
         _styleSheets.removeAll(toRemove)
         for (sheet in toRemove) {
-            typedNative<BookContainerNativeImpl<*>>()?.removeStyleSheet(sheet)
+            writeToNativeUi<BookContainerNativeImpl<*>> { it.removeStyleSheet(sheet) }
         }
         return true
     }
@@ -205,7 +215,7 @@ open class BookContainer(
 
     fun clearStyleSheets() {
         _styleSheets.clear()
-        typedNative<BookContainerNativeImpl<*>>()?.clearStyleSheets()
+        writeToNativeUi<BookContainerNativeImpl<*>> { it.clearStyleSheets() }
     }
 
     fun getStyleSheets(): List<PrecompiledStyleSheet> = _styleSheets.toList()

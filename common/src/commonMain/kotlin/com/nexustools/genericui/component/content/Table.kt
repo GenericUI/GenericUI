@@ -32,18 +32,19 @@ class Table : AbstractContainer() {
     var isStriped: Boolean = true
         set(value) {
             field = value
-            typedNative<TableNativeImpl<*>>()?.setStriped(value)
+            writeToNativeUi<TableNativeImpl<*>> { it.setStriped(value) }
         }
 
     var isHoverable: Boolean = true
         set(value) {
             field = value
-            typedNative<TableNativeImpl<*>>()?.setHoverable(value)
+            writeToNativeUi<TableNativeImpl<*>> { it.setHoverable(value) }
         }
 
     fun setColumnWeights(vararg weights: Float): Table = apply {
-        columnWeightsState = weights.map { it.coerceAtLeast(0.1f) }.toFloatArray()
-        typedNative<TableNativeImpl<*>>()?.setColumnWeights(columnWeightsState)
+        val next = weights.map { it.coerceAtLeast(0.1f) }.toFloatArray()
+        columnWeightsState = next
+        writeToNativeUi<TableNativeImpl<*>> { it.setColumnWeights(next) }
     }
 
     fun getColumnWeights(): FloatArray = columnWeightsState.copyOf()
@@ -54,7 +55,7 @@ class Table : AbstractContainer() {
             _columns.addAll(cols)
             _columns.map { it.headerText }
         }
-        typedNative<TableNativeImpl<*>>()?.setHeaders(headers)
+        writeToNativeUi<TableNativeImpl<*>> { it.setHeaders(headers) }
     }
 
     fun setRows(tableRows: List<TableRow>): Table = apply {
@@ -63,7 +64,7 @@ class Table : AbstractContainer() {
             _rows.addAll(tableRows)
             _rows.map { r -> r.cells.map { it.text } }
         }
-        typedNative<TableNativeImpl<*>>()?.setRows(rowsCopy)
+        writeToNativeUi<TableNativeImpl<*>> { it.setRows(rowsCopy) }
     }
 
     protected override fun createNativeImpl(factory: NativeFactory): TableNativeImpl<*> =

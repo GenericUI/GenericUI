@@ -451,7 +451,7 @@ private open class W10MinFactory(
         override fun setOnSubmit(listener: ((String) -> Unit)?) {}
     }
     override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = W10MinStyledTextNative()
-    override fun createSelect(): SelectNativeImpl<*> = unused()
+    override fun createSelect(editable: Boolean): SelectNativeImpl<*> = unused()
     override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = object : W10MinNative("chk"), CheckboxNativeImpl<Any> {
         private var l = ""
         private var c = false

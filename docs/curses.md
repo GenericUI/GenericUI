@@ -92,3 +92,7 @@ val ansiFrame = CursesLauncher.stepFrame(
 ```
 
 For daemon/service supervision over terminals, [`DaemonCursesSession`](../extensions/system/daemongui/src/commonMain/kotlin/com/nexustools/genericui/ext/daemongui/DaemonCursesSession.kt) in [`:extensions:system:daemongui`](../extensions/docs/daemongui.md) attaches `DaemonDashboardFragment`, `DaemonSettingsFragment`, and `DaemonLogViewerFragment` directly to `:curses` with zero desktop windowing dependencies.
+
+### Threading & UI-Thread Identity
+
+`:curses` inherits strict UI-thread identity directly from `DefaultUiThreadDispatcherNativeImpl` (`PlatformCurrentThreadId`), ensuring consistent thread-identity checks and transparent `writeToNativeUi` / `readFromNativeUi` marshaling across JVM and native terminal targets.

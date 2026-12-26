@@ -167,3 +167,12 @@ val mainWorkspaceSuite: JestSuiteNode = JestElectricRunner.suite(
     }
 }
 ```
+
+---
+
+## 7. Lifecycle & Multi-Thread Regression Testing Patterns
+
+When writing `JestElectricRunner` / `@JestSuite` tests for dual-thread behavior and fragment lifecycle ordering:
+- **Fragment Lifecycle Ordering**: Assert inside `onCreate` that `isWindowShown == false` and that theme/window/stylesheets are already initialized; assert inside `onStart` / `onResume` that `isWindowShown == true`.
+- **Transparent Auto-Threading**: Mutate mounted component properties from a logic-thread callback or coroutine without manual `withUiThread` wrappers, then assert the updated state via `readFromNativeUi` / UI inspection after draining queued UI work.
+- **FIFO Queue Ordering (`drainUiQueue()`)**: On JVM/Android headless runs, verify that queued `runOnUi` closures drain in strict FIFO order before any subsequent `runOnUiBlocking` executes.

@@ -328,6 +328,9 @@ class FragmentBundle {
         /** Canonical bundle key requesting single-top reuse when launching a fragment. */
         const val KEY_LAUNCH_SINGLE_TOP: String = "__genericui_launch_single_top"
 
+        /** Canonical bundle key requesting headless window mode (no visible OS window) when launching a fragment. */
+        const val KEY_LAUNCH_HEADLESS: String = "__genericui_launch_headless"
+
         /**
          * Creates a [FragmentBundle] populated with CLI launch flags (`--fragment-args-b64=<b64>`,
          * `--fragment=<id>`, `--route=<route>`, `--open-additional-window=<true|false>`,
@@ -390,6 +393,19 @@ class FragmentBundle {
                             "false" -> bundle.putBoolean(KEY_LAUNCH_SINGLE_TOP, false)
                             else -> throw IllegalArgumentException(
                                 "Invalid --single-top value '$raw'; expected 'true' or 'false'."
+                            )
+                        }
+                    }
+                    arg == "--headless" -> {
+                        bundle.putBoolean(KEY_LAUNCH_HEADLESS, true)
+                    }
+                    arg.startsWith("--headless=") -> {
+                        val raw = arg.removePrefix("--headless=").trim().lowercase()
+                        when (raw) {
+                            "true" -> bundle.putBoolean(KEY_LAUNCH_HEADLESS, true)
+                            "false" -> bundle.putBoolean(KEY_LAUNCH_HEADLESS, false)
+                            else -> throw IllegalArgumentException(
+                                "Invalid --headless value '$raw'; expected 'true' or 'false'."
                             )
                         }
                     }

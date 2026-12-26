@@ -158,7 +158,7 @@ private class W6MinimalFactory : NativeFactory {
     override fun createTextInput(multiline: Boolean): TextInputNativeImpl<*> = unsupported("ti")
     override fun createStyledTextInput(multiline: Boolean, classPrefix: String): StyledTextInputNativeImpl<*> = unsupported("sti")
     override fun createDropdown(): DropdownNativeImpl<*> = unsupported("dd")
-    override fun createSelect(): SelectNativeImpl<*> = unsupported("sel")
+    override fun createSelect(editable: Boolean): SelectNativeImpl<*> = unsupported("sel")
     override fun createCheckbox(switchStyle: Boolean, radioStyle: Boolean): CheckboxNativeImpl<*> = unsupported("cb")
     override fun createRangeSlider(): RangeSliderNativeImpl<*> = unsupported("rs")
     override fun createProgressBar(): ProgressBarNativeImpl<*> = unsupported("pb")

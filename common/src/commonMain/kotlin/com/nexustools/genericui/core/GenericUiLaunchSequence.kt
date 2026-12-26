@@ -104,13 +104,17 @@ object GenericUiLaunchSequence {
                 requestedLaunchMode == "NEW_WINDOW" ||
                 requestedLaunchMode == "NEW_PANEL_WINDOW" ||
                 requestedLaunchMode == "NEW_DIALOG_WINDOW"
+        val requestedLaunchHeadless =
+            launchBundle?.getBoolean(FragmentBundle.KEY_LAUNCH_HEADLESS, false) == true
         val isTargetDialog = requestedTargetClass != null && FragmentRegistry.isDialogFragment(requestedTargetClass)
         val isSecondaryTarget = requestedTargetClass != null &&
             descriptor.mainFragmentClass != null &&
             requestedTargetClass != descriptor.mainFragmentClass
-        val suppressInitialMainWindow = isSecondaryTarget &&
-            requestedLaunchMode != "SAME_WINDOW" &&
-            (isTargetDialog || requestedOpenAdditionalWindow || factory?.supportsMultipleWindows != false)
+        val suppressInitialMainWindow = requestedLaunchHeadless || (
+            isSecondaryTarget &&
+                requestedLaunchMode != "SAME_WINDOW" &&
+                (isTargetDialog || requestedOpenAdditionalWindow || factory?.supportsMultipleWindows != false)
+            )
 
         val resolvedThemeMode = ThemeMode.fromString(descriptor.themeMode)
         val effectiveThemeConfig = descriptor.themeConfig
@@ -214,19 +218,8 @@ object GenericUiLaunchSequence {
             }
         }
 
-        val initialFragment: Fragment? = when {
-            suppressInitialMainWindow -> null
-            isSecondaryTarget && requestedTargetClass != null ->
-                FragmentRegistry.instantiate(requestedTargetClass, launchBundle)
-            else -> descriptor.mainFragmentFactory?.invoke(launchBundle)
-                ?: descriptor.mainFragmentClass?.let { FragmentRegistry.instantiate(it, launchBundle) }
-                ?: Fragment()
-        }
-        if (initialFragment != null && launchBundle != null && initialFragment.arguments == null) {
-            initialFragment.arguments = launchBundle
-        }
         val app: FragmentApplication = FragmentApplication(
-            initialFragment = initialFragment,
+            initialFragment = null,
             title = descriptor.windowTitle,
             initialThemeColor = descriptor.themeColor.takeIf { it.isNotBlank() }
         ).also { createdApp ->
@@ -242,7 +235,6 @@ object GenericUiLaunchSequence {
             if (descriptor.themeColor.isNotBlank()) {
                 createdApp.setThemeColor(descriptor.themeColor)
             }
-            createdApp.onLaunchArgumentsApplied(launchBundle)
         }
 
         val mainWindow = app.mainWindow
@@ -278,6 +270,23 @@ object GenericUiLaunchSequence {
         descriptor.globalStyleSheetPath?.takeIf { it.isNotBlank() }?.let { app.addStyleSheet(it) }
         descriptor.precompiledStyleSheetInstaller?.invoke(app)
         GenericUiExtensionRegistry.dispatchAppPrepared(app, descriptor)
+
+        if (!suppressInitialMainWindow) {
+            val initialFragment: Fragment? = when {
+                isSecondaryTarget && requestedTargetClass != null ->
+                    FragmentRegistry.instantiate(requestedTargetClass, launchBundle)
+                else -> descriptor.mainFragmentFactory?.invoke(launchBundle)
+                    ?: descriptor.mainFragmentClass?.let { FragmentRegistry.instantiate(it, launchBundle) }
+                    ?: Fragment()
+            }
+            if (initialFragment != null) {
+                if (launchBundle != null && initialFragment.arguments == null) {
+                    initialFragment.arguments = launchBundle
+                }
+                app.setFragment(initialFragment)
+            }
+        }
+        app.onLaunchArgumentsApplied(launchBundle)
         return app
     }
 
